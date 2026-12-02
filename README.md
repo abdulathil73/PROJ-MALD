@@ -25,8 +25,8 @@ A full-stack trading, multi-godown inventory, invoicing, and credit management p
 - **Sales, Purchases & Vouchers**: Create and manage stock entries, invoices, payments, customers, suppliers, and accounting vouchers.
 - **AI Assistant & Document Intelligence**:
   - **RAG Chat Assistant**: Query live inventory, ledger, and knowledge-base data via Google Gemini (with local fallback when no API key is configured).
-  - **AI Order Slip Scanner & Invoice Parser**: Extract structured line items from order slips and invoices (`AIOrderSlipScannerModal.tsx`).
-  - **Voice-to-Invoice**: Record or upload speech, transcribe with Deepgram STT (`Nova-3`), and generate draft invoices (`AIVoiceInvoiceModal.tsx`).
+  - **AI Order Slip Scanner & Invoice Parser**: Extract structured line items from order slips and invoices (`frontend/src/app/components/AIOrderSlipScannerModal.tsx`).
+  - **Voice-to-Invoice**: Record or upload speech, transcribe with Deepgram STT (`Nova-3`), and generate draft invoices (`frontend/src/app/components/AIVoiceInvoiceModal.tsx`).
 - **Automated Credit Recovery**: Send HTML overdue notices and automated monthly credit statements (scheduled via `node-cron` on the 1st of each month at 09:00 AM) using Gmail SMTP.
 
 ---
@@ -37,7 +37,7 @@ A full-stack trading, multi-godown inventory, invoicing, and credit management p
 | :--- | :--- |
 | **Frontend** | React 18, TypeScript, Vite 6, Tailwind CSS v4, Radix UI, MUI, Recharts, jsPDF, Tesseract.js |
 | **Backend** | Node.js, Express 5, TypeScript (`tsx`), `node-cron`, Nodemailer |
-| **Database** | PostgreSQL (`pg`) with normalized schema (`server/schema.sql`) |
+| **Database** | PostgreSQL (`pg`) with normalized schema (`backend/db/schema.sql`) |
 | **AI & Voice** | Google Gemini (`@google/generative-ai`), Deepgram STT, optional Python FastAPI + CrewAI |
 
 ---
@@ -46,37 +46,41 @@ A full-stack trading, multi-godown inventory, invoicing, and credit management p
 
 ```text
 PROJ-MALD/
-├── src/
-│   ├── app/
-│   │   ├── App.tsx                       # Main application shell & routing
-│   │   ├── MasterConsoleView.tsx         # Master operations & console view
-│   │   ├── packingUtils.ts               # Packing & pricing calculation helpers
-│   │   └── components/
-│   │       ├── AIVoiceInvoiceModal.tsx   # Voice-to-invoice UI modal
-│   │       ├── AIOrderSlipScannerModal.tsx
-│   │       ├── figma/                    # Figma-generated assets/helpers
-│   │       └── ui/                       # Reusable UI primitives
-│   ├── maldives_project/                 # Optional Python FastAPI + CrewAI service
-│   │   ├── server.py                     # FastAPI endpoints (/api/transcribe, /api/process-invoice, etc.)
-│   │   ├── crew.py                       # CrewAI agent workflow
-│   │   ├── stt.py                        # Deepgram STT integration
-│   │   ├── tools.py                      # Agent tools (product, party, stock, invoice)
-│   │   └── db.py                         # Python DB helpers
-│   └── styles/                           # Global & Tailwind stylesheets
-├── server/
-│   ├── index.ts                          # Express server, API routes & monthly cron job
-│   ├── db.ts                             # PostgreSQL data access & stock calculations
-│   ├── pg.ts                             # PostgreSQL connection pool & transactions
-│   ├── schema.sql                        # PostgreSQL table definitions
-│   ├── migrate-json.ts                   # Seed/migrate server/data.json into PostgreSQL
-│   ├── ai.ts                             # Gemini AI, RAG retrieval & invoice parsing
-│   └── data/kb.json                      # Knowledge base articles for RAG
+├── .github/workflows/                    # CI/CD verification & VPS deploy
+├── .vscode/                              # Shared workspace formatting & TS settings
+├── .gitattributes                        # Cross-OS LF line-ending normalization
+├── frontend/
+│   ├── public/                           # Static public assets
+│   ├── src/
+│   │   ├── app/
+│   │   │   ├── App.tsx                   # Core application state & page router
+│   │   │   ├── types.ts                  # Shared TypeScript interfaces & types
+│   │   │   ├── packingUtils.ts           # Packing & pricing calculation helpers
+│   │   │   ├── pages/                    # Dedicated module for every page (24 modules)
+│   │   │   ├── components/
+│   │   │   │   ├── layout/               # Sidebar, TopHeader, ShortcutsModal
+│   │   │   │   ├── ui/                   # Reusable UI primitives
+│   │   │   │   └── *.tsx                 # Shared widgets & feature modals
+│   │   │   └── utils/                    # App helpers & localStorage bootstrap
+│   │   ├── styles/                       # Global & Tailwind stylesheets (index, tailwind, theme)
+│   │   └── main.tsx                      # React entry point
+│   ├── index.html                        # HTML shell
+│   └── vite.config.ts                    # Vite config (outputs to frontend/dist, proxies /api -> localhost:5000)
+├── backend/
+│   ├── db/                               # PostgreSQL pool, schema, seedData, mappers & migrator
+│   ├── routes/                           # Domain-separated Express routers (11 modules)
+│   ├── services/                         # AI service (ai.service.ts) & credit mailer/cron
+│   ├── types/                            # Shared backend domain types
+│   ├── data/kb.json                      # Knowledge base articles for RAG
+│   ├── voice-ai/                         # Optional Python FastAPI + CrewAI service
+│   └── index.ts                          # Express app bootstrap & router mounting
+├── docs/
+│   ├── ARCHITECTURE.md                   # Multi-developer architecture & conflict-avoidance rules
+│   ├── WEBSITE_INTEGRATION_GUIDE.md      # Voice AI Invoice Agent integration guide
+│   └── ATTRIBUTIONS.md                   # UI & image asset attributions
 ├── .env.example                          # Environment variable template
-├── package.json                          # Node.js scripts & dependencies
-├── pyproject.toml                        # Python project configuration
-├── test_system.py                        # Python automated test suite
-├── vite.config.ts                        # Vite config (proxies /api -> localhost:5000)
-└── WEBSITE_INTEGRATION_GUIDE.md          # Voice AI Invoice Agent integration guide
+├── package.json                          # Root scripts & shared Node.js dependencies
+└── README.md                             # Project documentation
 ```
 
 ---
@@ -153,13 +157,13 @@ Configure these keys in `.env` (see [`.env.example`](.env.example) for details):
 | `npm run dev:server` | Start only the Express backend with hot reload (`tsx watch`) |
 | `npm run server` | Alias for `npm run dev:server` |
 | `npm run build` | Build the frontend for production (`vite build`) |
-| `npm run migrate:pg` | Migrate `server/data.json` records into PostgreSQL |
+| `npm run migrate:pg` | Migrate `backend/db/data.json` records into PostgreSQL |
 
 ---
 
 ## API Overview
 
-The Express backend (`server/index.ts`) exposes the following endpoints:
+The Express backend ([`backend/index.ts`](backend/index.ts)) mounts domain-isolated routers under [`backend/routes/`](backend/routes/) exposing the following endpoints:
 
 | Category | Endpoints |
 | :--- | :--- |
@@ -172,21 +176,37 @@ The Express backend (`server/index.ts`) exposes the following endpoints:
 | **Credit Recovery** | `POST /api/credit-recovery/send-mail/:customerId`, `POST /api/credit-recovery/send-monthly-all` |
 | **Maintenance** | `POST /api/clear-history` |
 
+### Frontend Page ↔ Backend Module Mapping
+
+| Frontend Page (`frontend/src/app/pages/`) | Backend Module (`backend/routes/` & `backend/services/`) |
+| :--- | :--- |
+| `DashboardPage.tsx`, `GodownsPage.tsx`, `PLPage.tsx` | `reports.routes.ts` (`/api/analytics`), `products.routes.ts`, `entries.routes.ts` |
+| `InventoryPage.tsx`, `MasterConsoleView.tsx` | `products.routes.ts`, `customers.routes.ts`, `suppliers.routes.ts` |
+| `SalesPage.tsx`, `PurchasePage.tsx`, `ClosingStockPage.tsx` | `entries.routes.ts`, `products.routes.ts`, `voice.routes.ts`, `ai.routes.ts` |
+| `VouchersPage.tsx` | `vouchers.routes.ts`, `entries.routes.ts` |
+| `PurchaseSpoilagePage.tsx` | `spoilages.routes.ts` |
+| `ReportsPage.tsx` | `reports.routes.ts`, `entries.routes.ts`, `vouchers.routes.ts`, `spoilages.routes.ts` |
+| `CreditRecoveryPage.tsx` | `creditRecovery.routes.ts` + `services/creditRecoveryMailer.ts` |
+| `AIPage.tsx` | `ai.routes.ts` + `services/ai.service.ts` |
+| Voice Invoice Flow (`AIVoiceInvoiceModal.tsx`) | `voice.routes.ts` + optional `backend/voice-ai/` |
+
 ---
 
 ## Optional Python CrewAI Voice Service
 
-The Express `/api/process-voice-invoice` endpoint automatically forwards requests to `http://localhost:8000/api/process-invoice` if the Python FastAPI CrewAI service (`src/maldives_project/server.py`) is running, and falls back to a built-in JS extraction engine if it is offline.
+The Express `/api/process-voice-invoice` endpoint automatically forwards requests to `http://localhost:8000/api/process-invoice` if the Python FastAPI CrewAI service (`backend/voice-ai/src/maldives_project/server.py`) is running, and falls back to a built-in JS extraction engine if it is offline.
 
 To run the Python tests:
 
 ```bash
-python test_system.py
+python backend/voice-ai/test_system.py
 ```
 
 ---
 
 ## Additional Documentation
 
-- [Voice AI Invoice Agent — Website Integration Guide](WEBSITE_INTEGRATION_GUIDE.md)
+- [Project Architecture & Multi-Developer Guide](docs/ARCHITECTURE.md)
+- [Voice AI Invoice Agent — Website Integration Guide](docs/WEBSITE_INTEGRATION_GUIDE.md)
+- [Asset Attributions](docs/ATTRIBUTIONS.md)
 - Original Figma Design Reference: [Trading Company Website](https://www.figma.com/design/K9ttwIk1rpn1KbSrOH3N8N/Trading-Company-Website)

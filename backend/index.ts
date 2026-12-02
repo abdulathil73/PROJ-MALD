@@ -1,0 +1,56 @@
+import "dotenv/config";
+import express from "express";
+import cors from "cors";
+import { Database } from "./db/index.js";
+import { startCreditRecoveryCron } from "./services/creditRecoveryMailer.js";
+import healthRoutes from "./routes/health.routes.js";
+import productsRoutes from "./routes/products.routes.js";
+import customersRoutes from "./routes/customers.routes.js";
+import suppliersRoutes from "./routes/suppliers.routes.js";
+import entriesRoutes from "./routes/entries.routes.js";
+import vouchersRoutes from "./routes/vouchers.routes.js";
+import spoilagesRoutes from "./routes/spoilages.routes.js";
+import reportsRoutes from "./routes/reports.routes.js";
+import aiRoutes from "./routes/ai.routes.js";
+import creditRecoveryRoutes from "./routes/creditRecovery.routes.js";
+import voiceRoutes from "./routes/voice.routes.js";
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+app.use(cors());
+app.use(express.json());
+
+// Logger middleware
+app.use((req, _res, next) => {
+  console.log(`[${new Date().toISOString()}] ${req.method} ${req.path}`);
+  next();
+});
+
+// Mount domain routers
+app.use("/", healthRoutes);
+app.use("/api/products", productsRoutes);
+app.use("/api/customers", customersRoutes);
+app.use("/api/suppliers", suppliersRoutes);
+app.use("/api/entries", entriesRoutes);
+app.use("/api/vouchers", vouchersRoutes);
+app.use("/api/spoilages", spoilagesRoutes);
+app.use("/api", reportsRoutes);
+app.use("/api/ai", aiRoutes);
+app.use("/api/credit-recovery", creditRecoveryRoutes);
+app.use("/api", voiceRoutes);
+
+// Start scheduled background jobs
+startCreditRecoveryCron();
+
+Database.init()
+  .then(() => {
+    console.log("[DB] PostgreSQL connected and schema verified.");
+    app.listen(PORT, () => {
+      console.log(`Backend server running on http://localhost:${PORT}`);
+    });
+  })
+  .catch((err) => {
+    console.error("[DB] Failed to initialize PostgreSQL:", err);
+    process.exit(1);
+  });

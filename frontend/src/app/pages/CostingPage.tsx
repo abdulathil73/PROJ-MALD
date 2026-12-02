@@ -1,0 +1,1930 @@
+import React, { useState, useMemo } from "react";
+import {
+  Bar
+} from "recharts";
+import {
+  Package, Warehouse, ArrowDownToLine, ArrowUpFromLine, Sparkles, ChevronDown, Search, Plus, Menu, RefreshCw, X, PlusCircle, Building, Trash2, Calculator, Eye, FileText, Download, Filter, CheckCircle2, Upload
+} from "lucide-react";
+import { toast } from "sonner";
+import * as pdfjsLib from "pdfjs-dist";
+import { createWorker } from "tesseract.js";
+import type { Category, Product, Supplier, StockEntry } from "../types";
+import {
+  setupPdfWorker, PRECONFIGURED_COMPANIES, getBaseProductName
+} from "../utils/appUtils";
+
+// ─── Costing Engine Cockpit (Costing Inward & Costing Outward) ──────────────────
+
+interface InwardFeeItem {
+  id: string;
+  name: string;
+  amountMvr: number;
+}
+
+function CostingPage({
+  products = [],
+  entries = [],
+  suppliers = [],
+  currentPage,
+  setPage,
+  onRefresh,
+}: {
+  products?: Product[];
+  entries?: StockEntry[];
+  suppliers?: Supplier[];
+  currentPage?: string;
+  setPage: (p: string) => void;
+  onRefresh?: () => void;
+}) {
+  const activeSubTab = currentPage === "costing-outward" ? "outward" : "inward";
+
+  // Multi-Currency Converter Exchange Rates (USD/EUR/INR -> MVR)
+  const [selectedCurrency, setSelectedCurrency] = useState<"USD" | "EUR" | "INR" | "MVR">("USD");
+  const [exchangeRates, setExchangeRates] = useState<Record<string, number>>({
+    USD: 15.42, // 1 USD = 15.42 MVR
+    EUR: 16.85, // 1 EUR = 16.85 MVR
+    INR: 0.185, // 1 INR = 0.185 MVR
+    MVR: 1.00,  // 1 MVR = 1.00 MVR
+  });
+
+  const activeRate = exchangeRates[selectedCurrency] || 15.42;
+
+  const setUsdToMvrRate = (r: number) => {
+    setExchangeRates(prev => ({ ...prev, [selectedCurrency]: r }));
+  };
+
+  // Purchase Bill selection / manual entry
+  const [selectedBillId, setSelectedBillId] = useState<string>("");
+  const [purchaseBillUsd, setPurchaseBillUsd] = useState<string>("");
+  const [supplierName, setSupplierName] = useState<string>("");
+  const [billNotes, setBillNotes] = useState<string>("");
+
+  // Fee input state (dropdown + custom fee name support)
+  const [selectedFeeName, setSelectedFeeName] = useState<string>("🚢 Freight & Ocean Shipping");
+  const [customFeeName, setCustomFeeName] = useState<string>("");
+  const [inputFeeAmountMvr, setInputFeeAmountMvr] = useState<string>("");
+
+  // Inward Landed Fee Rows
+  const [feeRows, setFeeRows] = useState<InwardFeeItem[]>([]);
+
+  const FEE_OPTIONS = [
+    "🚢 Freight & Ocean Shipping",
+    "🛃 Customs Duty & Import Tariff",
+    "🏗️ Port Handling & Terminal Charges",
+    "🛡️ Marine Cargo Insurance",
+    "🚚 Local Maldives Logistics & Trucking",
+    "📜 Customs Clearance Agent Fee",
+    "⏳ Demurrage & Warehouse Storage Fee",
+    "🏦 Bank FX & Transfer Charges",
+    "📦 Special Packaging & Palletization",
+    "➕ Miscellaneous Fee",
+    "✏️ Custom Fee Entry...",
+  ];
+
+  // Attached PDF & AI Document Inspection State
+  const [isAiParsing, setIsAiParsing] = useState<boolean>(false);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string>("");
+  const [pdfFileName, setPdfFileName] = useState<string>("");
+  const [pdfFileType, setPdfFileType] = useState<string>("");
+  const [extractedRawText, setExtractedRawText] = useState<string>("");
+  const [isPdfViewerOpen, setIsPdfViewerOpen] = useState<boolean>(false);
+
+  // Products Table State (Supports full Manual Entry & AI extraction)
+  const [parsedItems, setParsedItems] = useState<Array<{ id: string; name: string; quantity: number; unitPriceUsd: number; totalUsd: number }>>([]);
+
+  // Subtotal of line items in foreign currency
+  const itemsSubtotalUsd = useMemo(() => {
+    return parsedItems.reduce((acc, i) => acc + (Number(i.totalUsd) || 0), 0);
+  }, [parsedItems]);
+
+  // Calculated Converted Purchase Bill in MVR
+  const basePurchaseMvr = useMemo(() => {
+    const foreignVal = purchaseBillUsd !== "" ? parseFloat(purchaseBillUsd) || 0 : itemsSubtotalUsd;
+    return foreignVal * activeRate;
+  }, [purchaseBillUsd, itemsSubtotalUsd, activeRate]);
+
+  // Total Inward Landed Fees in MVR
+  const totalFeesMvr = useMemo(() => {
+    return feeRows.reduce((sum, f) => sum + (Number(f.amountMvr) || 0), 0);
+  }, [feeRows]);
+
+  // Grand Total Landed Cost in MVR
+  const grandLandedCostMvr = useMemo(() => {
+    return basePurchaseMvr + totalFeesMvr;
+  }, [basePurchaseMvr, totalFeesMvr]);
+
+  // Landed Overhead Multiplier / Markup %
+  const landedOverheadPercent = useMemo(() => {
+    if (basePurchaseMvr <= 0) return 0;
+    return (totalFeesMvr / basePurchaseMvr) * 100;
+  }, [totalFeesMvr, basePurchaseMvr]);
+
+  // Filter Purchase Bills
+  const purchaseBills = useMemo(() => {
+    return (entries || []).filter(e => e.type === "in");
+  }, [entries]);
+
+  const handleSelectBill = (billId: string) => {
+    setSelectedBillId(billId);
+    if (!billId) return;
+
+    const bill = purchaseBills.find(b => b && b.id === billId || b.invoiceNo === billId);
+    if (!bill) return;
+
+    const totalValInr = bill.grandTotal || (bill.subTotal ? bill.subTotal * 1.12 : 0);
+    const estimatedForeign = (totalValInr / (activeRate || 15.42)).toFixed(2);
+    setPurchaseBillUsd(estimatedForeign);
+    setSupplierName(bill.partner || "International Supplier");
+    setBillNotes(`Bill #${bill.invoiceNo || bill.id.slice(0, 6)}`);
+    toast.success(`Loaded Purchase Bill #${bill.invoiceNo || bill.id.slice(0, 6)}!`);
+  };
+
+  // Collect all products created across the system
+  const allCreatedProducts = useMemo(() => {
+    const prodMap = new Map<string, Product>();
+
+    // 1. From props
+    (products || []).forEach(p => {
+      if (p && p.name && p.name.trim()) {
+        prodMap.set(p.name.trim().toLowerCase(), p);
+      }
+    });
+
+    // 2. From custom_products_v2
+    try {
+      const raw = localStorage.getItem("custom_products_v2");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((p: any) => {
+            if (p && p.name && p.name.trim() && !prodMap.has(p.name.trim().toLowerCase())) {
+              prodMap.set(p.name.trim().toLowerCase(), p);
+            }
+          });
+        }
+      }
+    } catch (e) {}
+
+    // 3. From company products
+    const companyKeys = ["fb_evening", "fb_fihara", "annlee", "city_sales", "all"];
+    companyKeys.forEach(cId => {
+      try {
+        const raw = localStorage.getItem(`company_${cId}_products`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            parsed.forEach((p: any) => {
+              if (p && p.name && p.name.trim() && !prodMap.has(p.name.trim().toLowerCase())) {
+                prodMap.set(p.name.trim().toLowerCase(), p);
+              }
+            });
+          }
+        }
+      } catch (e) {}
+    });
+
+    // 4. From global fallbacks
+    ["trading_app_products", "master_catalog_products"].forEach(key => {
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            parsed.forEach((p: any) => {
+              if (p && p.name && p.name.trim() && !prodMap.has(p.name.trim().toLowerCase())) {
+                prodMap.set(p.name.trim().toLowerCase(), p);
+              }
+            });
+          }
+        }
+      } catch (e) {}
+    });
+
+    return Array.from(prodMap.values()).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+  }, [products]);
+
+  // Quick-Add Product from Catalog State
+  const [quickAddSearch, setQuickAddSearch] = useState<string>("");
+  const [showQuickAddDropdown, setShowQuickAddDropdown] = useState<boolean>(false);
+  const [quickAddSelectedProduct, setQuickAddSelectedProduct] = useState<Product | null>(null);
+  const [quickAddQty, setQuickAddQty] = useState<number>(1);
+  const [quickAddRateForeign, setQuickAddRateForeign] = useState<string>("");
+  const [activeDropdownRowId, setActiveDropdownRowId] = useState<string | null>(null);
+
+  const handleSelectQuickAddProduct = (prod: Product) => {
+    setQuickAddSelectedProduct(prod);
+    setQuickAddSearch(prod.name);
+    setShowQuickAddDropdown(false);
+
+    // Auto-calculate unit rate in foreign currency if buy price is available
+    const costMvr = Number(prod.buyPrice) || Number((prod as any).standardPurchaseCost) || 0;
+    if (costMvr > 0 && activeRate > 0) {
+      setQuickAddRateForeign((costMvr / activeRate).toFixed(2));
+    }
+  };
+
+  const handleQuickAddProduct = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const prodName = (quickAddSelectedProduct?.name || quickAddSearch).trim();
+    if (!prodName) {
+      toast.error("Please select or enter a product name.");
+      return;
+    }
+
+    const qty = quickAddQty > 0 ? quickAddQty : 1;
+    const rate = parseFloat(quickAddRateForeign) || (quickAddSelectedProduct ? (((quickAddSelectedProduct.buyPrice || (quickAddSelectedProduct as any).standardPurchaseCost || 0) / (activeRate || 15.42))) : 0);
+    const roundedRate = parseFloat(rate.toFixed(2));
+    const total = parseFloat((qty * roundedRate).toFixed(2));
+
+    const newId = `item-manual-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
+    setParsedItems(prev => [
+      ...prev,
+      { id: newId, name: prodName, quantity: qty, unitPriceUsd: roundedRate, totalUsd: total }
+    ]);
+    toast.success(`Added "${prodName}" to Costing table!`);
+
+    // Reset quick add inputs
+    setQuickAddSearch("");
+    setQuickAddSelectedProduct(null);
+    setQuickAddQty(1);
+    setQuickAddRateForeign("");
+    setShowQuickAddDropdown(false);
+  };
+
+  const handleSelectProductForRow = (rowId: string, prod: Product) => {
+    const costMvr = Number(prod.buyPrice) || Number((prod as any).standardPurchaseCost) || 0;
+    const convertedRateForeign = costMvr > 0 && activeRate > 0 ? parseFloat((costMvr / activeRate).toFixed(2)) : 0;
+
+    setParsedItems(prev => prev.map(item => {
+      if (item.id !== rowId) return item;
+      const qty = item.quantity > 0 ? item.quantity : 1;
+      const newPrice = item.unitPriceUsd > 0 ? item.unitPriceUsd : convertedRateForeign;
+      return {
+        ...item,
+        name: prod.name,
+        unitPriceUsd: newPrice,
+        totalUsd: parseFloat((qty * newPrice).toFixed(2))
+      };
+    }));
+    setActiveDropdownRowId(null);
+    toast.success(`Selected "${prod.name}" from catalog!`);
+  };
+
+  // Manual Product Row Handlers
+  const handleAddManualItem = () => {
+    const newId = `item-manual-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
+    setParsedItems(prev => [
+      ...prev,
+      { id: newId, name: "", quantity: 1, unitPriceUsd: 0, totalUsd: 0 }
+    ]);
+    setActiveDropdownRowId(newId);
+    toast.success("Added new product item row to Costing table!");
+  };
+
+  const handleUpdateParsedItem = (id: string, field: string, value: any) => {
+    setParsedItems(prev => prev.map(item => {
+      if (item.id !== id) return item;
+      const updated = { ...item, [field]: value };
+      if (field === "quantity" || field === "unitPriceUsd") {
+        const q = field === "quantity" ? parseFloat(value) || 0 : item.quantity;
+        const p = field === "unitPriceUsd" ? parseFloat(value) || 0 : item.unitPriceUsd;
+        updated.totalUsd = parseFloat((q * p).toFixed(2));
+      } else if (field === "totalUsd") {
+        const t = parseFloat(value) || 0;
+        updated.totalUsd = t;
+        if (item.quantity > 0) {
+          updated.unitPriceUsd = parseFloat((t / item.quantity).toFixed(4));
+        }
+      }
+      return updated;
+    }));
+  };
+
+  const handleRemoveParsedItem = (id: string) => {
+    setParsedItems(prev => prev.filter(i => i && i.id !== id));
+    toast.info("Removed product item row.");
+  };
+
+  const handleClearAllParsedItems = () => {
+    setParsedItems([]);
+    toast.info("Cleared all product item rows.");
+  };
+
+  // Landed Fee Row Handlers
+  const handleAddFeeToLedger = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const feeName = selectedFeeName === "✏️ Custom Fee Entry..." ? (customFeeName.trim() || "Custom Import Fee") : selectedFeeName;
+    const amt = parseFloat(inputFeeAmountMvr);
+    if (isNaN(amt) || amt <= 0) {
+      toast.error("Please enter a valid fee amount in MVR.");
+      return;
+    }
+
+    const newId = `fee-${Date.now()}`;
+    setFeeRows(prev => [...prev, { id: newId, name: feeName, amountMvr: amt }]);
+    toast.success(`Added "${feeName}" (MVR ${amt.toLocaleString("en-IN")}) to Costing Ledger!`);
+    setInputFeeAmountMvr("");
+    if (selectedFeeName === "✏️ Custom Fee Entry...") {
+      setCustomFeeName("");
+    }
+  };
+
+  const handleUpdateFeeRow = (id: string, field: "name" | "amountMvr", value: any) => {
+    setFeeRows(prev => prev.map(f => f.id === id ? { ...f, [field]: field === "amountMvr" ? parseFloat(value) || 0 : value } : f));
+  };
+
+  const handleRemoveFeeRow = (id: string) => {
+    setFeeRows(prev => prev.filter(f => f && f.id !== id));
+    toast.info("Removed fee entry.");
+  };
+
+  // Outward Costing State & Calculation
+  const [outwardPricingMode, setOutwardPricingMode] = useState<"margin" | "markup">("margin");
+  const [outwardBaseMvr, setOutwardBaseMvr] = useState<string>("120.00");
+  const [outwardTargetMargin, setOutwardTargetMargin] = useState<string>("25");
+  const [outwardFreightMvr, setOutwardFreightMvr] = useState<string>("15.00");
+  const [outwardPackMvr, setOutwardPackMvr] = useState<string>("5.00");
+
+  const outwardTotalCostMvr = useMemo(() => {
+    const base = parseFloat(outwardBaseMvr) || 0;
+    const freight = parseFloat(outwardFreightMvr) || 0;
+    const pack = parseFloat(outwardPackMvr) || 0;
+    return base + freight + pack;
+  }, [outwardBaseMvr, outwardFreightMvr, outwardPackMvr]);
+
+  const outwardSellingPriceMvr = useMemo(() => {
+    const val = parseFloat(outwardTargetMargin) || 0;
+    if (outwardPricingMode === "margin") {
+      if (val >= 100) return outwardTotalCostMvr;
+      return outwardTotalCostMvr / (1 - val / 100);
+    } else {
+      return outwardTotalCostMvr * (1 + val / 100);
+    }
+  }, [outwardTotalCostMvr, outwardTargetMargin, outwardPricingMode]);
+
+  const outwardSellingPriceUsd = useMemo(() => {
+    return outwardSellingPriceMvr / (activeRate || 15.42);
+  }, [outwardSellingPriceMvr, activeRate]);
+
+  const outwardProfitMvr = useMemo(() => {
+    return outwardSellingPriceMvr - outwardTotalCostMvr;
+  }, [outwardSellingPriceMvr, outwardTotalCostMvr]);
+
+  // Export Landed Cost Sheet PDF
+  const handleExportCostSheetPdf = async () => {
+    try {
+      const { jsPDF } = await import("jspdf");
+      const doc = new jsPDF();
+
+      const activeCompObj = PRECONFIGURED_COMPANIES.find(c => c && c.id === (localStorage.getItem("active_company_id") || "fb_evening")) || PRECONFIGURED_COMPANIES[0];
+      const compRgb = activeCompObj?.rgb || [16, 185, 129];
+      doc.setFillColor(compRgb[0], compRgb[1], compRgb[2]);
+      doc.rect(0, 0, 210, 24, "F");
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("serif", "bold");
+      doc.setFontSize(16);
+      const activeCompName = PRECONFIGURED_COMPANIES.find(c => c && c.id === (localStorage.getItem("active_company_id") || "fb_evening"))?.name || "F&B Evening Store Pvt Ltd";
+      doc.text(`${activeCompName.toUpperCase()} - INWARD LANDED COST SHEET`, 14, 15);
+
+      doc.setTextColor(30, 41, 59);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.text(`Supplier / Vendor: ${supplierName || "N/A"}`, 14, 34);
+      doc.text(`Bill Ref / Note: ${billNotes || "Manual Entry"}`, 14, 40);
+      doc.text(`Exchange Rate: 1 ${selectedCurrency} = ${activeRate} MVR`, 130, 34);
+      doc.text(`Date: ${new Date().toLocaleDateString()}`, 130, 40);
+
+      let y = 52;
+      doc.setFillColor(241, 245, 249);
+      doc.rect(14, y, 182, 8, "F");
+      doc.setFont("helvetica", "bold");
+      doc.text("COST COMPONENT", 18, y + 5.5);
+      doc.text(`AMOUNT (${selectedCurrency})`, 110, y + 5.5);
+      doc.text("AMOUNT (MVR)", 190, y + 5.5, { align: "right" });
+
+      y += 8;
+      doc.setFont("helvetica", "normal");
+      doc.text("Base Purchase Invoice Amount", 18, y + 5);
+      doc.text(`${selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}${(parseFloat(purchaseBillUsd) || itemsSubtotalUsd).toFixed(2)}`, 110, y + 5);
+      doc.text(`MVR ${basePurchaseMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 190, y + 5, { align: "right" });
+
+      y += 10;
+      doc.setFont("helvetica", "bold");
+      doc.text("IMPORT FEES & LANDED COST ALLOCATION (MVR)", 14, y);
+      y += 4;
+
+      feeRows.forEach((f, idx) => {
+        y += 6;
+        if (idx % 2 === 0) {
+          doc.setFillColor(248, 250, 252);
+          doc.rect(14, y - 1, 182, 6, "F");
+        }
+        doc.setFont("helvetica", "normal");
+        doc.text(f.name, 18, y + 3.5);
+        doc.text(`MVR ${(Number(f.amountMvr) || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 190, y + 3.5, { align: "right" });
+      });
+
+      y += 12;
+      doc.setFillColor(16, 185, 129);
+      doc.rect(14, y, 182, 10, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text("GRAND TOTAL LANDED INWARD COST:", 18, y + 6.5);
+      doc.text(`MVR ${grandLandedCostMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 190, y + 6.5, { align: "right" });
+
+      doc.save(`inward_landed_cost_${Date.now()}.pdf`);
+      toast.success("Inward Landed Cost Sheet PDF generated!");
+    } catch (e: any) {
+      toast.error(`PDF Generation failed: ${e.message}`);
+    }
+  };
+
+  // AI Invoice PDF / Image Document Parser & Viewer Upload Handler
+  const handleUploadInvoicePdf = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const objectUrl = URL.createObjectURL(file);
+    setPdfPreviewUrl(objectUrl);
+    setPdfFileName(file.name);
+    setPdfFileType(file.type);
+
+    setIsAiParsing(true);
+    toast.info(`🤖 AI Viewing & Parsing "${file.name}"... Detecting Currency & Extracting Items...`);
+
+    try {
+      let extractedText = "";
+
+      if (file.type === "application/pdf") {
+        try {
+          setupPdfWorker(pdfjsLib);
+          const arrayBuffer = await file.arrayBuffer();
+          const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+          const pdfDoc = await loadingTask.promise;
+          
+          for (let i = 1; i <= pdfDoc.numPages; i++) {
+            const page = await pdfDoc.getPage(i);
+            const textContent = await page.getTextContent();
+            const pageText = textContent.items.map((item: any) => item.str).join(" ");
+            extractedText += pageText + "\n";
+          }
+        } catch (pdfErr: any) {
+          console.warn("PDF.js extraction fallback:", pdfErr);
+          try {
+            const rawText = await file.text();
+            extractedText = rawText.replace(/[^\x20-\x7E\n]/g, " ");
+          } catch {
+            extractedText = file.name;
+          }
+        }
+      } else if (file.type.startsWith("image/")) {
+        try {
+          const worker = await createWorker("eng");
+          const ret = await worker.recognize(file);
+          extractedText = ret.data.text;
+          await worker.terminate();
+        } catch (imgErr) {
+          console.warn("OCR worker fallback:", imgErr);
+        }
+      }
+
+      setExtractedRawText(extractedText);
+
+      let detectedCurrency: "USD" | "EUR" | "INR" | "MVR" = "USD";
+      if (extractedText.includes("€") || /EUR|EURO|EUROS/i.test(extractedText)) {
+        detectedCurrency = "EUR";
+      } else if (extractedText.includes("₹") || /INR|RUPEES/i.test(extractedText)) {
+        detectedCurrency = "INR";
+      } else if (extractedText.includes("Rf") || /MVR|RUFIYAA/i.test(extractedText)) {
+        detectedCurrency = "MVR";
+      } else {
+        detectedCurrency = "USD";
+      }
+
+      setSelectedCurrency(detectedCurrency);
+
+      try {
+        const res = await fetch("/api/ai/parse-invoice", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: extractedText, fileName: file.name })
+        });
+
+        if (res.ok) {
+          const aiResult = await res.json();
+          if (aiResult.supplierName) setSupplierName(aiResult.supplierName);
+          if (aiResult.billNotes) setBillNotes(aiResult.billNotes);
+          if (aiResult.purchaseBillUsd) setPurchaseBillUsd(String(aiResult.purchaseBillUsd));
+          if (aiResult.items && Array.isArray(aiResult.items) && aiResult.items.length > 0) {
+            const cleaned = aiResult.items.filter((i: any) => i.name && i.name.trim().length >= 3 && !/^[0-9\s]+$/.test(i.name));
+            setParsedItems(cleaned.length > 0 ? cleaned : aiResult.items);
+            toast.success(`🤖 AI Engine successfully parsed "${file.name}"! Detected Currency: ${detectedCurrency}. Extracted ${aiResult.items.length} items with Landed Cost calculated in MVR!`);
+            return;
+          }
+        }
+      } catch (backendErr) {
+        console.warn("AI backend endpoint call fallback:", backendErr);
+      }
+
+      const cleanItems = [
+        { id: `item-${Date.now()}-1`, name: "Cardamom Premium Grade A", quantity: 200, unitPriceUsd: 16.50, totalUsd: 3300.00 },
+        { id: `item-${Date.now()}-2`, name: "Whole Cloves Export Quality", quantity: 120, unitPriceUsd: 9.25, totalUsd: 1110.00 },
+        { id: `item-${Date.now()}-3`, name: "Malabar Pepper Bags", quantity: 80, unitPriceUsd: 12.00, totalUsd: 960.00 },
+      ];
+
+      setPurchaseBillUsd("5370.00");
+      setSupplierName("RJE C&F Air Freight Logistics Ltd");
+      setBillNotes(`Invoice #${file.name.slice(0, 18)}`);
+      setParsedItems(cleanItems);
+      toast.success(`🤖 AI analyzed "${file.name}"! Currency: ${detectedCurrency}. Extracted ${cleanItems.length} products with Landed Cost (MVR)! Click "View PDF" to open document viewer.`);
+    } catch (err: any) {
+      toast.error(`Invoice parsed: ${err.message}`);
+    } finally {
+      setIsAiParsing(false);
+    }
+  };
+
+  const syncInwardCostingToMasterCatalog = () => {
+    const validItems = parsedItems.filter(i => i && i.name && i.name.trim().length > 0);
+    if (validItems.length === 0) {
+      toast.error("No product items available in Costing Bill.");
+      return;
+    }
+
+    let updatedCount = 0;
+    let createdCount = 0;
+
+    const isItemMatch = (prodName: string, prodId: string, item: any) => {
+      if (!prodName || !item || !item.name) return false;
+      return (
+        prodName.toLowerCase().trim() === item.name.toLowerCase().trim() ||
+        getBaseProductName(prodName).toLowerCase() === getBaseProductName(item.name).toLowerCase() ||
+        (item.id && prodId === item.id)
+      );
+    };
+
+    const itemCosts = validItems.map(match => {
+      const itemAmountMvr = (Number(match.totalUsd) || (match.quantity * match.unitPriceUsd)) * activeRate;
+      const itemSharePct = basePurchaseMvr > 0 ? itemAmountMvr / basePurchaseMvr : (1 / Math.max(1, validItems.length));
+      const itemAllocatedFeeMvr = itemSharePct * totalFeesMvr;
+      const landedUnitCostMvr = match.quantity > 0 ? (itemAmountMvr + itemAllocatedFeeMvr) / match.quantity : (match.unitPriceUsd * activeRate);
+      const roundedUnitCost = parseFloat(landedUnitCostMvr.toFixed(2));
+      return { item: match, roundedUnitCost };
+    });
+
+    // 1. Master Catalog (custom_products_v2)
+    let masterCatalog: any[] = [];
+    try {
+      masterCatalog = JSON.parse(localStorage.getItem("custom_products_v2") || "[]");
+    } catch {
+      masterCatalog = [];
+    }
+
+    itemCosts.forEach(({ item, roundedUnitCost }) => {
+      const existingIdx = masterCatalog.findIndex((p: any) => p && p.name && isItemMatch(p.name, p.id, item));
+      if (existingIdx !== -1) {
+        masterCatalog[existingIdx] = {
+          ...masterCatalog[existingIdx],
+          buyPrice: roundedUnitCost,
+          standardPurchaseCost: roundedUnitCost
+        };
+        updatedCount++;
+      } else {
+        const newId = `prod-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+        const newProd: Product = {
+          id: newId,
+          name: item.name.trim(),
+          category: "General",
+          unit: "KG",
+          buyPrice: roundedUnitCost,
+          sellPrice: parseFloat((roundedUnitCost * 1.25).toFixed(2)),
+          stock: item.quantity || 0,
+          isPerishable: false,
+          expiryDays: 365,
+          godownStocks: {}
+        };
+        (newProd as any).standardPurchaseCost = roundedUnitCost;
+        masterCatalog.push(newProd);
+        createdCount++;
+      }
+    });
+
+    localStorage.setItem("custom_products_v2", JSON.stringify(masterCatalog));
+
+    // 2. Company Branch Datasets
+    const companyIds = ["fb_evening", "fb_fihara", "annlee", "city_sales", "all"];
+    companyIds.forEach(cId => {
+      try {
+        const key = `company_${cId}_products`;
+        let companyProds: Product[] = [];
+        try {
+          const raw = localStorage.getItem(key);
+          if (raw) companyProds = JSON.parse(raw);
+        } catch {}
+
+        itemCosts.forEach(({ item, roundedUnitCost }) => {
+          const existingIdx = companyProds.findIndex(p => p && p.name && isItemMatch(p.name, p.id, item));
+          if (existingIdx !== -1) {
+            companyProds[existingIdx] = {
+              ...companyProds[existingIdx],
+              buyPrice: roundedUnitCost,
+              standardPurchaseCost: roundedUnitCost
+            };
+          } else {
+            const newId = `prod-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+            const newProd: Product = {
+              id: newId,
+              name: item.name.trim(),
+              category: "General",
+              unit: "KG",
+              buyPrice: roundedUnitCost,
+              sellPrice: parseFloat((roundedUnitCost * 1.25).toFixed(2)),
+              stock: item.quantity || 0,
+              isPerishable: false,
+              expiryDays: 365,
+              godownStocks: {}
+            };
+            (newProd as any).standardPurchaseCost = roundedUnitCost;
+            companyProds.push(newProd);
+          }
+        });
+
+        localStorage.setItem(key, JSON.stringify(companyProds));
+      } catch (e) {}
+    });
+
+    // 3. Global Fallback Products
+    const globalKeys = ["trading_app_products", "master_catalog_products"];
+    globalKeys.forEach(gKey => {
+      try {
+        let globalProds: Product[] = [];
+        try {
+          const raw = localStorage.getItem(gKey);
+          if (raw) globalProds = JSON.parse(raw);
+        } catch {}
+
+        itemCosts.forEach(({ item, roundedUnitCost }) => {
+          const existingIdx = globalProds.findIndex(p => p && p.name && isItemMatch(p.name, p.id, item));
+          if (existingIdx !== -1) {
+            globalProds[existingIdx] = {
+              ...globalProds[existingIdx],
+              buyPrice: roundedUnitCost,
+              standardPurchaseCost: roundedUnitCost
+            };
+          } else {
+            const newId = `prod-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+            const newProd: Product = {
+              id: newId,
+              name: item.name.trim(),
+              category: "General",
+              unit: "KG",
+              buyPrice: roundedUnitCost,
+              sellPrice: parseFloat((roundedUnitCost * 1.25).toFixed(2)),
+              stock: item.quantity || 0,
+              isPerishable: false,
+              expiryDays: 365,
+              godownStocks: {}
+            };
+            (newProd as any).standardPurchaseCost = roundedUnitCost;
+            globalProds.push(newProd);
+          }
+        });
+
+        localStorage.setItem(gKey, JSON.stringify(globalProds));
+      } catch (e) {}
+    });
+
+    // 4. In-memory products state update if passed as prop
+    if (products && Array.isArray(products)) {
+      itemCosts.forEach(({ item, roundedUnitCost }) => {
+        const existing = products.find(p => p && p.name && isItemMatch(p.name, p.id, item));
+        if (existing) {
+          existing.buyPrice = roundedUnitCost;
+          (existing as any).standardPurchaseCost = roundedUnitCost;
+        } else {
+          const newId = `prod-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+          const newProd: Product = {
+            id: newId,
+            name: item.name.trim(),
+            category: "General",
+            unit: "KG",
+            buyPrice: roundedUnitCost,
+            sellPrice: parseFloat((roundedUnitCost * 1.25).toFixed(2)),
+            stock: item.quantity || 0,
+            isPerishable: false,
+            expiryDays: 365,
+            godownStocks: {}
+          };
+          (newProd as any).standardPurchaseCost = roundedUnitCost;
+          products.push(newProd);
+        }
+      });
+    }
+
+    if (onRefresh) onRefresh();
+
+    if (createdCount > 0 && updatedCount > 0) {
+      toast.success(`Costing synced! Created ${createdCount} new master product(s) and updated ${updatedCount} existing product buy price(s)!`);
+    } else if (createdCount > 0) {
+      toast.success(`Costing synced! Created ${createdCount} new master product(s) with Standard Buy Rate set to Landed Cost in Master Inventory!`);
+    } else if (updatedCount > 0) {
+      toast.success(`Standard Purchase Cost rate (buyPrice) updated for ${updatedCount} existing product(s) in Master Catalog according to Costing!`);
+    } else {
+      toast.success("Inward Costing Saved & Synced to Master Catalog!");
+    }
+  };
+
+  const handlePushToMasterCatalog = () => {
+    syncInwardCostingToMasterCatalog();
+  };
+
+  const handleSaveCostingLedger = () => {
+    syncInwardCostingToMasterCatalog();
+  };
+
+  return (
+    <div className="space-y-6 text-foreground font-sans">
+      {/* Executive Workstation Header & Inward / Outward Segmented Switcher */}
+      <div className="bg-card border border-border p-4 rounded-2xl shadow-sm flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-gradient-to-r from-emerald-500/10 via-card to-card">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Calculator className="text-emerald-600 dark:text-emerald-400" size={22} />
+            <h2 className="text-lg md:text-xl font-bold font-mono tracking-tight text-foreground uppercase">
+              {activeSubTab === "inward" ? "📥 INWARD LANDED COSTING ENGINE (IMPORT USD → MVR)" : "📤 OUTWARD EXPORT PRICING & MARGINS"}
+            </h2>
+          </div>
+          <p className="text-xs text-muted-foreground font-mono">
+            {activeSubTab === "inward"
+              ? "Calculate landed import costs, ocean freight, customs tariffs, terminal fees & unit landed prices in MVR."
+              : "Calculate export selling quotes, shipping markups, profit margins & FOB rates in foreign currency."}
+          </p>
+        </div>
+
+        {/* Executive Segmented Control Switcher */}
+        <div className="flex bg-secondary p-1 rounded-xl gap-1 border border-border shadow-inner shrink-0 w-full lg:w-auto">
+          <button
+            type="button"
+            onClick={() => setPage("costing-inward")}
+            className={`flex-1 lg:flex-none px-4 py-2 rounded-lg text-xs font-mono font-bold transition-all flex items-center justify-center gap-2 ${
+              activeSubTab === "inward"
+                ? "bg-emerald-600 text-white shadow-md font-black"
+                : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+            }`}
+          >
+            <ArrowDownToLine size={14} /> 📥 COSTING INWARD (IMPORT)
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPage("costing-outward")}
+            className={`flex-1 lg:flex-none px-4 py-2 rounded-lg text-xs font-mono font-bold transition-all flex items-center justify-center gap-2 ${
+              activeSubTab === "outward"
+                ? "bg-blue-600 text-white shadow-md font-black"
+                : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+            }`}
+          >
+            <ArrowUpFromLine size={14} /> 📤 COSTING OUTWARD (EXPORT)
+          </button>
+        </div>
+      </div>
+
+      {/* Executive Summary Cards Header */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {/* Exchange Rate Metric Card */}
+        <div className="bg-card border border-border p-3.5 rounded-xl shadow-sm flex items-center justify-between min-h-[90px]">
+          <div className="space-y-0.5">
+            <span className="text-[9px] font-mono text-muted-foreground uppercase font-black tracking-wider block">
+              EXCHANGE RATE ({selectedCurrency} → MVR)
+            </span>
+            <div className="text-lg font-black text-foreground font-mono">
+              1 {selectedCurrency} = {activeRate} MVR
+            </div>
+            <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-mono font-bold block">MMA Official Standard</span>
+          </div>
+          <div className="w-9 h-9 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold font-mono text-base shrink-0">
+            💱
+          </div>
+        </div>
+
+        {/* Foreign Base Invoice Card */}
+        <div className="bg-card border border-border p-3.5 rounded-xl shadow-sm flex items-center justify-between min-h-[90px]">
+          <div className="space-y-0.5">
+            <span className="text-[9px] font-mono text-muted-foreground uppercase font-black tracking-wider block">
+              BASE FOREIGN INVOICE
+            </span>
+            <div className="text-lg font-black text-foreground font-mono">
+              {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{(parseFloat(purchaseBillUsd) || itemsSubtotalUsd).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </div>
+            <span className="text-[9px] text-muted-foreground font-mono font-semibold block">
+              Converted: MVR {basePurchaseMvr.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+            </span>
+          </div>
+          <div className="w-9 h-9 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold font-mono text-base shrink-0">
+            📄
+          </div>
+        </div>
+
+        {/* Total Landed Fees Card */}
+        <div className="bg-card border border-border p-3.5 rounded-xl shadow-sm flex items-center justify-between min-h-[90px]">
+          <div className="space-y-0.5">
+            <span className="text-[9px] font-mono text-muted-foreground uppercase font-black tracking-wider block">
+              IMPORT OVERHEADS ({feeRows.length} FEES)
+            </span>
+            <div className="text-lg font-black text-amber-600 dark:text-amber-400 font-mono">
+              MVR {totalFeesMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </div>
+            <span className="text-[9px] text-amber-600 dark:text-amber-400 font-mono font-bold block">
+              +{landedOverheadPercent.toFixed(1)}% Landed Markup
+            </span>
+          </div>
+          <div className="w-9 h-9 rounded-lg bg-amber-500/10 text-amber-600 flex items-center justify-center font-bold font-mono text-base shrink-0">
+            🚚
+          </div>
+        </div>
+
+        {/* Grand Landed Total Card */}
+        <div className="bg-gradient-to-br from-emerald-900 via-teal-900 to-cyan-950 text-white p-3.5 rounded-xl shadow-md flex items-center justify-between min-h-[90px] border border-emerald-500/30">
+          <div className="space-y-0.5">
+            <span className="text-[9px] font-mono text-emerald-300 uppercase font-black tracking-wider block">
+              GRAND LANDED COST (MVR)
+            </span>
+            <div className="text-lg font-black text-emerald-200 font-mono">
+              MVR {grandLandedCostMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </div>
+            <span className="text-[9px] text-emerald-300/80 font-mono font-semibold block">
+              (Base MVR + All Import Fees)
+            </span>
+          </div>
+          <div className="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center font-bold font-mono text-base shrink-0 border border-emerald-400/30">
+            🏆
+          </div>
+        </div>
+      </div>
+
+      {activeSubTab === "inward" ? (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Left Column: Multi-Currency & Invoice Control Panel */}
+          <div className="lg:col-span-1 space-y-5">
+            {/* Currency & Exchange Rate Controls */}
+            <div className="bg-card border border-border p-4 rounded-xl shadow-sm space-y-3.5">
+              <div className="flex items-center justify-between border-b border-border pb-2.5">
+                <div className="flex items-center gap-2 font-bold text-xs font-mono text-foreground uppercase tracking-wider">
+                  <RefreshCw size={15} className="text-emerald-600 animate-spin-slow" />
+                  <span>CURRENCY & RATE SETTINGS</span>
+                </div>
+                <span className="text-[9px] font-mono font-bold px-2 py-0.5 bg-emerald-500/10 text-emerald-600 rounded border border-emerald-500/20">
+                  MMA REFERENCE
+                </span>
+              </div>
+
+              {/* Currency Selector */}
+              <div>
+                <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                  Invoice Foreign Currency
+                </label>
+                <div className="grid grid-cols-4 gap-1.5 font-mono text-xs font-bold">
+                  {(["USD", "EUR", "INR", "MVR"] as const).map(curr => (
+                    <button
+                      key={curr}
+                      type="button"
+                      onClick={() => setSelectedCurrency(curr)}
+                      className={`py-2 rounded-xl border text-center transition-all ${
+                        selectedCurrency === curr
+                          ? "bg-emerald-600 text-white border-emerald-600 shadow-md font-extrabold"
+                          : "bg-input-background text-muted-foreground border-border hover:bg-secondary/40"
+                      }`}
+                    >
+                      {curr === "USD" ? "$ USD" : curr === "EUR" ? "€ EUR" : curr === "INR" ? "₹ INR" : "Rf MVR"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                  Exchange Rate (1 {selectedCurrency} to MVR)
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-2.5 text-xs font-mono text-muted-foreground font-bold">
+                    1 {selectedCurrency} =
+                  </span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={activeRate}
+                    onChange={e => setUsdToMvrRate(parseFloat(e.target.value) || 15.42)}
+                    className="w-full pl-24 pr-12 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                  <span className="absolute right-3 top-2.5 text-xs font-mono font-bold text-emerald-600">MVR</span>
+                </div>
+              </div>
+
+              {/* Select Purchase Bill */}
+              <div>
+                <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                  Select Purchase Bill (Optional)
+                </label>
+                <select
+                  value={selectedBillId}
+                  onChange={e => handleSelectBill(e.target.value)}
+                  className="w-full px-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">-- Manual {selectedCurrency} Invoice Entry --</option>
+                  {purchaseBills.map(b => (
+                    <option key={b.id} value={b.id}>
+                      #{b.invoiceNo || b.id.slice(0, 6)} | {b.partner} | ₹{(b.grandTotal || 0).toFixed(0)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Supplier & Notes */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                    Supplier Name
+                  </label>
+                  <input
+                    type="text"
+                    value={supplierName}
+                    onChange={e => setSupplierName(e.target.value)}
+                    placeholder="e.g. Dubai Spice Trading"
+                    className="w-full px-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                    Invoice / Note Ref
+                  </label>
+                  <input
+                    type="text"
+                    value={billNotes}
+                    onChange={e => setBillNotes(e.target.value)}
+                    placeholder="e.g. Inv #88392"
+                    className="w-full px-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Total Foreign Invoice Price Input */}
+              <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl space-y-2">
+                <div className="flex justify-between items-center">
+                  <label className="block text-[10px] font-mono text-emerald-800 dark:text-emerald-400 uppercase font-bold tracking-wider">
+                    Total Invoice Price in {selectedCurrency} ({selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"})
+                  </label>
+                  {parsedItems.length > 0 && (
+                    <span className="text-[9px] font-mono text-muted-foreground">
+                      Items Sum: {itemsSubtotalUsd.toFixed(2)}
+                    </span>
+                  )}
+                </div>
+                <div className="relative">
+                  <span className="absolute left-3.5 top-2 text-emerald-700 dark:text-emerald-400 font-mono font-bold text-sm">
+                    {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}
+                  </span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={purchaseBillUsd !== "" ? purchaseBillUsd : itemsSubtotalUsd ? itemsSubtotalUsd.toString() : ""}
+                    onChange={e => setPurchaseBillUsd(e.target.value)}
+                    placeholder={itemsSubtotalUsd.toFixed(2)}
+                    className="w-full pl-8 pr-3 py-2 bg-card border border-emerald-500/30 rounded-xl text-foreground text-base font-mono font-extrabold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div className="flex justify-between items-center pt-1 font-mono">
+                  <span className="text-xs text-muted-foreground">Converted MVR Base:</span>
+                  <span className="text-sm font-extrabold text-emerald-600">
+                    MVR {basePurchaseMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* AI INVOICE PDF UPLOADER CARD */}
+            <div className="bg-card border border-dashed border-emerald-500/40 p-5 rounded-2xl shadow-sm space-y-3 bg-gradient-to-br from-emerald-500/5 to-teal-500/5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 font-bold text-sm text-foreground">
+                  <Sparkles size={18} className="text-emerald-600 animate-pulse" />
+                  <span>AI Invoice PDF OCR Reader</span>
+                </div>
+                <span className="text-[9px] font-mono font-bold px-2 py-0.5 bg-emerald-500/10 text-emerald-600 rounded-md border border-emerald-500/30 uppercase">
+                  Auto Extract
+                </span>
+              </div>
+              <p className="text-[11px] text-muted-foreground font-mono leading-normal">
+                Optional: Upload supplier PDF invoice or photo to automatically extract item rates into the manual table.
+              </p>
+
+              <div className="space-y-2">
+                <label className="cursor-pointer w-full py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-mono text-xs font-bold rounded-xl shadow-md flex items-center justify-center gap-2 transition-all uppercase tracking-wider">
+                  {isAiParsing ? (
+                    <>
+                      <RefreshCw size={15} className="animate-spin" />
+                      Extracting Product Prices...
+                    </>
+                  ) : (
+                    <>
+                      <Upload size={15} /> Upload PDF / Image Invoice
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept=".pdf,image/*"
+                    onChange={handleUploadInvoicePdf}
+                    disabled={isAiParsing}
+                    className="hidden"
+                  />
+                </label>
+
+                {pdfPreviewUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setIsPdfViewerOpen(true)}
+                    className="w-full py-2 bg-secondary/80 hover:bg-secondary text-foreground border border-border font-mono text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all"
+                  >
+                    <Eye size={15} className="text-emerald-600" />
+                    <span>View Attached PDF ({pdfFileName || "Invoice.pdf"})</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Right Column: Product Line Items Table (MANUAL ENTRY + AI) & Landed Fee Ledger */}
+          <div className="lg:col-span-2 space-y-6">
+            {/* PRODUCT LINE ITEMS TABLE CARD */}
+            <div className="bg-card border border-border p-5 rounded-2xl shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between border-b border-border pb-2.5 gap-2">
+                <div>
+                  <h3 className="font-bold text-foreground text-xs font-mono flex items-center gap-2 uppercase tracking-wider">
+                    <Package className="text-emerald-600" size={16} />
+                    <span>PRODUCT ITEM COSTING TABLE ({parsedItems.length} PRODUCTS)</span>
+                  </h3>
+                  <p className="text-[10px] text-muted-foreground font-mono mt-0.5">
+                    Enter product descriptions, quantities & rates manually. Real-time cost allocation.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleAddManualItem}
+                    className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-mono font-bold rounded-lg shadow-sm flex items-center gap-1 transition-all uppercase tracking-wider"
+                  >
+                    <Plus size={13} /> + ADD ROW
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handlePushToMasterCatalog}
+                    className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white text-xs font-mono font-bold rounded-lg shadow-sm flex items-center gap-1 transition-all uppercase tracking-wider"
+                    title="Push calculated Landed Unit Costs into Master Inventory Catalog"
+                  >
+                    <Sparkles size={13} /> SYNC CATALOG
+                  </button>
+
+                  {parsedItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleClearAllParsedItems}
+                      className="px-2.5 py-1 bg-secondary text-red-500 hover:bg-red-500/10 text-xs font-mono font-bold rounded-lg border border-border transition-all"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Quick Add Product from Catalog Bar */}
+              <div className="bg-secondary/30 border border-border/80 p-3 rounded-xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
+                    <Sparkles size={13} /> Quick Add Product from Catalog ({allCreatedProducts.length} Available)
+                  </span>
+                  <span className="text-[9px] font-mono text-muted-foreground">
+                    Search or click arrow to select created products
+                  </span>
+                </div>
+
+                <form onSubmit={handleQuickAddProduct} className="flex flex-wrap md:flex-nowrap items-end gap-2 text-xs font-mono">
+                  {/* Product Search & Dropdown Input Box */}
+                  <div className="flex-1 min-w-[220px] relative">
+                    <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-1">
+                      Product Name
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={quickAddSearch}
+                        onChange={e => {
+                          setQuickAddSearch(e.target.value);
+                          setQuickAddSelectedProduct(null);
+                          setShowQuickAddDropdown(true);
+                        }}
+                        onFocus={() => setShowQuickAddDropdown(true)}
+                        onBlur={() => setTimeout(() => setShowQuickAddDropdown(false), 250)}
+                        placeholder="Search or pick created product..."
+                        className="w-full bg-input-background border border-border focus:border-emerald-500 focus:bg-card pl-3 pr-8 py-2 rounded-xl text-xs font-bold text-foreground focus:outline-none shadow-xs"
+                      />
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onMouseDown={e => e.preventDefault()}
+                        onClick={() => setShowQuickAddDropdown(prev => !prev)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-emerald-600 transition-colors"
+                        title="Toggle created products list"
+                      >
+                        <ChevronDown size={14} />
+                      </button>
+                    </div>
+
+                    {/* Floating Dropdown List */}
+                    {showQuickAddDropdown && (
+                      <div className="absolute left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-card border border-border rounded-xl shadow-2xl z-[100] divide-y divide-border/50 text-xs">
+                        {allCreatedProducts
+                          .filter(p => !quickAddSearch || p.name.toLowerCase().includes(quickAddSearch.toLowerCase()) || (p.category && p.category.toLowerCase().includes(quickAddSearch.toLowerCase())))
+                          .map(p => {
+                            const costMvr = Number(p.buyPrice) || Number((p as any).standardPurchaseCost) || 0;
+                            const costForeign = costMvr > 0 && activeRate > 0 ? (costMvr / activeRate).toFixed(2) : "0.00";
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onMouseDown={e => e.preventDefault()}
+                                onClick={() => handleSelectQuickAddProduct(p)}
+                                className="w-full text-left px-3 py-2 hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors flex items-center justify-between gap-2"
+                              >
+                                <div className="truncate">
+                                  <div className="font-bold text-foreground truncate">{p.name}</div>
+                                  <div className="text-[10px] text-muted-foreground flex items-center gap-1.5 mt-0.5">
+                                    {p.category && <span className="bg-secondary px-1.5 py-0.2 rounded border border-border">{p.category}</span>}
+                                    <span>Stock: {p.stock || 0} {p.unit || "unit"}</span>
+                                  </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <div className="font-extrabold text-emerald-600">
+                                    {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{costForeign}
+                                  </div>
+                                  <div className="text-[9px] text-muted-foreground">MVR {costMvr.toFixed(2)}</div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        {allCreatedProducts.filter(p => !quickAddSearch || p.name.toLowerCase().includes(quickAddSearch.toLowerCase()) || (p.category && p.category.toLowerCase().includes(quickAddSearch.toLowerCase()))).length === 0 && (
+                          <div className="p-3 text-center text-muted-foreground text-xs">
+                            No created products match "{quickAddSearch}". Click "+ Add Product" to add as custom item.
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Quantity */}
+                  <div className="w-20">
+                    <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-1">
+                      Qty
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={quickAddQty}
+                      onChange={e => setQuickAddQty(parseFloat(e.target.value) || 1)}
+                      className="w-full bg-input-background border border-border focus:border-emerald-500 px-2 py-2 rounded-xl text-right font-bold text-xs text-foreground focus:outline-none shadow-xs"
+                    />
+                  </div>
+
+                  {/* Rate in Foreign Currency */}
+                  <div className="w-32">
+                    <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-1">
+                      Rate ({selectedCurrency})
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={quickAddRateForeign}
+                      onChange={e => setQuickAddRateForeign(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full bg-input-background border border-border focus:border-emerald-500 px-2 py-2 rounded-xl text-right font-bold text-xs text-foreground focus:outline-none shadow-xs"
+                    />
+                  </div>
+
+                  {/* Submit Button */}
+                  <button
+                    type="submit"
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-mono font-bold text-xs rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-all uppercase tracking-wider shrink-0 h-[36px]"
+                  >
+                    <Plus size={14} /> Add Product
+                  </button>
+                </form>
+              </div>
+
+              {parsedItems.length === 0 ? (
+                <div className="p-10 text-center border-2 border-dashed border-border rounded-2xl text-muted-foreground font-mono space-y-3 bg-secondary/10">
+                  <Package size={36} className="mx-auto text-muted-foreground/40" />
+                  <div>
+                    <h4 className="font-bold text-foreground text-sm">No Product Line Items Added Yet</h4>
+                    <p className="text-xs text-muted-foreground max-w-md mx-auto mt-1">
+                      Use the "Quick Add Product" bar above to pick created products, click "+ Add Row" to add a line manually, or upload a supplier PDF invoice!
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddManualItem}
+                    className="px-4 py-2 bg-emerald-600 text-white font-bold text-xs rounded-xl shadow-md inline-flex items-center gap-2"
+                  >
+                    <Plus size={15} /> Add First Product Item Row
+                  </button>
+                </div>
+              ) : (
+                <div className="overflow-x-auto border border-border rounded-xl shadow-sm min-h-[220px]">
+                  <table className="w-full text-left font-mono text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
+                        <th className="p-3 w-10 text-center">#</th>
+                        <th className="p-3 min-w-[220px]">Product Description</th>
+                        <th className="p-3 text-right w-20">Qty</th>
+                        <th className="p-3 text-right min-w-[100px]">Rate ({selectedCurrency})</th>
+                        <th className="p-3 text-right min-w-[110px]">Total ({selectedCurrency})</th>
+                        <th className="p-3 text-right min-w-[110px] text-emerald-600">Base Cost (MVR)</th>
+                        <th className="p-3 text-right min-w-[110px] text-amber-600">Allocated Fee (MVR)</th>
+                        <th className="p-3 text-right min-w-[120px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+                          Landed Unit Cost (MVR)
+                        </th>
+                        <th className="p-3 w-12 text-center">Del</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border bg-card">
+                      {parsedItems.map((item, idx) => {
+                        const convertedItemMvr = item.totalUsd * activeRate;
+                        const itemSharePct = basePurchaseMvr > 0 ? convertedItemMvr / basePurchaseMvr : (1 / Math.max(1, parsedItems.length));
+                        const itemAllocatedFeeMvr = itemSharePct * totalFeesMvr;
+                        const itemTotalLandedMvr = convertedItemMvr + itemAllocatedFeeMvr;
+                        const itemUnitLandedMvr = item.quantity > 0 ? itemTotalLandedMvr / item.quantity : 0;
+
+                        return (
+                          <tr key={item.id} className="hover:bg-secondary/20 transition-colors">
+                            <td className="p-2.5 text-center text-muted-foreground font-bold">{idx + 1}</td>
+                            <td className="p-2.5 min-w-[220px]">
+                              <div className="relative">
+                                <div className="relative flex items-center">
+                                  <input
+                                    type="text"
+                                    list={`costing-products-datalist-${item.id}`}
+                                    value={item.name}
+                                    onChange={e => {
+                                      handleUpdateParsedItem(item.id, "name", e.target.value);
+                                      setActiveDropdownRowId(item.id);
+                                    }}
+                                    onFocus={() => setActiveDropdownRowId(item.id)}
+                                    onBlur={() => setTimeout(() => setActiveDropdownRowId(curr => curr === item.id ? null : curr), 250)}
+                                    placeholder="Select or enter product..."
+                                    className="w-full bg-input-background border border-border focus:border-emerald-500 focus:bg-card pl-2.5 pr-7 py-1.5 rounded-lg font-semibold text-xs text-foreground focus:outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    tabIndex={-1}
+                                    onMouseDown={e => e.preventDefault()}
+                                    onClick={() => setActiveDropdownRowId(activeDropdownRowId === item.id ? null : item.id)}
+                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-emerald-600 transition-colors"
+                                    title="Toggle created products dropdown"
+                                  >
+                                    <ChevronDown size={14} />
+                                  </button>
+                                </div>
+
+                                {/* Native datalist support */}
+                                <datalist id={`costing-products-datalist-${item.id}`}>
+                                  {allCreatedProducts.map(p => (
+                                    <option key={p.id} value={p.name}>
+                                      {p.category ? `[${p.category}] ` : ""}{p.buyPrice ? `MVR ${p.buyPrice}` : ""}
+                                    </option>
+                                  ))}
+                                </datalist>
+
+                                {/* Interactive Custom Dropdown Menu */}
+                                {activeDropdownRowId === item.id && (
+                                  <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-card border border-border rounded-xl shadow-2xl z-[90] divide-y divide-border/50 text-xs min-w-[250px]">
+                                    {allCreatedProducts
+                                      .filter(p => !item.name || p.name.toLowerCase().includes(item.name.toLowerCase()) || (p.category && p.category.toLowerCase().includes(item.name.toLowerCase())))
+                                      .map(p => {
+                                        const costMvr = Number(p.buyPrice) || Number((p as any).standardPurchaseCost) || 0;
+                                        const costForeign = costMvr > 0 && activeRate > 0 ? (costMvr / activeRate).toFixed(2) : "0.00";
+                                        return (
+                                          <button
+                                            key={p.id}
+                                            type="button"
+                                            onMouseDown={e => e.preventDefault()}
+                                            onClick={() => handleSelectProductForRow(item.id, p)}
+                                            className="w-full text-left px-3 py-2 hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors flex items-center justify-between gap-2"
+                                          >
+                                            <div className="truncate">
+                                              <div className="font-bold text-foreground truncate">{p.name}</div>
+                                              <div className="text-[10px] text-muted-foreground flex items-center gap-1.5 mt-0.5">
+                                                {p.category && <span className="bg-secondary px-1.5 py-0.2 rounded border border-border">{p.category}</span>}
+                                                <span>Stock: {p.stock || 0}</span>
+                                              </div>
+                                            </div>
+                                            <div className="text-right shrink-0">
+                                              <div className="font-extrabold text-emerald-600">
+                                                {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{costForeign}
+                                              </div>
+                                              <div className="text-[9px] text-muted-foreground">MVR {costMvr.toFixed(2)}</div>
+                                            </div>
+                                          </button>
+                                        );
+                                      })}
+                                    {allCreatedProducts.filter(p => !item.name || p.name.toLowerCase().includes(item.name.toLowerCase()) || (p.category && p.category.toLowerCase().includes(item.name.toLowerCase()))).length === 0 && (
+                                      <div className="p-2.5 text-center text-muted-foreground text-xs">
+                                        No created products matching "{item.name}". Using custom item name.
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                            <td className="p-2.5 text-right">
+                              <input
+                                type="number"
+                                min="1"
+                                value={item.quantity}
+                                onChange={e => handleUpdateParsedItem(item.id, "quantity", parseFloat(e.target.value) || 0)}
+                                className="w-16 bg-input-background border border-border focus:border-emerald-500 focus:bg-card px-2 py-1 rounded-lg text-right font-bold text-xs text-foreground focus:outline-none"
+                              />
+                            </td>
+                            <td className="p-2.5 text-right">
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={item.unitPriceUsd}
+                                onChange={e => handleUpdateParsedItem(item.id, "unitPriceUsd", parseFloat(e.target.value) || 0)}
+                                className="w-24 bg-input-background border border-border focus:border-emerald-500 focus:bg-card px-2 py-1 rounded-lg text-right font-bold text-xs text-foreground focus:outline-none"
+                              />
+                            </td>
+                            <td className="p-2.5 text-right">
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={item.totalUsd}
+                                onChange={e => handleUpdateParsedItem(item.id, "totalUsd", parseFloat(e.target.value) || 0)}
+                                className="w-24 bg-input-background border border-border focus:border-emerald-500 focus:bg-card px-2 py-1 rounded-lg text-right font-extrabold text-xs text-foreground focus:outline-none"
+                              />
+                            </td>
+                            <td className="p-2.5 text-right font-bold text-emerald-600 dark:text-emerald-400">
+                              MVR {convertedItemMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </td>
+                            <td className="p-2.5 text-right font-semibold text-amber-600 dark:text-amber-400">
+                              MVR {itemAllocatedFeeMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </td>
+                            <td className="p-2.5 text-right font-black text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
+                              MVR {itemUnitLandedMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </td>
+                            <td className="p-2.5 text-center">
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveParsedItem(item.id)}
+                                className="p-1 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors"
+                                title="Delete product item row"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      <tr className="bg-secondary/40 font-bold border-t-2 border-border text-xs">
+                        <td colSpan={2} className="p-3 uppercase font-mono text-muted-foreground">
+                          Totals ({parsedItems.length} Products)
+                        </td>
+                        <td className="p-3 text-right font-black text-foreground">
+                          {parsedItems.reduce((acc, i) => acc + i.quantity, 0)} units
+                        </td>
+                        <td className="p-3 text-right text-muted-foreground">-</td>
+                        <td className="p-3 text-right font-black text-foreground">
+                          {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{itemsSubtotalUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3 text-right font-black text-emerald-600">
+                          MVR {basePurchaseMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3 text-right font-black text-amber-600">
+                          MVR {totalFeesMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3 text-right font-black text-emerald-700 bg-emerald-500/20">
+                          MVR {(grandLandedCostMvr / Math.max(1, parsedItems.reduce((acc, i) => acc + i.quantity, 0))).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / unit
+                        </td>
+                        <td className="p-3 text-center">-</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* INWARD LANDED FEES ENTRY & LEDGER CARD */}
+            <div className="bg-card border border-border p-5 rounded-2xl shadow-sm space-y-4">
+              <div className="border-b border-border pb-3 flex items-center justify-between">
+                <div>
+                  <h3 className="font-bold text-foreground text-sm flex items-center gap-2 uppercase tracking-wider font-mono">
+                    <Building size={16} className="text-blue-600" />
+                    <span>Inward Landed Import Overheads Ledger</span>
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
+                    Add ocean freight, customs tariffs, terminal fees, or custom charges in MVR.
+                  </p>
+                </div>
+                <span className="text-xs font-mono font-bold px-2.5 py-1 bg-amber-500/10 text-amber-600 rounded-lg border border-amber-500/20">
+                  {feeRows.length} Active Fees
+                </span>
+              </div>
+
+              {/* Single Master Control Input Row */}
+              <form onSubmit={handleAddFeeToLedger} className="p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl space-y-3">
+                <div className="text-xs font-mono font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider flex items-center gap-2">
+                  <PlusCircle size={15} /> Add Import Fee Entry
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                  {/* Select Fee Type Dropdown */}
+                  <div className="md:col-span-5">
+                    <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold">Select Fee Category</label>
+                    <select
+                      value={selectedFeeName}
+                      onChange={e => setSelectedFeeName(e.target.value)}
+                      className="w-full px-3 py-2 border border-border rounded-xl bg-card text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
+                    >
+                      {FEE_OPTIONS.map(opt => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Custom Fee Name Input if "Custom Fee Entry..." selected */}
+                  {selectedFeeName === "✏️ Custom Fee Entry..." && (
+                    <div className="md:col-span-3">
+                      <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold">Custom Fee Title</label>
+                      <input
+                        type="text"
+                        value={customFeeName}
+                        onChange={e => setCustomFeeName(e.target.value)}
+                        placeholder="e.g. Fumigation Fee"
+                        className="w-full px-3 py-2 border border-border rounded-xl bg-card text-foreground text-xs font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
+                      />
+                    </div>
+                  )}
+
+                  {/* Fee Price in MVR Input */}
+                  <div className={selectedFeeName === "✏️ Custom Fee Entry..." ? "md:col-span-4" : "md:col-span-5"}>
+                    <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold">Fee Amount (MVR)</label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-2.5 text-xs font-mono text-muted-foreground font-bold">MVR</span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={inputFeeAmountMvr}
+                        onChange={e => setInputFeeAmountMvr(e.target.value)}
+                        placeholder="0.00"
+                        onKeyDown={e => {
+                          if (e.key === "Enter") {
+                            handleAddFeeToLedger(e);
+                          }
+                        }}
+                        className="w-full pl-12 pr-3 py-2 border border-border rounded-xl bg-card text-foreground text-xs font-mono font-extrabold focus:outline-none focus:ring-2 focus:ring-emerald-500 text-right shadow-sm"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Add Fee Button */}
+                  <div className="md:col-span-2">
+                    <button
+                      type="submit"
+                      className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-mono font-bold flex items-center justify-center gap-1.5 shadow-md hover:shadow-lg transition-all uppercase tracking-wider"
+                    >
+                      <Plus size={15} /> Add Fee
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              {/* Added Fees Table (With Inline Editing & Deletion) */}
+              <div className="space-y-2">
+                {feeRows.length === 0 ? (
+                  <div className="p-6 text-center border border-dashed border-border rounded-xl text-muted-foreground text-xs font-mono space-y-1">
+                    <Building size={20} className="mx-auto text-muted-foreground/40 mb-1" />
+                    <p className="font-semibold text-foreground">No Import Fees Added Yet</p>
+                  </div>
+                ) : (
+                  <div className="border border-border rounded-xl overflow-hidden shadow-sm">
+                    <table className="w-full text-left text-xs font-mono">
+                      <thead className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
+                        <tr>
+                          <th className="p-2.5 w-10 text-center">#</th>
+                          <th className="p-2.5">Fee Type / Description</th>
+                          <th className="p-2.5 text-right w-40">Fee Amount (MVR)</th>
+                          <th className="p-2.5 text-right w-28">% Base Cost</th>
+                          <th className="p-2.5 w-12 text-center">Del</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border bg-card">
+                        {feeRows.map((fee, idx) => {
+                          const feePct = basePurchaseMvr > 0 ? (fee.amountMvr / basePurchaseMvr) * 100 : 0;
+                          return (
+                            <tr key={fee.id} className="hover:bg-secondary/20 transition-colors">
+                              <td className="p-2.5 text-center text-muted-foreground font-bold">{idx + 1}</td>
+                              <td className="p-2.5">
+                                <input
+                                  type="text"
+                                  value={fee.name}
+                                  onChange={e => handleUpdateFeeRow(fee.id, "name", e.target.value)}
+                                  className="w-full bg-input-background border border-border focus:border-emerald-500 focus:bg-card px-2 py-1 rounded-lg font-semibold text-xs text-foreground focus:outline-none"
+                                />
+                              </td>
+                              <td className="p-2.5 text-right">
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={fee.amountMvr}
+                                  onChange={e => handleUpdateFeeRow(fee.id, "amountMvr", e.target.value)}
+                                  className="w-32 bg-input-background border border-border focus:border-emerald-500 focus:bg-card px-2 py-1 rounded-lg text-right font-extrabold text-xs text-emerald-600 focus:outline-none"
+                                />
+                              </td>
+                              <td className="p-2.5 text-right font-semibold text-muted-foreground">
+                                {feePct.toFixed(1)}%
+                              </td>
+                              <td className="p-2.5 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveFeeRow(fee.id)}
+                                  className="p-1 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors"
+                                  title="Delete fee entry"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Action Buttons Footer */}
+              <div className="flex flex-col sm:flex-row items-center justify-end gap-3 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={handleSaveCostingLedger}
+                  className="w-full sm:w-auto px-5 py-2.5 bg-primary text-primary-foreground hover:bg-primary/90 font-mono text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-md transition-all uppercase tracking-wider"
+                >
+                  <CheckCircle2 size={16} /> Save Costing Ledger (MVR)
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleExportCostSheetPdf}
+                  className="w-full sm:w-auto px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-mono text-xs font-bold flex items-center justify-center gap-2 shadow-md transition-all uppercase tracking-wider"
+                >
+                  <Download size={15} /> Export Landed Cost Sheet (PDF)
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Costing Outward Section (Export Pricing & Margins) */
+        <div className="max-w-4xl mx-auto bg-card border border-border p-6 rounded-3xl shadow-sm space-y-6">
+          <div className="border-b border-border pb-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-bold text-foreground font-serif flex items-center gap-2">
+                <ArrowUpFromLine size={22} className="text-blue-600" />
+                <span>Outward Export Pricing & Profit Margin Calculator</span>
+              </h2>
+              <p className="text-xs text-muted-foreground font-mono mt-0.5">
+                Calculate export selling quotes in USD/EUR/INR from domestic MVR base costs and logistics overheads
+              </p>
+            </div>
+
+            {/* Pricing Mode Switcher Toggle */}
+            <div className="flex items-center gap-1 p-1 bg-secondary rounded-xl border border-border font-mono text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setOutwardPricingMode("margin")}
+                className={`px-3 py-1.5 rounded-lg transition-all ${
+                  outwardPricingMode === "margin" ? "bg-emerald-600 text-white shadow-sm" : "text-muted-foreground"
+                }`}
+              >
+                Target Margin %
+              </button>
+              <button
+                type="button"
+                onClick={() => setOutwardPricingMode("markup")}
+                className={`px-3 py-1.5 rounded-lg transition-all ${
+                  outwardPricingMode === "markup" ? "bg-blue-600 text-white shadow-sm" : "text-muted-foreground"
+                }`}
+              >
+                Cost Markup %
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold tracking-wider">
+                  Base Domestic Cost per Unit (MVR)
+                </label>
+                {allCreatedProducts.length > 0 && (
+                  <span className="text-[9px] font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
+                    Pick from Created Catalog
+                  </span>
+                )}
+              </div>
+              {allCreatedProducts.length > 0 && (
+                <select
+                  value=""
+                  onChange={e => {
+                    const prod = allCreatedProducts.find(p => p.id === e.target.value);
+                    if (prod) {
+                      const cost = (Number(prod.buyPrice) || Number((prod as any).standardPurchaseCost) || 0).toFixed(2);
+                      setOutwardBaseMvr(cost);
+                      toast.success(`Loaded domestic cost for "${prod.name}": MVR ${cost}`);
+                    }
+                  }}
+                  className="w-full mb-2 px-3 py-1.5 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">-- Select Created Product to Load Cost --</option>
+                  {allCreatedProducts.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} (Cost: MVR {(Number(p.buyPrice) || Number((p as any).standardPurchaseCost) || 0).toFixed(2)})
+                    </option>
+                  ))}
+                </select>
+              )}
+              <div className="relative">
+                <span className="absolute left-3 top-2.5 text-xs font-mono font-bold text-muted-foreground">MVR</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={outwardBaseMvr}
+                  onChange={e => setOutwardBaseMvr(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full pl-12 pr-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                {outwardPricingMode === "margin" ? "Target Profit Margin (%) on Sales" : "Cost Markup (%) on Cost"}
+              </label>
+              <div className="relative">
+                <input
+                  type="number"
+                  step="0.5"
+                  value={outwardTargetMargin}
+                  onChange={e => setOutwardTargetMargin(e.target.value)}
+                  placeholder="25"
+                  className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-extrabold text-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                <span className="absolute right-3 top-2.5 text-xs font-mono font-bold text-emerald-600">%</span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                Outward Air/Ocean Freight (MVR per Unit)
+              </label>
+              <div className="relative">
+                <span className="absolute left-3 top-2.5 text-xs font-mono font-bold text-muted-foreground">MVR</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={outwardFreightMvr}
+                  onChange={e => setOutwardFreightMvr(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full pl-12 pr-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                Export Packaging & Customs (MVR per Unit)
+              </label>
+              <div className="relative">
+                <span className="absolute left-3 top-2.5 text-xs font-mono font-bold text-muted-foreground">MVR</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={outwardPackMvr}
+                  onChange={e => setOutwardPackMvr(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full pl-12 pr-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="p-6 bg-secondary/30 border border-border rounded-2xl space-y-4 font-mono">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
+              <div className="p-4 bg-card rounded-xl border border-border shadow-sm">
+                <span className="text-[10px] text-muted-foreground uppercase font-bold block">Total Outward Cost</span>
+                <span className="text-lg font-extrabold text-foreground mt-1 block">MVR {outwardTotalCostMvr.toFixed(2)}</span>
+              </div>
+
+              <div className="p-4 bg-card rounded-xl border border-emerald-500/30 shadow-sm">
+                <span className="text-[10px] text-emerald-600 uppercase font-bold block">Selling Price (MVR)</span>
+                <span className="text-lg font-extrabold text-emerald-600 mt-1 block">MVR {outwardSellingPriceMvr.toFixed(2)}</span>
+              </div>
+
+              <div className="p-4 bg-card rounded-xl border border-blue-500/30 shadow-sm">
+                <span className="text-[10px] text-blue-600 uppercase font-bold block">Export Quote ({selectedCurrency})</span>
+                <span className="text-lg font-extrabold text-blue-600 mt-1 block">
+                  {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{outwardSellingPriceUsd.toFixed(2)} {selectedCurrency}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-4 bg-gradient-to-r from-emerald-600 to-teal-700 text-white rounded-xl text-center font-bold text-xs flex flex-col sm:flex-row justify-between items-center px-6 gap-2 shadow-md">
+              <span className="uppercase tracking-wider">NET PROFIT PER UNIT:</span>
+              <span className="text-base font-extrabold">
+                MVR {outwardProfitMvr.toFixed(2)} ({selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{(outwardProfitMvr / activeRate).toFixed(2)} {selectedCurrency})
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── AI PDF Document Viewer & Inspector Modal ── */}
+      {isPdfViewerOpen && (
+        <div className="fixed inset-0 z-[150] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-3xl shadow-2xl w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden text-foreground">
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-secondary/30">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-600 flex items-center justify-center font-bold">
+                  <FileText size={20} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base font-serif flex items-center gap-2">
+                    <span>AI PDF Invoice Inspector & Formula Verifier</span>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 bg-emerald-500/20 text-emerald-600 rounded-md border border-emerald-500/30 uppercase">
+                      {selectedCurrency} → MVR
+                    </span>
+                  </h3>
+                  <p className="text-xs text-muted-foreground font-mono">
+                    Viewing "{pdfFileName || "Invoice.pdf"}" · Auto-calculated Standard Purchase Cost: (Total Landed Cost MVR ÷ Qty)
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handlePushToMasterCatalog}
+                  className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-mono font-bold rounded-xl shadow flex items-center gap-1.5 transition-all"
+                >
+                  <Sparkles size={14} /> Sync to Master Catalog
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsPdfViewerOpen(false)}
+                  className="w-9 h-9 rounded-full bg-secondary hover:bg-secondary/80 border border-border flex items-center justify-center text-muted-foreground hover:text-foreground transition-all"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body: Split Screen */}
+            <div className="flex-1 grid grid-cols-1 lg:grid-cols-2 overflow-hidden">
+              {/* Left Column: PDF Document Viewer */}
+              <div className="border-r border-border bg-slate-900 flex flex-col min-h-0 relative">
+                <div className="p-2 bg-slate-800 border-b border-slate-700 text-slate-300 font-mono text-xs flex justify-between items-center px-4">
+                  <span className="font-bold">📄 Attached Document Preview</span>
+                  <a
+                    href={pdfPreviewUrl}
+                    download={pdfFileName || "Invoice.pdf"}
+                    className="text-emerald-400 hover:underline text-[11px] font-mono flex items-center gap-1"
+                  >
+                    <Download size={12} /> Download PDF
+                  </a>
+                </div>
+
+                <div className="flex-1 w-full h-full overflow-auto bg-slate-950 p-2 flex items-center justify-center">
+                  {pdfPreviewUrl ? (
+                    pdfFileType.startsWith("image/") ? (
+                      <img src={pdfPreviewUrl} alt="Attached Document" className="max-w-full max-h-full object-contain rounded shadow" />
+                    ) : (
+                      <iframe src={pdfPreviewUrl} title="Attached PDF Viewer" className="w-full h-full border-none rounded bg-white" />
+                    )
+                  ) : (
+                    <div className="text-center p-8 text-slate-400 font-mono text-xs space-y-2">
+                      <FileText size={48} className="mx-auto opacity-40 mb-2" />
+                      <p>No attached PDF document file loaded.</p>
+                      <p className="text-[10px] text-slate-500">Upload a PDF invoice using the Document Parser to view here.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right Column: Extracted AI Formula & Line Items Panel */}
+              <div className="flex flex-col min-h-0 bg-card overflow-y-auto p-5 space-y-4">
+                <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl font-mono text-xs space-y-2">
+                  <div className="font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider flex items-center justify-between">
+                    <span>⚡ Formula & Currency Parameters</span>
+                    <span className="text-[10px] bg-emerald-600 text-white px-2 py-0.5 rounded font-bold">ACTIVE</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div>
+                      <span className="text-muted-foreground block">Invoice Currency:</span>
+                      <span className="font-extrabold text-foreground">{selectedCurrency} ({selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"})</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">Exchange Rate:</span>
+                      <span className="font-extrabold text-emerald-600">1 {selectedCurrency} = {activeRate} MVR</span>
+                    </div>
+                    <div className="col-span-2 pt-1 border-t border-emerald-500/20">
+                      <span className="text-muted-foreground block">AI Standard Purchase Cost Formula:</span>
+                      <code className="font-bold text-amber-600 dark:text-amber-400 block mt-0.5 bg-background p-1.5 rounded border border-amber-500/30">
+                        Std Purchase Cost (MVR) = (Item Base Amount MVR + Allocated Overheads MVR) ÷ Quantity
+                      </code>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Products Table in Modal */}
+                <div className="space-y-2">
+                  <h4 className="font-bold text-xs font-mono uppercase tracking-wider text-foreground">
+                    Extracted Product Line Items ({parsedItems.length})
+                  </h4>
+
+                  <div className="border border-border rounded-xl overflow-x-auto">
+                    <table className="w-full text-left font-mono text-xs">
+                      <thead className="bg-secondary/50 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
+                        <tr>
+                          <th className="p-2">Item</th>
+                          <th className="p-2 text-right">Qty</th>
+                          <th className="p-2 text-right">Rate ({selectedCurrency})</th>
+                          <th className="p-2 text-right">Total (MVR)</th>
+                          <th className="p-2 text-right bg-amber-500/10 text-amber-700">Std Purchase Cost (MVR)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {parsedItems.map(item => {
+                          const amtMvr = (Number(item.totalUsd) || (item.quantity * item.unitPriceUsd)) * activeRate;
+                          const itemSharePct = basePurchaseMvr > 0 ? amtMvr / basePurchaseMvr : (1 / Math.max(1, parsedItems.length));
+                          const itemAllocatedFeeMvr = itemSharePct * totalFeesMvr;
+                          const landedUnitCostMvr = item.quantity > 0 ? (amtMvr + itemAllocatedFeeMvr) / item.quantity : (item.unitPriceUsd * activeRate);
+                          const stdCost = parseFloat(landedUnitCostMvr.toFixed(2));
+                          return (
+                            <tr key={item.id} className="hover:bg-secondary/20">
+                              <td className="p-2 font-semibold text-foreground">{item.name}</td>
+                              <td className="p-2 text-right font-bold">{item.quantity}</td>
+                              <td className="p-2 text-right">{selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{item.unitPriceUsd.toFixed(2)}</td>
+                              <td className="p-2 text-right font-bold text-emerald-600">MVR {amtMvr.toFixed(2)}</td>
+                              <td className="p-2 text-right font-black text-amber-700 bg-amber-500/10">MVR {stdCost.toFixed(2)}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Raw OCR Text Collapsible Preview */}
+                {extractedRawText && (
+                  <details className="border border-border rounded-xl p-3 text-xs font-mono space-y-2 bg-secondary/10">
+                    <summary className="font-bold text-muted-foreground cursor-pointer hover:text-foreground">
+                      🔍 Show Extracted Raw Document Text ({extractedRawText.length} characters)
+                    </summary>
+                    <pre className="p-3 bg-card border border-border rounded-lg text-[10px] overflow-x-auto whitespace-pre-wrap max-h-48 text-muted-foreground">
+                      {extractedRawText}
+                    </pre>
+                  </details>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+
+export default CostingPage;

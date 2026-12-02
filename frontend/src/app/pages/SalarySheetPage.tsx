@@ -1,0 +1,461 @@
+import { useState, useEffect, useMemo } from "react";
+import {
+  Bar
+} from "recharts";
+import {
+  Search, RefreshCw, DollarSign, FileText, Download, Filter, CheckCircle2
+} from "lucide-react";
+import { toast } from "sonner";
+import type { Voucher } from "../types";
+import type { UserItem } from "./MasterConsoleView";
+import {
+  DEFAULT_EMPLOYEES
+} from "../utils/appUtils";
+
+// ─── Salary Sheet Page ──────────────────────────────────────────────────────
+function SalarySheetPage({
+  onRefresh,
+  activeCompanyId = "fb_evening"
+}: {
+  onRefresh?: () => Promise<void> | void;
+  activeCompanyId?: string;
+}) {
+  const [date, setDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; // YYYY-MM
+  });
+  const [employees, setEmployees] = useState<UserItem[]>([]);
+  const [sheetData, setSheetData] = useState<Record<string, { workedDays: number; overtimeHours: number; deductions: number }>>({});
+  const [creditAccount, setCreditAccount] = useState("Petty Cash");
+  const [submitting, setSubmitting] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedPaySlipEmp, setSelectedPaySlipEmp] = useState<any | null>(null);
+
+  // Helper to compute actual Worked Days from Attendance Ledger for the selected pay period month
+  const getWorkedDaysFromAttendance = (emp: UserItem, monthStr: string): number => {
+    try {
+      const savedAttendance = localStorage.getItem(`company_${activeCompanyId}_payroll_attendance`) || localStorage.getItem("payroll_attendance");
+      if (!savedAttendance) return 30;
+      const parsedAttendance = JSON.parse(savedAttendance);
+      if (!parsedAttendance || typeof parsedAttendance !== "object") return 30;
+
+      const dateKeys = Object.keys(parsedAttendance).filter(k => k.startsWith(monthStr));
+      if (dateKeys.length === 0) return 30; // No attendance recorded for this month yet
+
+      let totalWorked = 0;
+      let hasRecord = false;
+
+      dateKeys.forEach(dateKey => {
+        const dayData = parsedAttendance[dateKey];
+        if (!dayData) return;
+        const empData = dayData[emp.id] || (emp.employeeId ? dayData[emp.employeeId] : undefined);
+        if (!empData) return;
+
+        hasRecord = true;
+        const status = typeof empData === "object" ? empData.status : empData;
+        if (status === "Present" || status === "Paid Leave") {
+          totalWorked += 1;
+        } else if (status === "Half Day") {
+          totalWorked += 0.5;
+        }
+      });
+
+      return hasRecord ? totalWorked : 30;
+    } catch (e) {
+      return 30;
+    }
+  };
+
+  useEffect(() => {
+    const savedUsers = localStorage.getItem(`company_${activeCompanyId}_master_users`) || localStorage.getItem("master_users");
+    let parsedUsers: UserItem[] = savedUsers ? JSON.parse(savedUsers) : [];
+    if (!Array.isArray(parsedUsers) || parsedUsers.length === 0) {
+      parsedUsers = DEFAULT_EMPLOYEES;
+    }
+    setEmployees(parsedUsers);
+
+    // Load saved sheet values or calculate from Attendance Ledger
+    const savedSheets = localStorage.getItem(`company_${activeCompanyId}_payroll_salary_sheets`) || localStorage.getItem("payroll_salary_sheets");
+    const parsedSheets = savedSheets ? JSON.parse(savedSheets) : {};
+    const monthData = parsedSheets[date] || {};
+
+    const initial: Record<string, { workedDays: number; overtimeHours: number; deductions: number }> = {};
+    parsedUsers.forEach((emp: UserItem) => {
+      const attDays = getWorkedDaysFromAttendance(emp, date);
+      const savedEmp = monthData[emp.id] || (emp.employeeId ? monthData[emp.employeeId] : undefined);
+      initial[emp.id] = {
+        workedDays: savedEmp && typeof savedEmp.workedDays === "number" ? savedEmp.workedDays : attDays,
+        overtimeHours: savedEmp ? Number(savedEmp.overtimeHours || 0) : 0,
+        deductions: savedEmp ? Number(savedEmp.deductions || 0) : 0
+      };
+    });
+    setSheetData(initial);
+  }, [date, activeCompanyId]);
+
+  const handleChange = (empId: string, field: "workedDays" | "overtimeHours" | "deductions", val: string) => {
+    const num = parseFloat(val) || 0;
+    setSheetData(prev => ({
+      ...prev,
+      [empId]: {
+        ...prev[empId],
+        [field]: num
+      }
+    }));
+  };
+
+  const calculatedSalaries = useMemo(() => {
+    return employees.map(emp => {
+      const inputs = sheetData[emp.id] || { workedDays: 30, overtimeHours: 0, deductions: 0 };
+      const basic = Number(emp.basicSalary || 0);
+      const allowances = Number(emp.allowances || 0);
+      const otRate = Number(emp.overtime || 0); // hourly rate
+
+      const earnedBasic = (basic / 30) * Math.min(Number(inputs.workedDays || 0), 30);
+      const earnedOt = otRate * Number(inputs.overtimeHours || 0);
+      const gross = earnedBasic + allowances + earnedOt;
+      const net = Math.max(0, gross - Number(inputs.deductions || 0));
+
+      return {
+        ...emp,
+        workedDays: inputs.workedDays,
+        overtimeHours: inputs.overtimeHours,
+        deductions: inputs.deductions,
+        earnedBasic,
+        earnedOt,
+        gross,
+        net
+      };
+    });
+  }, [employees, sheetData]);
+
+  const filteredSalaries = useMemo(() => {
+    if (!searchQuery.trim()) return calculatedSalaries;
+    const q = searchQuery.toLowerCase().trim();
+    return calculatedSalaries.filter(emp =>
+      (emp.employeeName || "").toLowerCase().includes(q) ||
+      (emp.employeeId || "").toLowerCase().includes(q) ||
+      (emp.role || "").toLowerCase().includes(q)
+    );
+  }, [calculatedSalaries, searchQuery]);
+
+  const totalBasic = useMemo(() => calculatedSalaries.reduce((sum, item) => sum + item.earnedBasic, 0), [calculatedSalaries]);
+  const totalAllowances = useMemo(() => calculatedSalaries.reduce((sum, item) => sum + (item.allowances || 0), 0), [calculatedSalaries]);
+  const totalOt = useMemo(() => calculatedSalaries.reduce((sum, item) => sum + item.earnedOt, 0), [calculatedSalaries]);
+  const totalDeductions = useMemo(() => calculatedSalaries.reduce((sum, item) => sum + item.deductions, 0), [calculatedSalaries]);
+  const totalNetSalary = useMemo(() => calculatedSalaries.reduce((sum, item) => sum + item.net, 0), [calculatedSalaries]);
+
+  const handlePostSalaryVoucher = async () => {
+    if (activeCompanyId === "all") {
+      toast.warning("🔒 All Companies view is READ-ONLY. Switch to a specific company to post payroll.");
+      return;
+    }
+    if (totalNetSalary <= 0) {
+      toast.error("Nothing to disburse.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      // 1. Post to backend if available
+      try {
+        await fetch("/api/vouchers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "payment",
+            date: new Date().toISOString().split("T")[0],
+            debitAccount: "Staff Salary & Wages",
+            creditAccount: creditAccount,
+            amount: totalNetSalary,
+            mode: "bank",
+            referenceNo: `SAL-${date.replace("-", "")}`,
+            narration: `Consolidated staff salaries disbursal for period ${date}. Total staff: ${employees.length}`
+          })
+        });
+      } catch (err) {}
+
+      // 2. Direct local persistence to active company vouchers
+      const vKey = `company_${activeCompanyId}_vouchers`;
+      const existingVouchers = JSON.parse(localStorage.getItem(vKey) || localStorage.getItem("vouchers") || "[]");
+      const newVoucher = {
+        id: `vouch_sal_${Date.now()}`,
+        voucherNo: `VCH-SAL-${Date.now().toString().slice(-5)}`,
+        type: "payment",
+        date: new Date().toISOString().split("T")[0],
+        debitAccount: "Staff Salary & Wages",
+        creditAccount: creditAccount,
+        amount: totalNetSalary,
+        mode: "bank",
+        referenceNo: `SAL-${date.replace("-", "")}`,
+        narration: `Staff salaries disbursal for month ${date}. Employees: ${employees.length}`
+      };
+      existingVouchers.unshift(newVoucher);
+      localStorage.setItem(vKey, JSON.stringify(existingVouchers));
+
+      // 3. Save sheets state
+      const savedSheets = localStorage.getItem(`company_${activeCompanyId}_payroll_salary_sheets`) || localStorage.getItem("payroll_salary_sheets");
+      const parsedSheets = savedSheets ? JSON.parse(savedSheets) : {};
+      parsedSheets[date] = sheetData;
+      localStorage.setItem(`company_${activeCompanyId}_payroll_salary_sheets`, JSON.stringify(parsedSheets));
+
+      toast.success(`Disbursal Voucher ${newVoucher.voucherNo} posted for ₹${totalNetSalary.toLocaleString("en-IN")} via ${creditAccount}!`);
+      if (onRefresh) await onRefresh();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to post payroll voucher");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const header = "Employee ID,Name,Role,Basic Salary,Earned Basic,Allowances,Worked Days,OT Hours,OT Pay,Deductions,Net Payable\n";
+    const rows = calculatedSalaries.map(e =>
+      `"${e.employeeId}","${e.employeeName}","${e.role}",${e.basicSalary},${e.earnedBasic.toFixed(2)},${e.allowances},${e.workedDays},${e.overtimeHours},${e.earnedOt.toFixed(2)},${e.deductions},${e.net.toFixed(2)}`
+    ).join("\n");
+    const blob = new Blob([header + rows], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", `salary_sheet_${date}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    toast.success(`Salary Sheet exported for ${date}!`);
+  };
+
+  return (
+    <div className="space-y-5 max-w-6xl mx-auto font-mono">
+      {/* Title Header Bar */}
+      <div className="border-l-4 border-l-teal-500 pl-3.5 py-1.5 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-card border border-border p-4 rounded-2xl shadow-sm">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground font-serif tracking-tight flex items-center gap-2.5">
+            <DollarSign className="text-teal-500" size={24} /> Staff Salary Sheet & Wages Register
+          </h1>
+          <p className="text-muted-foreground text-xs mt-0.5">
+            Generate monthly payroll register, calculate overtime & deductions, and post disbursal payment vouchers
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <label className="text-xs font-bold text-muted-foreground uppercase">Pay Period:</label>
+          <input
+            type="month"
+            value={date}
+            onChange={e => setDate(e.target.value)}
+            className="px-3.5 py-1.5 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-teal-500 shadow-sm"
+          />
+        </div>
+      </div>
+
+      {/* Summary Financial Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="bg-card border border-border p-3.5 rounded-xl shadow-sm">
+          <span className="text-[10px] text-muted-foreground uppercase font-bold block">Total Staff</span>
+          <div className="text-2xl font-extrabold text-foreground mt-0.5">{employees.length} Staff</div>
+          <span className="text-[10px] text-muted-foreground">Enrolled Employees</span>
+        </div>
+
+        <div className="bg-teal-500/10 border border-teal-500/30 p-3.5 rounded-xl shadow-sm">
+          <span className="text-[10px] text-teal-600 dark:text-teal-400 uppercase font-bold block">Total Gross Salary</span>
+          <div className="text-2xl font-extrabold text-teal-600 dark:text-teal-400 mt-0.5">
+            ₹{(totalBasic + totalAllowances + totalOt).toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+          </div>
+          <span className="text-[10px] text-teal-600/80">Basic + Allowances + OT</span>
+        </div>
+
+        <div className="bg-red-500/10 border border-red-500/30 p-3.5 rounded-xl shadow-sm">
+          <span className="text-[10px] text-red-600 dark:text-red-400 uppercase font-bold block">Total Deductions</span>
+          <div className="text-2xl font-extrabold text-red-600 dark:text-red-400 mt-0.5">
+            ₹{totalDeductions.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+          </div>
+          <span className="text-[10px] text-red-600/80">Leaves & Advances</span>
+        </div>
+
+        <div className="bg-emerald-500/15 border-2 border-emerald-500/40 p-3.5 rounded-xl shadow-sm">
+          <span className="text-[10px] text-emerald-700 dark:text-emerald-300 uppercase font-extrabold block">Net Disbursal Payable</span>
+          <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+            ₹{totalNetSalary.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+          </div>
+          <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80 font-bold">Consolidated Net Wages</span>
+        </div>
+      </div>
+
+      {/* Disbursal Action & Filter Bar */}
+      <div className="bg-card border border-border rounded-2xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="relative">
+            <Search size={14} className="absolute left-2.5 top-2.5 text-muted-foreground" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Search staff in payroll..."
+              className="pl-8 pr-3 py-1.5 border border-border rounded-xl bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 w-52 sm:w-60"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label className="text-[11px] font-bold text-muted-foreground uppercase">Disburse Via:</label>
+            <select
+              value={creditAccount}
+              onChange={e => setCreditAccount(e.target.value)}
+              className="px-3 py-1.5 border border-border rounded-xl bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-teal-500"
+            >
+              <option value="Petty Cash">💵 Petty Cash Account</option>
+              <option value="Cash">💰 Cash Reserve Account</option>
+              <option value="Bank Account">🏦 Bank Transfer Account</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="px-3.5 py-2 bg-secondary hover:bg-secondary/70 border border-border rounded-xl text-xs font-bold text-foreground transition-all flex items-center gap-1.5"
+          >
+            <Download size={14} /> Export CSV
+          </button>
+
+          <button
+            type="button"
+            id="btn-post-salary"
+            onClick={handlePostSalaryVoucher}
+            disabled={submitting}
+            className="px-5 py-2 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold uppercase transition-all shadow-md flex items-center gap-2"
+          >
+            {submitting ? <RefreshCw size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
+            {submitting ? "Posting Voucher..." : "Post Disbursal Voucher"}
+          </button>
+        </div>
+      </div>
+
+      {/* Salary Table */}
+      <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs font-mono text-left border-collapse">
+            <thead>
+              <tr className="bg-secondary/40 border-b border-border text-muted-foreground uppercase text-[10px] font-bold">
+                <th className="py-3 px-3">Emp ID</th>
+                <th className="py-3 px-3">Employee Name</th>
+                <th className="py-3 px-3 text-right">Basic Sal</th>
+                <th className="py-3 px-3 text-right">Allowances</th>
+                <th className="py-3 px-3 text-center">Worked Days (Max 30)</th>
+                <th className="py-3 px-3 text-center">OT Hours</th>
+                <th className="py-3 px-3 text-right">OT Pay</th>
+                <th className="py-3 px-3 text-right font-bold text-red-500">Deductions</th>
+                <th className="py-3 px-3 text-right font-extrabold text-emerald-600">Net Payable</th>
+                <th className="py-3 px-3 text-center">Slip</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border text-foreground">
+              {filteredSalaries.map(emp => (
+                <tr key={emp.id} className="hover:bg-secondary/20 transition-colors">
+                  <td className="py-2.5 px-3 font-bold text-teal-600 dark:text-teal-400">{emp.employeeId}</td>
+                  <td className="py-2.5 px-3">
+                    <div className="font-bold text-foreground font-sans">{emp.employeeName}</div>
+                    <div className="text-[10px] text-muted-foreground">{emp.role}</div>
+                  </td>
+                  <td className="py-2.5 px-3 text-right">₹{Number(emp.basicSalary || 0).toLocaleString()}</td>
+                  <td className="py-2.5 px-3 text-right">₹{Number(emp.allowances || 0).toLocaleString()}</td>
+                  <td className="py-2.5 px-3 text-center">
+                    <input
+                      type="number"
+                      max={30}
+                      min={0}
+                      value={emp.workedDays}
+                      onChange={e => handleChange(emp.id, "workedDays", e.target.value)}
+                      className="w-14 text-center border border-border rounded-lg bg-input-background text-foreground py-1 font-bold focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    />
+                  </td>
+                  <td className="py-2.5 px-3 text-center">
+                    <input
+                      type="number"
+                      min={0}
+                      value={emp.overtimeHours}
+                      onChange={e => handleChange(emp.id, "overtimeHours", e.target.value)}
+                      className="w-14 text-center border border-border rounded-lg bg-input-background text-foreground py-1 font-bold focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    />
+                  </td>
+                  <td className="py-2.5 px-3 text-right text-muted-foreground">₹{Math.round(emp.earnedOt).toLocaleString()}</td>
+                  <td className="py-2.5 px-3 text-right font-bold text-red-500">
+                    <input
+                      type="number"
+                      min={0}
+                      value={emp.deductions}
+                      onChange={e => handleChange(emp.id, "deductions", e.target.value)}
+                      className="w-20 text-right border border-border rounded-lg bg-input-background text-foreground py-1 px-1.5 font-bold focus:outline-none focus:ring-1 focus:ring-red-500"
+                    />
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-extrabold text-emerald-600 dark:text-emerald-400 text-sm">
+                    ₹{Math.round(emp.net).toLocaleString()}
+                  </td>
+                  <td className="py-2.5 px-3 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPaySlipEmp(emp)}
+                      className="p-1.5 text-teal-600 hover:bg-teal-500/10 rounded-lg transition-colors"
+                      title="View Pay Slip"
+                    >
+                      <FileText size={15} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Pay Slip Modal */}
+      {selectedPaySlipEmp && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 text-foreground font-mono">
+            <div className="flex justify-between items-center border-b border-border pb-3">
+              <div>
+                <h3 className="font-bold text-sm text-foreground">Employee Pay Slip Slip</h3>
+                <span className="text-xs text-muted-foreground">Month: {date}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedPaySlipEmp(null)}
+                className="p-1 text-muted-foreground hover:text-foreground"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-2 text-xs divide-y divide-border">
+              <div className="pt-2 flex justify-between"><span>Employee Name:</span><strong>{selectedPaySlipEmp.employeeName}</strong></div>
+              <div className="pt-2 flex justify-between"><span>Employee ID:</span><strong>{selectedPaySlipEmp.employeeId}</strong></div>
+              <div className="pt-2 flex justify-between"><span>Role:</span><strong>{selectedPaySlipEmp.role}</strong></div>
+              <div className="pt-2 flex justify-between"><span>Basic Salary:</span><span>₹{selectedPaySlipEmp.basicSalary?.toLocaleString()}</span></div>
+              <div className="pt-2 flex justify-between"><span>Worked Days (of 30):</span><span>{selectedPaySlipEmp.workedDays} days</span></div>
+              <div className="pt-2 flex justify-between"><span>Earned Basic:</span><span>₹{Math.round(selectedPaySlipEmp.earnedBasic)?.toLocaleString()}</span></div>
+              <div className="pt-2 flex justify-between"><span>Allowances:</span><span>₹{selectedPaySlipEmp.allowances?.toLocaleString()}</span></div>
+              <div className="pt-2 flex justify-between"><span>Overtime Hours:</span><span>{selectedPaySlipEmp.overtimeHours} hrs (₹{Math.round(selectedPaySlipEmp.earnedOt)})</span></div>
+              <div className="pt-2 flex justify-between text-red-500 font-bold"><span>Deductions:</span><span>-₹{selectedPaySlipEmp.deductions?.toLocaleString()}</span></div>
+              <div className="pt-3 flex justify-between text-emerald-600 dark:text-emerald-400 font-extrabold text-sm border-t-2 border-border">
+                <span>Net Pay Disbursed:</span>
+                <span>₹{Math.round(selectedPaySlipEmp.net)?.toLocaleString()}</span>
+              </div>
+            </div>
+
+            <div className="pt-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSelectedPaySlipEmp(null)}
+                className="px-4 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-bold"
+              >
+                Close Slip
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+export default SalarySheetPage;

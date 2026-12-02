@@ -4,12 +4,12 @@
   "version": "0.0.1",
   "type": "module",
   "scripts": {
-    "build": "vite build",
+    "build": "vite build --config frontend/vite.config.ts",
     "dev": "concurrently \"npm run dev:client\" \"npm run dev:server\"",
-    "dev:client": "vite --host 0.0.0.0",
-    "dev:server": "tsx watch server/index.ts",
-    "server": "tsx watch server/index.ts",
-    "migrate:pg": "tsx server/migrate-json.ts"
+    "dev:client": "vite --host 0.0.0.0 --config frontend/vite.config.ts",
+    "dev:server": "tsx watch backend/index.ts",
+    "server": "tsx watch backend/index.ts",
+    "migrate:pg": "tsx backend/db/migrate-json.ts"
   },
   "dependencies": {
     "@emotion/react": "11.14.0",
@@ -105,11 +105,6 @@
     },
     "react-dom": {
       "optional": true
-    }
-  },
-  "pnpm": {
-    "overrides": {
-      "vite": "6.3.5"
     }
   }
 }

@@ -1,0 +1,108 @@
+export type Godown = string;
+export type Category = "Spices" | "Dry Fruits" | "Fruits" | "Vegetables" | "Other";
+
+export interface Product {
+  id: string;
+  name: string;
+  category: Category;
+  unit: string;
+  packingType?: string;
+  packingTypes?: string[];
+  buyPrice: number;
+  sellPrice: number;
+  isPerishable: boolean;
+  expiryDays: number;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  address: string;
+  phone: string;
+  gstNo: string;
+}
+
+export interface Supplier {
+  id: string;
+  name: string;
+  address: string;
+  phone: string;
+  gstNo: string;
+}
+
+export interface InvoiceItem {
+  productId: string;
+  godown: Godown;
+  quantity: number;
+  pricePerUnit: number; // rate
+  gstPercent: number;
+  subTotal: number;
+  grandTotal: number;
+  expiryDate?: string; // Calculated for perishable imports
+  buyPrice?: number; // Buying rate / acquisition cost at time of sale
+  deliveryStatus?: "delivered" | "not_delivered" | "";
+}
+
+export interface StockEntry {
+  id: string;
+  productId: string; // fallback
+  godown: Godown;    // fallback
+  type: "in" | "out";
+  quantity: number;   // fallback
+  pricePerUnit: number; // fallback
+  date: string; // YYYY-MM-DD
+  dueDate?: string; // Credit payment due date
+  expiryDate?: string; // Calculated for perishable imports
+  partner: string; // Supplier (in) or Customer (out)
+  note: string;
+  subType?: string; // quotation | billing | delivery_note | credit_note | purchase_order | grn | debit_note
+  
+  // Invoice details
+  paymentType?: "cash" | "credit";
+  partnerAddress?: string;
+  partnerPhone?: string;
+  partnerGST?: string;
+  gstPercent?: number; // fallback
+  subTotal?: number;
+  grandTotal?: number;
+  invoiceNo?: string;
+  
+  items?: InvoiceItem[];
+  payments?: { method: "cash" | "card" | "transfer" | "credit"; amount: number }[];
+  deliveryStatus?: "delivered" | "not_delivered" | "";
+  godownDeliveryStatus?: Record<string, "delivered" | "not_delivered" | "">;
+  productDeliveryStatus?: Record<string, "delivered" | "not_delivered" | "">;
+  billedInvoiceNo?: string;
+  isBilled?: boolean;
+}
+
+export type VoucherType = "payment" | "receipt" | "contra" | "journal";
+
+export interface Voucher {
+  id: string;
+  voucherNo: string;
+  type: VoucherType;
+  date: string; // YYYY-MM-DD
+  debitAccount: string;
+  creditAccount: string;
+  amount: number;
+  mode: "cash" | "bank" | "online" | "cheque" | "journal";
+  referenceNo?: string;
+  narration: string;
+}
+
+export interface SpoilageRecord {
+  id: string;
+  spoilageNo: string;
+  productId: string;
+  productName: string;
+  godown: Godown;
+  quantity: number;
+  unit: string;
+  unitCost: number;
+  totalLoss: number;
+  date: string;
+  reason: string;
+  loggedBy?: string;
+  notes?: string;
+}
