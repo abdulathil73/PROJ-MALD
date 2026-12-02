@@ -3,7 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
 import { GoogleGenerativeAI } from "@google/generative-ai";
-import { Database, Product, StockEntry, Godown, Category, ALL_GODOWNS, getGodownClimate } from "./db.js";
+import { Database, Product, StockEntry, Godown, Category, ALL_GODOWNS, getGodownClimate, computeStockFromEntries } from "./db.js";
 
 // Load env variables
 dotenv.config();
@@ -82,7 +82,7 @@ function retrieveKB(query: string, limit = 2): { article: KBArticle; score: numb
 }
 
 // NLP Engine: Intent and Entity Extractor
-function parseNLP(query: string) {
+async function parseNLP(query: string) {
   const q = query.toLowerCase().trim();
   
   const result = {
@@ -90,7 +90,10 @@ function parseNLP(query: string) {
     entities: {} as Record<string, any>
   };
 
-  const products = Database.getProducts();
+  const [products, dynamicGodowns] = await Promise.all([
+    Database.getProducts(),
+    Database.getGodowns(),
+  ]);
 
   // Find Products (exact, substring, or token matching)
   const matchedProduct = products.find(p => {
@@ -107,7 +110,6 @@ function parseNLP(query: string) {
   }
 
   // Find Godown dynamically from DB or user query text
-  const dynamicGodowns = Database.getGodowns();
   const matchedGodown = dynamicGodowns.find(g => {
     const gLower = g.toLowerCase().trim();
     if (q === gLower || q.includes(gLower)) return true;
@@ -212,18 +214,21 @@ function parseNLP(query: string) {
 }
 
 // Generate context-driven answer using Local Smart Template System
-function generateLocalFallback(intent: string, entities: Record<string, any>, dbContext: any, retrievedDocs: { article: KBArticle; score: number }[]): string {
+async function generateLocalFallback(intent: string, entities: Record<string, any>, dbContext: any, retrievedDocs: { article: KBArticle; score: number }[]): Promise<string> {
   const fmtMoney = (n: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n);
   const q = entities.queryText ? entities.queryText.toLowerCase() : "";
   let response = "";
 
-  const products: Product[] = Database.getProducts();
-  const entries: StockEntry[] = Database.getEntries();
-  const analytics = Database.getAnalytics();
-  const vouchers = Database.getVouchers();
-  const spoilages = Database.getSpoilages();
-  const customers = Database.getCustomers();
-  const suppliers = Database.getSuppliers();
+  const [products, entries, analytics, vouchers, spoilages, customers, suppliers, godownsList] = await Promise.all([
+    Database.getProducts(),
+    Database.getEntries(),
+    Database.getAnalytics(),
+    Database.getVouchers(),
+    Database.getSpoilages(),
+    Database.getCustomers(),
+    Database.getSuppliers(),
+    Database.getGodowns(),
+  ]);
 
   if (intent === "product_detail") {
     const pNameReq = (entities.productName || entities.queryText || "").trim();
@@ -239,10 +244,10 @@ function generateLocalFallback(intent: string, entities: Record<string, any>, db
         `*Note: If your company trades **${pNameReq}**, you can register it in the Product Master tab or create an Inward GRN purchase bill to allocate stock to any godown.*`;
     }
 
-    const currentStock = Database.getStock(prod.id);
-    const godownsWithStock = Database.getGodowns().map(g => ({
+    const currentStock = computeStockFromEntries(entries, prod.id);
+    const godownsWithStock = godownsList.map(g => ({
       godown: g,
-      qty: Database.getStock(prod.id, g),
+      qty: computeStockFromEntries(entries, prod.id, g),
       climate: getGodownClimate(g)
     })).filter(g => g.qty > 0);
 
@@ -346,7 +351,7 @@ function generateLocalFallback(intent: string, entities: Record<string, any>, db
   }
 
   else if (intent === "godown_detail") {
-    const rawGodown = (entities.godown || Database.getGodowns()[0] || "CGP GODOWN") as string;
+    const rawGodown = (entities.godown || godownsList[0] || "CGP GODOWN") as string;
     const godownName = rawGodown.toLowerCase().startsWith("godown") || rawGodown.toLowerCase().includes("warehouse") ? rawGodown : `Godown ${rawGodown}`;
     const climate = getGodownClimate(rawGodown);
 
@@ -359,7 +364,7 @@ function generateLocalFallback(intent: string, entities: Record<string, any>, db
 
     // Products in this godown
     const itemStockList = products.map(p => {
-      const qty = Database.getStock(p.id, rawGodown);
+      const qty = computeStockFromEntries(entries, p.id, rawGodown);
       const stockVal = qty * p.sellPrice;
       return { product: p, qty, stockVal };
     }).filter(item => item.qty > 0);
@@ -657,8 +662,8 @@ function generateLocalFallback(intent: string, entities: Record<string, any>, db
   }
 
   else if (intent === "inventory_summary") {
-    const totalStockAll = products.reduce((acc, p) => acc + Database.getStock(p.id), 0);
-    const lowStockItems = products.filter(p => Database.getStock(p.id) < 20);
+    const totalStockAll = products.reduce((acc, p) => acc + computeStockFromEntries(entries, p.id), 0);
+    const lowStockItems = products.filter(p => computeStockFromEntries(entries, p.id) < 20);
 
     response = `## 📦 Stock Inventory Master Matrix\n\n` +
       `### 🏬 Overall Warehouse Inventory\n` +
@@ -668,14 +673,14 @@ function generateLocalFallback(intent: string, entities: Record<string, any>, db
       `### 📊 Stock Breakdown by Product\n` +
       `| Product Name | Category | Total Stock | Unit | Buy Price | Sell Price | Inventory Value |\n|---|---|---|---|---|---|---|\n` +
       products.map(p => {
-        const stk = Database.getStock(p.id);
+        const stk = computeStockFromEntries(entries, p.id);
         return `| **${p.name}** | ${p.category} | **${stk} ${p.unit}** | ${p.unit} | ${fmtMoney(p.buyPrice)} | ${fmtMoney(p.sellPrice)} | ${fmtMoney(stk * p.sellPrice)} |`;
       }).join("\n") + "\n\n" +
 
       `### ⚠️ Low Stock Warnings\n` +
       (lowStockItems.length === 0
         ? `*All products have healthy inventory levels (>= 20 units).*\n`
-        : lowStockItems.map(p => `• 🚨 **${p.name}**: Only **${Database.getStock(p.id)} ${p.unit}** remaining in stock!`).join("\n") + "\n");
+        : lowStockItems.map(p => `• 🚨 **${p.name}**: Only **${computeStockFromEntries(entries, p.id)} ${p.unit}** remaining in stock!`).join("\n") + "\n");
   }
 
   else if (intent === "create_invoice") {
@@ -684,7 +689,7 @@ function generateLocalFallback(intent: string, entities: Record<string, any>, db
     const qty = entities.quantity || 50;
     const rate = entities.pricePerUnit || 150;
     const partnerName = entities.partner || (entities.transactionType === "in" ? "General Supplier" : "General Client");
-    const godownName = entities.godown || Database.getGodowns()[0] || "CGP GODOWN";
+    const godownName = entities.godown || godownsList[0] || "CGP GODOWN";
     
     response = `I have parsed your request and prepared a draft **${transType}** voucher:\n\n` +
       `• **Product**: ${prodName}\n` +
@@ -722,7 +727,7 @@ function generateLocalFallback(intent: string, entities: Record<string, any>, db
     } else {
       dataset = products.slice(0, 6).map((p: any) => ({
         label: p.name,
-        value: Database.getStock(p.id)
+        value: computeStockFromEntries(entries, p.id)
       }));
     }
 
@@ -744,7 +749,7 @@ function generateLocalFallback(intent: string, entities: Record<string, any>, db
     entries.forEach((e: any) => {
       if (e.type === "in" && e.expiryDate) {
         const prod = products.find((p: any) => p.id === e.productId);
-        const currentInStock = Database.getStock(e.productId);
+        const currentInStock = computeStockFromEntries(entries, e.productId);
         
         if (currentInStock > 0) {
           const daysLeft = Math.ceil((new Date(e.expiryDate).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24));
@@ -835,14 +840,17 @@ Try typing:
   return response;
 }
 
-function buildSystemPrompt(userQuestion: string, intent: string, entities: Record<string, any>, retrievedDocs: KBArticle[]): string {
-  const products = Database.getProducts();
-  const entries = Database.getEntries();
-  const analytics = Database.getAnalytics();
-  const vouchers = Database.getVouchers();
-  const spoilages = Database.getSpoilages();
-  const customers = Database.getCustomers();
-  const suppliers = Database.getSuppliers();
+async function buildSystemPrompt(userQuestion: string, intent: string, entities: Record<string, any>, retrievedDocs: KBArticle[]): Promise<string> {
+  const [products, entries, analytics, vouchers, spoilages, customers, suppliers, godownsList] = await Promise.all([
+    Database.getProducts(),
+    Database.getEntries(),
+    Database.getAnalytics(),
+    Database.getVouchers(),
+    Database.getSpoilages(),
+    Database.getCustomers(),
+    Database.getSuppliers(),
+    Database.getGodowns(),
+  ]);
 
   const knowledgeStr = retrievedDocs.map((d, i) => `[Doc ${i+1}: ${d.title}]\n${d.content}`).join("\n\n");
 
@@ -861,10 +869,10 @@ ${analytics.godownStats.map((g: any) => `- ${g.godown} (${getGodownClimate(g.god
 
 Product Status Summary:
 ${products.map(p => {
-  const stock = Database.getStock(p.id);
+  const stock = computeStockFromEntries(entries, p.id);
   const pl = analytics.productPL[p.id] || { profit: 0, sold: 0 };
-  const godownBreakdown = Database.getGodowns().map(g => {
-    const s = Database.getStock(p.id, g);
+  const godownBreakdown = godownsList.map(g => {
+    const s = computeStockFromEntries(entries, p.id, g);
     return s > 0 ? `${g}: ${s}` : null;
   }).filter(Boolean).join(", ");
   return `- ${p.name} (ID: ${p.id}, Category: ${p.category}): Stock = ${stock} ${p.unit} [${godownBreakdown || "No stock"}], Buy: INR ${p.buyPrice}, Sell: INR ${p.sellPrice}, Realized Profit: INR ${pl.profit}, Sold: ${pl.sold} ${p.unit}`;
@@ -913,14 +921,16 @@ export async function queryAI(userQuestion: string): Promise<AIResponseTelemetry
   const startTime = Date.now();
   
   // 1. NLP parsing
-  const nlp = parseNLP(userQuestion);
+  const nlp = await parseNLP(userQuestion);
   const { intent, entities } = nlp;
   entities.queryText = userQuestion;
 
   // 2. Database context fetch
-  const products = Database.getProducts();
-  const entries = Database.getEntries();
-  const analytics = Database.getAnalytics();
+  const [products, entries, analytics] = await Promise.all([
+    Database.getProducts(),
+    Database.getEntries(),
+    Database.getAnalytics(),
+  ]);
   
   const dbContext = {
     products: products.map(p => ({ id: p.id, name: p.name, category: p.category, unit: p.unit, isPerishable: p.isPerishable })),
@@ -939,7 +949,7 @@ export async function queryAI(userQuestion: string): Promise<AIResponseTelemetry
   const retrievedDocs = searchResults.map(r => r.article);
 
   // 4. Construct System Prompt
-  const promptSent = buildSystemPrompt(userQuestion, intent, entities, retrievedDocs);
+  const promptSent = await buildSystemPrompt(userQuestion, intent, entities, retrievedDocs);
 
   let responseText = "";
   let modelUsed = "Mock / NLP Templates";
@@ -953,11 +963,11 @@ export async function queryAI(userQuestion: string): Promise<AIResponseTelemetry
       responseText = result.text() || "";
     } catch (e: any) {
       console.log("[AI] Gemini API notice:", e?.message || e);
-      responseText = generateLocalFallback(intent, entities, dbContext, searchResults);
+      responseText = await generateLocalFallback(intent, entities, dbContext, searchResults);
       modelUsed = "Local Intelligent Engine";
     }
   } else {
-    responseText = generateLocalFallback(intent, entities, dbContext, searchResults);
+    responseText = await generateLocalFallback(intent, entities, dbContext, searchResults);
   }
 
   const processingTimeMs = Date.now() - startTime;
@@ -982,14 +992,16 @@ export async function queryAIStream(
   const startTime = Date.now();
   
   // 1. NLP parsing
-  const nlp = parseNLP(userQuestion);
+  const nlp = await parseNLP(userQuestion);
   const { intent, entities } = nlp;
   entities.queryText = userQuestion;
 
   // 2. Database context fetch
-  const products = Database.getProducts();
-  const entries = Database.getEntries();
-  const analytics = Database.getAnalytics();
+  const [products, entries, analytics] = await Promise.all([
+    Database.getProducts(),
+    Database.getEntries(),
+    Database.getAnalytics(),
+  ]);
   
   const dbContext = {
     products: products.map(p => ({ id: p.id, name: p.name, category: p.category, unit: p.unit, isPerishable: p.isPerishable })),
@@ -1008,7 +1020,7 @@ export async function queryAIStream(
   const retrievedDocs = searchResults.map(r => r.article);
 
   // 4. Construct System Prompt
-  const promptSent = buildSystemPrompt(userQuestion, intent, entities, retrievedDocs);
+  const promptSent = await buildSystemPrompt(userQuestion, intent, entities, retrievedDocs);
 
   let responseText = "";
   let modelUsed = "Mock / NLP Templates";
@@ -1042,13 +1054,13 @@ export async function queryAIStream(
       sendTelemetry(fullResponseText);
     } catch (e: any) {
       console.log("[AI Stream] Gemini API notice:", e?.message || e);
-      responseText = generateLocalFallback(intent, entities, dbContext, searchResults);
+      responseText = await generateLocalFallback(intent, entities, dbContext, searchResults);
       modelUsed = "Local Intelligent Engine";
       sendTelemetry(responseText);
       await streamFallbackText(responseText, onChunk);
     }
   } else {
-    responseText = generateLocalFallback(intent, entities, dbContext, searchResults);
+    responseText = await generateLocalFallback(intent, entities, dbContext, searchResults);
     sendTelemetry(responseText);
     await streamFallbackText(responseText, onChunk);
   }

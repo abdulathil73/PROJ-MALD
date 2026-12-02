@@ -1,10 +1,5 @@
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
-
-// Define __dirname equivalent for ESM
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import type pg from "pg";
+import { ensureSchema, pool, withTransaction } from "./pg.js";
 
 export type Godown = string;
 export type Category = "Spices" | "Dry Fruits" | "Fruits" | "Vegetables" | "Other";
@@ -114,18 +109,6 @@ export interface SpoilageRecord {
   loggedBy?: string;
   notes?: string;
 }
-
-interface DatabaseSchema {
-  products: Product[];
-  entries: StockEntry[];
-  customers: Customer[];
-  suppliers: Supplier[];
-  vouchers: Voucher[];
-  spoilages?: SpoilageRecord[];
-  deletedProducts?: string[];
-}
-
-const DB_FILE = path.join(__dirname, "data.json");
 
 export const ALL_GODOWNS: string[] = ["CGD", "CGP", "CGU", "CSD", "CSU"];
 
@@ -1509,75 +1492,486 @@ const INITIAL_ENTRIES: StockEntry[] = [
 
 const INITIAL_VOUCHERS: Voucher[] = [];
 
-export class Database {
-  private static read(): DatabaseSchema {
-    if (!fs.existsSync(DB_FILE)) {
-      const initial: DatabaseSchema = {
-        products: INITIAL_PRODUCTS,
-        entries: [],
-        customers: INITIAL_CUSTOMERS,
-        suppliers: INITIAL_SUPPLIERS,
-        vouchers: [],
-      };
-      this.write(initial);
-      return initial;
+const PRODUCT_KNOWN_KEYS = new Set([
+  "id",
+  "name",
+  "category",
+  "unit",
+  "packingType",
+  "packingTypes",
+  "packingPrices",
+  "buyPrice",
+  "sellPrice",
+  "isPerishable",
+  "expiryDays",
+  "gstPercent",
+  "godownStocks",
+  "stock",
+]);
+
+const CUSTOMER_KNOWN_KEYS = new Set([
+  "id",
+  "name",
+  "address",
+  "phone",
+  "gstNo",
+  "email",
+  "creditLimitDays",
+  "creditLimitAmount",
+]);
+
+const SUPPLIER_KNOWN_KEYS = new Set([
+  "id",
+  "name",
+  "address",
+  "phone",
+  "gstNo",
+  "email",
+]);
+
+const ENTRY_KNOWN_KEYS = new Set([
+  "id",
+  "productId",
+  "godown",
+  "type",
+  "quantity",
+  "pricePerUnit",
+  "date",
+  "dueDate",
+  "expiryDate",
+  "partner",
+  "note",
+  "subType",
+  "paymentType",
+  "partnerAddress",
+  "partnerPhone",
+  "partnerGST",
+  "gstPercent",
+  "subTotal",
+  "grandTotal",
+  "invoiceNo",
+  "deliveryStatus",
+  "godownDeliveryStatus",
+  "productDeliveryStatus",
+  "billedInvoiceNo",
+  "isBilled",
+  "paidAmount",
+  "isPaid",
+  "items",
+  "payments",
+]);
+
+const ITEM_KNOWN_KEYS = new Set([
+  "productId",
+  "godown",
+  "quantity",
+  "pricePerUnit",
+  "gstPercent",
+  "subTotal",
+  "grandTotal",
+  "expiryDate",
+  "buyPrice",
+  "deliveryStatus",
+]);
+
+const VOUCHER_KNOWN_KEYS = new Set([
+  "id",
+  "voucherNo",
+  "type",
+  "date",
+  "debitAccount",
+  "creditAccount",
+  "amount",
+  "mode",
+  "referenceNo",
+  "narration",
+]);
+
+const SPOILAGE_KNOWN_KEYS = new Set([
+  "id",
+  "spoilageNo",
+  "productId",
+  "productName",
+  "godown",
+  "quantity",
+  "unit",
+  "unitCost",
+  "totalLoss",
+  "date",
+  "reason",
+  "loggedBy",
+  "notes",
+]);
+
+function pickExtra(obj: Record<string, any>, known: Set<string>): Record<string, any> {
+  const extra: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!known.has(k) && v !== undefined) {
+      extra[k] = v;
     }
-    try {
-      const data = fs.readFileSync(DB_FILE, "utf-8");
-      const parsed = JSON.parse(data);
-      if (!parsed.products) parsed.products = INITIAL_PRODUCTS;
-      if (!parsed.customers || parsed.customers.length === 0) parsed.customers = INITIAL_CUSTOMERS;
-      if (!parsed.suppliers || parsed.suppliers.length === 0) parsed.suppliers = INITIAL_SUPPLIERS;
-      if (!parsed.entries) parsed.entries = [];
-      if (!parsed.vouchers) parsed.vouchers = [];
-      if (Array.isArray(parsed.deletedProducts) && parsed.products) {
-        const delSet = new Set(parsed.deletedProducts.map((x: string) => String(x).toLowerCase().trim()));
-        parsed.products = parsed.products.filter((p: Product) => p && !delSet.has(p.id.toLowerCase().trim()) && !delSet.has(p.name.toLowerCase().trim()));
+  }
+  return extra;
+}
+
+function rowToProduct(r: any): Product {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  const prod: any = {
+    ...extra,
+    id: r.id,
+    name: r.name,
+    category: r.category,
+    unit: r.unit,
+    packingType: r.packing_type || "",
+    packingTypes: Array.isArray(r.packing_types) ? r.packing_types : [],
+    packingPrices: r.packing_prices && typeof r.packing_prices === "object" ? r.packing_prices : {},
+    buyPrice: Number(r.buy_price || 0),
+    sellPrice: Number(r.sell_price || 0),
+    isPerishable: Boolean(r.is_perishable),
+    expiryDays: Number(r.expiry_days || 0),
+  };
+  if (r.gst_percent !== null && r.gst_percent !== undefined) prod.gstPercent = Number(r.gst_percent);
+  if (r.godown_stocks && typeof r.godown_stocks === "object" && Object.keys(r.godown_stocks).length > 0) {
+    prod.godownStocks = r.godown_stocks;
+  }
+  if (r.stock !== null && r.stock !== undefined) prod.stock = Number(r.stock);
+  return prod;
+}
+
+function rowToCustomer(r: any): Customer & Record<string, any> {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  return {
+    ...extra,
+    id: r.id,
+    name: r.name,
+    address: r.address,
+    phone: r.phone,
+    gstNo: r.gst_no,
+    ...(r.email ? { email: r.email } : {}),
+    ...(r.credit_limit_days ? { creditLimitDays: Number(r.credit_limit_days) } : {}),
+    ...(r.credit_limit_amount ? { creditLimitAmount: Number(r.credit_limit_amount) } : {}),
+  };
+}
+
+function rowToSupplier(r: any): Supplier & Record<string, any> {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  return {
+    ...extra,
+    id: r.id,
+    name: r.name,
+    address: r.address,
+    phone: r.phone,
+    gstNo: r.gst_no,
+    ...(r.email ? { email: r.email } : {}),
+  };
+}
+
+function rowToItem(r: any): InvoiceItem {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  return {
+    ...extra,
+    productId: r.product_id,
+    godown: r.godown,
+    quantity: Number(r.quantity || 0),
+    pricePerUnit: Number(r.price_per_unit || 0),
+    gstPercent: Number(r.gst_percent || 0),
+    subTotal: Number(r.sub_total || 0),
+    grandTotal: Number(r.grand_total || 0),
+    ...(r.expiry_date ? { expiryDate: r.expiry_date } : {}),
+    ...(r.buy_price !== null && r.buy_price !== undefined ? { buyPrice: Number(r.buy_price) } : {}),
+    ...(r.delivery_status ? { deliveryStatus: r.delivery_status } : {}),
+  };
+}
+
+function rowToEntry(r: any, items: InvoiceItem[], payments: { method: "cash" | "card" | "transfer" | "credit"; amount: number }[]): StockEntry {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  const entry: any = {
+    ...extra,
+    id: r.id,
+    productId: r.product_id,
+    godown: r.godown,
+    type: r.type,
+    quantity: Number(r.quantity || 0),
+    pricePerUnit: Number(r.price_per_unit || 0),
+    date: r.date,
+    partner: r.partner,
+    note: r.note || "",
+    paymentType: r.payment_type || "cash",
+    partnerAddress: r.partner_address || "",
+    partnerPhone: r.partner_phone || "",
+    partnerGST: r.partner_gst || "",
+    gstPercent: Number(r.gst_percent || 0),
+    subTotal: Number(r.sub_total || 0),
+    grandTotal: Number(r.grand_total || 0),
+    deliveryStatus: r.delivery_status || "not_delivered",
+    godownDeliveryStatus: r.godown_delivery_status || {},
+    productDeliveryStatus: r.product_delivery_status || {},
+    items,
+  };
+  if (r.due_date) entry.dueDate = r.due_date;
+  if (r.expiry_date) entry.expiryDate = r.expiry_date;
+  if (r.sub_type) entry.subType = r.sub_type;
+  if (r.invoice_no) entry.invoiceNo = r.invoice_no;
+  if (r.billed_invoice_no) entry.billedInvoiceNo = r.billed_invoice_no;
+  if (r.is_billed !== null && r.is_billed !== undefined) entry.isBilled = Boolean(r.is_billed);
+  if (r.paid_amount) entry.paidAmount = Number(r.paid_amount);
+  if (r.is_paid) entry.isPaid = Boolean(r.is_paid);
+  if (payments.length > 0) entry.payments = payments;
+  return entry;
+}
+
+function rowToVoucher(r: any): Voucher {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  return {
+    ...extra,
+    id: r.id,
+    voucherNo: r.voucher_no,
+    type: r.type,
+    date: r.date,
+    debitAccount: r.debit_account,
+    creditAccount: r.credit_account,
+    amount: Number(r.amount || 0),
+    mode: r.mode,
+    referenceNo: r.reference_no || "",
+    narration: r.narration || "",
+  };
+}
+
+function rowToSpoilage(r: any): SpoilageRecord {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  return {
+    ...extra,
+    id: r.id,
+    spoilageNo: r.spoilage_no,
+    productId: r.product_id,
+    productName: r.product_name,
+    godown: r.godown,
+    quantity: Number(r.quantity || 0),
+    unit: r.unit,
+    unitCost: Number(r.unit_cost || 0),
+    totalLoss: Number(r.total_loss || 0),
+    date: r.date,
+    reason: r.reason,
+    ...(r.logged_by ? { loggedBy: r.logged_by } : {}),
+    ...(r.notes ? { notes: r.notes } : {}),
+  };
+}
+
+export function computeStockFromEntries(entries: StockEntry[], productId: string, godown?: Godown): number {
+  let total = 0;
+  for (const e of entries) {
+    if (e.subType === "quotation" || e.subType === "purchase_order") continue;
+    const isGRN = e.subType === "grn" || e.subType === "purchase-grn" || e.subType === "purchase_grn";
+    const isDN = e.subType === "delivery_note" || e.subType === "sales-delivery";
+    const coeff = e.type === "in" ? 1 : -1;
+
+    if (e.items && e.items.length > 0) {
+      for (const item of e.items) {
+        if (item.productId === productId && (!godown || item.godown === godown)) {
+          if (isGRN || isDN) {
+            const itemDelivered = item.deliveryStatus === "delivered" || (!item.deliveryStatus && e.deliveryStatus === "delivered");
+            if (!itemDelivered) continue;
+          }
+          total += item.quantity * coeff;
+        }
       }
-      return parsed as DatabaseSchema;
-    } catch (e) {
-      console.error("Error reading database file, using fallback initial data.", e);
-      return {
-        products: INITIAL_PRODUCTS,
-        entries: [],
-        customers: INITIAL_CUSTOMERS,
-        suppliers: INITIAL_SUPPLIERS,
-        vouchers: [],
-      };
+    } else if (e.productId === productId && (!godown || e.godown === godown)) {
+      if ((isGRN || isDN) && e.deliveryStatus !== "delivered") continue;
+      total += (e.quantity || 0) * coeff;
+    }
+  }
+  return total;
+}
+
+type QueryRunner = pg.Pool | pg.PoolClient;
+
+async function fetchEntriesWithChildren(dbClient: QueryRunner): Promise<StockEntry[]> {
+  const [entryRes, itemRes, payRes] = await Promise.all([
+    dbClient.query(`SELECT * FROM stock_entries ORDER BY seq_order ASC`),
+    dbClient.query(`SELECT * FROM invoice_items ORDER BY id ASC`),
+    dbClient.query(`SELECT * FROM entry_payments ORDER BY id ASC`),
+  ]);
+
+  const itemsByEntry = new Map<string, InvoiceItem[]>();
+  for (const r of itemRes.rows) {
+    const list = itemsByEntry.get(r.entry_id) || [];
+    list.push(rowToItem(r));
+    itemsByEntry.set(r.entry_id, list);
+  }
+
+  const paysByEntry = new Map<string, { method: "cash" | "card" | "transfer" | "credit"; amount: number }[]>();
+  for (const r of payRes.rows) {
+    const list = paysByEntry.get(r.entry_id) || [];
+    list.push({ method: r.method, amount: Number(r.amount || 0) });
+    paysByEntry.set(r.entry_id, list);
+  }
+
+  return entryRes.rows.map((r) =>
+    rowToEntry(r, itemsByEntry.get(r.id) || [], paysByEntry.get(r.id) || [])
+  );
+}
+
+async function insertEntryRow(client: pg.PoolClient, entry: StockEntry): Promise<void> {
+  await client.query(
+    `INSERT INTO stock_entries (
+      id, product_id, godown, type, quantity, price_per_unit, date, due_date, expiry_date,
+      partner, note, sub_type, payment_type, partner_address, partner_phone, partner_gst,
+      gst_percent, sub_total, grand_total, invoice_no, delivery_status,
+      godown_delivery_status, product_delivery_status, billed_invoice_no, is_billed,
+      paid_amount, is_paid, extra
+    ) VALUES (
+      $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28
+    )`,
+    [
+      entry.id,
+      entry.productId || "",
+      entry.godown || "",
+      entry.type,
+      Number(entry.quantity || 0),
+      Number(entry.pricePerUnit || 0),
+      entry.date,
+      entry.dueDate || null,
+      entry.expiryDate || null,
+      entry.partner || "",
+      entry.note || "",
+      entry.subType || null,
+      entry.paymentType || "cash",
+      entry.partnerAddress || "",
+      entry.partnerPhone || "",
+      entry.partnerGST || "",
+      Number(entry.gstPercent || 0),
+      Number(entry.subTotal || 0),
+      Number(entry.grandTotal || 0),
+      entry.invoiceNo || null,
+      entry.deliveryStatus || "not_delivered",
+      JSON.stringify(entry.godownDeliveryStatus || {}),
+      JSON.stringify(entry.productDeliveryStatus || {}),
+      entry.billedInvoiceNo || null,
+      entry.isBilled !== undefined ? Boolean(entry.isBilled) : null,
+      Number((entry as any).paidAmount || 0),
+      Boolean((entry as any).isPaid),
+      JSON.stringify(pickExtra(entry as any, ENTRY_KNOWN_KEYS)),
+    ]
+  );
+
+  for (const item of entry.items || []) {
+    await client.query(
+      `INSERT INTO invoice_items (
+        entry_id, product_id, godown, quantity, price_per_unit, gst_percent,
+        sub_total, grand_total, expiry_date, buy_price, delivery_status, extra
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [
+        entry.id,
+        item.productId || "",
+        item.godown || "",
+        Number(item.quantity || 0),
+        Number(item.pricePerUnit || 0),
+        Number(item.gstPercent || 0),
+        Number(item.subTotal || 0),
+        Number(item.grandTotal || 0),
+        item.expiryDate || null,
+        item.buyPrice !== undefined && item.buyPrice !== null ? Number(item.buyPrice) : null,
+        item.deliveryStatus || "",
+        JSON.stringify(pickExtra(item as any, ITEM_KNOWN_KEYS)),
+      ]
+    );
+  }
+
+  for (const pay of entry.payments || []) {
+    await client.query(
+      `INSERT INTO entry_payments (entry_id, method, amount) VALUES ($1,$2,$3)`,
+      [entry.id, pay.method, Number(pay.amount || 0)]
+    );
+  }
+}
+
+export class Database {
+  static async init(): Promise<void> {
+    await ensureSchema();
+    const { rows } = await pool.query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM products) AS p_cnt,
+        (SELECT COUNT(*)::int FROM deleted_products) AS d_cnt,
+        (SELECT COUNT(*)::int FROM stock_entries) AS e_cnt
+    `);
+    const counts = rows[0];
+    if (counts.p_cnt === 0 && counts.d_cnt === 0 && counts.e_cnt === 0) {
+      await withTransaction(async (client) => {
+        for (const p of INITIAL_PRODUCTS) {
+          await this.upsertProductWithClient(client, p);
+        }
+        for (const c of INITIAL_CUSTOMERS) {
+          await client.query(
+            `INSERT INTO customers (id, name, address, phone, gst_no) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING`,
+            [c.id, c.name, c.address, c.phone, c.gstNo]
+          );
+        }
+        for (const s of INITIAL_SUPPLIERS) {
+          await client.query(
+            `INSERT INTO suppliers (id, name, address, phone, gst_no) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING`,
+            [s.id, s.name, s.address, s.phone, s.gstNo]
+          );
+        }
+        for (const e of INITIAL_ENTRIES) {
+          await insertEntryRow(client, e);
+        }
+        for (const v of INITIAL_VOUCHERS) {
+          await client.query(
+            `INSERT INTO vouchers (id, voucher_no, type, date, debit_account, credit_account, amount, mode, reference_no, narration)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (id) DO NOTHING`,
+            [v.id, v.voucherNo, v.type, v.date, v.debitAccount, v.creditAccount, v.amount, v.mode, v.referenceNo || "", v.narration]
+          );
+        }
+      });
     }
   }
 
-  private static write(data: DatabaseSchema) {
-    try {
-      fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), "utf-8");
-    } catch (e) {
-      console.error("Error writing database file", e);
-    }
+  static async healthCheck(): Promise<boolean> {
+    await pool.query("SELECT 1");
+    return true;
   }
 
-  // PRODUCTS
-  static getProducts(): Product[] {
-    const list = this.read().products || [];
-    return list.filter(p => p && p.name);
-  }
+  private static async upsertProductWithClient(
+    client: QueryRunner,
+    productData: Partial<Product> & Record<string, any>
+  ): Promise<Product> {
+    const existingRes = productData.id
+      ? await client.query(`SELECT * FROM products WHERE id = $1`, [productData.id])
+      : await client.query(`SELECT * FROM products WHERE LOWER(name) = LOWER($1)`, [productData.name]);
 
-  static addProduct(productData: Partial<Product> & { name: string; category: Category; unit: string }): Product {
-    const db = this.read();
-    
-    // Check if product with same ID exists
-    const existingIndex = productData.id ? db.products.findIndex(p => p.id === productData.id) : db.products.findIndex(p => p.name.toLowerCase() === productData.name.toLowerCase());
-    
-    if (existingIndex >= 0) {
-      db.products[existingIndex] = {
-        ...db.products[existingIndex],
-        ...productData,
-      };
-      this.write(db);
-      return db.products[existingIndex];
+    if (existingRes.rows.length > 0) {
+      const existing = rowToProduct(existingRes.rows[0]);
+      const merged: any = { ...existing, ...productData };
+      await client.query(
+        `UPDATE products SET
+          name = $2, category = $3, unit = $4, packing_type = $5,
+          packing_types = $6, packing_prices = $7, buy_price = $8, sell_price = $9,
+          is_perishable = $10, expiry_days = $11, gst_percent = $12,
+          godown_stocks = $13, stock = $14, extra = $15
+        WHERE id = $1`,
+        [
+          existing.id,
+          merged.name,
+          merged.category || "Other",
+          merged.unit || "kg",
+          merged.packingType || "",
+          JSON.stringify(merged.packingTypes || []),
+          JSON.stringify(merged.packingPrices || {}),
+          Number(merged.buyPrice || 0),
+          Number(merged.sellPrice || 0),
+          Boolean(merged.isPerishable),
+          Number(merged.expiryDays || 0),
+          merged.gstPercent !== undefined ? Number(merged.gstPercent) : null,
+          JSON.stringify(merged.godownStocks || {}),
+          merged.stock !== undefined ? Number(merged.stock) : null,
+          JSON.stringify(pickExtra(merged, PRODUCT_KNOWN_KEYS)),
+        ]
+      );
+      return merged;
     }
 
-    const newProduct: Product = {
-      id: "p" + (db.products.length + 1) + "_" + Math.random().toString(36).substring(2, 5),
+    const { rows: cntRows } = await client.query(`SELECT COUNT(*)::int AS cnt FROM products`);
+    const newProduct: any = {
+      id: "p" + (cntRows[0].cnt + 1) + "_" + Math.random().toString(36).substring(2, 5),
       isPerishable: false,
       expiryDays: 0,
       buyPrice: 0,
@@ -1585,325 +1979,460 @@ export class Database {
       ...productData,
     };
 
-    db.products.push(newProduct);
-    this.write(db);
+    await client.query(
+      `INSERT INTO products (
+        id, name, category, unit, packing_type, packing_types, packing_prices,
+        buy_price, sell_price, is_perishable, expiry_days, gst_percent,
+        godown_stocks, stock, extra
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+      [
+        newProduct.id,
+        newProduct.name,
+        newProduct.category || "Other",
+        newProduct.unit || "kg",
+        newProduct.packingType || "",
+        JSON.stringify(newProduct.packingTypes || []),
+        JSON.stringify(newProduct.packingPrices || {}),
+        Number(newProduct.buyPrice || 0),
+        Number(newProduct.sellPrice || 0),
+        Boolean(newProduct.isPerishable),
+        Number(newProduct.expiryDays || 0),
+        newProduct.gstPercent !== undefined ? Number(newProduct.gstPercent) : null,
+        JSON.stringify(newProduct.godownStocks || {}),
+        newProduct.stock !== undefined ? Number(newProduct.stock) : null,
+        JSON.stringify(pickExtra(newProduct, PRODUCT_KNOWN_KEYS)),
+      ]
+    );
     return newProduct;
   }
 
-  static deleteProduct(id: string): boolean {
-    const db = this.read();
-    const query = String(id).toLowerCase().trim();
-    const target = db.products.find(p => p.id === id || p.name.toLowerCase().trim() === query);
-    const targetId = target ? target.id : id;
-    const targetName = target ? target.name.toLowerCase().trim() : query;
+  // PRODUCTS
+  static async getProducts(): Promise<Product[]> {
+    const [prodRes, delRes] = await Promise.all([
+      pool.query(`SELECT * FROM products ORDER BY seq_order ASC`),
+      pool.query(`SELECT identifier FROM deleted_products`),
+    ]);
+    const delSet = new Set(delRes.rows.map((r) => String(r.identifier).toLowerCase().trim()));
+    return prodRes.rows
+      .map(rowToProduct)
+      .filter((p) => p && p.name && !delSet.has(p.id.toLowerCase().trim()) && !delSet.has(p.name.toLowerCase().trim()));
+  }
 
-    db.products = db.products.filter(p => p && p.id !== targetId && p.name.toLowerCase().trim() !== targetName);
+  static async getProductsWithStocks(): Promise<(Product & { stock: number; godownStocks: Record<string, number> })[]> {
+    const [products, entries] = await Promise.all([
+      this.getProducts(),
+      this.getEntries(),
+    ]);
+    return products.map((p) => {
+      const godownStocks: Record<string, number> = {};
+      for (const g of ALL_GODOWNS) {
+        godownStocks[g] = computeStockFromEntries(entries, p.id, g);
+      }
+      return {
+        ...p,
+        stock: computeStockFromEntries(entries, p.id),
+        godownStocks,
+      };
+    });
+  }
 
-    if (!db.deletedProducts) db.deletedProducts = [];
-    if (!db.deletedProducts.includes(targetId)) db.deletedProducts.push(targetId);
-    if (!db.deletedProducts.includes(targetName)) db.deletedProducts.push(targetName);
+  static async addProduct(productData: Partial<Product> & { name?: string; category?: Category; unit?: string }): Promise<Product> {
+    return this.upsertProductWithClient(pool, productData);
+  }
 
-    this.write(db);
-    return true;
+  static async deleteProduct(id: string): Promise<boolean> {
+    return withTransaction(async (client) => {
+      const query = String(id).toLowerCase().trim();
+      const { rows } = await client.query(
+        `SELECT id, name FROM products WHERE id = $1 OR LOWER(TRIM(name)) = $2`,
+        [id, query]
+      );
+      const target = rows[0];
+      const targetId = target ? target.id : id;
+      const targetName = target ? String(target.name).toLowerCase().trim() : query;
+
+      await client.query(
+        `DELETE FROM products WHERE id = $1 OR LOWER(TRIM(name)) = $2`,
+        [targetId, targetName]
+      );
+      await client.query(
+        `INSERT INTO deleted_products (identifier) VALUES ($1), ($2) ON CONFLICT (identifier) DO NOTHING`,
+        [targetId, targetName]
+      );
+      return true;
+    });
   }
 
   // CUSTOMERS
-  static getCustomers(): Customer[] {
-    return this.read().customers;
+  static async getCustomers(): Promise<Customer[]> {
+    const { rows } = await pool.query(`SELECT * FROM customers ORDER BY seq_order ASC`);
+    return rows.map(rowToCustomer);
   }
 
-  static deleteCustomer(id: string): boolean {
-    const db = this.read();
-    db.customers = db.customers.filter(c => c.id !== id);
-    this.write(db);
+  static async deleteCustomer(id: string): Promise<boolean> {
+    await pool.query(`DELETE FROM customers WHERE id = $1`, [id]);
     return true;
   }
 
-  static addCustomer(customerData: Omit<Customer, "id">): Customer {
-    const db = this.read();
-    
-    const exists = db.customers.some(c => c.name.toLowerCase() === customerData.name.toLowerCase());
-    if (exists) {
+  static async addCustomer(customerData: Omit<Customer, "id"> & Record<string, any>): Promise<Customer> {
+    const dup = await pool.query(`SELECT 1 FROM customers WHERE LOWER(name) = LOWER($1) LIMIT 1`, [customerData.name]);
+    if (dup.rows.length > 0) {
       throw new Error(`Customer "${customerData.name}" is already registered.`);
     }
-
-    const newCustomer: Customer = {
+    const newCustomer: any = {
       id: "c_" + Math.random().toString(36).substring(2, 9),
       ...customerData,
     };
-
-    db.customers.push(newCustomer);
-    this.write(db);
+    await pool.query(
+      `INSERT INTO customers (id, name, address, phone, gst_no, email, credit_limit_days, credit_limit_amount, extra)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [
+        newCustomer.id,
+        newCustomer.name,
+        newCustomer.address || "N/A",
+        newCustomer.phone || "N/A",
+        newCustomer.gstNo || "URP",
+        newCustomer.email || "",
+        Number(newCustomer.creditLimitDays || 0),
+        Number(newCustomer.creditLimitAmount || 0),
+        JSON.stringify(pickExtra(newCustomer, CUSTOMER_KNOWN_KEYS)),
+      ]
+    );
     return newCustomer;
   }
 
-  static updateCustomer(id: string, customerData: Partial<Customer>): Customer {
-    const db = this.read();
-    const index = db.customers.findIndex(c => c.id === id);
-    if (index >= 0) {
-      db.customers[index] = {
-        ...db.customers[index],
-        ...customerData,
-      };
-      this.write(db);
-      return db.customers[index];
-    } else {
-      const nameIndex = db.customers.findIndex(c => c.name.toLowerCase() === customerData.name?.toLowerCase());
-      if (nameIndex >= 0) {
-        db.customers[nameIndex] = {
-          ...db.customers[nameIndex],
-          ...customerData,
-        };
-        this.write(db);
-        return db.customers[nameIndex];
-      }
-      throw new Error(`Customer not found.`);
+  static async updateCustomer(id: string, customerData: Partial<Customer> & Record<string, any>): Promise<Customer> {
+    let { rows } = await pool.query(`SELECT * FROM customers WHERE id = $1`, [id]);
+    if (rows.length === 0 && customerData.name) {
+      rows = (await pool.query(`SELECT * FROM customers WHERE LOWER(name) = LOWER($1)`, [customerData.name])).rows;
     }
+    if (rows.length === 0) {
+      throw new Error("Customer not found.");
+    }
+    const current = rowToCustomer(rows[0]);
+    const updated: any = { ...current, ...customerData };
+    await pool.query(
+      `UPDATE customers SET name = $2, address = $3, phone = $4, gst_no = $5, email = $6, credit_limit_days = $7, credit_limit_amount = $8, extra = $9 WHERE id = $1`,
+      [
+        current.id,
+        updated.name,
+        updated.address || "N/A",
+        updated.phone || "N/A",
+        updated.gstNo || "URP",
+        updated.email || "",
+        Number(updated.creditLimitDays || 0),
+        Number(updated.creditLimitAmount || 0),
+        JSON.stringify(pickExtra(updated, CUSTOMER_KNOWN_KEYS)),
+      ]
+    );
+    return updated;
   }
 
   // SUPPLIERS
-  static getSuppliers(): Supplier[] {
-    return this.read().suppliers;
+  static async getSuppliers(): Promise<Supplier[]> {
+    const { rows } = await pool.query(`SELECT * FROM suppliers ORDER BY seq_order ASC`);
+    return rows.map(rowToSupplier);
   }
 
-  static addSupplier(supplierData: Omit<Supplier, "id">): Supplier {
-    const db = this.read();
-    
-    const exists = db.suppliers.some(s => s.name.toLowerCase() === supplierData.name.toLowerCase());
-    if (exists) {
+  static async addSupplier(supplierData: Omit<Supplier, "id"> & Record<string, any>): Promise<Supplier> {
+    const dup = await pool.query(`SELECT 1 FROM suppliers WHERE LOWER(name) = LOWER($1) LIMIT 1`, [supplierData.name]);
+    if (dup.rows.length > 0) {
       throw new Error(`Supplier "${supplierData.name}" is already registered.`);
     }
-
-    const newSupplier: Supplier = {
+    const newSupplier: any = {
       id: "s_" + Math.random().toString(36).substring(2, 9),
       ...supplierData,
     };
-
-    db.suppliers.push(newSupplier);
-    this.write(db);
+    await pool.query(
+      `INSERT INTO suppliers (id, name, address, phone, gst_no, email, extra)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [
+        newSupplier.id,
+        newSupplier.name,
+        newSupplier.address || "N/A",
+        newSupplier.phone || "N/A",
+        newSupplier.gstNo || "URP",
+        newSupplier.email || "",
+        JSON.stringify(pickExtra(newSupplier, SUPPLIER_KNOWN_KEYS)),
+      ]
+    );
     return newSupplier;
   }
 
-  static deleteSupplier(id: string): boolean {
-    const db = this.read();
-    db.suppliers = db.suppliers.filter(s => s.id !== id);
-    this.write(db);
+  static async deleteSupplier(id: string): Promise<boolean> {
+    await pool.query(`DELETE FROM suppliers WHERE id = $1`, [id]);
     return true;
   }
 
-  static updateSupplier(id: string, supplierData: Partial<Supplier>): Supplier {
-    const db = this.read();
-    const index = db.suppliers.findIndex(s => s.id === id);
-    if (index >= 0) {
-      db.suppliers[index] = {
-        ...db.suppliers[index],
-        ...supplierData,
-      };
-      this.write(db);
-      return db.suppliers[index];
-    } else {
-      const nameIndex = db.suppliers.findIndex(s => s.name.toLowerCase() === supplierData.name?.toLowerCase());
-      if (nameIndex >= 0) {
-        db.suppliers[nameIndex] = {
-          ...db.suppliers[nameIndex],
-          ...supplierData,
-        };
-        this.write(db);
-        return db.suppliers[nameIndex];
-      }
-      throw new Error(`Supplier not found.`);
+  static async updateSupplier(id: string, supplierData: Partial<Supplier> & Record<string, any>): Promise<Supplier> {
+    let { rows } = await pool.query(`SELECT * FROM suppliers WHERE id = $1`, [id]);
+    if (rows.length === 0 && supplierData.name) {
+      rows = (await pool.query(`SELECT * FROM suppliers WHERE LOWER(name) = LOWER($1)`, [supplierData.name])).rows;
     }
+    if (rows.length === 0) {
+      throw new Error("Supplier not found.");
+    }
+    const current = rowToSupplier(rows[0]);
+    const updated: any = { ...current, ...supplierData };
+    await pool.query(
+      `UPDATE suppliers SET name = $2, address = $3, phone = $4, gst_no = $5, email = $6, extra = $7 WHERE id = $1`,
+      [
+        current.id,
+        updated.name,
+        updated.address || "N/A",
+        updated.phone || "N/A",
+        updated.gstNo || "URP",
+        updated.email || "",
+        JSON.stringify(pickExtra(updated, SUPPLIER_KNOWN_KEYS)),
+      ]
+    );
+    return updated;
   }
 
   // ENTRIES / LEDGER
-  static getEntries(): StockEntry[] {
-    return this.read().entries;
+  static async getEntries(): Promise<StockEntry[]> {
+    return fetchEntriesWithChildren(pool);
   }
 
-  static deleteEntry(idOrInvoiceNo: string): boolean {
-    const db = this.read();
-    const initialLen = db.entries.length;
-    db.entries = db.entries.filter(e => e.id !== idOrInvoiceNo && e.invoiceNo !== idOrInvoiceNo);
-    if (db.entries.length !== initialLen) {
-      this.write(db);
-      return true;
-    }
-    return false;
-  }
-
-  static updateEntry(idOrInvoiceNo: string, updates: Partial<StockEntry>): StockEntry | null {
-    const db = this.read();
-    const q = String(idOrInvoiceNo).toLowerCase().trim();
-    const index = db.entries.findIndex(e => 
-      (e.id && e.id.toLowerCase().trim() === q) || 
-      (e.invoiceNo && e.invoiceNo.toLowerCase().trim() === q) ||
-      (e.invoiceNo && e.invoiceNo.toLowerCase().replace(/^(inv|bill|pur|dn|grn)-/i, "").trim() === q.replace(/^(inv|bill|pur|dn|grn)-/i, "").trim())
+  static async deleteEntry(idOrInvoiceNo: string): Promise<boolean> {
+    const res = await pool.query(
+      `DELETE FROM stock_entries WHERE id = $1 OR invoice_no = $1`,
+      [idOrInvoiceNo]
     );
-    if (index >= 0) {
-      db.entries[index] = {
-        ...db.entries[index],
-        ...updates,
-      };
-      this.write(db);
-      return db.entries[index];
-    }
-    return null;
+    return (res.rowCount || 0) > 0;
   }
 
-  static addEntry(entryData: Omit<StockEntry, "id" | "invoiceNo" | "productId" | "godown" | "quantity" | "pricePerUnit"> & { productId?: string; godown?: Godown; quantity?: number; pricePerUnit?: number; items?: InvoiceItem[] }): StockEntry {
-    const db = this.read();
-    
-    const items = entryData.items || [];
-    if (items.length === 0) {
-      if (!entryData.productId || !entryData.godown || !entryData.quantity || !entryData.pricePerUnit) {
-        throw new Error("Missing transaction items or product details.");
-      }
-      items.push({
-        productId: entryData.productId,
-        godown: entryData.godown,
-        quantity: entryData.quantity,
-        pricePerUnit: entryData.pricePerUnit,
-        gstPercent: entryData.gstPercent || 0,
-        subTotal: entryData.subTotal || (entryData.quantity * entryData.pricePerUnit),
-        grandTotal: entryData.grandTotal || (entryData.quantity * entryData.pricePerUnit),
-      });
-    }
+  static async updateEntry(idOrInvoiceNo: string, updates: Partial<StockEntry>): Promise<StockEntry | null> {
+    return withTransaction(async (client) => {
+      const q = String(idOrInvoiceNo).toLowerCase().trim();
+      const qStripped = q.replace(/^(inv|bill|pur|dn|grn)-/i, "").trim();
+      const entries = await fetchEntriesWithChildren(client);
+      const target = entries.find(
+        (e) =>
+          (e.id && e.id.toLowerCase().trim() === q) ||
+          (e.invoiceNo && e.invoiceNo.toLowerCase().trim() === q) ||
+          (e.invoiceNo && e.invoiceNo.toLowerCase().replace(/^(inv|bill|pur|dn|grn)-/i, "").trim() === qStripped)
+      );
+      if (!target) return null;
 
-    // Process and validate each item in the cart
-    items.forEach(item => {
-      const product = db.products.find(p => p.id === item.productId);
-      if (!product) {
-        throw new Error(`Product with ID ${item.productId} not found`);
-      }
+      const updated: StockEntry = { ...target, ...updates };
+      await client.query(
+        `UPDATE stock_entries SET
+          product_id = $2, godown = $3, type = $4, quantity = $5, price_per_unit = $6,
+          date = $7, due_date = $8, expiry_date = $9, partner = $10, note = $11,
+          sub_type = $12, payment_type = $13, partner_address = $14, partner_phone = $15,
+          partner_gst = $16, gst_percent = $17, sub_total = $18, grand_total = $19,
+          invoice_no = $20, delivery_status = $21, godown_delivery_status = $22,
+          product_delivery_status = $23, billed_invoice_no = $24, is_billed = $25,
+          paid_amount = $26, is_paid = $27, extra = $28
+        WHERE id = $1`,
+        [
+          updated.id,
+          updated.productId || "",
+          updated.godown || "",
+          updated.type,
+          Number(updated.quantity || 0),
+          Number(updated.pricePerUnit || 0),
+          updated.date,
+          updated.dueDate || null,
+          updated.expiryDate || null,
+          updated.partner || "",
+          updated.note || "",
+          updated.subType || null,
+          updated.paymentType || "cash",
+          updated.partnerAddress || "",
+          updated.partnerPhone || "",
+          updated.partnerGST || "",
+          Number(updated.gstPercent || 0),
+          Number(updated.subTotal || 0),
+          Number(updated.grandTotal || 0),
+          updated.invoiceNo || null,
+          updated.deliveryStatus || "not_delivered",
+          JSON.stringify(updated.godownDeliveryStatus || {}),
+          JSON.stringify(updated.productDeliveryStatus || {}),
+          updated.billedInvoiceNo || null,
+          updated.isBilled !== undefined ? Boolean(updated.isBilled) : null,
+          Number((updated as any).paidAmount || 0),
+          Boolean((updated as any).isPaid),
+          JSON.stringify(pickExtra(updated as any, ENTRY_KNOWN_KEYS)),
+        ]
+      );
 
-      // Record acquisition cost if not present
-      if (item.buyPrice === undefined || item.buyPrice === null) {
-        item.buyPrice = product.buyPrice || 0;
-      }
-
-      // Check stock availability on OUT
-      if (entryData.type === "out") {
-        const currentStock = this.getStock(item.productId, item.godown);
-        if (currentStock < item.quantity) {
-          throw new Error(`Insufficient stock for ${product.name} in Godown ${item.godown}. Available: ${currentStock} ${product.unit}, Requested: ${item.quantity} ${product.unit}`);
+      if (updates.items) {
+        await client.query(`DELETE FROM invoice_items WHERE entry_id = $1`, [updated.id]);
+        for (const item of updates.items) {
+          await client.query(
+            `INSERT INTO invoice_items (
+              entry_id, product_id, godown, quantity, price_per_unit, gst_percent,
+              sub_total, grand_total, expiry_date, buy_price, delivery_status, extra
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+            [
+              updated.id,
+              item.productId || "",
+              item.godown || "",
+              Number(item.quantity || 0),
+              Number(item.pricePerUnit || 0),
+              Number(item.gstPercent || 0),
+              Number(item.subTotal || 0),
+              Number(item.grandTotal || 0),
+              item.expiryDate || null,
+              item.buyPrice !== undefined && item.buyPrice !== null ? Number(item.buyPrice) : null,
+              item.deliveryStatus || "",
+              JSON.stringify(pickExtra(item as any, ITEM_KNOWN_KEYS)),
+            ]
+          );
         }
       }
 
-      // Expiry calculation for perishable IN
-      if (entryData.type === "in" && product.isPerishable) {
-        const baseDate = new Date(entryData.date);
-        baseDate.setDate(baseDate.getDate() + product.expiryDays);
-        item.expiryDate = baseDate.toISOString().split("T")[0];
+      if (updates.payments) {
+        await client.query(`DELETE FROM entry_payments WHERE entry_id = $1`, [updated.id]);
+        for (const pay of updates.payments) {
+          await client.query(
+            `INSERT INTO entry_payments (entry_id, method, amount) VALUES ($1,$2,$3)`,
+            [updated.id, pay.method, Number(pay.amount || 0)]
+          );
+        }
       }
+
+      return updated;
     });
-
-    // Generate Invoice Number depending on subType/type
-    let prefix = entryData.type === "in" ? "PUR" : "INV";
-    if (entryData.subType === "quotation") prefix = "QTN";
-    else if (entryData.subType === "delivery_note") prefix = "DLN";
-    else if (entryData.subType === "credit_note") prefix = "CRN";
-    else if (entryData.subType === "purchase_order") prefix = "PO";
-    else if (entryData.subType === "grn") prefix = "GRN";
-    else if (entryData.subType === "debit_note") prefix = "DBN";
-
-    const dateStr = entryData.date.replace(/-/g, "").substring(2, 8); // YYMMDD
-    const count = db.entries.filter(e => e.subType === entryData.subType || (e.type === entryData.type && !e.subType)).length + 1;
-    const invoiceNo = `${prefix}-${dateStr}-${String(count).padStart(4, "0")}`;
-
-    // Calculate overall invoice sums
-    const totalSub = items.reduce((sum, i) => sum + i.subTotal, 0);
-    const totalGrand = items.reduce((sum, i) => sum + i.grandTotal, 0);
-
-    const firstItem = items[0];
-
-    const newEntry: StockEntry = {
-      id: (entryData as any).id || ("e_" + Math.random().toString(36).substring(2, 9)),
-      productId: firstItem.productId,
-      godown: firstItem.godown,
-      type: entryData.type,
-      quantity: firstItem.quantity,
-      pricePerUnit: firstItem.pricePerUnit,
-      expiryDate: firstItem.expiryDate,
-      date: entryData.date,
-      dueDate: entryData.dueDate,
-      partner: entryData.partner,
-      note: entryData.note || "",
-      subType: entryData.subType,
-      paymentType: entryData.paymentType || "cash",
-      partnerAddress: entryData.partnerAddress || "",
-      partnerPhone: entryData.partnerPhone || "",
-      partnerGST: entryData.partnerGST || "",
-      gstPercent: firstItem.gstPercent,
-      subTotal: totalSub,
-      grandTotal: totalGrand,
-      invoiceNo: (entryData as any).invoiceNo || invoiceNo,
-      items,
-      payments: (entryData as any).payments,
-      deliveryStatus: (entryData as any).deliveryStatus || "not_delivered",
-      godownDeliveryStatus: (entryData as any).godownDeliveryStatus || {},
-      productDeliveryStatus: (entryData as any).productDeliveryStatus || {},
-      billedInvoiceNo: (entryData as any).billedInvoiceNo,
-      isBilled: (entryData as any).isBilled,
-    };
-
-    db.entries.push(newEntry);
-    this.write(db);
-    return newEntry;
   }
 
-  static getStock(productId: string, godown?: Godown): number {
-    const db = this.read();
-    let total = 0;
-    
-    db.entries.forEach(e => {
-      // Ignore quotations and purchase orders (drafts) as they do not affect inventory stock
-      if (e.subType === "quotation" || e.subType === "purchase_order") return;
+  static async addEntry(
+    entryData: Omit<StockEntry, "id" | "invoiceNo" | "productId" | "godown" | "quantity" | "pricePerUnit"> & {
+      productId?: string;
+      godown?: Godown;
+      quantity?: number;
+      pricePerUnit?: number;
+      items?: InvoiceItem[];
+    }
+  ): Promise<StockEntry> {
+    return withTransaction(async (client) => {
+      // Serialize concurrent stock checks and invoice number generation
+      await client.query(`SELECT pg_advisory_xact_lock(7301)`);
 
-      const isGRN = e.subType === "grn" || e.subType === "purchase-grn" || e.subType === "purchase_grn";
-      const isDN = e.subType === "delivery_note" || e.subType === "sales-delivery";
+      const [prodRes, entries] = await Promise.all([
+        client.query(`SELECT * FROM products`),
+        fetchEntriesWithChildren(client),
+      ]);
+      const products = prodRes.rows.map(rowToProduct);
 
-      const coeff = e.type === "in" ? 1 : -1;
-      
-      if (e.items && e.items.length > 0) {
-        e.items.forEach(item => {
-          if (item.productId === productId && (!godown || item.godown === godown)) {
-            if (isGRN || isDN) {
-              const itemDelivered = item.deliveryStatus === "delivered" || (!item.deliveryStatus && e.deliveryStatus === "delivered");
-              if (!itemDelivered) return;
-            }
-            total += item.quantity * coeff;
-          }
+      const items: InvoiceItem[] = entryData.items ? [...entryData.items] : [];
+      if (items.length === 0) {
+        if (!entryData.productId || !entryData.godown || !entryData.quantity || !entryData.pricePerUnit) {
+          throw new Error("Missing transaction items or product details.");
+        }
+        items.push({
+          productId: entryData.productId,
+          godown: entryData.godown,
+          quantity: entryData.quantity,
+          pricePerUnit: entryData.pricePerUnit,
+          gstPercent: entryData.gstPercent || 0,
+          subTotal: entryData.subTotal || entryData.quantity * entryData.pricePerUnit,
+          grandTotal: entryData.grandTotal || entryData.quantity * entryData.pricePerUnit,
         });
-      } else if (e.productId === productId && (!godown || e.godown === godown)) {
-        if (isGRN || isDN) {
-          if (e.deliveryStatus !== "delivered") return;
-        }
-        total += (e.quantity || 0) * coeff;
       }
+
+      for (const item of items) {
+        const product = products.find((p) => p.id === item.productId);
+        if (!product) {
+          throw new Error(`Product with ID ${item.productId} not found`);
+        }
+
+        if (item.buyPrice === undefined || item.buyPrice === null) {
+          item.buyPrice = product.buyPrice || 0;
+        }
+
+        if (entryData.type === "out") {
+          const currentStock = computeStockFromEntries(entries, item.productId, item.godown);
+          if (currentStock < item.quantity) {
+            throw new Error(
+              `Insufficient stock for ${product.name} in Godown ${item.godown}. Available: ${currentStock} ${product.unit}, Requested: ${item.quantity} ${product.unit}`
+            );
+          }
+        }
+
+        if (entryData.type === "in" && product.isPerishable) {
+          const baseDate = new Date(entryData.date);
+          baseDate.setDate(baseDate.getDate() + product.expiryDays);
+          item.expiryDate = baseDate.toISOString().split("T")[0];
+        }
+      }
+
+      let prefix = entryData.type === "in" ? "PUR" : "INV";
+      if (entryData.subType === "quotation") prefix = "QTN";
+      else if (entryData.subType === "delivery_note") prefix = "DLN";
+      else if (entryData.subType === "credit_note") prefix = "CRN";
+      else if (entryData.subType === "purchase_order") prefix = "PO";
+      else if (entryData.subType === "grn") prefix = "GRN";
+      else if (entryData.subType === "debit_note") prefix = "DBN";
+
+      const dateStr = entryData.date.replace(/-/g, "").substring(2, 8);
+      const count =
+        entries.filter((e) => e.subType === entryData.subType || (e.type === entryData.type && !e.subType)).length + 1;
+      const invoiceNo = `${prefix}-${dateStr}-${String(count).padStart(4, "0")}`;
+
+      const totalSub = items.reduce((sum, i) => sum + i.subTotal, 0);
+      const totalGrand = items.reduce((sum, i) => sum + i.grandTotal, 0);
+      const firstItem = items[0];
+
+      const newEntry: StockEntry = {
+        ...entryData,
+        id: (entryData as any).id || "e_" + Math.random().toString(36).substring(2, 9),
+        productId: firstItem.productId,
+        godown: firstItem.godown,
+        type: entryData.type,
+        quantity: firstItem.quantity,
+        pricePerUnit: firstItem.pricePerUnit,
+        expiryDate: firstItem.expiryDate,
+        date: entryData.date,
+        dueDate: entryData.dueDate,
+        partner: entryData.partner,
+        note: entryData.note || "",
+        subType: entryData.subType,
+        paymentType: entryData.paymentType || "cash",
+        partnerAddress: entryData.partnerAddress || "",
+        partnerPhone: entryData.partnerPhone || "",
+        partnerGST: entryData.partnerGST || "",
+        gstPercent: firstItem.gstPercent,
+        subTotal: totalSub,
+        grandTotal: totalGrand,
+        invoiceNo: (entryData as any).invoiceNo || invoiceNo,
+        items,
+        payments: (entryData as any).payments,
+        deliveryStatus: (entryData as any).deliveryStatus || "not_delivered",
+        godownDeliveryStatus: (entryData as any).godownDeliveryStatus || {},
+        productDeliveryStatus: (entryData as any).productDeliveryStatus || {},
+        billedInvoiceNo: (entryData as any).billedInvoiceNo,
+        isBilled: (entryData as any).isBilled,
+      };
+
+      await insertEntryRow(client, newEntry);
+      return newEntry;
     });
-    
-    return total;
   }
 
-  static getAnalytics() {
-    const db = this.read();
+  static async getStock(productId: string, godown?: Godown): Promise<number> {
+    const entries = await this.getEntries();
+    return computeStockFromEntries(entries, productId, godown);
+  }
+
+  static async getAnalytics() {
+    const [products, entries] = await Promise.all([this.getProducts(), this.getEntries()]);
     let totalRevenue = 0;
     let totalCost = 0;
 
     const productPL: Record<string, { revenue: number; cost: number; profit: number; sold: number; stock: number }> = {};
-    
-    db.products.forEach(p => {
+    for (const p of products) {
       productPL[p.id] = { revenue: 0, cost: 0, profit: 0, sold: 0, stock: 0 };
-    });
+    }
 
-    db.entries.forEach(e => {
-      // Ignore quotations and purchase orders (drafts) as they do not affect accounts or analytics
-      if (e.subType === "quotation" || e.subType === "purchase_order") return;
+    for (const e of entries) {
+      if (e.subType === "quotation" || e.subType === "purchase_order") continue;
 
       const processItem = (prodId: string, qty: number, rate: number) => {
         const item = productPL[prodId];
         if (!item) return;
-        
         const val = qty * rate;
         if (e.type === "in") {
           item.cost += val;
@@ -1916,46 +2445,43 @@ export class Database {
       };
 
       if (e.items && e.items.length > 0) {
-        e.items.forEach(item => {
+        for (const item of e.items) {
           processItem(item.productId, item.quantity, item.pricePerUnit);
-        });
+        }
       } else if (e.productId) {
         processItem(e.productId, e.quantity || 0, e.pricePerUnit || 0);
       }
-    });
+    }
 
-    db.products.forEach(p => {
+    for (const p of products) {
       const item = productPL[p.id];
       if (item) {
-        item.stock = this.getStock(p.id);
+        item.stock = computeStockFromEntries(entries, p.id);
         item.profit = item.revenue - item.cost;
       }
-    });
+    }
 
-    const netProfit = totalRevenue - totalCost;
-
-    // Per Godown analytics across dynamic company godowns
-    const godowns = this.getGodowns();
-    const godownStats = godowns.map(g => {
+    const godowns = await this.getGodowns();
+    const godownStats = godowns.map((g) => {
       let totalIn = 0;
       let totalOut = 0;
       const uniqueProductIds = new Set<string>();
 
-      db.entries.forEach(e => {
+      for (const e of entries) {
         if (e.items && e.items.length > 0) {
-          e.items.forEach(item => {
+          for (const item of e.items) {
             if (item.godown === g) {
               uniqueProductIds.add(item.productId);
               if (e.type === "in") totalIn += item.quantity;
               else totalOut += item.quantity;
             }
-          });
+          }
         } else if (e.godown === g) {
           if (e.productId) uniqueProductIds.add(e.productId);
           if (e.type === "in") totalIn += e.quantity || 0;
           else totalOut += e.quantity || 0;
         }
-      });
+      }
 
       return {
         godown: g,
@@ -1969,36 +2495,26 @@ export class Database {
     return {
       revenue: totalRevenue,
       cost: totalCost,
-      profit: netProfit,
+      profit: totalRevenue - totalCost,
       productPL,
       godownStats,
     };
   }
 
-  static getGodowns(): string[] {
-    const db = this.read();
+  static async getGodowns(): Promise<string[]> {
+    const [entryG, itemG, spoilG, prodG] = await Promise.all([
+      pool.query(`SELECT DISTINCT godown FROM stock_entries WHERE godown <> ''`),
+      pool.query(`SELECT DISTINCT godown FROM invoice_items WHERE godown <> ''`),
+      pool.query(`SELECT DISTINCT godown FROM spoilages WHERE godown <> ''`),
+      pool.query(`SELECT DISTINCT jsonb_object_keys(godown_stocks) AS godown FROM products WHERE jsonb_typeof(godown_stocks) = 'object'`),
+    ]);
+
     const set = new Set<string>();
-
-    db.entries.forEach(e => {
-      if (e.godown) set.add(e.godown);
-      if (e.items) {
-        e.items.forEach(i => {
-          if (i.godown) set.add(i.godown);
-        });
+    for (const res of [entryG, itemG, spoilG, prodG]) {
+      for (const r of res.rows) {
+        if (r.godown) set.add(r.godown);
       }
-    });
-
-    db.spoilages?.forEach(s => {
-      if (s.godown) set.add(s.godown);
-    });
-
-    db.products.forEach(p => {
-      if ((p as any).godownStocks) {
-        Object.keys((p as any).godownStocks).forEach(g => {
-          if (g) set.add(g);
-        });
-      }
-    });
+    }
 
     if (set.size === 0) {
       set.add("CGP GODOWN");
@@ -2010,76 +2526,125 @@ export class Database {
   }
 
   // VOUCHERS
-  static getVouchers(): Voucher[] {
-    return this.read().vouchers || [];
+  static async getVouchers(): Promise<Voucher[]> {
+    const { rows } = await pool.query(`SELECT * FROM vouchers ORDER BY seq_order ASC`);
+    return rows.map(rowToVoucher);
   }
 
-  static addVoucher(voucherData: Omit<Voucher, "id" | "voucherNo"> & { voucherNo?: string }): Voucher {
-    const db = this.read();
-    if (!db.vouchers) db.vouchers = [];
+  static async addVoucher(voucherData: Omit<Voucher, "id" | "voucherNo"> & { voucherNo?: string }): Promise<Voucher> {
+    return withTransaction(async (client) => {
+      await client.query(`SELECT pg_advisory_xact_lock(7302)`);
 
-    const prefixMap: Record<VoucherType, string> = {
-      payment: "PAY",
-      receipt: "REC",
-      contra: "CNT",
-      journal: "JRN",
-    };
+      const prefixMap: Record<VoucherType, string> = {
+        payment: "PAY",
+        receipt: "REC",
+        contra: "CNT",
+        journal: "JRN",
+      };
 
-    const dateStr = (voucherData.date || new Date().toISOString().split("T")[0]).replace(/-/g, "").slice(2, 8);
-    const count = db.vouchers.filter(v => v.type === voucherData.type).length + 1;
-    const generatedNo = `${prefixMap[voucherData.type]}-${dateStr}-${String(count).padStart(4, "0")}`;
+      const dateStr = (voucherData.date || new Date().toISOString().split("T")[0]).replace(/-/g, "").slice(2, 8);
+      const { rows } = await client.query(`SELECT COUNT(*)::int AS cnt FROM vouchers WHERE type = $1`, [voucherData.type]);
+      const count = rows[0].cnt + 1;
+      const generatedNo = `${prefixMap[voucherData.type]}-${dateStr}-${String(count).padStart(4, "0")}`;
 
-    const newVoucher: Voucher = {
-      id: "v_" + Math.random().toString(36).substring(2, 9),
-      voucherNo: voucherData.voucherNo || generatedNo,
-      ...voucherData,
-    };
+      const newVoucher: Voucher = {
+        id: "v_" + Math.random().toString(36).substring(2, 9),
+        voucherNo: voucherData.voucherNo || generatedNo,
+        ...voucherData,
+      };
 
-    db.vouchers.push(newVoucher);
-    this.write(db);
-    return newVoucher;
+      await client.query(
+        `INSERT INTO vouchers (id, voucher_no, type, date, debit_account, credit_account, amount, mode, reference_no, narration, extra)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [
+          newVoucher.id,
+          newVoucher.voucherNo,
+          newVoucher.type,
+          newVoucher.date,
+          newVoucher.debitAccount,
+          newVoucher.creditAccount,
+          Number(newVoucher.amount || 0),
+          newVoucher.mode || "cash",
+          newVoucher.referenceNo || "",
+          newVoucher.narration || "",
+          JSON.stringify(pickExtra(newVoucher as any, VOUCHER_KNOWN_KEYS)),
+        ]
+      );
+
+      return newVoucher;
+    });
   }
 
   // SPOILAGE RECORDS
-  static getSpoilages(): SpoilageRecord[] {
-    const db = this.read();
-    return db.spoilages || [];
+  static async getSpoilages(): Promise<SpoilageRecord[]> {
+    const { rows } = await pool.query(`SELECT * FROM spoilages ORDER BY seq_order ASC`);
+    return rows.map(rowToSpoilage);
   }
 
-  static addSpoilage(spoilageData: Omit<SpoilageRecord, "id" | "spoilageNo"> & { spoilageNo?: string }): SpoilageRecord {
-    const db = this.read();
-    if (!db.spoilages) db.spoilages = [];
+  static async addSpoilage(spoilageData: Omit<SpoilageRecord, "id" | "spoilageNo"> & { spoilageNo?: string }): Promise<SpoilageRecord> {
+    return withTransaction(async (client) => {
+      await client.query(`SELECT pg_advisory_xact_lock(7303)`);
 
-    const count = db.spoilages.length + 1;
-    const dateStr = (spoilageData.date || new Date().toISOString().split("T")[0]).replace(/-/g, "").slice(2, 8);
-    const generatedNo = `SPL-${dateStr}-${String(count).padStart(4, "0")}`;
+      const { rows } = await client.query(`SELECT COUNT(*)::int AS cnt FROM spoilages`);
+      const count = rows[0].cnt + 1;
+      const dateStr = (spoilageData.date || new Date().toISOString().split("T")[0]).replace(/-/g, "").slice(2, 8);
+      const generatedNo = `SPL-${dateStr}-${String(count).padStart(4, "0")}`;
 
-    const newRecord: SpoilageRecord = {
-      id: "spl_" + Math.random().toString(36).substring(2, 9),
-      spoilageNo: spoilageData.spoilageNo || generatedNo,
-      ...spoilageData,
-    };
+      const newRecord: SpoilageRecord = {
+        id: "spl_" + Math.random().toString(36).substring(2, 9),
+        spoilageNo: spoilageData.spoilageNo || generatedNo,
+        ...spoilageData,
+      };
 
-    db.spoilages.push(newRecord);
+      await client.query(
+        `INSERT INTO spoilages (
+          id, spoilage_no, product_id, product_name, godown, quantity, unit,
+          unit_cost, total_loss, date, reason, logged_by, notes, extra
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        [
+          newRecord.id,
+          newRecord.spoilageNo,
+          newRecord.productId || "",
+          newRecord.productName,
+          newRecord.godown,
+          Number(newRecord.quantity || 0),
+          newRecord.unit || "kg",
+          Number(newRecord.unitCost || 0),
+          Number(newRecord.totalLoss || 0),
+          newRecord.date,
+          newRecord.reason || "",
+          newRecord.loggedBy || "",
+          newRecord.notes || "",
+          JSON.stringify(pickExtra(newRecord as any, SPOILAGE_KNOWN_KEYS)),
+        ]
+      );
 
-    // Also deduct stock from product godown stock
-    const prod = db.products.find(p => p.id === spoilageData.productId || p.name.toLowerCase().trim() === spoilageData.productName.toLowerCase().trim());
-    if (prod) {
-      if (!prod.godownStocks) prod.godownStocks = {} as any;
-      const currentGdnStock = prod.godownStocks[spoilageData.godown] || 0;
-      prod.godownStocks[spoilageData.godown] = Math.max(0, currentGdnStock - spoilageData.quantity);
-      prod.stock = Object.values(prod.godownStocks).reduce((s, v) => s + v, 0);
-    }
+      const prodRes = await client.query(
+        `SELECT * FROM products WHERE id = $1 OR LOWER(TRIM(name)) = $2 LIMIT 1`,
+        [spoilageData.productId, spoilageData.productName.toLowerCase().trim()]
+      );
+      if (prodRes.rows.length > 0) {
+        const prod = rowToProduct(prodRes.rows[0]) as any;
+        const godownStocks: Record<string, number> = { ...(prod.godownStocks || {}) };
+        const currentGdnStock = Number(godownStocks[spoilageData.godown] || 0);
+        godownStocks[spoilageData.godown] = Math.max(0, currentGdnStock - spoilageData.quantity);
+        const totalStock = Object.values(godownStocks).reduce((s, v) => s + Number(v || 0), 0);
 
-    this.write(db);
-    return newRecord;
+        await client.query(
+          `UPDATE products SET godown_stocks = $2, stock = $3 WHERE id = $1`,
+          [prod.id, JSON.stringify(godownStocks), totalStock]
+        );
+      }
+
+      return newRecord;
+    });
   }
 
-  static clearHistory(): void {
-    const db = this.read();
-    db.entries = [];
-    db.vouchers = [];
-    db.spoilages = [];
-    this.write(db);
+  static async clearHistory(): Promise<void> {
+    await withTransaction(async (client) => {
+      await client.query(`DELETE FROM stock_entries`);
+      await client.query(`DELETE FROM vouchers`);
+      await client.query(`DELETE FROM spoilages`);
+    });
   }
 }

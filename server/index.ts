@@ -192,9 +192,11 @@ function buildCreditEmailHTML(opts: {
 }
 
 /** Compute credit data from entries + customers (same logic as frontend) */
-function computeCreditData() {
-  const entries = Database.getEntries();
-  const customers = Database.getCustomers();
+async function computeCreditData() {
+  const [entries, customers] = await Promise.all([
+    Database.getEntries(),
+    Database.getCustomers(),
+  ]);
   const today = new Date().toISOString().split("T")[0];
 
   const creditEntries = entries
@@ -251,7 +253,7 @@ function computeCreditData() {
 async function sendOverdueMailToCustomer(
   customerId: string
 ): Promise<{ success: boolean; message: string; email?: string }> {
-  const customers = Database.getCustomers();
+  const customers = await Database.getCustomers();
   const customer = customers.find((c) => c.id === customerId);
 
   if (!customer) return { success: false, message: "Customer not found." };
@@ -264,7 +266,7 @@ async function sendOverdueMailToCustomer(
     };
   }
 
-  const creditData = computeCreditData();
+  const creditData = await computeCreditData();
   const partnerData = creditData.find(
     (p) => p.partner.toLowerCase() === customer.name.toLowerCase()
   );
@@ -328,7 +330,7 @@ async function sendMonthlyStatementToAll(): Promise<{
   errors: string[];
 }> {
   console.log("[CRON] Starting monthly credit statement email broadcast...");
-  const creditData = computeCreditData();
+  const creditData = await computeCreditData();
   let sent = 0;
   let skipped = 0;
   const errors: string[] = [];
@@ -418,41 +420,34 @@ app.get("/", (req, res) => {
 });
 
 // Health check
-app.get("/health", (req, res) => {
-  res.json({ status: "ok", timestamp: new Date().toISOString() });
+app.get("/health", async (req, res) => {
+  try {
+    await Database.healthCheck();
+    res.json({ status: "ok", database: "postgresql", timestamp: new Date().toISOString() });
+  } catch (error: any) {
+    res.status(503).json({ status: "error", database: "disconnected", error: error.message });
+  }
 });
 
 
 // PRODUCTS
-app.get("/api/products", (req, res) => {
+app.get("/api/products", async (req, res) => {
   try {
-    const products = Database.getProducts();
-    // Inject dynamic stock for all 18 godowns (A to R)
-    const productsWithStock = products.map(p => {
-      const godownStocks: Record<string, number> = {};
-      ALL_GODOWNS.forEach(g => {
-        godownStocks[g] = Database.getStock(p.id, g);
-      });
-      return {
-        ...p,
-        stock: Database.getStock(p.id),
-        godownStocks,
-      };
-    });
+    const productsWithStock = await Database.getProductsWithStocks();
     res.json(productsWithStock);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
 
-app.post("/api/products", (req, res) => {
+app.post("/api/products", async (req, res) => {
   try {
     const { id, name, category, unit, packingType, packingTypes, buyPrice, sellPrice, isPerishable, expiryDays } = req.body;
     if (!name) {
       return res.status(400).json({ error: "Missing required product name" });
     }
 
-    const newProduct = Database.addProduct({
+    const newProduct = await Database.addProduct({
       ...req.body,
       ...(id ? { id } : {}),
       name: String(name).trim(),
@@ -472,10 +467,10 @@ app.post("/api/products", (req, res) => {
   }
 });
 
-app.put("/api/products/:id", (req, res) => {
+app.put("/api/products/:id", async (req, res) => {
   try {
     const targetId = req.params.id;
-    const updatedProduct = Database.addProduct({
+    const updatedProduct = await Database.addProduct({
       ...req.body,
       id: targetId,
     });
@@ -485,10 +480,10 @@ app.put("/api/products/:id", (req, res) => {
   }
 });
 
-app.patch("/api/products/:id", (req, res) => {
+app.patch("/api/products/:id", async (req, res) => {
   try {
     const targetId = req.params.id;
-    const updatedProduct = Database.addProduct({
+    const updatedProduct = await Database.addProduct({
       ...req.body,
       id: targetId,
     });
@@ -498,9 +493,9 @@ app.patch("/api/products/:id", (req, res) => {
   }
 });
 
-app.delete("/api/products/:id", (req, res) => {
+app.delete("/api/products/:id", async (req, res) => {
   try {
-    Database.deleteProduct(req.params.id);
+    await Database.deleteProduct(req.params.id);
     res.json({ message: "Product deleted" });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -508,23 +503,23 @@ app.delete("/api/products/:id", (req, res) => {
 });
 
 // CUSTOMERS
-app.get("/api/customers", (req, res) => {
+app.get("/api/customers", async (req, res) => {
   try {
-    const customers = Database.getCustomers();
+    const customers = await Database.getCustomers();
     res.json(customers);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
 
-app.post("/api/customers", (req, res) => {
+app.post("/api/customers", async (req, res) => {
   try {
     const { name, address, phone, gstNo, email, creditLimitDays, creditLimitAmount } = req.body;
     if (!name || !name.trim()) {
       return res.status(400).json({ error: "Customer Name is required." });
     }
 
-    const newCustomer = Database.addCustomer({
+    const newCustomer = await Database.addCustomer({
       name: name.trim(),
       address: (address && address.trim()) ? address.trim() : "N/A",
       phone: (phone && phone.trim()) ? phone.trim() : "N/A",
@@ -539,18 +534,18 @@ app.post("/api/customers", (req, res) => {
   }
 });
 
-app.delete("/api/customers/:id", (req, res) => {
+app.delete("/api/customers/:id", async (req, res) => {
   try {
-    Database.deleteCustomer(req.params.id);
+    await Database.deleteCustomer(req.params.id);
     res.json({ message: "Customer deleted" });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
 
-app.put("/api/customers/:id", (req, res) => {
+app.put("/api/customers/:id", async (req, res) => {
   try {
-    const updated = Database.updateCustomer(req.params.id, req.body);
+    const updated = await Database.updateCustomer(req.params.id, req.body);
     res.json(updated);
   } catch (error: any) {
     res.status(400).json({ error: error.message });
@@ -558,23 +553,23 @@ app.put("/api/customers/:id", (req, res) => {
 });
 
 // SUPPLIERS
-app.get("/api/suppliers", (req, res) => {
+app.get("/api/suppliers", async (req, res) => {
   try {
-    const suppliers = Database.getSuppliers();
+    const suppliers = await Database.getSuppliers();
     res.json(suppliers);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
 
-app.post("/api/suppliers", (req, res) => {
+app.post("/api/suppliers", async (req, res) => {
   try {
     const { name, address, phone, gstNo, email } = req.body;
     if (!name || !name.trim()) {
       return res.status(400).json({ error: "Supplier Name is required." });
     }
 
-    const newSupplier = Database.addSupplier({
+    const newSupplier = await Database.addSupplier({
       name: name.trim(),
       address: (address && address.trim()) ? address.trim() : "N/A",
       phone: (phone && phone.trim()) ? phone.trim() : "N/A",
@@ -587,18 +582,18 @@ app.post("/api/suppliers", (req, res) => {
   }
 });
 
-app.delete("/api/suppliers/:id", (req, res) => {
+app.delete("/api/suppliers/:id", async (req, res) => {
   try {
-    Database.deleteSupplier(req.params.id);
+    await Database.deleteSupplier(req.params.id);
     res.json({ message: "Supplier deleted" });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
 
-app.put("/api/suppliers/:id", (req, res) => {
+app.put("/api/suppliers/:id", async (req, res) => {
   try {
-    const updated = Database.updateSupplier(req.params.id, req.body);
+    const updated = await Database.updateSupplier(req.params.id, req.body);
     res.json(updated);
   } catch (error: any) {
     res.status(400).json({ error: error.message });
@@ -606,9 +601,9 @@ app.put("/api/suppliers/:id", (req, res) => {
 });
 
 // ENTRIES / LEDGER
-app.get("/api/entries", (req, res) => {
+app.get("/api/entries", async (req, res) => {
   try {
-    const entries = Database.getEntries();
+    const entries = await Database.getEntries();
     res.json(entries);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -616,9 +611,9 @@ app.get("/api/entries", (req, res) => {
 });
 
 
-app.delete("/api/entries/:id", (req, res) => {
+app.delete("/api/entries/:id", async (req, res) => {
   try {
-    const deleted = Database.deleteEntry(req.params.id);
+    const deleted = await Database.deleteEntry(req.params.id);
     if (deleted) {
       res.json({ success: true, message: "Entry deleted successfully" });
     } else {
@@ -629,9 +624,9 @@ app.delete("/api/entries/:id", (req, res) => {
   }
 });
 
-app.put("/api/entries/:id", (req, res) => {
+app.put("/api/entries/:id", async (req, res) => {
   try {
-    const updated = Database.updateEntry(req.params.id, req.body);
+    const updated = await Database.updateEntry(req.params.id, req.body);
     if (updated) {
       res.json(updated);
     } else {
@@ -642,7 +637,7 @@ app.put("/api/entries/:id", (req, res) => {
   }
 });
 
-app.post("/api/entries", (req, res) => {
+app.post("/api/entries", async (req, res) => {
   try {
     const { 
       productId, godown, type, quantity, pricePerUnit, date, partner, note,
@@ -654,7 +649,7 @@ app.post("/api/entries", (req, res) => {
       return res.status(400).json({ error: "Missing required fields: date, partner, type" });
     }
 
-    const newEntry = Database.addEntry({
+    const newEntry = await Database.addEntry({
       ...req.body,
       productId,
       godown,
@@ -687,9 +682,9 @@ app.post("/api/entries", (req, res) => {
 });
 
 // ANALYTICS
-app.get("/api/analytics", (req, res) => {
+app.get("/api/analytics", async (req, res) => {
   try {
-    const analytics = Database.getAnalytics();
+    const analytics = await Database.getAnalytics();
     res.json(analytics);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -697,10 +692,12 @@ app.get("/api/analytics", (req, res) => {
 });
 
 // UNDER-COST SALES REPORT ENDPOINT
-app.get("/api/reports/under-cost", (req, res) => {
+app.get("/api/reports/under-cost", async (req, res) => {
   try {
-    const entries = Database.getEntries();
-    const products = Database.getProducts();
+    const [entries, products] = await Promise.all([
+      Database.getEntries(),
+      Database.getProducts(),
+    ]);
 
     const productMap = new Map(products.map(p => [p.id, p]));
 
@@ -783,23 +780,23 @@ app.get("/api/reports/under-cost", (req, res) => {
 });
 
 // VOUCHERS
-app.get("/api/vouchers", (req, res) => {
+app.get("/api/vouchers", async (req, res) => {
   try {
-    const vouchers = Database.getVouchers();
+    const vouchers = await Database.getVouchers();
     res.json(vouchers);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
 
-app.post("/api/vouchers", (req, res) => {
+app.post("/api/vouchers", async (req, res) => {
   try {
     const { type, date, debitAccount, creditAccount, amount, mode, referenceNo, narration } = req.body;
     if (!type || !debitAccount || !creditAccount || !amount || amount <= 0) {
       return res.status(400).json({ error: "Missing required voucher fields (Type, Debit Account, Credit Account, Amount)." });
     }
 
-    const newVoucher = Database.addVoucher({
+    const newVoucher = await Database.addVoucher({
       type,
       date: date || new Date().toISOString().split("T")[0],
       debitAccount,
@@ -813,7 +810,7 @@ app.post("/api/vouchers", (req, res) => {
     // If referenceNo matches an invoice/bill, deduct amount from invoice remaining balance
     if (referenceNo && String(referenceNo).trim()) {
       const q = String(referenceNo).trim().toLowerCase();
-      const dbEntries = Database.getEntries();
+      const dbEntries = await Database.getEntries();
       const matched = dbEntries.find(e => 
         (e.invoiceNo && e.invoiceNo.toLowerCase().trim() === q) || 
         (e.id && e.id.toLowerCase().trim() === q) ||
@@ -824,7 +821,7 @@ app.post("/api/vouchers", (req, res) => {
         const newPaid = prevPaid + Number(amount);
         const grandTotal = matched.grandTotal || (matched.subTotal || 0);
         const isFullyPaid = newPaid >= grandTotal - 0.01;
-        Database.updateEntry(matched.id, {
+        await Database.updateEntry(matched.id, {
           paidAmount: newPaid,
           isPaid: isFullyPaid,
         } as any);
@@ -883,23 +880,23 @@ app.post("/api/ai/query/stream", async (req, res) => {
 });
 
 // SPOILAGE RECORDS
-app.get("/api/spoilages", (req, res) => {
+app.get("/api/spoilages", async (req, res) => {
   try {
-    const spoilages = Database.getSpoilages();
+    const spoilages = await Database.getSpoilages();
     res.json(spoilages);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
 
-app.post("/api/spoilages", (req, res) => {
+app.post("/api/spoilages", async (req, res) => {
   try {
     const { productId, productName, godown, quantity, unit, unitCost, totalLoss, date, reason, loggedBy, notes } = req.body;
     if (!productName || !godown || !quantity || quantity <= 0) {
       return res.status(400).json({ error: "Missing required spoilage fields (productName, godown, quantity)" });
     }
 
-    const newRecord = Database.addSpoilage({
+    const newRecord = await Database.addSpoilage({
       productId: productId || "",
       productName,
       godown,
@@ -920,9 +917,9 @@ app.post("/api/spoilages", (req, res) => {
 });
 
 // CLEAR ALL REPORT & TRANSACTION HISTORY
-app.post("/api/clear-history", (req, res) => {
+app.post("/api/clear-history", async (req, res) => {
   try {
-    Database.clearHistory();
+    await Database.clearHistory();
     res.json({ message: "All report and transaction history cleared successfully!" });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -1075,9 +1072,11 @@ app.post("/api/process-voice-invoice", async (req, res) => {
     const lower = transcript.toLowerCase();
     const isPurchase = lower.includes("purchase") || lower.includes("bought") || lower.includes("buy") || lower.includes("supplier");
 
-    const customers = Database.getCustomers();
-    const suppliers = Database.getSuppliers();
-    const products = Database.getProducts();
+    const [customers, suppliers, products] = await Promise.all([
+      Database.getCustomers(),
+      Database.getSuppliers(),
+      Database.getProducts(),
+    ]);
 
     const partyList = isPurchase ? suppliers : customers;
     let partyName = "";
@@ -1164,6 +1163,14 @@ app.post("/api/process-voice-invoice", async (req, res) => {
 
 
 
-app.listen(PORT, () => {
-  console.log(`Backend server running on http://localhost:${PORT}`);
-});
+Database.init()
+  .then(() => {
+    console.log("[DB] PostgreSQL connected and schema verified.");
+    app.listen(PORT, () => {
+      console.log(`Backend server running on http://localhost:${PORT}`);
+    });
+  })
+  .catch((err) => {
+    console.error("[DB] Failed to initialize PostgreSQL:", err);
+    process.exit(1);
+  });
