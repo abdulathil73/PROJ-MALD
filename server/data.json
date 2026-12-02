@@ -1,22 +1,886 @@
 {
-  "products": [
+  "entries": [
     {
-      "id": "p1_swz",
-      "isPerishable": false,
-      "expiryDays": 0,
-      "buyPrice": 100,
-      "sellPrice": 150,
-      "name": "pista",
-      "category": "Spices",
-      "unit": "kg",
-      "packingType": "Standard",
-      "packingTypes": [
-        "Standard"
+      "id": "e_ckd7oo5",
+      "productId": "p_user_18",
+      "godown": "CGP",
+      "type": "in",
+      "quantity": 5,
+      "pricePerUnit": 330,
+      "expiryDate": "2026-10-16",
+      "date": "2026-10-09",
+      "partner": "FINESSE MARKET LINK",
+      "note": "Purchase Order",
+      "subType": "purchase_order",
+      "paymentType": "cash",
+      "partnerAddress": "Orchid Magu, Male', Maldives",
+      "partnerPhone": "+960 790 6677",
+      "partnerGST": "1059384757",
+      "gstPercent": 0,
+      "subTotal": 1650,
+      "grandTotal": 1650,
+      "invoiceNo": "PO-261009-0001",
+      "items": [
+        {
+          "productId": "p_user_18",
+          "godown": "CGP",
+          "quantity": 5,
+          "pricePerUnit": 330,
+          "gstPercent": 0,
+          "subTotal": 1650,
+          "grandTotal": 1650,
+          "expiryDate": "2026-10-16",
+          "packingType": "15KG BOX",
+          "unit": "kg",
+          "buyPrice": 22
+        }
       ],
-      "godownStocks": {
-        "A": 0
+      "payments": [
+        {
+          "method": "cash",
+          "amount": 1650
+        }
+      ]
+    },
+    {
+      "id": "e_mgavc3k",
+      "productId": "p_user_18",
+      "godown": "CGP",
+      "type": "in",
+      "quantity": 5,
+      "pricePerUnit": 330,
+      "expiryDate": "2026-10-16",
+      "date": "2026-10-09",
+      "partner": "FINESSE MARKET LINK",
+      "note": "Received against Purchase Order #PO-768403",
+      "subType": "grn",
+      "paymentType": "cash",
+      "partnerAddress": "Orchid Magu, Male', Maldives",
+      "partnerPhone": "+960 790 6677",
+      "partnerGST": "1059384757",
+      "gstPercent": 0,
+      "subTotal": 1650,
+      "grandTotal": 1650,
+      "invoiceNo": "GRN-261009-0001",
+      "deliveryStatus": "delivered",
+      "items": [
+        {
+          "productId": "p_user_18",
+          "godown": "CGP",
+          "quantity": 5,
+          "pricePerUnit": 330,
+          "gstPercent": 0,
+          "subTotal": 1650,
+          "grandTotal": 1650,
+          "expiryDate": "2026-10-16",
+          "packingType": "15KG BOX",
+          "unit": "kg",
+          "buyPrice": 22,
+          "deliveryStatus": "delivered"
+        }
+      ],
+      "payments": [
+        {
+          "method": "cash",
+          "amount": 1650
+        }
+      ],
+      "godownDeliveryStatus": {
+        "CGP": "delivered"
       },
-      "stock": 0
+      "productDeliveryStatus": {
+        "0": "delivered",
+        "p_user_18_0": "delivered",
+        "p_user_18": "delivered"
+      }
+    },
+    {
+      "id": "e_2766vv8",
+      "productId": "p_user_18",
+      "godown": "CGP",
+      "type": "in",
+      "quantity": 5,
+      "pricePerUnit": 330,
+      "expiryDate": "2026-10-16",
+      "date": "2026-10-09",
+      "partner": "FINESSE MARKET LINK",
+      "note": "Converted from GRN #GRN-778509",
+      "subType": "billing",
+      "paymentType": "cash",
+      "partnerAddress": "Orchid Magu, Male', Maldives",
+      "partnerPhone": "+960 790 6677",
+      "partnerGST": "1059384757",
+      "gstPercent": 0,
+      "subTotal": 1650,
+      "grandTotal": 1650,
+      "invoiceNo": "PUR-261009-0001",
+      "items": [
+        {
+          "productId": "p_user_18",
+          "godown": "CGP",
+          "quantity": 5,
+          "pricePerUnit": 330,
+          "gstPercent": 0,
+          "subTotal": 1650,
+          "grandTotal": 1650,
+          "expiryDate": "2026-10-16",
+          "packingType": "15KG BOX",
+          "unit": "kg",
+          "buyPrice": 22
+        }
+      ],
+      "payments": [
+        {
+          "method": "cash",
+          "amount": 1650
+        }
+      ]
+    },
+    {
+      "id": "e_cz5dls9",
+      "productId": "p_user_21",
+      "godown": "CGP",
+      "type": "in",
+      "quantity": 5,
+      "pricePerUnit": 375,
+      "expiryDate": "2026-10-23",
+      "date": "2026-10-09",
+      "partner": "STAPLE FOOD MALDIVES PVT. LTD.",
+      "note": "Purchase Order",
+      "subType": "purchase_order",
+      "paymentType": "cash",
+      "partnerAddress": "BONTHI BUILDING",
+      "partnerPhone": "+9607750929",
+      "partnerGST": "1142902GST501",
+      "gstPercent": 0,
+      "subTotal": 1875,
+      "grandTotal": 1875,
+      "invoiceNo": "PO-261009-0002",
+      "items": [
+        {
+          "productId": "p_user_21",
+          "godown": "CGP",
+          "quantity": 5,
+          "pricePerUnit": 375,
+          "gstPercent": 0,
+          "subTotal": 1875,
+          "grandTotal": 1875,
+          "expiryDate": "2026-10-23",
+          "packingType": "25KG BAG",
+          "unit": "kg",
+          "buyPrice": 15
+        }
+      ],
+      "payments": [
+        {
+          "method": "cash",
+          "amount": 1875
+        }
+      ]
+    },
+    {
+      "id": "e_71b7qyx",
+      "productId": "p_user_21",
+      "godown": "CGP",
+      "type": "in",
+      "quantity": 5,
+      "pricePerUnit": 375,
+      "expiryDate": "2026-10-23",
+      "date": "2026-10-09",
+      "partner": "STAPLE FOOD MALDIVES PVT. LTD.",
+      "note": "Received against Purchase Order #PO-905308",
+      "subType": "grn",
+      "paymentType": "cash",
+      "partnerAddress": "BONTHI BUILDING",
+      "partnerPhone": "+9607750929",
+      "partnerGST": "1142902GST501",
+      "gstPercent": 0,
+      "subTotal": 1875,
+      "grandTotal": 1875,
+      "invoiceNo": "GRN-261009-0002",
+      "deliveryStatus": "delivered",
+      "items": [
+        {
+          "productId": "p_user_21",
+          "godown": "CGP",
+          "quantity": 5,
+          "pricePerUnit": 375,
+          "gstPercent": 0,
+          "subTotal": 1875,
+          "grandTotal": 1875,
+          "expiryDate": "2026-10-23",
+          "packingType": "25KG BAG",
+          "unit": "kg",
+          "buyPrice": 15,
+          "deliveryStatus": "delivered"
+        }
+      ],
+      "payments": [
+        {
+          "method": "cash",
+          "amount": 1875
+        }
+      ],
+      "godownDeliveryStatus": {
+        "CGP": "delivered"
+      },
+      "productDeliveryStatus": {
+        "0": "delivered",
+        "p_user_21_0": "delivered",
+        "p_user_21": "delivered"
+      }
+    },
+    {
+      "id": "e_8ixtbrd",
+      "productId": "p_user_21",
+      "godown": "CGP",
+      "type": "in",
+      "quantity": 5,
+      "pricePerUnit": 375,
+      "expiryDate": "2026-10-23",
+      "date": "2026-10-09",
+      "partner": "STAPLE FOOD MALDIVES PVT. LTD.",
+      "note": "Converted from GRN #GRN-918498",
+      "subType": "billing",
+      "paymentType": "cash",
+      "partnerAddress": "BONTHI BUILDING",
+      "partnerPhone": "+9607750929",
+      "partnerGST": "1142902GST501",
+      "gstPercent": 0,
+      "subTotal": 1875,
+      "grandTotal": 1875,
+      "invoiceNo": "PUR-261009-0002",
+      "items": [
+        {
+          "productId": "p_user_21",
+          "godown": "CGP",
+          "quantity": 5,
+          "pricePerUnit": 375,
+          "gstPercent": 0,
+          "subTotal": 1875,
+          "grandTotal": 1875,
+          "expiryDate": "2026-10-23",
+          "packingType": "25KG BAG",
+          "unit": "kg",
+          "buyPrice": 15
+        }
+      ],
+      "payments": [
+        {
+          "method": "cash",
+          "amount": 1875
+        }
+      ]
+    },
+    {
+      "id": "entry_1791557956009_r5ow",
+      "productId": "p_user_22",
+      "godown": "CGP",
+      "type": "in",
+      "quantity": 5,
+      "pricePerUnit": 450,
+      "expiryDate": "2026-11-08",
+      "date": "2026-10-09",
+      "partner": "NEW EROAD",
+      "note": "Purchase Order",
+      "subType": "purchase_order",
+      "paymentType": "cash",
+      "partnerAddress": "FLAT 99-1-02, RABARUGAS MAGU 2, HULUMALE-MALE, MALDIVES",
+      "partnerPhone": "+9607881804",
+      "partnerGST": "1008183GST501",
+      "gstPercent": 0,
+      "subTotal": 2250,
+      "grandTotal": 2250,
+      "invoiceNo": "PO-956009",
+      "items": [
+        {
+          "productId": "p_user_22",
+          "godown": "CGP",
+          "quantity": 5,
+          "pricePerUnit": 450,
+          "gstPercent": 0,
+          "subTotal": 2250,
+          "grandTotal": 2250,
+          "expiryDate": "2026-11-08",
+          "packingType": "25KG BAG",
+          "unit": "kg",
+          "buyPrice": 18
+        }
+      ],
+      "payments": [
+        {
+          "method": "cash",
+          "amount": 2250
+        }
+      ],
+      "deliveryStatus": "not_delivered",
+      "godownDeliveryStatus": {},
+      "productDeliveryStatus": {},
+      "isBilled": true,
+      "billedInvoiceNo": "PUR-977691"
+    },
+    {
+      "id": "entry_1791557963775_f5wr",
+      "productId": "p_user_22",
+      "godown": "CGP",
+      "type": "in",
+      "quantity": 5,
+      "pricePerUnit": 450,
+      "expiryDate": "2026-11-08",
+      "date": "2026-10-09",
+      "partner": "NEW EROAD",
+      "note": "Received against Purchase Order #PO-956009",
+      "subType": "grn",
+      "paymentType": "cash",
+      "partnerAddress": "FLAT 99-1-02, RABARUGAS MAGU 2, HULUMALE-MALE, MALDIVES",
+      "partnerPhone": "+9607881804",
+      "partnerGST": "1008183GST501",
+      "gstPercent": 0,
+      "subTotal": 2250,
+      "grandTotal": 2250,
+      "invoiceNo": "GRN-963775",
+      "items": [
+        {
+          "productId": "p_user_22",
+          "godown": "CGP",
+          "quantity": 5,
+          "pricePerUnit": 450,
+          "gstPercent": 0,
+          "subTotal": 2250,
+          "grandTotal": 2250,
+          "expiryDate": "2026-11-08",
+          "packingType": "25KG BAG",
+          "unit": "kg",
+          "buyPrice": 18
+        }
+      ],
+      "payments": [
+        {
+          "method": "cash",
+          "amount": 2250
+        }
+      ],
+      "deliveryStatus": "delivered",
+      "godownDeliveryStatus": {},
+      "productDeliveryStatus": {},
+      "isBilled": true,
+      "billedInvoiceNo": "PUR-977691"
+    },
+    {
+      "id": "entry_1791557977691_p86d",
+      "productId": "p_user_22",
+      "godown": "CGP",
+      "type": "in",
+      "quantity": 5,
+      "pricePerUnit": 450,
+      "expiryDate": "2026-11-08",
+      "date": "2026-10-09",
+      "partner": "NEW EROAD",
+      "note": "Converted from GRN #GRN-963775",
+      "subType": "billing",
+      "paymentType": "cash",
+      "partnerAddress": "FLAT 99-1-02, RABARUGAS MAGU 2, HULUMALE-MALE, MALDIVES",
+      "partnerPhone": "+9607881804",
+      "partnerGST": "1008183GST501",
+      "gstPercent": 0,
+      "subTotal": 2250,
+      "grandTotal": 2250,
+      "invoiceNo": "PUR-977691",
+      "items": [
+        {
+          "productId": "p_user_22",
+          "godown": "CGP",
+          "quantity": 5,
+          "pricePerUnit": 450,
+          "gstPercent": 0,
+          "subTotal": 2250,
+          "grandTotal": 2250,
+          "expiryDate": "2026-11-08",
+          "packingType": "25KG BAG",
+          "unit": "kg",
+          "buyPrice": 18
+        }
+      ],
+      "payments": [
+        {
+          "method": "cash",
+          "amount": 2250
+        }
+      ],
+      "deliveryStatus": "delivered",
+      "godownDeliveryStatus": {},
+      "productDeliveryStatus": {}
+    },
+    {
+      "id": "entry_1791558153531_58o3",
+      "productId": "p_user_18",
+      "godown": "CGP",
+      "type": "out",
+      "quantity": 2,
+      "pricePerUnit": 300,
+      "expiryDate": "2026-10-16",
+      "date": "2026-10-09",
+      "partner": "KENSA MALDIVES PVT LTD",
+      "note": "Sales Quotation",
+      "subType": "quotation",
+      "paymentType": "cash",
+      "partnerAddress": "Rising Sun, Ground Floor Finifenmaa Goali, Maldives 20014",
+      "partnerPhone": "+9607896188",
+      "partnerGST": "1138601GST501",
+      "gstPercent": 0,
+      "subTotal": 600,
+      "grandTotal": 600,
+      "invoiceNo": "INV-153531",
+      "items": [
+        {
+          "productId": "p_user_18",
+          "godown": "CGP",
+          "quantity": 2,
+          "pricePerUnit": 300,
+          "gstPercent": 0,
+          "subTotal": 600,
+          "grandTotal": 600,
+          "expiryDate": "2026-10-16",
+          "packingType": "15KG BOX",
+          "unit": "kg",
+          "buyPrice": 22
+        }
+      ],
+      "payments": [
+        {
+          "method": "cash",
+          "amount": 600
+        }
+      ],
+      "deliveryStatus": "not_delivered",
+      "godownDeliveryStatus": {},
+      "productDeliveryStatus": {}
+    },
+    {
+      "id": "entry_1791558166289_25dr",
+      "productId": "p_user_18",
+      "godown": "CGP",
+      "type": "out",
+      "quantity": 2,
+      "pricePerUnit": 300,
+      "expiryDate": "2026-10-16",
+      "date": "2026-10-09",
+      "partner": "KENSA MALDIVES PVT LTD",
+      "note": "Converted from Quotation #INV-153531",
+      "subType": "billing",
+      "paymentType": "cash",
+      "partnerAddress": "Rising Sun, Ground Floor Finifenmaa Goali, Maldives 20014",
+      "partnerPhone": "+9607896188",
+      "partnerGST": "1138601GST501",
+      "gstPercent": 0,
+      "subTotal": 600,
+      "grandTotal": 600,
+      "invoiceNo": "INV-166289",
+      "items": [
+        {
+          "productId": "p_user_18",
+          "godown": "CGP",
+          "quantity": 2,
+          "pricePerUnit": 300,
+          "gstPercent": 0,
+          "subTotal": 600,
+          "grandTotal": 600,
+          "expiryDate": "2026-10-16",
+          "packingType": "15KG BOX",
+          "unit": "kg",
+          "buyPrice": 22,
+          "deliveryStatus": "delivered"
+        }
+      ],
+      "payments": [
+        {
+          "method": "cash",
+          "amount": 600
+        }
+      ],
+      "deliveryStatus": "delivered",
+      "godownDeliveryStatus": {
+        "CGP": "delivered"
+      },
+      "productDeliveryStatus": {
+        "0": "delivered",
+        "p_user_18_0": "delivered",
+        "p_user_18": "delivered"
+      }
+    },
+    {
+      "id": "entry_dn_1791558166289_kukv",
+      "productId": "p_user_18",
+      "godown": "CGP",
+      "type": "out",
+      "quantity": 2,
+      "pricePerUnit": 300,
+      "expiryDate": "2026-10-16",
+      "date": "2026-10-09",
+      "partner": "KENSA MALDIVES PVT LTD",
+      "note": "Auto-generated Delivery Note for Sales Bill #INV-166289",
+      "subType": "delivery_note",
+      "paymentType": "cash",
+      "partnerAddress": "Rising Sun, Ground Floor Finifenmaa Goali, Maldives 20014",
+      "partnerPhone": "+9607896188",
+      "partnerGST": "1138601GST501",
+      "gstPercent": 0,
+      "subTotal": 600,
+      "grandTotal": 600,
+      "invoiceNo": "DN-INV-166289",
+      "items": [
+        {
+          "productId": "p_user_18",
+          "godown": "CGP",
+          "quantity": 2,
+          "pricePerUnit": 300,
+          "gstPercent": 0,
+          "subTotal": 600,
+          "grandTotal": 600,
+          "expiryDate": "2026-10-16",
+          "packingType": "15KG BOX",
+          "unit": "kg",
+          "buyPrice": 22,
+          "deliveryStatus": "delivered"
+        }
+      ],
+      "payments": [
+        {
+          "method": "cash",
+          "amount": 600
+        }
+      ],
+      "deliveryStatus": "delivered",
+      "godownDeliveryStatus": {
+        "CGP": "delivered"
+      },
+      "productDeliveryStatus": {
+        "0": "delivered",
+        "p_user_18_0": "delivered",
+        "p_user_18": "delivered"
+      }
+    },
+    {
+      "id": "entry_1791646914678_qirh",
+      "productId": "p_user_18",
+      "godown": "CGP",
+      "type": "out",
+      "quantity": 2,
+      "pricePerUnit": 350,
+      "expiryDate": "2026-10-16",
+      "date": "2026-10-09",
+      "dueDate": "2026-11-08",
+      "partner": "KENSA MALDIVES PVT LTD",
+      "note": "Editing History Record #INV-166289: Converted from Quotation #INV-153531",
+      "subType": "billing",
+      "paymentType": "credit",
+      "partnerAddress": "Rising Sun, Ground Floor Finifenmaa Goali, Maldives 20014",
+      "partnerPhone": "+9607896188",
+      "partnerGST": "1138601GST501",
+      "gstPercent": 0,
+      "subTotal": 700,
+      "grandTotal": 700,
+      "invoiceNo": "INV-914678",
+      "items": [
+        {
+          "productId": "p_user_18",
+          "godown": "CGP",
+          "quantity": 2,
+          "pricePerUnit": 350,
+          "gstPercent": 0,
+          "subTotal": 700,
+          "grandTotal": 700,
+          "expiryDate": "2026-10-16",
+          "packingType": "15KG BOX",
+          "unit": "kg",
+          "buyPrice": 22,
+          "deliveryStatus": "delivered"
+        }
+      ],
+      "payments": [
+        {
+          "method": "credit",
+          "amount": 700
+        }
+      ],
+      "deliveryStatus": "not_delivered",
+      "godownDeliveryStatus": {},
+      "productDeliveryStatus": {}
+    },
+    {
+      "id": "entry_dn_1791646914678_mov4",
+      "productId": "p_user_18",
+      "godown": "CGP",
+      "type": "out",
+      "quantity": 2,
+      "pricePerUnit": 350,
+      "expiryDate": "2026-10-16",
+      "date": "2026-10-09",
+      "dueDate": "2026-11-08",
+      "partner": "KENSA MALDIVES PVT LTD",
+      "note": "Auto-generated Delivery Note for Sales Bill #INV-914678",
+      "subType": "delivery_note",
+      "paymentType": "credit",
+      "partnerAddress": "Rising Sun, Ground Floor Finifenmaa Goali, Maldives 20014",
+      "partnerPhone": "+9607896188",
+      "partnerGST": "1138601GST501",
+      "gstPercent": 0,
+      "subTotal": 700,
+      "grandTotal": 700,
+      "invoiceNo": "DN-INV-914678",
+      "items": [
+        {
+          "productId": "p_user_18",
+          "godown": "CGP",
+          "quantity": 2,
+          "pricePerUnit": 350,
+          "gstPercent": 0,
+          "subTotal": 700,
+          "grandTotal": 700,
+          "expiryDate": "2026-10-16",
+          "packingType": "15KG BOX",
+          "unit": "kg",
+          "buyPrice": 22,
+          "deliveryStatus": "delivered"
+        }
+      ],
+      "payments": [
+        {
+          "method": "credit",
+          "amount": 700
+        }
+      ],
+      "deliveryStatus": "not_delivered",
+      "godownDeliveryStatus": {},
+      "productDeliveryStatus": {}
+    },
+    {
+      "id": "entry_dn_1791647108748_pthw",
+      "productId": "p_user_18",
+      "godown": "CGP",
+      "type": "out",
+      "quantity": 2,
+      "pricePerUnit": 4000,
+      "expiryDate": "2026-10-16",
+      "date": "2026-10-09",
+      "partner": "KENSA MALDIVES PVT LTD",
+      "note": "Auto-generated Delivery Note for Sales Bill #INV-108748",
+      "subType": "delivery_note",
+      "paymentType": "cash",
+      "partnerAddress": "Rising Sun, Ground Floor Finifenmaa Goali, Maldives 20014",
+      "partnerPhone": "+9607896188",
+      "partnerGST": "1138601GST501",
+      "gstPercent": 0,
+      "subTotal": 8000,
+      "grandTotal": 8000,
+      "invoiceNo": "DN-INV-108748",
+      "items": [
+        {
+          "productId": "p_user_18",
+          "godown": "CGP",
+          "quantity": 2,
+          "pricePerUnit": 4000,
+          "gstPercent": 0,
+          "subTotal": 8000,
+          "grandTotal": 8000,
+          "expiryDate": "2026-10-16",
+          "packingType": "15KG BOX",
+          "unit": "kg",
+          "buyPrice": 22,
+          "deliveryStatus": "delivered"
+        }
+      ],
+      "payments": [
+        {
+          "method": "cash",
+          "amount": 8000
+        }
+      ],
+      "deliveryStatus": "not_delivered",
+      "godownDeliveryStatus": {},
+      "productDeliveryStatus": {}
+    },
+    {
+      "id": "entry_grn_1791648843609_kj8m",
+      "productId": "p_user_23",
+      "godown": "CGP",
+      "type": "in",
+      "quantity": 10,
+      "pricePerUnit": 550,
+      "expiryDate": "2026-11-09",
+      "date": "2026-10-10",
+      "dueDate": "2026-10-25",
+      "partner": "STATE TRADING ORGANIZATION PLC (STO)",
+      "note": "Auto-generated Goods Receipt Note for Purchase Bill #PUR-843607",
+      "subType": "grn",
+      "paymentType": "credit",
+      "partnerAddress": "Boduthakurufaanu Magu, Male', Maldives",
+      "partnerPhone": "+960 334 4333",
+      "partnerGST": "1017575GST501",
+      "gstPercent": 0,
+      "subTotal": 5500,
+      "grandTotal": 5500,
+      "invoiceNo": "GRN-PUR-843607",
+      "items": [
+        {
+          "productId": "p_user_23",
+          "godown": "CGP",
+          "quantity": 10,
+          "pricePerUnit": 550,
+          "gstPercent": 0,
+          "subTotal": 5500,
+          "grandTotal": 5500,
+          "expiryDate": "2026-11-09",
+          "packingType": "25KG BAG",
+          "unit": "kg",
+          "deliveryStatus": "delivered"
+        }
+      ],
+      "payments": [
+        {
+          "method": "credit",
+          "amount": 5500
+        }
+      ],
+      "deliveryStatus": "delivered",
+      "godownDeliveryStatus": {
+        "CGP": "delivered"
+      },
+      "productDeliveryStatus": {
+        "0": "delivered",
+        "p_user_23_0": "delivered",
+        "p_user_23": "delivered"
+      },
+      "billedInvoiceNo": "PUR-843607",
+      "isBilled": true
+    },
+    {
+      "id": "entry_1791648843607_sxd8",
+      "productId": "p_user_23",
+      "godown": "CGP",
+      "type": "in",
+      "quantity": 10,
+      "pricePerUnit": 550,
+      "expiryDate": "2026-11-09",
+      "date": "2026-10-10",
+      "dueDate": "2026-10-25",
+      "partner": "STATE TRADING ORGANIZATION PLC (STO)",
+      "note": "Multi-product Purchase",
+      "subType": "billing",
+      "paymentType": "credit",
+      "partnerAddress": "Boduthakurufaanu Magu, Male', Maldives",
+      "partnerPhone": "+960 334 4333",
+      "partnerGST": "1017575GST501",
+      "gstPercent": 0,
+      "subTotal": 5500,
+      "grandTotal": 5500,
+      "invoiceNo": "PUR-843607",
+      "items": [
+        {
+          "productId": "p_user_23",
+          "godown": "CGP",
+          "quantity": 10,
+          "pricePerUnit": 550,
+          "gstPercent": 0,
+          "subTotal": 5500,
+          "grandTotal": 5500,
+          "expiryDate": "2026-11-09",
+          "packingType": "25KG BAG",
+          "unit": "kg",
+          "buyPrice": 22
+        }
+      ],
+      "payments": [
+        {
+          "method": "credit",
+          "amount": 5500
+        }
+      ],
+      "deliveryStatus": "delivered",
+      "godownDeliveryStatus": {},
+      "productDeliveryStatus": {},
+      "paidAmount": 2500,
+      "isPaid": false
+    },
+    {
+      "id": "entry_1791653818638_y4of",
+      "productId": "p_user_23",
+      "godown": "CGP",
+      "type": "out",
+      "quantity": 10,
+      "pricePerUnit": 0,
+      "expiryDate": "2026-11-09",
+      "date": "2026-10-10",
+      "partner": "[GODOWN TRANSFER] Godown #CGP ➔ Godown #CSD",
+      "note": "Godown Stock Transfer from Godown #CGP to Godown #CSD",
+      "subType": "stock_transfer",
+      "paymentType": "transfer",
+      "partnerAddress": "Chaandhanee Magu, Male', Maldives",
+      "partnerPhone": "+960 334 4004",
+      "partnerGST": "GST1004CITY",
+      "gstPercent": 0,
+      "subTotal": 0,
+      "grandTotal": 0,
+      "invoiceNo": "INV-818638",
+      "items": [
+        {
+          "productId": "p_user_23",
+          "godown": "CGP",
+          "quantity": 10,
+          "pricePerUnit": 0,
+          "gstPercent": 0,
+          "subTotal": 0,
+          "grandTotal": 0,
+          "expiryDate": "2026-11-09",
+          "packingType": "25KG BAG",
+          "unit": "kg",
+          "buyPrice": 22,
+          "targetGodown": "CSD"
+        }
+      ],
+      "deliveryStatus": "not_delivered",
+      "godownDeliveryStatus": {},
+      "productDeliveryStatus": {}
+    },
+    {
+      "id": "entry_1791653935002_ia3i",
+      "productId": "p_user_22",
+      "godown": "CGP",
+      "type": "out",
+      "quantity": 1,
+      "pricePerUnit": 0,
+      "expiryDate": "2026-11-08",
+      "date": "2026-10-10",
+      "partner": "[GODOWN TRANSFER] Godown #CGP ➔ Godown #CSD",
+      "note": "Godown Stock Transfer from Godown #CGP to Godown #CSD",
+      "subType": "stock_transfer",
+      "paymentType": "transfer",
+      "partnerAddress": "Chaandhanee Magu, Male', Maldives",
+      "partnerPhone": "+960 334 4004",
+      "partnerGST": "GST1004CITY",
+      "gstPercent": 0,
+      "subTotal": 0,
+      "grandTotal": 0,
+      "invoiceNo": "INV-935002",
+      "items": [
+        {
+          "productId": "p_user_22",
+          "godown": "CGP",
+          "quantity": 1,
+          "pricePerUnit": 0,
+          "gstPercent": 0,
+          "subTotal": 0,
+          "grandTotal": 0,
+          "expiryDate": "2026-11-08",
+          "packingType": "25KG BAG",
+          "unit": "kg",
+          "buyPrice": 18,
+          "targetGodown": "CSD"
+        }
+      ],
+      "deliveryStatus": "not_delivered",
+      "godownDeliveryStatus": {},
+      "productDeliveryStatus": {}
     }
   ],
   "customers": [
@@ -25,618 +889,915 @@
       "name": "KENSA MALDIVES PVT LTD",
       "address": "Rising Sun, Ground Floor Finifenmaa Goali, Maldives 20014",
       "phone": "+9607896188",
-      "gstNo": "1138601GST501",
-      "email": "",
-      "creditLimitDays": 15,
-      "creditLimitAmount": 150000
+      "gstNo": "1138601GST501"
     },
     {
-      "id": "c_bgmydsu",
-      "name": "GOLDEN HYPE",
-      "address": "BODUKURUFANU MAGU",
-      "phone": "+9607376765",
-      "gstNo": "1009569GST501"
-    },
-    {
-      "id": "c_bmygju8",
-      "name": "rushwin",
-      "address": "efefe, fefefe, fefef",
-      "phone": "8667677179",
-      "gstNo": "123654789632145",
-      "email": "rushwinahmad123456@gmail.com",
-      "creditLimitDays": 30,
-      "creditLimitAmount": 20000
-    },
-    {
-      "id": "c_xrlbjg9",
-      "name": "rasool",
-      "address": "gftgfy, jgfgh, hggfiytkg, 65675657",
-      "phone": "9042457162",
-      "gstNo": "909090909090909",
-      "email": "rasooldeenr15@gmail.com",
-      "creditLimitDays": 30,
-      "creditLimitAmount": 1000000
-    },
-    {
-      "id": "c_z37wzxg",
-      "name": "ras",
-      "address": "N/A",
-      "phone": "9999999999",
-      "gstNo": "909098989898989",
-      "email": "",
-      "creditLimitDays": 0,
-      "creditLimitAmount": 0
-    },
-    {
-      "id": "c_1h4wo5e",
-      "name": "ravi",
-      "address": "jhhg, gfytk, hgvvfk, hghj",
-      "phone": "8667677179",
-      "gstNo": "987987987987987",
-      "email": "rushwinahmad12345678@gmail.com",
-      "creditLimitDays": 0,
-      "creditLimitAmount": 999999990
+      "id": "c_staple",
+      "name": "STAPLE FOOD MALDIVES PVT LTD",
+      "address": "Boduthakurufaanu Magu, Male', Maldives",
+      "phone": "+960 334 5050",
+      "gstNo": "1059384751"
     }
   ],
   "suppliers": [
     {
-      "id": "s_bo2disu",
-      "name": "ras",
-      "address": "asdfg",
-      "phone": "236547899",
-      "gstNo": "123654789632541",
-      "email": ""
+      "id": "s_finesse",
+      "name": "FINESSE MARKET LINK",
+      "address": "Orchid Magu, Male', Maldives",
+      "phone": "+960 790 6677",
+      "gstNo": "1059384757"
     },
     {
-      "id": "s_wphba90",
-      "name": "rasvi",
-      "address": "queen palace, north street, chennai, tamil nadu",
-      "phone": "8667677179",
-      "gstNo": "123654789632541",
-      "email": "rushwinahmad123456@gmail.com"
+      "id": "s_kdm",
+      "name": "KDM SHP NO.1",
+      "address": "Hasan Didi Magu, Male', Maldives",
+      "phone": "+960 332 3266",
+      "gstNo": "1019384751"
     }
   ],
-  "entries": [
+  "vouchers": [
     {
-      "id": "e_q3gp2kg",
-      "productId": "p1_swz",
-      "godown": "A",
-      "type": "in",
-      "quantity": 10,
-      "pricePerUnit": 100,
-      "date": "2026-08-08",
-      "partner": "ras",
-      "note": "Multi-product Purchase",
-      "subType": "billing",
-      "paymentType": "cash",
-      "partnerAddress": "asdfg",
-      "partnerPhone": "236547899",
-      "partnerGST": "123654789632541",
-      "gstPercent": 12,
-      "subTotal": 1000,
-      "grandTotal": 1120,
-      "invoiceNo": "PUR-260808-0001",
-      "items": [
-        {
-          "productId": "p1_swz",
-          "godown": "A",
-          "quantity": 10,
-          "pricePerUnit": 100,
-          "gstPercent": 12,
-          "subTotal": 1000,
-          "grandTotal": 1120
-        }
-      ],
-      "payments": [
-        {
-          "method": "cash",
-          "amount": 1120
-        }
-      ]
+      "id": "v_35ncczw",
+      "voucherNo": "PAY-261010-0001",
+      "type": "payment",
+      "date": "2026-10-10",
+      "debitAccount": "STATE TRADING ORGANIZATION PLC (STO)",
+      "creditAccount": "Petty Cash Account",
+      "amount": 1000,
+      "mode": "bank",
+      "referenceNo": "",
+      "narration": "PAYMENT voucher entry"
     },
     {
-      "id": "e_hrrxhtg",
-      "productId": "p1_swz",
-      "godown": "A",
-      "type": "out",
-      "quantity": 5,
-      "pricePerUnit": 150,
-      "date": "2026-08-08",
-      "partner": "KENSA MALDIVES PVT LTD",
-      "note": "Multi-product Sale",
-      "subType": "billing",
-      "paymentType": "cash",
-      "partnerAddress": "Rising Sun, Ground Floor Finifenmaa Goali, Maldives 20014",
-      "partnerPhone": "+9607896188",
-      "partnerGST": "1138601GST501",
-      "gstPercent": 12,
-      "subTotal": 750,
-      "grandTotal": 840,
-      "invoiceNo": "INV-260808-0002",
-      "items": [
-        {
-          "productId": "p1_swz",
-          "godown": "A",
-          "quantity": 5,
-          "pricePerUnit": 150,
-          "gstPercent": 12,
-          "subTotal": 750,
-          "grandTotal": 840
-        }
-      ],
-      "payments": [
-        {
-          "method": "cash",
-          "amount": 840
-        }
-      ]
+      "id": "v_3iz21dz",
+      "voucherNo": "PAY-261010-0002",
+      "type": "payment",
+      "date": "2026-10-10",
+      "debitAccount": "STATE TRADING ORGANIZATION PLC (STO)",
+      "creditAccount": "Petty Cash Account",
+      "amount": 1000,
+      "mode": "bank",
+      "referenceNo": "PUR-843607",
+      "narration": "PAYMENT voucher entry"
     },
     {
-      "id": "e_7l0wvlz",
-      "productId": "p1_swz",
-      "godown": "A",
-      "type": "out",
-      "quantity": 5,
-      "pricePerUnit": 150,
-      "date": "2026-08-08",
-      "partner": "KENSA MALDIVES PVT LTD",
-      "note": "Re-opened: Multi-product Sale",
-      "subType": "billing",
-      "paymentType": "credit",
-      "partnerAddress": "Rising Sun, Ground Floor Finifenmaa Goali, Maldives 20014",
-      "partnerPhone": "+9607896188",
-      "partnerGST": "1138601GST501",
-      "gstPercent": 12,
-      "subTotal": 750,
-      "grandTotal": 840,
-      "invoiceNo": "INV-260808-0003",
-      "items": [
-        {
-          "productId": "p1_swz",
-          "godown": "A",
-          "quantity": 5,
-          "pricePerUnit": 150,
-          "gstPercent": 12,
-          "subTotal": 750,
-          "grandTotal": 840
-        }
-      ],
-      "payments": [
-        {
-          "method": "credit",
-          "amount": 840
-        }
-      ]
-    },
-    {
-      "id": "e_0pvrlob",
-      "productId": "p1_swz",
-      "godown": "A",
-      "type": "in",
-      "quantity": 50,
-      "pricePerUnit": 100,
-      "date": "2026-08-08",
-      "partner": "rasvi",
-      "note": "Multi-product Purchase",
-      "subType": "billing",
-      "paymentType": "cash",
-      "partnerAddress": "queen palace, north street, chennai, tamil nadu",
-      "partnerPhone": "8667677179",
-      "partnerGST": "123654789632541",
-      "gstPercent": 12,
-      "subTotal": 5000,
-      "grandTotal": 5600,
-      "invoiceNo": "PUR-260808-0004",
-      "items": [
-        {
-          "productId": "p1_swz",
-          "godown": "A",
-          "quantity": 50,
-          "pricePerUnit": 100,
-          "gstPercent": 12,
-          "subTotal": 5000,
-          "grandTotal": 5600
-        }
-      ],
-      "payments": [
-        {
-          "method": "cash",
-          "amount": 5600
-        }
-      ]
-    },
-    {
-      "id": "e_pydylw6",
-      "productId": "p1_swz",
-      "godown": "A",
-      "type": "out",
-      "quantity": 5,
-      "pricePerUnit": 150,
-      "date": "2026-08-08",
-      "partner": "rushwin",
-      "note": "Multi-product Sale",
-      "subType": "billing",
-      "paymentType": "credit",
-      "partnerAddress": "efefe, fefefe, fefef",
-      "partnerPhone": "8667677179",
-      "partnerGST": "123654789632145",
-      "gstPercent": 12,
-      "subTotal": 750,
-      "grandTotal": 840,
-      "invoiceNo": "INV-260808-0005",
-      "items": [
-        {
-          "productId": "p1_swz",
-          "godown": "A",
-          "quantity": 5,
-          "pricePerUnit": 150,
-          "gstPercent": 12,
-          "subTotal": 750,
-          "grandTotal": 840
-        }
-      ],
-      "payments": [
-        {
-          "method": "credit",
-          "amount": 840
-        }
-      ]
-    },
-    {
-      "id": "e_m461rxn",
-      "productId": "p1_swz",
-      "godown": "A",
-      "type": "in",
-      "quantity": 100,
-      "pricePerUnit": 100,
-      "expiryDate": "2026-08-31",
-      "date": "2026-08-09",
-      "partner": "rasvi",
-      "note": "Multi-product Purchase",
-      "subType": "billing",
-      "paymentType": "cash",
-      "partnerAddress": "queen palace, north street, chennai, tamil nadu",
-      "partnerPhone": "8667677179",
-      "partnerGST": "123654789632541",
-      "gstPercent": 12,
-      "subTotal": 10000,
-      "grandTotal": 11200,
-      "invoiceNo": "PUR-260809-0006",
-      "items": [
-        {
-          "productId": "p1_swz",
-          "godown": "A",
-          "quantity": 100,
-          "pricePerUnit": 100,
-          "gstPercent": 12,
-          "subTotal": 10000,
-          "grandTotal": 11200,
-          "expiryDate": "2026-08-31"
-        }
-      ],
-      "payments": [
-        {
-          "method": "cash",
-          "amount": 11200
-        }
-      ]
-    },
-    {
-      "id": "e_76my4q9",
-      "productId": "p1_swz",
-      "godown": "A",
-      "type": "out",
-      "quantity": 50,
-      "pricePerUnit": 150,
-      "date": "2026-08-09",
-      "partner": "rasool",
-      "note": "Multi-product Sale",
-      "subType": "billing",
-      "paymentType": "cash",
-      "partnerAddress": "gftgfy, jgfgh, hggfiytkg, 65675657",
-      "partnerPhone": "9042457162",
-      "partnerGST": "909090909090909",
-      "gstPercent": 12,
-      "subTotal": 7500,
-      "grandTotal": 8400,
-      "invoiceNo": "INV-260809-0007",
-      "items": [
-        {
-          "productId": "p1_swz",
-          "godown": "A",
-          "quantity": 50,
-          "pricePerUnit": 150,
-          "gstPercent": 12,
-          "subTotal": 7500,
-          "grandTotal": 8400
-        }
-      ],
-      "payments": [
-        {
-          "method": "cash",
-          "amount": 8400
-        }
-      ]
-    },
-    {
-      "id": "e_swkbi0r",
-      "productId": "p1_swz",
-      "godown": "A",
-      "type": "out",
-      "quantity": 50,
-      "pricePerUnit": 150,
-      "date": "2026-08-09",
-      "partner": "rasool",
-      "note": "Multi-product Sale",
-      "subType": "billing",
-      "paymentType": "credit",
-      "partnerAddress": "gftgfy, jgfgh, hggfiytkg, 65675657",
-      "partnerPhone": "9042457162",
-      "partnerGST": "909090909090909",
-      "gstPercent": 12,
-      "subTotal": 7500,
-      "grandTotal": 8400,
-      "invoiceNo": "INV-260809-0008",
-      "items": [
-        {
-          "productId": "p1_swz",
-          "godown": "A",
-          "quantity": 50,
-          "pricePerUnit": 150,
-          "gstPercent": 12,
-          "subTotal": 7500,
-          "grandTotal": 8400,
-          "packingType": "Standard"
-        }
-      ],
-      "payments": [
-        {
-          "method": "credit",
-          "amount": 8400
-        }
-      ]
-    },
-    {
-      "id": "e_sgtd8rt",
-      "productId": "p1_swz",
-      "godown": "A",
-      "type": "out",
-      "quantity": 5,
-      "pricePerUnit": 150,
-      "date": "2026-08-09",
-      "partner": "rasool",
-      "note": "Multi-product Sale",
-      "subType": "billing",
-      "paymentType": "credit",
-      "partnerAddress": "gftgfy, jgfgh, hggfiytkg, 65675657",
-      "partnerPhone": "9042457162",
-      "partnerGST": "909090909090909",
-      "gstPercent": 12,
-      "subTotal": 750,
-      "grandTotal": 840,
-      "invoiceNo": "INV-260809-0009",
-      "items": [
-        {
-          "productId": "p1_swz",
-          "godown": "A",
-          "quantity": 5,
-          "pricePerUnit": 150,
-          "gstPercent": 12,
-          "subTotal": 750,
-          "grandTotal": 840
-        }
-      ],
-      "payments": [
-        {
-          "method": "credit",
-          "amount": 840
-        }
-      ]
-    },
-    {
-      "id": "e_2bhdg3q",
-      "productId": "p1_swz",
-      "godown": "A",
-      "type": "out",
-      "quantity": 5,
-      "pricePerUnit": 150,
-      "date": "2026-08-09",
-      "partner": "rasool",
-      "note": "Multi-product Sale",
-      "subType": "billing",
-      "paymentType": "credit",
-      "partnerAddress": "gftgfy, jgfgh, hggfiytkg, 65675657",
-      "partnerPhone": "9042457162",
-      "partnerGST": "909090909090909",
-      "gstPercent": 12,
-      "subTotal": 750,
-      "grandTotal": 840,
-      "invoiceNo": "INV-260809-0010",
-      "items": [
-        {
-          "productId": "p1_swz",
-          "godown": "A",
-          "quantity": 5,
-          "pricePerUnit": 150,
-          "gstPercent": 12,
-          "subTotal": 750,
-          "grandTotal": 840
-        }
-      ],
-      "payments": [
-        {
-          "method": "credit",
-          "amount": 840
-        }
-      ]
-    },
-    {
-      "id": "e_mqh1hd8",
-      "productId": "p1_swz",
-      "godown": "A",
-      "type": "out",
-      "quantity": 1,
-      "pricePerUnit": 150,
-      "date": "2026-08-09",
-      "partner": "rasool",
-      "note": "Multi-product Sale",
-      "subType": "billing",
-      "paymentType": "credit",
-      "partnerAddress": "gftgfy, jgfgh, hggfiytkg, 65675657",
-      "partnerPhone": "9042457162",
-      "partnerGST": "909090909090909",
-      "gstPercent": 12,
-      "subTotal": 150,
-      "grandTotal": 168,
-      "invoiceNo": "INV-260809-0011",
-      "items": [
-        {
-          "productId": "p1_swz",
-          "godown": "A",
-          "quantity": 1,
-          "pricePerUnit": 150,
-          "gstPercent": 12,
-          "subTotal": 150,
-          "grandTotal": 168
-        }
-      ],
-      "payments": [
-        {
-          "method": "credit",
-          "amount": 168
-        }
-      ]
-    },
-    {
-      "id": "e_0ewzlb6",
-      "productId": "p1_swz",
-      "godown": "A",
-      "type": "out",
-      "quantity": 1,
-      "pricePerUnit": 150,
-      "date": "2026-08-15",
-      "partner": "ravi",
-      "note": "Multi-product Sale",
-      "subType": "billing",
-      "paymentType": "credit",
-      "partnerAddress": "jhhg, gfytk, hgvvfk, hghj",
-      "partnerPhone": "8667677179",
-      "partnerGST": "987987987987987",
-      "gstPercent": 12,
-      "subTotal": 150,
-      "grandTotal": 168,
-      "invoiceNo": "INV-260815-0012",
-      "items": [
-        {
-          "productId": "p1_swz",
-          "godown": "A",
-          "quantity": 1,
-          "pricePerUnit": 150,
-          "gstPercent": 12,
-          "subTotal": 150,
-          "grandTotal": 168
-        }
-      ],
-      "payments": [
-        {
-          "method": "credit",
-          "amount": 168
-        }
-      ]
-    },
-    {
-      "id": "e_27y5dis",
-      "productId": "p1_swz",
-      "godown": "A",
-      "type": "out",
-      "quantity": 32,
-      "pricePerUnit": 150,
-      "date": "2026-08-19",
-      "partner": "KENSA MALDIVES PVT LTD",
-      "note": "Sales Quotation",
-      "subType": "quotation",
-      "paymentType": "credit",
-      "partnerAddress": "Rising Sun, Ground Floor Finifenmaa Goali, Maldives 20014",
-      "partnerPhone": "+9607896188",
-      "partnerGST": "1138601GST501",
-      "gstPercent": 8,
-      "subTotal": 4800,
-      "grandTotal": 5184,
-      "invoiceNo": "QTN-260819-0001",
-      "items": [
-        {
-          "productId": "p1_swz",
-          "godown": "A",
-          "quantity": 32,
-          "pricePerUnit": 150,
-          "gstPercent": 8,
-          "subTotal": 4800,
-          "grandTotal": 5184
-        }
-      ],
-      "payments": [
-        {
-          "method": "credit",
-          "amount": 5184
-        }
-      ]
-    },
-    {
-      "id": "e_uz7rer8",
-      "productId": "p1_swz",
-      "godown": "A",
-      "type": "in",
-      "quantity": 100,
-      "pricePerUnit": 100,
-      "expiryDate": "12/10-26",
-      "date": "2026-08-19",
-      "partner": "rasvi",
-      "note": "Purchase Order",
-      "subType": "purchase_order",
-      "paymentType": "cash",
-      "partnerAddress": "queen palace, north street, chennai, tamil nadu",
-      "partnerPhone": "8667677179",
-      "partnerGST": "123654789632541",
-      "gstPercent": 8,
-      "subTotal": 10000,
-      "grandTotal": 10800,
-      "invoiceNo": "PO-260819-0001",
-      "items": [
-        {
-          "productId": "p1_swz",
-          "godown": "A",
-          "quantity": 100,
-          "pricePerUnit": 100,
-          "gstPercent": 8,
-          "subTotal": 10000,
-          "grandTotal": 10800,
-          "expiryDate": "12/10-26"
-        }
-      ],
-      "payments": [
-        {
-          "method": "cash",
-          "amount": 10800
-        }
-      ]
+      "id": "v_koes1qh",
+      "voucherNo": "PAY-261010-0003",
+      "type": "payment",
+      "date": "2026-10-10",
+      "debitAccount": "STATE TRADING ORGANIZATION PLC (STO)",
+      "creditAccount": "Petty Cash Account",
+      "amount": 1500,
+      "mode": "bank",
+      "referenceNo": "PUR-843607",
+      "narration": "BEING CASH PAID AGAINST INV NO. 843607"
     }
   ],
-  "vouchers": [],
-  "spoilages": [
+  "spoilages": [],
+  "products": [
     {
-      "id": "spl_jcdmzj9",
-      "spoilageNo": "SPL-260819-0001",
-      "productId": "p1_swz",
-      "productName": "pista",
-      "godown": "A",
-      "quantity": 10,
+      "id": "p_user_13",
+      "name": "EGG",
+      "category": "PERISHABLES",
+      "unit": "TRAY",
+      "buyPrice": 40,
+      "sellPrice": 40,
+      "isPerishable": true,
+      "expiryDays": 21,
+      "packingType": "TRAY, 360 TRAY CTN",
+      "packingTypes": [
+        "TRAY",
+        "360 TRAY CTN"
+      ],
+      "packingPrices": {
+        "TRAY": 40,
+        "360 TRAY CTN": 450
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "TRAY",
+      "price1": 40,
+      "packing2": "360 TRAY CTN",
+      "price2": 450,
+      "packing3": "",
+      "price3": 50,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_14",
+      "name": "GREEN CHILLY BOAT",
+      "category": "PERISHABLE",
       "unit": "kg",
-      "unitCost": 100,
-      "totalLoss": 1000,
-      "date": "2026-08-19",
-      "reason": "Moisture Damage & Rot",
-      "loggedBy": "Warehouse Inspector",
-      "notes": "sankjmnsaknk\n"
+      "buyPrice": 35,
+      "sellPrice": 35,
+      "isPerishable": true,
+      "expiryDays": 10,
+      "packingType": "KG, 10KG BOX",
+      "packingTypes": [
+        "KG",
+        "10KG BOX"
+      ],
+      "packingPrices": {
+        "KG": 35,
+        "10KG BOX": 320
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "KG",
+      "price1": 35,
+      "packing2": "10KG BOX",
+      "price2": 320,
+      "packing3": "",
+      "price3": 48,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_15",
+      "name": "BATANA",
+      "category": "PERISHABLE",
+      "unit": "kg",
+      "buyPrice": 25,
+      "sellPrice": 25,
+      "isPerishable": false,
+      "expiryDays": 180,
+      "packingType": "KG, 25KG BAG",
+      "packingTypes": [
+        "KG",
+        "25KG BAG"
+      ],
+      "packingPrices": {
+        "KG": 25,
+        "25KG BAG": 580
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "KG",
+      "price1": 25,
+      "packing2": "25KG BAG",
+      "price2": 580,
+      "packing3": "",
+      "price3": 35,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_16",
+      "name": "BRINJAL BOAT",
+      "category": "PERISHABLE",
+      "unit": "kg",
+      "buyPrice": 30,
+      "sellPrice": 30,
+      "isPerishable": true,
+      "expiryDays": 10,
+      "packingType": "KG, 10KG BOX",
+      "packingTypes": [
+        "KG",
+        "10KG BOX"
+      ],
+      "packingPrices": {
+        "KG": 30,
+        "10KG BOX": 280
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "KG",
+      "price1": 30,
+      "packing2": "10KG BOX",
+      "price2": 280,
+      "packing3": "",
+      "price3": 42,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_17",
+      "name": "WATERMELON",
+      "category": "PERISHABLE",
+      "unit": "kg",
+      "buyPrice": 18,
+      "sellPrice": 18,
+      "isPerishable": true,
+      "expiryDays": 14,
+      "packingType": "KG, 20KG BAG",
+      "packingTypes": [
+        "KG",
+        "20KG BAG"
+      ],
+      "packingPrices": {
+        "KG": 18,
+        "20KG BAG": 320
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "KG",
+      "price1": 18,
+      "packing2": "20KG BAG",
+      "price2": 320,
+      "packing3": "",
+      "price3": 28,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_18",
+      "name": "BANANA",
+      "category": "Fruits",
+      "unit": "kg",
+      "buyPrice": 22,
+      "sellPrice": 32,
+      "isPerishable": true,
+      "expiryDays": 7,
+      "packingType": "KG, 15KG BOX",
+      "packingTypes": [
+        "KG",
+        "15KG BOX"
+      ],
+      "packingPrices": {
+        "KG": 22,
+        "15KG BOX": 300
+      },
+      "stock": 30,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 30,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      }
+    },
+    {
+      "id": "p_user_19",
+      "name": "PINEAPPLE",
+      "category": "PERISHABLE",
+      "unit": "NOS",
+      "buyPrice": 25,
+      "sellPrice": 25,
+      "isPerishable": true,
+      "expiryDays": 10,
+      "packingType": "NOS, 6NOS BOX",
+      "packingTypes": [
+        "NOS",
+        "6NOS BOX"
+      ],
+      "packingPrices": {
+        "NOS": 25,
+        "6NOS BOX": 140
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "NOS",
+      "price1": 25,
+      "packing2": "6NOS BOX",
+      "price2": 140,
+      "packing3": "",
+      "price3": 38,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_20",
+      "name": "TOMATO BOAT",
+      "category": "PERISHABLE",
+      "unit": "kg",
+      "buyPrice": 28,
+      "sellPrice": 28,
+      "isPerishable": true,
+      "expiryDays": 10,
+      "packingType": "KG, 13KG BOX",
+      "packingTypes": [
+        "KG",
+        "13KG BOX"
+      ],
+      "packingPrices": {
+        "KG": 28,
+        "13KG BOX": 340
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "KG",
+      "price1": 28,
+      "packing2": "13KG BOX",
+      "price2": 340,
+      "packing3": "",
+      "price3": 40,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_21",
+      "name": "CABBAGE",
+      "category": "Vegetables",
+      "unit": "kg",
+      "buyPrice": 15,
+      "sellPrice": 25,
+      "isPerishable": true,
+      "expiryDays": 14,
+      "packingType": "KG, 25KG BAG",
+      "packingTypes": [
+        "KG",
+        "25KG BAG"
+      ],
+      "packingPrices": {
+        "KG": 15,
+        "25KG BAG": 340
+      },
+      "stock": 125,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 125,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      }
+    },
+    {
+      "id": "p_user_22",
+      "name": "POTATO",
+      "category": "Vegetables",
+      "unit": "kg",
+      "buyPrice": 18,
+      "sellPrice": 28,
+      "isPerishable": true,
+      "expiryDays": 30,
+      "packingType": "KG, 25KG BAG",
+      "packingTypes": [
+        "KG",
+        "25KG BAG"
+      ],
+      "packingPrices": {
+        "KG": 18,
+        "25KG BAG": 400
+      },
+      "stock": 125,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 100,
+        "CGU": 0,
+        "CSD": 25,
+        "CSU": 0
+      }
+    },
+    {
+      "id": "p_user_23",
+      "name": "ONION",
+      "category": "Vegetables",
+      "unit": "kg",
+      "buyPrice": 22,
+      "sellPrice": 32,
+      "isPerishable": true,
+      "expiryDays": 30,
+      "packingType": "KG, 25KG BAG",
+      "packingTypes": [
+        "KG",
+        "25KG BAG"
+      ],
+      "packingPrices": {
+        "KG": 22,
+        "25KG BAG": 480
+      },
+      "stock": 250,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 250,
+        "CSU": 0
+      }
+    },
+    {
+      "id": "p_user_24",
+      "name": "FRENCH FRIES4X2.5KG",
+      "category": "FOOD STUFF",
+      "unit": "kg",
+      "buyPrice": 85,
+      "sellPrice": 85,
+      "isPerishable": false,
+      "expiryDays": 180,
+      "packingType": "2.5KG, 10KG BOX",
+      "packingTypes": [
+        "2.5KG",
+        "10KG BOX"
+      ],
+      "packingPrices": {
+        "2.5KG": 85,
+        "10KG BOX": 320
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "2.5KG",
+      "price1": 85,
+      "packing2": "10KG BOX",
+      "price2": 320,
+      "packing3": "",
+      "price3": 110,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_25",
+      "name": "CHICKEN FRANKS(SAUSAGE)-24X340G",
+      "category": "FOOD STUFF",
+      "unit": "NOS",
+      "buyPrice": 15.05,
+      "sellPrice": 15.05,
+      "isPerishable": false,
+      "expiryDays": 180,
+      "packingType": "NOS, 24NOS CTN",
+      "packingTypes": [
+        "NOS",
+        "24NOS CTN"
+      ],
+      "packingPrices": {
+        "NOS": 15.05,
+        "24NOS CTN": 350
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "NOS",
+      "price1": 15.05,
+      "packing2": "24NOS CTN",
+      "price2": 350,
+      "packing3": "",
+      "price3": 16.67,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_26",
+      "name": "BREAST CHICKEN 6X2KG",
+      "category": "FOOD STUFF",
+      "unit": "NOS",
+      "buyPrice": 180,
+      "sellPrice": 180,
+      "isPerishable": false,
+      "expiryDays": 180,
+      "packingType": "NOS, 6PKT CTN",
+      "packingTypes": [
+        "NOS",
+        "6PKT CTN"
+      ],
+      "packingPrices": {
+        "NOS": 180,
+        "6PKT CTN": 1050
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "NOS",
+      "price1": 180,
+      "packing2": "6PKT CTN",
+      "price2": 1050,
+      "packing3": "",
+      "price3": 220,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_27",
+      "name": "BAKED BEANS-FRESH-24X425G",
+      "category": "FOOD STUFF",
+      "unit": "TIN",
+      "buyPrice": 16.2,
+      "sellPrice": 16.2,
+      "isPerishable": false,
+      "expiryDays": 180,
+      "packingType": "TIN, 24TIN-CTN",
+      "packingTypes": [
+        "TIN",
+        "24TIN-CTN"
+      ],
+      "packingPrices": {
+        "TIN": 16.2,
+        "24TIN-CTN": 370
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "TIN",
+      "price1": 16.2,
+      "packing2": "24TIN-CTN",
+      "price2": 370,
+      "packing3": "",
+      "price3": 18.52,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_28",
+      "name": "CHILLI SAUCE-SAFA-4X5KG",
+      "category": "FOOD STUFF",
+      "unit": "NOS",
+      "buyPrice": 95,
+      "sellPrice": 95,
+      "isPerishable": false,
+      "expiryDays": 180,
+      "packingType": "NOS, 4X5KG CTN",
+      "packingTypes": [
+        "NOS",
+        "4X5KG CTN"
+      ],
+      "packingPrices": {
+        "NOS": 95,
+        "4X5KG CTN": 360
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "NOS",
+      "price1": 95,
+      "packing2": "4X5KG CTN",
+      "price2": 360,
+      "packing3": "",
+      "price3": 120,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_29",
+      "name": "COR.LEAVES",
+      "category": "Vegetables",
+      "unit": "kg",
+      "buyPrice": 40,
+      "sellPrice": 60,
+      "isPerishable": true,
+      "expiryDays": 5,
+      "packingType": "100G, KG",
+      "packingTypes": [
+        "100G",
+        "KG"
+      ],
+      "packingPrices": {
+        "100G": 5,
+        "KG": 40
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      }
+    },
+    {
+      "id": "p_user_30",
+      "name": "TURMERIC POWDER-RANI-100X100G",
+      "category": "Spices",
+      "unit": "PKT",
+      "buyPrice": 120,
+      "sellPrice": 160,
+      "isPerishable": false,
+      "expiryDays": 180,
+      "packingType": "PKT, 100X100GPKT",
+      "packingTypes": [
+        "PKT",
+        "100X100GPKT"
+      ],
+      "packingPrices": {
+        "PKT": 15,
+        "100X100GPKT": 1400
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      }
+    },
+    {
+      "id": "p_user_31",
+      "name": "CUCUMBER BOAT",
+      "category": "Vegetables",
+      "unit": "kg",
+      "buyPrice": 25,
+      "sellPrice": 38,
+      "isPerishable": true,
+      "expiryDays": 10,
+      "packingType": "KG, 10KG BOX",
+      "packingTypes": [
+        "KG",
+        "10KG BOX"
+      ],
+      "packingPrices": {
+        "KG": 25,
+        "10KG BOX": 230
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      }
+    },
+    {
+      "id": "p_user_32",
+      "name": "LOCAL CUCUMBER",
+      "category": "Vegetables",
+      "unit": "kg",
+      "buyPrice": 20,
+      "sellPrice": 30,
+      "isPerishable": true,
+      "expiryDays": 10,
+      "packingType": "KG, 10KG BAG",
+      "packingTypes": [
+        "KG",
+        "10KG BAG"
+      ],
+      "packingPrices": {
+        "KG": 20,
+        "10KG BAG": 180
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      }
+    },
+    {
+      "id": "p_user_33",
+      "name": "LOCAL LETTUCE",
+      "category": "Vegetables",
+      "unit": "kg",
+      "buyPrice": 30,
+      "sellPrice": 45,
+      "isPerishable": true,
+      "expiryDays": 7,
+      "packingType": "KG, 5KG BAG",
+      "packingTypes": [
+        "KG",
+        "5KG BAG"
+      ],
+      "packingPrices": {
+        "KG": 30,
+        "5KG BAG": 140
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      }
+    },
+    {
+      "id": "p_user_34",
+      "name": "TOMATO PASTE-SAFA-24X400G",
+      "category": "FOOD STUFF",
+      "unit": "TIN",
+      "buyPrice": 42,
+      "sellPrice": 42,
+      "isPerishable": false,
+      "expiryDays": 180,
+      "packingType": "TIN, 24TIN CTN",
+      "packingTypes": [
+        "TIN",
+        "24TIN CTN"
+      ],
+      "packingPrices": {
+        "TIN": 42,
+        "24TIN CTN": 950
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "TIN",
+      "price1": 42,
+      "packing2": "24TIN CTN",
+      "price2": 950,
+      "packing3": "",
+      "price3": 55,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_36",
+      "name": "TUNA CHUNKS IN OIL",
+      "category": "FOOD STUFF",
+      "unit": "TIN",
+      "buyPrice": 28,
+      "sellPrice": 28,
+      "isPerishable": false,
+      "expiryDays": 180,
+      "packingType": "TIN, 48TIN CTN",
+      "packingTypes": [
+        "TIN",
+        "48TIN CTN"
+      ],
+      "packingPrices": {
+        "TIN": 28,
+        "48TIN CTN": 1280
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "TIN",
+      "price1": 28,
+      "packing2": "48TIN CTN",
+      "price2": 1280,
+      "packing3": "",
+      "price3": 38,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_37",
+      "name": "VANILLA SHAKE POWDER",
+      "category": "FOOD STUFF",
+      "unit": "PKT",
+      "buyPrice": 65,
+      "sellPrice": 65,
+      "isPerishable": false,
+      "expiryDays": 180,
+      "packingType": "PKT, 12PKT CTN",
+      "packingTypes": [
+        "PKT",
+        "12PKT CTN"
+      ],
+      "packingPrices": {
+        "PKT": 65,
+        "12PKT CTN": 720
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "PKT",
+      "price1": 65,
+      "packing2": "12PKT CTN",
+      "price2": 720,
+      "packing3": "",
+      "price3": 85,
+      "gstPercent": 0
+    },
+    {
+      "id": "p_user_39",
+      "name": "SUGAR KG",
+      "category": "FOOD STUFF",
+      "unit": "kg",
+      "buyPrice": 16,
+      "sellPrice": 16,
+      "isPerishable": false,
+      "expiryDays": 180,
+      "packingType": "KG, 50KG BAG",
+      "packingTypes": [
+        "KG",
+        "50KG BAG"
+      ],
+      "packingPrices": {
+        "KG": 16,
+        "50KG BAG": 750
+      },
+      "stock": 0,
+      "godownStocks": {
+        "CGD": 0,
+        "CGP": 0,
+        "CGU": 0,
+        "CSD": 0,
+        "CSU": 0
+      },
+      "packing1": "KG",
+      "price1": 16,
+      "packing2": "50KG BAG",
+      "price2": 750,
+      "packing3": "",
+      "price3": 22,
+      "gstPercent": 0
     }
+  ],
+  "deletedProducts": [
+    "p1",
+    "p2",
+    "p3",
+    "p4",
+    "p5",
+    "p6",
+    "p7",
+    "p8",
+    "p9",
+    "p_user_10",
+    "p_user_38",
+    "p_user_40",
+    "p_user_41",
+    "p_user_42",
+    "p_user_43",
+    "p_user_44",
+    "p_d1",
+    "p_f1",
+    "p_v1",
+    "p_p1",
+    "p_pk1",
+    "p_m1",
+    "p_fr1",
+    "saffron",
+    "cardamom",
+    "turmeric",
+    "black pepper",
+    "almonds",
+    "cashew nuts",
+    "pistachios",
+    "mangoes",
+    "fresh onions",
+    "olive oil-fgragrata-12x500ml",
+    "beans",
+    "coconut powder-royal-12x1kg",
+    "full cream milk-promes-12x1ltr",
+    "cashew",
+    "local lettuce-bag",
+    "pista",
+    "anchor butter 250g",
+    "jasmine rice 25kg",
+    "local lettuce 5kg",
+    "chicken whole 10x1200g",
+    "corrugated cartons 50s",
+    "garam masala 1kg",
+    "frozen beef cutlet 5kg",
+    "p_user_11",
+    "cooking oil 18 ltr",
+    "COOKING OIL 18 LTR",
+    "p_user_12",
+    "hot chilli local",
+    "HOT CHILLI LOCAL",
+    "p_user_35",
+    "alu. cont. 750ml",
+    "ALU. CONT. 750ML"
   ]
 }

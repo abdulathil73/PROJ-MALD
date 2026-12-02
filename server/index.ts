@@ -4,7 +4,7 @@ import dotenv from "dotenv";
 import nodemailer from "nodemailer";
 import cron from "node-cron";
 import { Database, ALL_GODOWNS } from "./db.js";
-import { queryAI, queryAIStream, parseInvoiceAI } from "./ai.js";
+import { queryAI, queryAIStream, parseInvoiceAI, scanOrderSlipAI } from "./ai.js";
 
 dotenv.config();
 
@@ -448,24 +448,51 @@ app.get("/api/products", (req, res) => {
 app.post("/api/products", (req, res) => {
   try {
     const { id, name, category, unit, packingType, packingTypes, buyPrice, sellPrice, isPerishable, expiryDays } = req.body;
-    if (!name || !category || !unit || buyPrice === undefined || sellPrice === undefined) {
-      return res.status(400).json({ error: "Missing required product fields" });
+    if (!name) {
+      return res.status(400).json({ error: "Missing required product name" });
     }
 
     const newProduct = Database.addProduct({
+      ...req.body,
       ...(id ? { id } : {}),
-      name,
-      category,
-      unit,
+      name: String(name).trim(),
+      category: category || "Other",
+      unit: unit || "kg",
       packingType: packingType || (Array.isArray(packingTypes) ? packingTypes.join(", ") : ""),
       packingTypes: Array.isArray(packingTypes) ? packingTypes : packingType ? [packingType] : [],
-      buyPrice: Number(buyPrice),
-      sellPrice: Number(sellPrice),
+      buyPrice: Number(buyPrice !== undefined ? buyPrice : 0),
+      sellPrice: Number(sellPrice !== undefined ? sellPrice : 0),
       isPerishable: Boolean(isPerishable),
       expiryDays: Number(expiryDays || 0),
     });
 
     res.status(201).json(newProduct);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.put("/api/products/:id", (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const updatedProduct = Database.addProduct({
+      ...req.body,
+      id: targetId,
+    });
+    res.json(updatedProduct);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.patch("/api/products/:id", (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const updatedProduct = Database.addProduct({
+      ...req.body,
+      id: targetId,
+    });
+    res.json(updatedProduct);
   } catch (error: any) {
     res.status(400).json({ error: error.message });
   }
@@ -588,6 +615,33 @@ app.get("/api/entries", (req, res) => {
   }
 });
 
+
+app.delete("/api/entries/:id", (req, res) => {
+  try {
+    const deleted = Database.deleteEntry(req.params.id);
+    if (deleted) {
+      res.json({ success: true, message: "Entry deleted successfully" });
+    } else {
+      res.status(404).json({ error: "Entry not found" });
+    }
+  } catch (e: any) {
+    res.status(500).json({ error: e.message || "Failed to delete entry" });
+  }
+});
+
+app.put("/api/entries/:id", (req, res) => {
+  try {
+    const updated = Database.updateEntry(req.params.id, req.body);
+    if (updated) {
+      res.json(updated);
+    } else {
+      res.status(404).json({ error: "Entry not found" });
+    }
+  } catch (e: any) {
+    res.status(500).json({ error: e.message || "Failed to update entry" });
+  }
+});
+
 app.post("/api/entries", (req, res) => {
   try {
     const { 
@@ -601,6 +655,7 @@ app.post("/api/entries", (req, res) => {
     }
 
     const newEntry = Database.addEntry({
+      ...req.body,
       productId,
       godown,
       type,
@@ -641,6 +696,92 @@ app.get("/api/analytics", (req, res) => {
   }
 });
 
+// UNDER-COST SALES REPORT ENDPOINT
+app.get("/api/reports/under-cost", (req, res) => {
+  try {
+    const entries = Database.getEntries();
+    const products = Database.getProducts();
+
+    const productMap = new Map(products.map(p => [p.id, p]));
+
+    const undercostItems: any[] = [];
+    let totalQuantity = 0;
+    let totalRevenue = 0;
+    let totalCost = 0;
+
+    const invoiceSet = new Set<string>();
+
+    entries.forEach(e => {
+      if (e.type !== "out" || e.subType === "quotation") return;
+
+      const items = e.items && e.items.length > 0 ? e.items : [{
+        productId: e.productId,
+        godown: e.godown,
+        quantity: e.quantity || 0,
+        pricePerUnit: e.pricePerUnit || 0,
+        subTotal: e.subTotal || 0,
+        grandTotal: e.grandTotal || 0,
+        buyPrice: undefined,
+      }];
+
+      items.forEach(item => {
+        const prod = productMap.get(item.productId);
+        const buyPrice = item.buyPrice !== undefined && item.buyPrice > 0 ? item.buyPrice : (prod?.buyPrice || 0);
+        const sellPrice = item.pricePerUnit || 0;
+
+        if (buyPrice > 0 && sellPrice < buyPrice) {
+          const qty = item.quantity || 0;
+          const unitLoss = buyPrice - sellPrice;
+          const itemRevenue = qty * sellPrice;
+          const itemCost = qty * buyPrice;
+          const totalLoss = itemCost - itemRevenue;
+
+          invoiceSet.add(e.id);
+          totalQuantity += qty;
+          totalRevenue += itemRevenue;
+          totalCost += itemCost;
+
+          undercostItems.push({
+            entryId: e.id,
+            invoiceNo: e.invoiceNo || `INV-${e.id.slice(0, 6)}`,
+            date: e.date,
+            partner: e.partner,
+            salesPerson: e.salesPerson || "Unassigned",
+            productId: item.productId,
+            productName: prod?.name || "Unknown Product",
+            category: prod?.category || "Other",
+            godown: item.godown,
+            quantity: qty,
+            unit: prod?.unit || "units",
+            sellingRate: sellPrice,
+            buyingRate: buyPrice,
+            unitLoss,
+            totalRevenue: itemRevenue,
+            totalCost: itemCost,
+            totalLoss,
+            paymentType: e.paymentType || "cash",
+          });
+        }
+      });
+    });
+
+    const netFinancialLoss = totalCost - totalRevenue;
+
+    res.json({
+      summary: {
+        totalInvoices: invoiceSet.size,
+        totalQuantity,
+        totalRevenue,
+        totalCost,
+        netFinancialLoss,
+      },
+      items: undercostItems,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // VOUCHERS
 app.get("/api/vouchers", (req, res) => {
   try {
@@ -668,6 +809,27 @@ app.post("/api/vouchers", (req, res) => {
       referenceNo: referenceNo || "",
       narration: narration || `Voucher ${type} entry`,
     });
+
+    // If referenceNo matches an invoice/bill, deduct amount from invoice remaining balance
+    if (referenceNo && String(referenceNo).trim()) {
+      const q = String(referenceNo).trim().toLowerCase();
+      const dbEntries = Database.getEntries();
+      const matched = dbEntries.find(e => 
+        (e.invoiceNo && e.invoiceNo.toLowerCase().trim() === q) || 
+        (e.id && e.id.toLowerCase().trim() === q) ||
+        (e.invoiceNo && e.invoiceNo.toLowerCase().replace(/^(inv|bill|pur|dn|grn)-/i, "").trim() === q.replace(/^(inv|bill|pur|dn|grn)-/i, "").trim())
+      );
+      if (matched) {
+        const prevPaid = (matched as any).paidAmount || 0;
+        const newPaid = prevPaid + Number(amount);
+        const grandTotal = matched.grandTotal || (matched.subTotal || 0);
+        const isFullyPaid = newPaid >= grandTotal - 0.01;
+        Database.updateEntry(matched.id, {
+          paidAmount: newPaid,
+          isPaid: isFullyPaid,
+        } as any);
+      }
+    }
 
     res.status(201).json(newVoucher);
   } catch (error: any) {
@@ -782,6 +944,19 @@ app.post("/api/ai/parse-invoice", async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
+
+// AI ORDER SLIP / WHATSAPP SCREENSHOT SCANNER ENDPOINT
+app.post("/api/ai/scan-order-slip", async (req, res) => {
+  try {
+    const { imageBase64, mimeType, text } = req.body;
+    const result = await scanOrderSlipAI(imageBase64, mimeType, text);
+    res.json(result);
+  } catch (error: any) {
+    console.error("AI Order Slip Scanner error:", error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 
 
 

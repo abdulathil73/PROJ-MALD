@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo } from "react";
-import { Sparkles, AlertTriangle, Eye, Edit, Trash2, Plus, Lock, User, Globe, ShieldCheck, Heart, DollarSign, Calendar, FileText } from "lucide-react";
+import { Sparkles, AlertTriangle, Eye, Edit, Trash2, Plus, PlusCircle, Tag, Lock, User, Globe, ShieldCheck, Heart, DollarSign, Calendar, FileText } from "lucide-react";
 import { toast } from "sonner";
+import { getPackingMultiplier, getProductRecordedBuyPrice } from "./packingUtils";
+import { isRemovedProduct } from "./App";
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
 
@@ -13,6 +15,7 @@ interface Product {
   packingTypes?: string[];
   buyPrice: number;
   sellPrice: number;
+  gstPercent?: number;
   godownStocks?: Record<string, number>;
 }
 
@@ -27,7 +30,19 @@ interface Customer {
   creditLimitAmount?: number;
 }
 
-interface GroupItem { id: string; code: string; name: string; type: "Asset" | "Liability" | "Income" | "Expense" | "Equity"; description: string; }
+interface Supplier {
+  id: string;
+  name: string;
+  address: string;
+  phone: string;
+  gstNo: string;
+  currency?: "USD" | "MVR" | string;
+  email?: string;
+  creditLimitDays?: number;
+  creditLimitAmount?: number;
+}
+
+interface GroupItem { id: string; code: string; name: string; type: string; description: string; nature?: string; }
 interface LedgerItem { id: string; code: string; name: string; group: string; openingBalance: number; description: string; }
 interface CategoryItem { id: string; name: string; hsnCode: string; gstRate: number; description: string; }
 interface UnitItem { id: string; shortName: string; fullName: string; decimalPlaces: number; }
@@ -40,11 +55,11 @@ interface GodownMasterItem {
   temperature: string;
   capacityKg: number;
   managerName: string;
-  status: "Active" | "Maintenance" | "Full";
+  status: string;
   notes?: string;
 }
 
-interface UserItem {
+export interface UserItem {
   id: string;
   employeeId: string;
   employeeName: string;
@@ -72,9 +87,15 @@ interface UserItem {
   totalSalary: number;
   role: string;
   responsibility: string;
-  username: string;
   password?: string;
   allowedFeatures?: string[];
+  featurePermissions?: Record<string, FeaturePermissionLevel>;
+}
+
+export interface FeaturePermissionLevel {
+  edit: boolean;
+  display: boolean;
+  delete: boolean;
 }
 
 export interface FeaturePermissionOption {
@@ -86,89 +107,94 @@ export interface FeaturePermissionOption {
 }
 
 export const ALL_WEBSITE_FEATURES: FeaturePermissionOption[] = [
-  // ── 📊 DASHBOARD & GENERAL ────────────────
-  { id: "dashboard", name: "Dashboard & Executive Analytics", category: "Dashboard", icon: "📊", description: "Multi-company metrics, live revenue & stock KPIs" },
+  // ── 📊 DASHBOARD OVERVIEW ────────────────
+  { id: "dashboard", name: "Dashboard & Executive Analytics", category: "DASHBOARD OVERVIEW", icon: "📊", description: "Multi-company metrics, live revenue & stock KPIs" },
   
-  // ── 🧾 SALES & BILLING SUB-MODULES ────────
-  { id: "sales-billing", name: "Sales Billing / Tax Invoice", category: "Sales & Billing", icon: "🧾", description: "Create tax invoices & print sales bills" },
-  { id: "sales-quotation", name: "Sales Quotation Console", category: "Sales & Billing", icon: "📝", description: "Create price estimates & client quotations" },
-  { id: "sales-proforma", name: "Proforma Invoice", category: "Sales & Billing", icon: "📄", description: "Generate proforma billing bills" },
-  { id: "sales-delivery", name: "Delivery Note / Chalan", category: "Sales & Billing", icon: "🚚", description: "Issue stock dispatch delivery notes" },
-  { id: "sales-credit-note", name: "Credit Note", category: "Sales & Billing", icon: "🔴", description: "Issue sales return credit notes" },
-  { id: "sales-debit-note", name: "Debit Note", category: "Sales & Billing", icon: "🟢", description: "Issue supplier return debit notes" },
-  { id: "sales-pos", name: "Quick POS Billing", category: "Sales & Billing", icon: "⚡", description: "Rapid point-of-sale cash checkout" },
+  // ── 🧾 SALES COCKPIT ─────────────────────
+  { id: "sales-billing", name: "Sales Billing / Tax Invoice (Cash & Credit)", category: "SALES COCKPIT", icon: "🧾", description: "Create tax invoices & print sales bills" },
+  { id: "sales-quotation", name: "Sales Quotation Console", category: "SALES COCKPIT", icon: "📝", description: "Create price estimates & client quotations" },
+  { id: "sales-proforma", name: "Proforma Invoice", category: "SALES COCKPIT", icon: "📄", description: "Generate proforma billing bills" },
+  { id: "sales-delivery", name: "Delivery Note / Chalan", category: "SALES COCKPIT", icon: "🚚", description: "Issue stock dispatch delivery notes" },
+  { id: "sales-transfer", name: "Stock Transfer", category: "SALES COCKPIT", icon: "🔄", description: "Inter-company & Godown stock transfers" },
+  { id: "sales-credit-note", name: "Credit Note", category: "SALES COCKPIT", icon: "🔴", description: "Issue sales return credit notes" },
+  { id: "sales-pos", name: "Quick POS Billing", category: "SALES COCKPIT", icon: "⚡", description: "Rapid point-of-sale cash checkout" },
 
-  // ── 🛒 PURCHASE & SUPPLIERS ───────────────
-  { id: "purchase-order", name: "Purchase Order (PO)", category: "Purchase", icon: "🛍️", description: "Create supplier procurement POs" },
-  { id: "purchase-bill", name: "Purchase Invoices / Bills", category: "Purchase", icon: "📦", description: "Record inward supplier purchase invoices" },
+  // ── 🛒 PURCHASE MANAGEMENT ────────────────
+  { id: "purchase-order", name: "Purchase Order (PO)", category: "PURCHASE MANAGEMENT", icon: "🛍️", description: "Create supplier procurement POs" },
+  { id: "purchase-grn", name: "GRN (Receipt Note)", category: "PURCHASE MANAGEMENT", icon: "📜", description: "Inward goods receipt notes" },
+  { id: "purchase-bill", name: "Purchase Invoices / Bills", category: "PURCHASE MANAGEMENT", icon: "📦", description: "Record inward supplier purchase invoices" },
+  { id: "sales-debit-note", name: "Debit Note", category: "PURCHASE MANAGEMENT", icon: "🟢", description: "Issue supplier return debit notes" },
+  { id: "purchase-spoilage", name: "Spoilage & Damage Entry", category: "PURCHASE MANAGEMENT", icon: "⚠️", description: "Log damaged goods & cargo adjustments" },
 
-  // ── 📦 INVENTORY & WAREHOUSING ─────────────
-  { id: "inventory-items", name: "Inventory Catalog & Prices", category: "Inventory", icon: "📋", description: "Item rates, buying/selling price lists" },
-  { id: "inventory-godowns", name: "Godown & Warehouse Tracker", category: "Inventory", icon: "🏬", description: "Track stocks across Godowns A through R" },
-  { id: "inventory-spoilage", name: "Spoilage & Wastage Entry", category: "Inventory", icon: "⚠️", description: "Log damaged goods & inventory adjustments" },
+  // ── 📦 STOCK INVENTORY ────────────────────
+  { id: "inventory-items", name: "Inventory Catalog & Prices", category: "STOCK INVENTORY", icon: "📋", description: "Item rates, buying/selling price lists" },
+  { id: "inventory-godowns", name: "Godown & Warehouse Tracker", category: "STOCK INVENTORY", icon: "🏬", description: "Track stocks across Godowns A through R" },
+  { id: "inventory-spoilage", name: "Spoilage & Wastage Entry", category: "STOCK INVENTORY", icon: "⚠️", description: "Log damaged goods & inventory adjustments" },
 
-  // ── 🧮 COSTING, CURRENCY, EXPIRY & OFFERS ─
-  { id: "costing", name: "Costing & Margins Analysis", category: "Inventory & Trading", icon: "🧮", description: "Landed cost breakdown, freight allocation & margin calculator" },
-  { id: "currency-convert", name: "Multi-Currency Converter", category: "Inventory & Trading", icon: "💱", description: "Live conversion table (MVR, INR, USD, AED, EUR) & trade pricer" },
-  { id: "expiry", name: "Expiry & Shelf Life Tracker", category: "Inventory & Trading", icon: "⏳", description: "Batch expiry dates, near-expiry alerts & spoilage prevention" },
-  { id: "offers", name: "Offers & Promotional Schemes", category: "Sales & Marketing", icon: "🏷️", description: "BOGO offers, volume discounts & festive spice deals" },
+  // ── 🧮 COSTING & MARGINS ──────────────────
+  { id: "costing", name: "Costing & Margins Analysis", category: "COSTING & MARGINS", icon: "🧮", description: "Landed cost breakdown, freight allocation & margin calculator" },
+  { id: "currency-convert", name: "Multi-Currency Converter", category: "COSTING & MARGINS", icon: "💱", description: "Live conversion table (MVR, INR, USD, AED, EUR) & trade pricer" },
+  { id: "expiry", name: "Expiry & Shelf Life Tracker", category: "COSTING & MARGINS", icon: "⏳", description: "Batch expiry dates, near-expiry alerts & spoilage prevention" },
+  { id: "offers", name: "Offers & Promotional Schemes", category: "COSTING & MARGINS", icon: "🏷️", description: "BOGO offers, volume discounts & festive spice deals" },
 
-  // ── 💳 VOUCHERS & CREDIT RECOVERY ─────────
-  { id: "vouchers-receipt", name: "Receipt Vouchers", category: "Vouchers & Cash", icon: "💰", description: "Log customer cash/bank payment receipts" },
-  { id: "vouchers-payment", name: "Payment Vouchers", category: "Vouchers & Cash", icon: "💸", description: "Log supplier & expense payments" },
-  { id: "vouchers-journal", name: "Journal Vouchers", category: "Vouchers & Cash", icon: "📘", description: "Post adjustment & transfer journals" },
-  { id: "vouchers-contra", name: "Contra Vouchers", category: "Vouchers & Cash", icon: "🏦", description: "Bank deposit & cash withdrawal vouchers" },
-  { id: "credit-recovery", name: "Credit Recovery & Reminders", category: "Vouchers & Cash", icon: "🔔", description: "Debtors ledger & 1-click WhatsApp/Email reminders" },
+  // ── 💸 VOUCHERS & CASH RECOVERY ──────────
+  { id: "vouchers-receipt", name: "Receipt Vouchers", category: "VOUCHERS & CASH", icon: "💰", description: "Log customer cash/bank payment receipts" },
+  { id: "vouchers-payment", name: "Payment Vouchers", category: "VOUCHERS & CASH", icon: "💸", description: "Log supplier & expense payments" },
+  { id: "vouchers-journal", name: "Journal Vouchers", category: "VOUCHERS & CASH", icon: "📘", description: "Post adjustment & transfer journals" },
+  { id: "vouchers-contra", name: "Contra Vouchers", category: "VOUCHERS & CASH", icon: "🏦", description: "Bank deposit & cash withdrawal vouchers" },
+  { id: "credit-recovery", name: "Credit Recovery & Reminders", category: "VOUCHERS & CASH", icon: "🔔", description: "Debtors ledger & 1-click WhatsApp/Email reminders" },
 
   // ── 📈 FINANCIAL REPORTS ──────────────────
-  { id: "reports-pnl", name: "Profit & Loss Account", category: "Reports & Financials", icon: "📈", description: "Income, Cost of Sales & Net Margin Report" },
-  { id: "reports-bs", name: "Balance Sheet", category: "Reports & Financials", icon: "⚖️", description: "Assets, Liabilities & Capital Statement" },
-  { id: "reports-trial", name: "Trial Balance", category: "Reports & Financials", icon: "📊", description: "Debit & Credit ledger balances verification" },
-  { id: "reports-ledger", name: "Ledger Books & Statements", category: "Reports & Financials", icon: "📖", description: "Detailed customer/supplier ledger accounts" },
-  { id: "reports-daybook", name: "Daybook & Cash Flow", category: "Reports & Financials", icon: "📅", description: "Daily transactional cash/bank activity" },
-  { id: "reports-sales-person", name: "Sales Person Performance Report", category: "Reports & Financials", icon: "👤", description: "Sales representative invoice totals, payments & revenue breakdown" },
-  { id: "reports-purchase-person", name: "Purchase Person Procurement Report", category: "Reports & Financials", icon: "🛍️", description: "Purchasing officer GRN bills count, supplier payments & order totals" },
-  { id: "reports-under-cost", name: "Under-Cost Sales Report", category: "Reports & Financials", icon: "🔻", description: "Log of products sold below actual buying price (selling rate < buying rate)" },
+  { id: "reports-pnl", name: "Profit & Loss Account", category: "FINANCIAL REPORTS", icon: "📈", description: "Income, Cost of Sales & Net Margin Report" },
+  { id: "reports-bs", name: "Balance Sheet", category: "FINANCIAL REPORTS", icon: "⚖️", description: "Assets, Liabilities & Capital Statement" },
+  { id: "reports-trial", name: "Trial Balance", category: "FINANCIAL REPORTS", icon: "📊", description: "Debit & Credit ledger balances verification" },
+  { id: "reports-ledger", name: "Ledger Books & Statements", category: "FINANCIAL REPORTS", icon: "📖", description: "Detailed customer/supplier ledger accounts" },
+  { id: "reports-daybook", name: "Daybook & Cash Flow", category: "FINANCIAL REPORTS", icon: "📅", description: "Daily transactional cash/bank activity" },
+  { id: "reports-sales-person", name: "Sales Person Performance Report", category: "FINANCIAL REPORTS", icon: "👤", description: "Sales representative invoice totals, payments & revenue breakdown" },
+  { id: "reports-purchase-person", name: "Purchase Person Procurement Report", category: "FINANCIAL REPORTS", icon: "🛍️", description: "Purchasing officer GRN bills count, supplier payments & order totals" },
+  { id: "reports-under-cost", name: "Under-Cost Sales Report", category: "FINANCIAL REPORTS", icon: "🔻", description: "Log of products sold below actual buying price (selling rate < buying rate)" },
+  { id: "reports-gst-submission", name: "GST Submission Report & Tax Return", category: "FINANCIAL REPORTS", icon: "🏛️", description: "Output GST collected, Input Tax Credit (ITC) paid, and net tax payable statement" },
 
   // ── 🏛️ MASTER CONSOLE ─────────────────────
-  { id: "master-accounts-groups", name: "Accounting Groups Master", category: "Master Console", icon: "📁", description: "Define parent asset, liability & income groups" },
-  { id: "master-accounts-ledger", name: "Accounting Ledgers Master", category: "Master Console", icon: "📒", description: "Create financial ledger chart of accounts" },
-  { id: "master-accounts-customer", name: "Customer Master", category: "Master Console", icon: "👤", description: "Client contact, GST, address & credit limits" },
-  { id: "master-accounts-supplier", name: "Supplier Master", category: "Master Console", icon: "🏭", description: "Vendor catalog, payment terms & address" },
-  { id: "master-inventory-categories", name: "Categories & HSN Master", category: "Master Console", icon: "🏷️", description: "Spice categories, HSN & GST tax rates" },
-  { id: "master-inventory-unit", name: "Units of Measure Master", category: "Master Console", icon: "📏", description: "Measurement units (kg, g, ton, bag)" },
-  { id: "master-inventory-packing", name: "Packing Types Master", category: "Master Console", icon: "🎒", description: "Bag sizes, jute, carton & tin packings" },
-  { id: "master-godowns", name: "Godown Creation Master", category: "Master Console", icon: "🏬", description: "Create, edit & manage Godowns A to R" },
-  { id: "master-users", name: "Employee Creation & User Master", category: "Master Console", icon: "👥", description: "HR payroll, user ID/password & feature permissions" },
+  { id: "master-accounts-groups", name: "Accounting Groups Master", category: "MASTER CONSOLE", icon: "📁", description: "Define parent asset, liability & income groups" },
+  { id: "master-accounts-ledger", name: "Accounting Ledgers Master", category: "MASTER CONSOLE", icon: "📒", description: "Create financial ledger chart of accounts" },
+  { id: "master-accounts-customer", name: "Customer Master", category: "MASTER CONSOLE", icon: "👤", description: "Client contact, GST, address & credit limits" },
+  { id: "master-accounts-supplier", name: "Supplier Master", category: "MASTER CONSOLE", icon: "🏭", description: "Vendor catalog, payment terms & address" },
+  { id: "master-inventory-categories", name: "Categories & HSN Master", category: "MASTER CONSOLE", icon: "🏷️", description: "Spice categories, HSN & GST tax rates" },
+  { id: "master-inventory-unit", name: "Units of Measure Master", category: "MASTER CONSOLE", icon: "📏", description: "Measurement units (kg, g, ton, bag)" },
+  { id: "master-inventory-packing", name: "Packing Types Master", category: "MASTER CONSOLE", icon: "🎒", description: "Bag sizes, jute, carton & tin packings" },
+  { id: "master-godowns", name: "Godown Creation Master", category: "MASTER CONSOLE", icon: "🏬", description: "Create, edit & manage Godowns A to R" },
+  { id: "master-users", name: "Employee Creation & User Master", category: "MASTER CONSOLE", icon: "👥", description: "HR payroll, user ID/password & feature permissions" },
 ];
 
 const initialGroups: GroupItem[] = [];
 const initialLedgers: LedgerItem[] = [];
-const initialCategories: CategoryItem[] = [];
+const initialCategories: CategoryItem[] = [
+  { id: "cat-1", name: "Spices", hsnCode: "0910", gstRate: 0, description: "Whole and ground spices" },
+  { id: "cat-2", name: "Vegetables", hsnCode: "0701", gstRate: 0, description: "Fresh and farm vegetables" },
+  { id: "cat-3", name: "Fruits", hsnCode: "0803", gstRate: 0, description: "Fresh tropical and imported fruits" },
+  { id: "cat-4", name: "Perishables", hsnCode: "0407", gstRate: 0, description: "Daily fresh eggs and perishable goods" },
+  { id: "cat-5", name: "Food Stuff", hsnCode: "2106", gstRate: 0, description: "Essential groceries and dry food items" },
+  { id: "cat-6", name: "Dairy Products", hsnCode: "0401", gstRate: 0, description: "Milk, butter, cheese and dairy goods" },
+  { id: "cat-7", name: "Frozen Foods", hsnCode: "0207", gstRate: 0, description: "Poultry, meat, and frozen sausages" },
+  { id: "cat-8", name: "Cooking Oil", hsnCode: "1509", gstRate: 0, description: "Edible and cooking oils" },
+  { id: "cat-9", name: "Dry Fruits", hsnCode: "0801", gstRate: 0, description: "Cashews, almonds, pistachios and nuts" },
+  { id: "cat-10", name: "Masala", hsnCode: "0907", gstRate: 0, description: "Seasonings, powders and spice mixes" },
+  { id: "cat-11", name: "Packing Material", hsnCode: "4819", gstRate: 0, description: "Boxes, cartons, containers and bags" },
+  { id: "cat-12", name: "Beverages", hsnCode: "2202", gstRate: 0, description: "Juices, drinks, and syrups" }
+];
 const initialUnits: UnitItem[] = [
   { id: "u1", shortName: "kg", fullName: "Kilogram", decimalPlaces: 2 },
   { id: "u2", shortName: "g", fullName: "Gram", decimalPlaces: 0 }
 ];
 const initialPackings: PackingItem[] = [];
-const initialGodowns: GodownMasterItem[] = "ABCDEFGHIJKLMNOPQR".split("").map(g => ({
-  id: `gdn-${g}`,
-  code: g,
-  name: `Godown ${g}`,
-  location: ["A", "B", "C", "D", "E", "F"].includes(g)
-    ? "Spices Harbor Yard Sector 1"
-    : ["G", "H", "I", "J", "K", "L"].includes(g)
-    ? "Temperate Cargo Terminal Area 2"
-    : "Cold Chain Refrigerated Vault Area 3",
-  temperature: ["A", "B", "C", "D", "E", "F"].includes(g)
-    ? "22°C Spices Ambient"
-    : ["G", "H", "I", "J", "K", "L"].includes(g)
-    ? "12°C Controlled"
-    : "4°C Cold Storage",
-  capacityKg: ["A", "F", "K", "P"].includes(g) ? 75000 : ["B", "G", "L", "Q"].includes(g) ? 60000 : 50000,
-  managerName: `Supervisor ${g}`,
-  status: ["C", "M"].includes(g) ? "Maintenance" : g === "R" ? "Full" : "Active",
-  notes: `Godown ${g} Storage Facility`
-}));
+const initialGodowns: GodownMasterItem[] = [
+  { id: "gdn_cgd", code: "CGD", name: "CITY GODOWN DOWN", location: "ISZZUDDIN MAGU GROUND", temperature: "22°C Spices Ambient", capacityKg: 50000, managerName: "Warehouse Staff", status: "Active", notes: "" },
+  { id: "gdn_cgp", code: "CGP", name: "CITY GODOWN PERISHABLE", location: "ISZZUDDIN MAGU PARTITION", temperature: "Cold/Chill", capacityKg: 20000, managerName: "Warehouse Staff", status: "Active", notes: "" },
+  { id: "gdn_cgu", code: "CGU", name: "CITY GODOWN UP", location: "ISZZUDDIN MAGU 1ST FLOOR", temperature: "Ambient Dry Storage", capacityKg: 40000, managerName: "Warehouse Staff", status: "Active", notes: "" },
+  { id: "gdn_csd", code: "CSD", name: "CITY SHOP DOWN", location: "MOOSUM BAHARU GROUND", temperature: "Ambient Dry Storage", capacityKg: 15000, managerName: "Warehouse Staff", status: "Active", notes: "" },
+  { id: "gdn_csu", code: "CSU", name: "CITY SHOP UP", location: "MOOSUM BAHARU 1ST/2ND FLOOR", temperature: "Ambient Dry Storage", capacityKg: 15000, managerName: "Warehouse Staff", status: "Active", notes: "" }
+];
 
 const initialUsers: UserItem[] = [
   {
@@ -251,6 +277,7 @@ export default function MasterConsoleView({
   products,
   customers,
   suppliers = [],
+  activeCompanyId = "fb_evening",
   onAddProduct,
   onAddCustomer,
   onAddSupplier,
@@ -258,12 +285,14 @@ export default function MasterConsoleView({
   onDeleteCustomer,
   onDeleteSupplier,
   onUpdateCustomer,
-  onUpdateSupplier
+  onUpdateSupplier,
+  onUpdateProduct
 }: {
   page: string;
   products: Product[];
   customers: Customer[];
   suppliers?: Supplier[];
+  activeCompanyId?: string;
   onAddProduct: (p: Omit<Product, "id" | "godownStocks">) => Promise<boolean>;
   onAddCustomer: (c: Omit<Customer, "id">) => Promise<boolean>;
   onAddSupplier?: (s: Omit<Supplier, "id">) => Promise<any>;
@@ -272,20 +301,89 @@ export default function MasterConsoleView({
   onDeleteSupplier?: (id: string) => Promise<boolean>;
   onUpdateCustomer?: (id: string, c: Partial<Customer>) => Promise<boolean>;
   onUpdateSupplier?: (id: string, s: Partial<Supplier>) => Promise<boolean>;
+  onUpdateProduct?: (id: string, p: Partial<Product>) => Promise<boolean>;
 }) {
-  const [groups, setGroups] = useState<GroupItem[]>(() => getStored("master_groups", initialGroups));
-  const [ledgers, setLedgers] = useState<LedgerItem[]>(() => getStored("master_ledgers", initialLedgers));
-  const [categories, setCategories] = useState<CategoryItem[]>(() => getStored("master_categories", initialCategories));
-  const [units, setUnits] = useState<UnitItem[]>(() => getStored("master_units", initialUnits));
-  const [packings, setPackings] = useState<PackingItem[]>(() => getStored("master_packings", initialPackings));
-  const [godowns, setGodowns] = useState<GodownMasterItem[]>(() => {
-    const stored = getStored("master_godowns", initialGodowns);
-    if (Array.isArray(stored) && stored.length < 18) {
-      const existingCodes = new Set(stored.map((x: any) => x.code));
-      const missing = initialGodowns.filter(ig => !existingCodes.has(ig.code));
-      return [...stored, ...missing].sort((a, b) => a.code.localeCompare(b.code));
+  const handleFormKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
+    if (e.key === "Enter") {
+      const target = e.target as HTMLElement;
+      if (!target) return;
+
+      const tagName = target.tagName.toLowerCase();
+      if (tagName === "textarea") return;
+      if (tagName === "button" || target.getAttribute("type") === "submit") return;
+
+      const form = e.currentTarget;
+      const inputFields = Array.from(
+        form.querySelectorAll<HTMLElement>(
+          "input:not([type='hidden']):not([disabled]), select:not([disabled])"
+        )
+      ).filter(el => {
+        const style = window.getComputedStyle(el);
+        return style.display !== "none" && style.visibility !== "hidden" && el.tabIndex !== -1;
+      });
+
+      const index = inputFields.indexOf(target);
+      if (index > -1 && index < inputFields.length - 1) {
+        e.preventDefault();
+        const nextEl = inputFields[index + 1];
+        if (nextEl) {
+          nextEl.focus();
+          if (nextEl instanceof HTMLInputElement && typeof nextEl.select === "function") {
+            nextEl.select();
+          }
+        }
+      }
     }
-    return stored;
+  };
+
+  const getStoredScoped = (key: string, initial: any): any => {
+    if (activeCompanyId === "all") {
+      const companyIds = ["fb_evening", "fb_fihara", "annlee", "city_sales"];
+      const allList: any[] = [];
+      const seenKeys = new Set<string>();
+      companyIds.forEach(cId => {
+        const scopedKey = `company_${cId}_${key}`;
+        const data = localStorage.getItem(scopedKey) || localStorage.getItem(key);
+        if (data) {
+          try {
+            const parsed = JSON.parse(data);
+            if (Array.isArray(parsed)) {
+              parsed.forEach(item => {
+                const k = item.id || item.code || item.shortName || item.name;
+                if (k && !seenKeys.has(String(k).toLowerCase())) {
+                  seenKeys.add(String(k).toLowerCase());
+                  allList.push(item);
+                }
+              });
+            }
+          } catch (e) {}
+        }
+      });
+      return allList.length > 0 ? allList : initial;
+    }
+    const scopedKey = `company_${activeCompanyId}_${key}`;
+    const data = localStorage.getItem(scopedKey) || localStorage.getItem(key);
+    return data ? JSON.parse(data) : initial;
+  };
+
+  const setStoredScoped = (key: string, val: any) => {
+    if (activeCompanyId === "all") return;
+    localStorage.setItem(`company_${activeCompanyId}_${key}`, JSON.stringify(val));
+  };
+
+  const [groups, setGroups] = useState<GroupItem[]>(() => getStoredScoped("master_groups", initialGroups));
+  const [ledgers, setLedgers] = useState<LedgerItem[]>(() => getStoredScoped("master_ledgers", initialLedgers));
+  const [categories, setCategories] = useState<CategoryItem[]>(() => getStoredScoped("master_categories", initialCategories));
+  const [units, setUnits] = useState<UnitItem[]>(() => getStoredScoped("master_units", initialUnits));
+  const [packings, setPackings] = useState<PackingItem[]>(() => getStoredScoped("master_packings", initialPackings));
+  const [godowns, setGodowns] = useState<GodownMasterItem[]>(() => {
+    const stored = getStoredScoped("master_godowns", initialGodowns);
+    if (Array.isArray(stored) && stored.length > 0) {
+      const legacyCodes = new Set("ABCDEFGHIJKLMNOPQR".split(""));
+      const filtered = stored.filter((x: any) => !legacyCodes.has((x.code || "").toUpperCase()));
+      if (filtered.length > 0) return filtered;
+    }
+    return initialGodowns;
   });
   const [users, setUsers] = useState<UserItem[]>(() => {
     const stored = getStored("master_users", initialUsers);
@@ -295,13 +393,76 @@ export default function MasterConsoleView({
     return stored;
   });
   const [isEmployeeCreationOpen, setIsEmployeeCreationOpen] = useState(false);
+  const [masterUiMode, setMasterUiMode] = useState<"ui_5" | "ui_4" | "ui_3" | "ui_2" | "standard">("standard");
+  const itemsUiMode = "standard";
+  const setItemsUiMode = (val: "ui_5" | "ui_4" | "ui_3" | "ui_2" | "standard") => {
+    setMasterUiMode("standard");
+    localStorage.setItem("master_ui_mode", "standard");
+  };
+  const [itemSearchQuery, setItemSearchQuery] = useState("");
 
-  useEffect(() => { setStored("master_groups", groups); }, [groups]);
-  useEffect(() => { setStored("master_ledgers", ledgers); }, [ledgers]);
-  useEffect(() => { setStored("master_categories", categories); }, [categories]);
-  useEffect(() => { setStored("master_units", units); }, [units]);
-  useEffect(() => { setStored("master_packings", packings); }, [packings]);
-  useEffect(() => { setStored("master_godowns", godowns); }, [godowns]);
+  useEffect(() => {
+    localStorage.setItem("master_ui_mode", "standard");
+    localStorage.setItem("master_items_ui_mode", "standard");
+    setGroups(getStoredScoped("master_groups", initialGroups));
+    setLedgers(getStoredScoped("master_ledgers", initialLedgers));
+    setCategories(getStoredScoped("master_categories", initialCategories));
+    setUnits(getStoredScoped("master_units", initialUnits));
+    setPackings(getStoredScoped("master_packings", initialPackings));
+    const storedG = getStoredScoped("master_godowns", initialGodowns);
+    if (Array.isArray(storedG) && storedG.length > 0) {
+      const legacyCodes = new Set("ABCDEFGHIJKLMNOPQR".split(""));
+      const filtered = storedG.filter((x: any) => !legacyCodes.has((x.code || "").toUpperCase()));
+      setGodowns(filtered.length > 0 ? filtered : initialGodowns);
+    } else {
+      setGodowns(initialGodowns);
+    }
+  }, [activeCompanyId]);
+
+  useEffect(() => { setStoredScoped("master_groups", groups); }, [groups, activeCompanyId]);
+  useEffect(() => { setStoredScoped("master_ledgers", ledgers); }, [ledgers, activeCompanyId]);
+  useEffect(() => { setStoredScoped("master_categories", categories); }, [categories, activeCompanyId]);
+  useEffect(() => { setStoredScoped("master_units", units); }, [units, activeCompanyId]);
+  useEffect(() => { setStoredScoped("master_packings", packings); }, [packings, activeCompanyId]);
+  useEffect(() => {
+    setStoredScoped("master_godowns", godowns);
+    if (godowns && Array.isArray(godowns)) {
+      const codeList = godowns.map(g => (g.code || g.name || g.id).trim().toUpperCase()).filter(Boolean);
+      const listKey = `company_${activeCompanyId}_godowns_list`;
+      localStorage.setItem(listKey, JSON.stringify(codeList));
+
+      const metaKey = `company_${activeCompanyId}_godowns_metadata`;
+      let existingMeta: Record<string, any> = {};
+      try {
+        const s = localStorage.getItem(metaKey);
+        if (s) existingMeta = JSON.parse(s);
+      } catch (e) {}
+
+      godowns.forEach(g => {
+        const code = (g.code || g.name || g.id).trim().toUpperCase();
+        if (code) {
+          existingMeta[code] = {
+            name: g.name || `Godown ${code}`,
+            code: code,
+            climate: g.climateControl || "Ambient Dry Storage (20-25°C)",
+            capacity: g.capacityTons ? `${g.capacityTons} Tons` : "Standard Storage",
+            manager: g.managerName || "Warehouse Staff",
+            address: g.address || "Warehouse Compound"
+          };
+        }
+      });
+
+      // Clean up deleted godown codes from metadata
+      Object.keys(existingMeta).forEach(code => {
+        if (!codeList.includes(code)) {
+          delete existingMeta[code];
+        }
+      });
+
+      localStorage.setItem(metaKey, JSON.stringify(existingMeta));
+      window.dispatchEvent(new Event("godowns_updated"));
+    }
+  }, [godowns, activeCompanyId]);
   useEffect(() => { setStored("master_users", users); }, [users]);
 
   // Tab controller state inside parent pages
@@ -332,6 +493,46 @@ export default function MasterConsoleView({
     if (page === "master-godowns") return `master-inventory-godowns`;
     return page;
   }, [page, activeSubTab]);
+
+  // Auto-focus first input when switching master sub-tabs
+  useEffect(() => {
+    const focusFirst = () => {
+      const mainEl = document.querySelector("main") || document.body;
+      if (!mainEl) return false;
+
+      let targets = Array.from(mainEl.querySelectorAll<HTMLElement>(
+        'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
+      ));
+
+      if (targets.length === 0) {
+        targets = Array.from(mainEl.querySelectorAll<HTMLElement>(
+          'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]), select:not([disabled]), textarea:not([disabled])'
+        ));
+      }
+
+      for (const el of targets) {
+        const rect = el.getBoundingClientRect();
+        const style = window.getComputedStyle(el);
+        const isVisible = rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden";
+        if (isVisible) {
+          el.focus();
+          if ("select" in el && typeof (el as any).select === "function" && (el as HTMLInputElement).type === "text") {
+            try { (el as HTMLInputElement).select(); } catch (e) {}
+          }
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const t1 = setTimeout(focusFirst, 50);
+    const t2 = setTimeout(focusFirst, 150);
+
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [page, activeSubTab, effectiveSubPage]);
 
   const [activeAction, setActiveAction] = useState<"create" | "edit" | "delete" | "display">("create");
   const [selectedId, setSelectedId] = useState("");
@@ -408,8 +609,54 @@ export default function MasterConsoleView({
     responsibility: "",
     username: "",
     password: "",
-    allowedFeatures: ALL_WEBSITE_FEATURES.map(f => f.id)
+    allowedFeatures: [],
+    featurePermissions: {}
   });
+  const [openPermissionCategories, setOpenPermissionCategories] = useState<string[]>([]);
+  const [permissionModalFeature, setPermissionModalFeature] = useState<FeaturePermissionOption | null>(null);
+
+  const getFeaturePermission = (featId: string): FeaturePermissionLevel => {
+    if (userForm.featurePermissions && userForm.featurePermissions[featId]) {
+      return userForm.featurePermissions[featId];
+    }
+    const isEnabled = userForm.allowedFeatures?.includes(featId) ?? false;
+    return {
+      edit: isEnabled,
+      display: isEnabled,
+      delete: isEnabled
+    };
+  };
+
+  const updateFeaturePermission = (featId: string, level: Partial<FeaturePermissionLevel>) => {
+    setUserForm(prev => {
+      const currentMap = prev.featurePermissions || {};
+      const existing = currentMap[featId] || {
+        edit: prev.allowedFeatures?.includes(featId) ?? false,
+        display: prev.allowedFeatures?.includes(featId) ?? false,
+        delete: prev.allowedFeatures?.includes(featId) ?? false
+      };
+      const updatedLevel: FeaturePermissionLevel = { ...existing, ...level };
+
+      const isAnyActive = updatedLevel.edit || updatedLevel.display || updatedLevel.delete;
+      const currentAllowed = prev.allowedFeatures || [];
+      let updatedAllowed = currentAllowed;
+
+      if (isAnyActive && !currentAllowed.includes(featId)) {
+        updatedAllowed = [...currentAllowed, featId];
+      } else if (!isAnyActive && currentAllowed.includes(featId)) {
+        updatedAllowed = currentAllowed.filter(id => id !== featId);
+      }
+
+      return {
+        ...prev,
+        allowedFeatures: updatedAllowed,
+        featurePermissions: {
+          ...currentMap,
+          [featId]: updatedLevel
+        }
+      };
+    });
+  };
 
   // Custom customer add states
   const [customerForm, setCustomerForm] = useState<Omit<Customer, "id">>({ name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: 0, creditLimitAmount: 0 });
@@ -419,7 +666,7 @@ export default function MasterConsoleView({
   const [addressLine4, setAddressLine4] = useState("");
 
   // Custom supplier add states
-  const [supplierForm, setSupplierForm] = useState<Omit<Supplier, "id">>({ name: "", email: "", phone: "", address: "", gstNo: "" });
+  const [supplierForm, setSupplierForm] = useState<Omit<Supplier, "id">>({ name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: 0, creditLimitAmount: 0 });
   const [supAddressLine1, setSupAddressLine1] = useState("");
   const [supAddressLine2, setSupAddressLine2] = useState("");
   const [supAddressLine3, setSupAddressLine3] = useState("");
@@ -434,6 +681,7 @@ export default function MasterConsoleView({
     packingPrices?: Record<string, number>;
     buyPrice: number;
     sellPrice: number;
+    gstPercent?: number;
     packing1: string;
     price1: string | number;
     packing2: string;
@@ -442,12 +690,13 @@ export default function MasterConsoleView({
     price3: string | number;
   }>({
     name: "",
-    category: "Spices",
+    category: "",
     unit: "kg",
     packingType: "",
     packingTypes: [],
     buyPrice: 100,
     sellPrice: 150,
+    gstPercent: 0,
     packing1: "",
     price1: "",
     packing2: "",
@@ -487,31 +736,31 @@ export default function MasterConsoleView({
   }, [packings, itemForm.unit]);
 
   const availableCategoryNames = useMemo(() => {
-    const defaultCategories = ["Spices", "Dry Fruits", "Fruits", "Vegetables", "Other"];
     const masterCategories = categories.map(c => c.name.trim()).filter(Boolean);
-    
-    let storedCategories: string[] = [];
-    try {
-      const saved = localStorage.getItem("master_categories");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          storedCategories = parsed.map((c: any) => typeof c === "string" ? c.trim() : (c.name ? c.name.trim() : "")).filter(Boolean);
-        }
-      }
-    } catch (e) {}
-
-    const combinedSet = new Set([...masterCategories, ...storedCategories, ...defaultCategories]);
-    if (itemForm.category && !combinedSet.has(itemForm.category)) {
-      combinedSet.add(itemForm.category);
+    const combinedSet = new Set(masterCategories);
+    if (itemForm.category && itemForm.category.trim() && !combinedSet.has(itemForm.category.trim())) {
+      combinedSet.add(itemForm.category.trim());
     }
     return Array.from(combinedSet);
   }, [categories, itemForm.category]);
 
-  // Reset selected ID when sub-page changes
+  // Reset selected ID and focus first input when sub-page changes
   useEffect(() => {
     setSelectedId("");
     setActiveAction("create");
+    const timer = setTimeout(() => {
+      const focusable = document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+        "input:not([type='hidden']):not([disabled]), select:not([disabled]), textarea:not([disabled])"
+      );
+      for (let i = 0; i < focusable.length; i++) {
+        const el = focusable[i];
+        if (el.offsetWidth > 0 && el.offsetHeight > 0 && getComputedStyle(el).visibility !== "hidden") {
+          el.focus();
+          break;
+        }
+      }
+    }, 120);
+    return () => clearTimeout(timer);
   }, [effectiveSubPage]);
 
   // Load details into forms when selected ID changes in Edit mode
@@ -536,7 +785,7 @@ export default function MasterConsoleView({
     } else if (effectiveSubPage === "master-accounts-supplier") {
       const found = suppliers.find(x => x.id === selectedId);
       if (found) {
-        setSupplierForm({ name: found.name, email: (found as any).email || "", phone: found.phone || "", address: found.address || "", gstNo: found.gstNo || "" });
+        setSupplierForm({ name: found.name, email: (found as any).email || "", phone: found.phone || "", address: found.address || "", gstNo: found.gstNo || "", currency: found.currency || "MVR", creditLimitDays: found.creditLimitDays || 0, creditLimitAmount: found.creditLimitAmount || 0 });
         const parts = (found.address || "").split(",").map(s => s.trim());
         setSupAddressLine1(parts[0] || "");
         setSupAddressLine2(parts[1] || "");
@@ -562,6 +811,7 @@ export default function MasterConsoleView({
           packingTypes: types,
           buyPrice: found.buyPrice,
           sellPrice: found.sellPrice,
+          gstPercent: found.gstPercent ?? 0,
           packing1: p1,
           price1: pr1,
           packing2: p2,
@@ -614,7 +864,7 @@ export default function MasterConsoleView({
           responsibility: found.responsibility || "",
           username: found.username || "",
           password: found.password || "",
-          allowedFeatures: found.allowedFeatures && found.allowedFeatures.length > 0 ? found.allowedFeatures : ALL_WEBSITE_FEATURES.map(f => f.id)
+          allowedFeatures: found.allowedFeatures || []
         });
       }
     }
@@ -639,7 +889,7 @@ export default function MasterConsoleView({
     subtitle = "Register and manage vendor/supplier profiles and tax details";
   } else if (effectiveSubPage === "master-inventory-items") {
     title = "Inventory Catalog Master";
-    subtitle = "Create and modify spice route products database";
+    subtitle = "Create and modify inventory products database";
   } else if (effectiveSubPage === "master-inventory-categories") {
     title = "Product Categories Console";
     subtitle = "Configure categorizations and standard GST percentages";
@@ -682,6 +932,11 @@ export default function MasterConsoleView({
       e.preventDefault();
     }
 
+    if (activeCompanyId === "all") {
+      toast.error("🔒 Read-Only Mode: Creating, editing, or deleting master records is disabled in All Companies combined view. Switch to a specific company branch to make changes.");
+      return;
+    }
+
     if (effectiveSubPage.startsWith("master-users")) {
       const name = userForm.employeeName.trim();
       if (!name) {
@@ -704,7 +959,7 @@ export default function MasterConsoleView({
           password: autoPassword,
           role: userForm.role || "Staff",
           totalSalary: (userForm.basicSalary || 0) + (userForm.allowances || 0) + (userForm.overtime || 0),
-          allowedFeatures: Array.isArray(userForm.allowedFeatures) ? userForm.allowedFeatures : ALL_WEBSITE_FEATURES.map(f => f.id)
+          allowedFeatures: Array.isArray(userForm.allowedFeatures) ? userForm.allowedFeatures : []
         };
 
         setUsers(prev => {
@@ -720,8 +975,9 @@ export default function MasterConsoleView({
           workPermitIssue: "", workPermitExpiry: "", visaNumber: "", visaIssue: "", visaExpiry: "", insuranceNumber: "",
           insuranceIssue: "", insuranceExpiry: "", healthMedicalNumber: "", healthMedicalIssue: "", healthMedicalExpiry: "",
           dateOfBirth: "", dateOfJoin: "", dateOfRejoin: "", basicSalary: 0, allowances: 0, overtime: 0, totalSalary: 0,
-          role: "Staff", responsibility: "", username: "", password: "", allowedFeatures: ALL_WEBSITE_FEATURES.map(f => f.id)
+          role: "Staff", responsibility: "", username: "", password: "", allowedFeatures: []
         });
+        setOpenPermissionCategories([]);
         setSelectedId("");
         return;
       } else {
@@ -772,7 +1028,7 @@ export default function MasterConsoleView({
           const ok = await onAddSupplier(supplierForm);
           if (ok) {
             toast.success(`Supplier "${supplierForm.name}" registered in database!`);
-            setSupplierForm({ name: "", email: "", phone: "", address: "", gstNo: "" });
+            setSupplierForm({ name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: 0, creditLimitAmount: 0 });
             setSupAddressLine1("");
             setSupAddressLine2("");
             setSupAddressLine3("");
@@ -799,34 +1055,28 @@ export default function MasterConsoleView({
           : (itemForm.sellPrice || 150);
 
         if (packingsList.length > 0) {
-          let count = 0;
-          for (const packObj of packingsList) {
-            const variantSell = (!isNaN(packObj.price) && packObj.price > 0) ? packObj.price : defaultSellPrice;
-            const variantName = packingsList.length > 1 ? `${itemForm.name} (${packObj.type})` : itemForm.name;
-
-            const payload = {
-              name: variantName,
-              category: itemForm.category,
-              unit: itemForm.unit,
-              packingType: packObj.type,
-              packingTypes: validTypes,
-              packingPrices: packingPricesMap,
-              packing1: itemForm.packing1,
-              price1: itemForm.price1,
-              packing2: itemForm.packing2,
-              price2: itemForm.price2,
-              packing3: itemForm.packing3,
-              price3: itemForm.price3,
-              buyPrice: itemForm.buyPrice || 0,
-              sellPrice: variantSell
-            };
-            const ok = await onAddProduct(payload as any);
-            if (ok) count++;
-          }
-          if (count > 0) {
-            toast.success(`Registered ${count} packing variants for "${itemForm.name}" with individual selling prices!`);
+          const payload = {
+            name: itemForm.name,
+            category: itemForm.category,
+            unit: itemForm.unit,
+            packingType: validTypes.join(", "),
+            packingTypes: validTypes,
+            packingPrices: packingPricesMap,
+            packing1: itemForm.packing1,
+            price1: itemForm.price1,
+            packing2: itemForm.packing2,
+            price2: itemForm.price2,
+            packing3: itemForm.packing3,
+            price3: itemForm.price3,
+            buyPrice: itemForm.buyPrice || 0,
+            sellPrice: defaultSellPrice,
+            gstPercent: itemForm.gstPercent ?? 0
+          };
+          const ok = await onAddProduct(payload as any);
+          if (ok) {
+            toast.success(`Product "${itemForm.name}" registered with ${validTypes.length} packing types!`);
             setItemForm({
-              name: "", category: "Spices", unit: "kg", packingType: "", packingTypes: [], buyPrice: 100, sellPrice: 150,
+              name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", packingTypes: [], buyPrice: 100, sellPrice: 150, gstPercent: 0,
               packing1: "", price1: "", packing2: "", price2: "", packing3: "", price3: ""
             });
           }
@@ -838,13 +1088,14 @@ export default function MasterConsoleView({
             packingType: "Standard",
             packingTypes: ["Standard"],
             buyPrice: itemForm.buyPrice || 0,
-            sellPrice: itemForm.sellPrice || 150
+            sellPrice: itemForm.sellPrice || 150,
+            gstPercent: itemForm.gstPercent ?? 0
           };
           const ok = await onAddProduct(payload as any);
           if (ok) {
             toast.success(`Product "${itemForm.name}" registered in catalog!`);
             setItemForm({
-              name: "", category: "Spices", unit: "kg", packingType: "", packingTypes: [], buyPrice: 100, sellPrice: 150,
+              name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", packingTypes: [], buyPrice: 100, sellPrice: 150, gstPercent: 0,
               packing1: "", price1: "", packing2: "", price2: "", packing3: "", price3: ""
             });
           }
@@ -875,11 +1126,17 @@ export default function MasterConsoleView({
         return;
       }
       if (effectiveSubPage === "master-accounts-groups") {
-        setGroups(prev => prev.map(x => x.id === selectedId ? { ...x, ...groupForm } : x));
-        toast.success("Group details updated.");
+        const nextGroups = groups.map(x => x.id === selectedId ? { ...x, ...groupForm } : x);
+        setGroups(nextGroups);
+        setStoredScoped("master_groups", nextGroups);
+        toast.success(`Group "${groupForm.name}" details updated.`);
+        setGroupForm({ code: "", name: "", type: "Asset", description: "" });
       } else if (effectiveSubPage === "master-accounts-ledger") {
-        setLedgers(prev => prev.map(x => x.id === selectedId ? { ...x, ...ledgerForm } : x));
-        toast.success("Ledger details updated.");
+        const nextLedgers = ledgers.map(x => x.id === selectedId ? { ...x, ...ledgerForm } : x);
+        setLedgers(nextLedgers);
+        setStoredScoped("master_ledgers", nextLedgers);
+        toast.success(`Ledger "${ledgerForm.name}" details updated.`);
+        setLedgerForm({ code: "", name: "", group: "Current Assets", openingBalance: 0, description: "" });
       } else if (effectiveSubPage === "master-inventory-items") {
         const packingsList = [
           { type: itemForm.packing1?.trim(), price: parseFloat(String(itemForm.price1)) },
@@ -897,7 +1154,7 @@ export default function MasterConsoleView({
 
         const defaultSellPrice = packingsList[0]?.price && !isNaN(packingsList[0].price) && packingsList[0].price > 0
           ? packingsList[0].price
-          : itemForm.sellPrice;
+          : (itemForm.sellPrice || 150);
 
         if (selectedId) {
           const found = products.find(x => x.id === selectedId);
@@ -906,7 +1163,7 @@ export default function MasterConsoleView({
               name: itemForm.name,
               category: itemForm.category,
               unit: itemForm.unit,
-              packingType: itemForm.packingType || "Standard",
+              packingType: validTypes.join(", ") || itemForm.packingType || "Standard",
               packingTypes: validTypes.length > 0 ? validTypes : ["Standard"],
               packingPrices: packingPricesMap,
               packing1: itemForm.packing1,
@@ -916,47 +1173,133 @@ export default function MasterConsoleView({
               packing3: itemForm.packing3,
               price3: itemForm.price3,
               buyPrice: itemForm.buyPrice || 0,
-              sellPrice: defaultSellPrice
+              sellPrice: defaultSellPrice,
+              gstPercent: itemForm.gstPercent ?? 0
             };
-            if (onAddProduct) {
+            if (onUpdateProduct) {
+              await onUpdateProduct(selectedId, payload);
+            } else if (onAddProduct) {
               await onAddProduct({ ...found, ...payload } as any);
-              toast.success(`Product "${itemForm.name}" updated!`);
             }
+            setSelectedId("");
+            setActiveAction("create");
+            setItemForm({
+              name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", packingTypes: [], buyPrice: 100, sellPrice: 150, gstPercent: 0,
+              packing1: "", price1: "", packing2: "", price2: "", packing3: "", price3: ""
+            });
           }
         }
       } else if (effectiveSubPage === "master-accounts-customer") {
         if (onUpdateCustomer && selectedId) {
-          const ok = await onUpdateCustomer(selectedId, customerForm);
+          const combinedAddress = [addressLine1, addressLine2, addressLine3, addressLine4].filter(Boolean).join(", ") || customerForm.address;
+          const ok = await onUpdateCustomer(selectedId, { ...customerForm, address: combinedAddress });
           if (ok) {
             toast.success(`Customer "${customerForm.name}" updated!`);
+            setCustomerForm({ name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: 0, creditLimitAmount: 0 });
+            setAddressLine1("");
+            setAddressLine2("");
+            setAddressLine3("");
+            setAddressLine4("");
           }
         }
       } else if (effectiveSubPage === "master-accounts-supplier") {
         if (onUpdateSupplier && selectedId) {
-          const ok = await onUpdateSupplier(selectedId, supplierForm);
+          const combinedAddress = [supAddressLine1, supAddressLine2, supAddressLine3, supAddressLine4].filter(Boolean).join(", ") || supplierForm.address;
+          const ok = await onUpdateSupplier(selectedId, { ...supplierForm, address: combinedAddress });
           if (ok) {
             toast.success(`Supplier "${supplierForm.name}" updated!`);
+            setSupplierForm({ name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: 0, creditLimitAmount: 0 });
+            setSupAddressLine1("");
+            setSupAddressLine2("");
+            setSupAddressLine3("");
+            setSupAddressLine4("");
           }
         }
       } else if (effectiveSubPage === "master-inventory-categories") {
-        setCategories(prev => prev.map(x => x.id === selectedId ? { ...x, ...categoryForm } : x));
-        toast.success("Category details updated.");
+        const nextCats = categories.map(x => x.id === selectedId ? { ...x, ...categoryForm } : x);
+        setCategories(nextCats);
+        setStoredScoped("master_categories", nextCats);
+        toast.success(`Category "${categoryForm.name}" details updated.`);
+        setCategoryForm({ name: "", hsnCode: "", gstRate: 12, description: "" });
       } else if (effectiveSubPage === "master-inventory-unit") {
-        setUnits(prev => prev.map(x => x.id === selectedId ? { ...x, ...unitForm } : x));
-        toast.success("Measurement unit details updated.");
+        const nextUnits = units.map(x => x.id === selectedId ? { ...x, ...unitForm } : x);
+        setUnits(nextUnits);
+        setStoredScoped("master_units", nextUnits);
+        toast.success(`Measurement unit "${unitForm.fullName}" details updated.`);
+        setUnitForm({ shortName: "", fullName: "", decimalPlaces: 2 });
       } else if (effectiveSubPage === "master-inventory-packing") {
-        setPackings(prev => prev.map(x => x.id === selectedId ? { ...x, ...packingForm } : x));
-        toast.success("Packing profile updated.");
+        const nextPackings = packings.map(x => x.id === selectedId ? { ...x, ...packingForm } : x);
+        setPackings(nextPackings);
+        setStoredScoped("master_packings", nextPackings);
+        toast.success(`Packing profile "${packingForm.name}" updated.`);
+        setPackingForm({ name: "", capacityKg: 50, capacityUnit: "kg", material: "", notes: "" });
       } else if (effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") {
-        setGodowns(prev => prev.map(x => x.id === selectedId ? { ...x, ...godownForm } : x));
+        const nextGodowns = godowns.map(x => x.id === selectedId ? { ...x, ...godownForm } : x);
+        setGodowns(nextGodowns);
+        setStoredScoped("master_godowns", nextGodowns);
+
+        const codeList = nextGodowns.map(g => (g.code || g.name || g.id).trim().toUpperCase()).filter(Boolean);
+        const listKey = `company_${activeCompanyId}_godowns_list`;
+        localStorage.setItem(listKey, JSON.stringify(codeList));
+
+        const metaKey = `company_${activeCompanyId}_godowns_metadata`;
+        let existingMeta: Record<string, any> = {};
+        try {
+          const s = localStorage.getItem(metaKey);
+          if (s) existingMeta = JSON.parse(s);
+        } catch (e) {}
+        nextGodowns.forEach(g => {
+          const code = (g.code || g.name || g.id).trim().toUpperCase();
+          if (code) {
+            existingMeta[code] = {
+              name: g.name || `Godown ${code}`,
+              code: code,
+              climate: g.climateControl || "Ambient Dry Storage (20-25°C)",
+              capacity: g.capacityTons ? `${g.capacityTons} Tons` : "Standard Storage",
+              manager: g.managerName || "Warehouse Staff",
+              address: g.address || "Warehouse Compound"
+            };
+          }
+        });
+        localStorage.setItem(metaKey, JSON.stringify(existingMeta));
+        window.dispatchEvent(new Event("godowns_updated"));
         toast.success(`Godown "${godownForm.name}" details updated.`);
+        setGodownForm({ code: "", name: "", location: "", temperature: "", capacityKg: 0, managerName: "", status: "active", notes: "" });
+      } else if (effectiveSubPage.startsWith("master-users")) {
+        const name = userForm.employeeName.trim();
+        const updatedUsers = users.map(x => x.id === selectedId ? {
+          ...x,
+          ...userForm,
+          employeeName: name || x.employeeName,
+          username: userForm.username ? userForm.username.trim().toLowerCase() : x.username,
+          password: userForm.password ? userForm.password.trim() : (x.password || "123"),
+          totalSalary: (userForm.basicSalary || 0) + (userForm.allowances || 0) + (userForm.overtime || 0),
+          allowedFeatures: Array.isArray(userForm.allowedFeatures) ? userForm.allowedFeatures : (x.allowedFeatures || [])
+        } : x);
+        setUsers(updatedUsers);
+        localStorage.setItem("master_users", JSON.stringify(updatedUsers));
+        toast.success(`Employee "${name || userForm.username}" details updated successfully!`);
+        setUserForm({
+          employeeId: "", employeeName: "", passportNumber: "", passportIssue: "", passportExpiry: "", workPermitNumber: "",
+          workPermitIssue: "", workPermitExpiry: "", visaNumber: "", visaIssue: "", visaExpiry: "", insuranceNumber: "",
+          insuranceIssue: "", insuranceExpiry: "", healthMedicalNumber: "", healthMedicalIssue: "", healthMedicalExpiry: "",
+          dateOfBirth: "", dateOfJoin: "", dateOfRejoin: "", basicSalary: 0, allowances: 0, overtime: 0, totalSalary: 0,
+          role: "Staff", responsibility: "", username: "", password: "", allowedFeatures: []
+        });
       } else {
         toast.success("Record updated successfully.");
       }
+
+      setSelectedId("");
+      setActiveAction("create");
     }
   };
 
   const handleDeleteRecord = async () => {
+    if (activeCompanyId === "all") {
+      toast.error("🔒 Read-Only Mode: Deleting master records is disabled in All Companies combined view. Switch to a specific company branch to make changes.");
+      return;
+    }
     if (!selectedId) {
       toast.error("Please select a record to remove.");
       return;
@@ -970,21 +1313,18 @@ export default function MasterConsoleView({
     } else if (effectiveSubPage === "master-accounts-customer") {
       if (onDeleteCustomer) {
         await onDeleteCustomer(selectedId);
-      } else {
-        toast.success("Customer account removed.");
       }
+      toast.success("Customer account removed.");
     } else if (effectiveSubPage === "master-accounts-supplier") {
       if (onDeleteSupplier) {
         await onDeleteSupplier(selectedId);
-      } else {
-        toast.success("Supplier account removed.");
       }
+      toast.success("Supplier account removed.");
     } else if (effectiveSubPage === "master-inventory-items") {
       if (onDeleteProduct) {
         await onDeleteProduct(selectedId);
-      } else {
-        toast.success("Item removed from inventory catalog.");
       }
+      toast.success("Item removed from inventory catalog.");
     } else if (effectiveSubPage === "master-inventory-categories") {
       setCategories(prev => prev.filter(x => x.id !== selectedId));
       toast.success("Category details removed.");
@@ -995,8 +1335,26 @@ export default function MasterConsoleView({
       setPackings(prev => prev.filter(x => x.id !== selectedId));
       toast.success("Packing profile removed.");
     } else if (effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") {
-      setGodowns(prev => prev.filter(x => x.id !== selectedId));
-      toast.success("Godown removed from Masters registry.");
+      const target = godowns.find(x => x.id === selectedId);
+      const updatedGodowns = godowns.filter(x => x.id !== selectedId);
+      setGodowns(updatedGodowns);
+
+      if (target) {
+        const codeToDelete = (target.code || target.name || target.id).trim().toUpperCase();
+        const listKey = `company_${activeCompanyId}_godowns_list`;
+        const currentList: string[] = godowns.filter(x => x.id !== selectedId).map(g => (g.code || g.name || g.id).trim().toUpperCase()).filter(Boolean);
+        localStorage.setItem(listKey, JSON.stringify(currentList));
+
+        const metaKey = `company_${activeCompanyId}_godowns_metadata`;
+        try {
+          const meta = JSON.parse(localStorage.getItem(metaKey) || "{}");
+          delete meta[codeToDelete];
+          localStorage.setItem(metaKey, JSON.stringify(meta));
+        } catch (e) {}
+
+        window.dispatchEvent(new Event("godowns_updated"));
+      }
+      toast.success("Godown removed from Masters registry and Godown Hub.");
     } else if (effectiveSubPage.startsWith("master-users")) {
       setUsers(prev => prev.filter(x => x.id !== selectedId));
       toast.success("Employee record deleted.");
@@ -1008,14 +1366,16 @@ export default function MasterConsoleView({
 
   return (
     <div className="space-y-4 px-2">
-      {/* Page Header */}
-      <div className="bg-card border border-border rounded-xl p-4 shadow-sm">
-        <h2 className="text-base font-bold text-foreground font-serif flex items-center gap-2">
-          <Sparkles className="text-primary animate-pulse" size={16} />
-          {title}
-        </h2>
-        <p className="text-[10px] text-muted-foreground mt-0.5">{subtitle}</p>
-      </div>
+      {activeCompanyId === "all" && (
+        <div className="bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 p-3 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono shadow-sm">
+          <div className="flex items-center gap-2 font-bold">
+            <Lock size={16} /> READ-ONLY DISPLAY MODE (ALL COMPANIES COMBINED)
+          </div>
+          <div className="text-[11px] opacity-90">
+            Master records cannot be created, edited, or deleted in combined view. Switch to a specific company branch to make modifications.
+          </div>
+        </div>
+      )}
 
       {/* Internal Tabs Nav Bar */}
       {page.startsWith("master-accounts") && (
@@ -1043,27 +1403,110 @@ export default function MasterConsoleView({
       )}
 
       {(page.startsWith("master-inventory") || page.startsWith("master-godowns")) && (
-        <div className="flex gap-2 bg-card border border-border rounded-xl p-2 shadow-sm overflow-x-auto">
-          {[
-            { id: "items", label: "Items Catalog" },
-            { id: "categories", label: "Categories" },
-            { id: "unit", label: "Unit" },
-            { id: "packing", label: "Packing Type" },
-            { id: "godowns", label: "Godown / Warehouse Creation Master" }
-          ].map(tab => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveSubTab(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all ${
-                activeSubTab === tab.id
-                  ? "bg-primary text-primary-foreground shadow"
-                  : "text-muted-foreground hover:bg-secondary/40 hover:text-foreground"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-card border border-border rounded-xl p-2 shadow-sm">
+          <div className="flex gap-2 overflow-x-auto">
+            {[
+              { id: "items", label: "Items Catalog" },
+              { id: "categories", label: "Categories" },
+              { id: "unit", label: "Unit" },
+              { id: "packing", label: "Packing Type" },
+              { id: "godowns", label: "Godown / Warehouse Creation Master" }
+            ].map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveSubTab(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all ${
+                  activeSubTab === tab.id
+                    ? "bg-primary text-primary-foreground shadow"
+                    : "text-muted-foreground hover:bg-secondary/40 hover:text-foreground"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* PERMANENTLY FIXED 5-BUTTON UI MODE SWITCHER */}
+          {false && (
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border shadow-inner">
+              <button
+                type="button"
+                onClick={() => {
+                  setItemsUiMode("ui_5");
+                  localStorage.setItem("master_items_ui_mode", "ui_5");
+                  toast.success("🤖 Switched to UI 5: AI Smart Dispatch & Profit Intelligence!");
+                }}
+                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1 ${
+                  itemsUiMode === "ui_5"
+                    ? "bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 text-white shadow-md font-black ring-2 ring-emerald-400/40"
+                    : "text-muted-foreground hover:bg-secondary/70"
+                }`}
+              >
+                🤖 UI 5 (AI SMART)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setItemsUiMode("ui_4");
+                  localStorage.setItem("master_items_ui_mode", "ui_4");
+                  toast.info("⚡ Switched to UI 4: 4-Quadrant Command Center");
+                }}
+                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1 ${
+                  itemsUiMode === "ui_4"
+                    ? "bg-purple-600 text-white shadow-md font-black ring-2 ring-purple-400/40"
+                    : "text-muted-foreground hover:bg-secondary/70"
+                }`}
+              >
+                ⚡ UI 4 (4-QUAD)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setItemsUiMode("ui_3");
+                  localStorage.setItem("master_items_ui_mode", "ui_3");
+                  toast.info("🚀 Switched to UI 3: 3-Column Matrix");
+                }}
+                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1 ${
+                  itemsUiMode === "ui_3"
+                    ? "bg-emerald-600 text-white shadow-md font-black ring-2 ring-emerald-400/40"
+                    : "text-muted-foreground hover:bg-secondary/70"
+                }`}
+              >
+                🚀 UI 3 (3-COL)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setItemsUiMode("ui_2");
+                  localStorage.setItem("master_items_ui_mode", "ui_2");
+                  toast.info("⚡ Switched to UI 2: Compact Grid Layout");
+                }}
+                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1 ${
+                  itemsUiMode === "ui_2"
+                    ? "bg-emerald-600 text-white shadow-md font-black ring-2 ring-emerald-400/40"
+                    : "text-muted-foreground hover:bg-secondary/70"
+                }`}
+              >
+                ⚡ UI 2 (GRID)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setItemsUiMode("standard");
+                  localStorage.setItem("master_items_ui_mode", "standard");
+                  toast.info("📋 Switched to UI 1: Standard Full Page");
+                }}
+                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1 ${
+                  itemsUiMode === "standard"
+                    ? "bg-primary text-primary-foreground shadow-md font-black ring-2 ring-primary/40"
+                    : "text-muted-foreground hover:bg-secondary/70"
+                }`}
+              >
+                📋 UI 1 (FULL)
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1096,6 +1539,2680 @@ export default function MasterConsoleView({
         </div>
       )}
 
+      
+      {/* ───────────────────────────────────────────────────────────────────────────
+          100% MASTER CONSOLE MULTI-MODE WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2)
+         ─────────────────────────────────────────────────────────────────────────── */}
+
+      {/* ── 1. CATEGORIES WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
+      {effectiveSubPage === "master-inventory-categories" && masterUiMode !== "standard" && (
+        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+          <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+            <div className="flex items-center gap-2">
+              <Sparkles size={16} className="text-emerald-500 animate-pulse" />
+              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <span>🏷️ CATEGORIES & HSN MASTER WORKSTATION ({masterUiMode.toUpperCase()})</span>
+                <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-500/20 text-emerald-600 rounded font-bold">SINGLE FRAME</span>
+              </span>
+            </div>
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+              {[
+                { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
+                { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
+              ].map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveAction(opt.id as any);
+                    if (opt.id === "create") {
+                      setSelectedId("");
+                      setCategoryForm({ name: "", hsnCode: "", gstRate: 12, description: "" });
+                    }
+                  }}
+                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"}`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
+            <form onSubmit={handleActionSubmit} className="col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+              <div className="space-y-2.5">
+                <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">🏷️ CATEGORY SPECIFICATIONS</span>
+
+                {activeAction !== "create" && (
+                  <div className="bg-card border border-border p-2 rounded-lg space-y-1">
+                    <label className="block text-[9px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                      SELECT CATEGORY TO {activeAction.toUpperCase()}
+                    </label>
+                    <select
+                      value={selectedId}
+                      onChange={e => setSelectedId(e.target.value)}
+                      className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
+                    >
+                      <option value="">-- Select Category --</option>
+                      {categories.map(c => (
+                        <option key={c.id} value={c.id}>{c.name} ({c.gstRate}% GST)</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {activeAction === "display" ? (
+                  (() => {
+                    const cat = categories.find(x => x.id === selectedId);
+                    return cat ? (
+                      <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                        <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
+                          <span>🏷️ {cat.name}</span>
+                          <span className="text-[10px] text-emerald-600 font-bold">{cat.gstRate}% GST</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div><span className="text-muted-foreground">HSN CODE:</span> <span className="font-bold">{cat.hsnCode || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">GST RATE:</span> <span className="font-bold text-emerald-600">{cat.gstRate}%</span></div>
+                          <div className="col-span-2"><span className="text-muted-foreground">DESCRIPTION:</span> <span className="font-semibold">{cat.description || "No notes"}</span></div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select a category to view specifications.</div>
+                    );
+                  })()
+                ) : activeAction === "delete" ? (
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
+                    <span className="font-bold text-red-600 block">⚠️ Delete Category Confirmation</span>
+                    <span className="text-[11px] text-muted-foreground block">Removing category "{categories.find(x => x.id === selectedId)?.name || 'selected'}" from registry.</span>
+                  </div>
+                ) : (
+                  <>
+                    {masterUiMode === "ui_5" && activeAction === "create" && (
+                      <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl space-y-1">
+                        <span className="text-[9px] font-mono text-emerald-600 font-black block">🤖 AI 1-CLICK CATEGORY PRESETS:</span>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[
+                            { name: "Spices & Whole Herbs", hsn: "0910", gst: 5, desc: "Cardamom, Cloves, Pepper" },
+                            { name: "Dry Fruits & Nuts", hsn: "0801", gst: 12, desc: "Cashew, Almonds, Pista" },
+                            { name: "Grains & Pulses", hsn: "1001", gst: 0, desc: "Rice, Wheat, Dal" }
+                          ].map((preset, idx) => (
+                            <button key={idx} type="button" onClick={() => setCategoryForm({ name: preset.name, hsnCode: preset.hsn, gstRate: preset.gst, description: preset.desc })} className="text-[9px] font-mono font-bold px-2 py-0.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded border border-emerald-400/40 shadow-sm">+ {preset.name.split(" ")[0]}</button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Category Name *</label><input type="text" required value={categoryForm.name} onChange={e => setCategoryForm(prev => ({ ...prev, name: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">HSN Code</label><input type="text" value={categoryForm.hsnCode} onChange={e => setCategoryForm(prev => ({ ...prev, hsnCode: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-mono font-bold" /></div>
+                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">GST Rate (%)</label><select value={categoryForm.gstRate} onChange={e => setCategoryForm(prev => ({ ...prev, gstRate: parseFloat(e.target.value) || 0 }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-emerald-600"><option value={0}>0%</option><option value={5}>5%</option><option value={12}>12%</option><option value={18}>18%</option></select></div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {activeAction === "delete" ? (
+                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer">
+                  🗑️ CONFIRM DELETE CATEGORY
+                </button>
+              ) : activeAction !== "display" && (
+                <button type="submit" className="w-full py-2 bg-emerald-600 text-white font-mono text-xs font-black rounded-lg shadow">
+                  {activeAction === "edit" ? "SAVE CATEGORY EDITS" : `SAVE CATEGORY (${masterUiMode.toUpperCase()})`} [ENTER]
+                </button>
+              )}
+            </form>
+
+            <div className="col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED CATEGORIES ({categories.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
+              <div className="flex-1 overflow-y-auto p-1">
+                <table className="w-full text-left font-mono text-xs">
+                  <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
+                    <tr>
+                      <th className="py-1.5 px-2">CATEGORY</th>
+                      <th className="py-1.5 px-2">HSN</th>
+                      <th className="py-1.5 px-2 text-right">GST</th>
+                      <th className="py-1.5 px-2 text-center">ACT</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40">
+                    {categories.map(c => (
+                      <tr key={c.id} className={`hover:bg-secondary/20 ${selectedId === c.id ? "bg-emerald-500/10" : ""}`}>
+                        <td className="py-1.5 px-2 font-bold">{c.name}</td>
+                        <td className="py-1.5 px-2">{c.hsnCode}</td>
+                        <td className="py-1.5 px-2 text-right font-bold text-emerald-600">{c.gstRate}%</td>
+                        <td className="py-1.5 px-2 text-center flex items-center justify-center gap-1">
+                          <button type="button" onClick={() => { setSelectedId(c.id); setActiveAction("edit"); }} className="text-amber-500 hover:text-amber-600 p-0.5 hover:bg-amber-500/10 rounded" title="Edit Category"><Edit size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(c.id); setActiveAction("display"); }} className="text-emerald-500 hover:text-emerald-600 p-0.5 hover:bg-emerald-500/10 rounded" title="Display Specs"><Eye size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(c.id); setActiveAction("delete"); }} className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded" title="Delete Category"><Trash2 size={12} /></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── 2. UNIT MASTER WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
+      {effectiveSubPage === "master-inventory-unit" && masterUiMode !== "standard" && (
+        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+          <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+            <div className="flex items-center gap-2">
+              <Sparkles size={16} className="text-emerald-500 animate-pulse" />
+              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <span>📏 UNIT MASTER WORKSTATION ({masterUiMode.toUpperCase()})</span>
+                <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-500/20 text-emerald-600 rounded font-bold">SINGLE FRAME</span>
+              </span>
+            </div>
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+              {[
+                { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
+                { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
+              ].map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveAction(opt.id as any);
+                    if (opt.id === "create") {
+                      setSelectedId("");
+                      setUnitForm({ shortName: "", fullName: "", decimalPlaces: 2 });
+                    }
+                  }}
+                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"}`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
+            <form onSubmit={handleActionSubmit} className="col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+              <div className="space-y-2.5">
+                <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">📏 UNIT SPECIFICATIONS & PRECISION</span>
+                
+                {activeAction !== "create" && (
+                  <div className="bg-card border border-border p-2 rounded-lg space-y-1">
+                    <label className="block text-[9px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                      SELECT UNIT TO {activeAction.toUpperCase()}
+                    </label>
+                    <select
+                      value={selectedId}
+                      onChange={e => setSelectedId(e.target.value)}
+                      className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
+                    >
+                      <option value="">-- Select Unit --</option>
+                      {units.map(u => (
+                        <option key={u.id} value={u.id}>{u.fullName} ({u.shortName})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {activeAction === "display" ? (
+                  (() => {
+                    const u = units.find(x => x.id === selectedId);
+                    return u ? (
+                      <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                        <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
+                          <span>📏 {u.fullName}</span>
+                          <span className="text-[10px] text-emerald-600 font-bold">{u.shortName}</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div><span className="text-muted-foreground">SHORT CODE:</span> <span className="font-bold text-emerald-600">{u.shortName}</span></div>
+                          <div><span className="text-muted-foreground">DECIMALS:</span> <span className="font-bold">{u.decimalPlaces} Places</span></div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select a unit to view details.</div>
+                    );
+                  })()
+                ) : activeAction === "delete" ? (
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
+                    <span className="font-bold text-red-600 block">⚠️ Delete Unit Confirmation</span>
+                    <span className="text-[11px] text-muted-foreground block">Removing unit "{units.find(x => x.id === selectedId)?.fullName || 'selected'}" from registry.</span>
+                  </div>
+                ) : (
+                  <>
+                    {masterUiMode === "ui_5" && activeAction === "create" && (
+                      <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl space-y-1">
+                        <span className="text-[9px] font-mono text-emerald-600 font-black block">🤖 1-CLICK UNIT AI PRESETS:</span>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[
+                            { short: "kg", full: "Kilogram", decimals: 3 },
+                            { short: "g", full: "Gram", decimals: 2 },
+                            { short: "MT", full: "Metric Ton", decimals: 3 },
+                            { short: "pcs", full: "Pieces", decimals: 0 }
+                          ].map((preset, idx) => (
+                            <button key={idx} type="button" onClick={() => setUnitForm({ shortName: preset.short, fullName: preset.full, decimalPlaces: preset.decimals })} className="text-[9px] font-mono font-bold px-2 py-0.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded border border-emerald-400/40 shadow-sm">+ {preset.short}</button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Short Symbol *</label><input type="text" required value={unitForm.shortName} onChange={e => setUnitForm(prev => ({ ...prev, shortName: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-mono font-bold" /></div>
+                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Full Name *</label><input type="text" required value={unitForm.fullName} onChange={e => setUnitForm(prev => ({ ...prev, fullName: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
+                    </div>
+                    <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Decimal Precision</label><select value={unitForm.decimalPlaces} onChange={e => setUnitForm(prev => ({ ...prev, decimalPlaces: parseInt(e.target.value) || 0 }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-emerald-600"><option value={0}>0 Decimals (10 pcs)</option><option value={2}>2 Decimals (10.50 kg)</option><option value={3}>3 Decimals (1.250 MT)</option></select></div>
+                  </>
+                )}
+              </div>
+
+              {activeAction === "delete" ? (
+                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer">
+                  🗑️ CONFIRM DELETE UNIT
+                </button>
+              ) : activeAction !== "display" && (
+                <button type="submit" className="w-full py-2 bg-emerald-600 text-white font-mono text-xs font-black rounded-lg shadow">
+                  {activeAction === "edit" ? "SAVE UNIT EDITS" : `SAVE UNIT (${masterUiMode.toUpperCase()})`} [ENTER]
+                </button>
+              )}
+            </form>
+
+            <div className="col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED UNITS ({units.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
+              <div className="flex-1 overflow-y-auto p-1">
+                <table className="w-full text-left font-mono text-xs">
+                  <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
+                    <tr>
+                      <th className="py-1.5 px-3">SYMBOL</th>
+                      <th className="py-1.5 px-3">FULL NAME</th>
+                      <th className="py-1.5 px-2 text-right">DECIMALS</th>
+                      <th className="py-1.5 px-2 text-center">ACT</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40">
+                    {units.map(u => (
+                      <tr key={u.id} className={`hover:bg-secondary/20 ${selectedId === u.id ? "bg-emerald-500/10" : ""}`}>
+                        <td className="py-1.5 px-3 font-bold text-emerald-600">{u.shortName}</td>
+                        <td className="py-1.5 px-3 font-bold">{u.fullName}</td>
+                        <td className="py-1.5 px-2 text-right">{u.decimalPlaces} Places</td>
+                        <td className="py-1.5 px-2 text-center flex items-center justify-center gap-1">
+                          <button type="button" onClick={() => { setSelectedId(u.id); setActiveAction("edit"); }} className="text-amber-500 hover:text-amber-600 p-0.5 hover:bg-amber-500/10 rounded" title="Edit Unit"><Edit size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(u.id); setActiveAction("display"); }} className="text-emerald-500 hover:text-emerald-600 p-0.5 hover:bg-emerald-500/10 rounded" title="Display Specs"><Eye size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(u.id); setActiveAction("delete"); }} className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded" title="Delete Unit"><Trash2 size={12} /></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── 3. PACKING TYPE WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
+      {effectiveSubPage === "master-inventory-packing" && masterUiMode !== "standard" && (
+        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+          <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+            <div className="flex items-center gap-2">
+              <Sparkles size={16} className="text-emerald-500 animate-pulse" />
+              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <span>📦 PACKING TYPE WORKSTATION ({masterUiMode.toUpperCase()})</span>
+                <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-500/20 text-emerald-600 rounded font-bold">SINGLE FRAME</span>
+              </span>
+            </div>
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+              {[
+                { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
+                { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
+              ].map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveAction(opt.id as any);
+                    if (opt.id === "create") {
+                      setSelectedId("");
+                      setPackingForm({ name: "", capacityKg: 50, capacityUnit: "kg", material: "", notes: "" });
+                    }
+                  }}
+                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"}`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
+            <form onSubmit={handleActionSubmit} className="col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+              <div className="space-y-2.5">
+                <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">📦 PACKING PROFILE SPECIFICATIONS</span>
+
+                {activeAction !== "create" && (
+                  <div className="bg-card border border-border p-2 rounded-lg space-y-1">
+                    <label className="block text-[9px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                      SELECT PACKING TO {activeAction.toUpperCase()}
+                    </label>
+                    <select
+                      value={selectedId}
+                      onChange={e => setSelectedId(e.target.value)}
+                      className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
+                    >
+                      <option value="">-- Select Packing Profile --</option>
+                      {packings.map(p => (
+                        <option key={p.id} value={p.id}>{p.name} ({p.capacityKg} kg)</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {activeAction === "display" ? (
+                  (() => {
+                    const p = packings.find(x => x.id === selectedId);
+                    return p ? (
+                      <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                        <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
+                          <span>📦 {p.name}</span>
+                          <span className="text-[10px] text-emerald-600 font-bold">{p.capacityKg} kg</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div><span className="text-muted-foreground">CAPACITY:</span> <span className="font-bold text-emerald-600">{p.capacityKg} {p.capacityUnit || "kg"}</span></div>
+                          <div><span className="text-muted-foreground">MATERIAL:</span> <span className="font-bold">{p.material || "N/A"}</span></div>
+                          <div className="col-span-2"><span className="text-muted-foreground">NOTES:</span> <span className="font-semibold">{p.notes || "Standard packing profile"}</span></div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select a packing profile to view details.</div>
+                    );
+                  })()
+                ) : activeAction === "delete" ? (
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
+                    <span className="font-bold text-red-600 block">⚠️ Delete Packing Confirmation</span>
+                    <span className="text-[11px] text-muted-foreground block">Removing packing profile "{packings.find(x => x.id === selectedId)?.name || 'selected'}" from registry.</span>
+                  </div>
+                ) : (
+                  <>
+                    {masterUiMode === "ui_5" && activeAction === "create" && (
+                      <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl space-y-1">
+                        <span className="text-[9px] font-mono text-emerald-600 font-black block">🤖 1-CLICK PACKING AI PRESETS:</span>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[
+                            { name: "50kg Jute Sack", cap: 50, mat: "Jute" },
+                            { name: "25kg HDPE Bag", cap: 25, mat: "HDPE Plastic" },
+                            { name: "10kg Carton Box", cap: 10, mat: "Corrugated" }
+                          ].map((preset, idx) => (
+                            <button key={idx} type="button" onClick={() => setPackingForm({ name: preset.name, capacityKg: preset.cap, capacityUnit: "kg", material: preset.mat, notes: "" })} className="text-[9px] font-mono font-bold px-2 py-0.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded border border-emerald-400/40 shadow-sm">+ {preset.name}</button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Profile Name *</label><input type="text" required value={packingForm.name} onChange={e => setPackingForm(prev => ({ ...prev, name: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Capacity (kg)</label><input type="number" value={packingForm.capacityKg} onChange={e => setPackingForm(prev => ({ ...prev, capacityKg: parseFloat(e.target.value) || 0 }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-mono font-bold" /></div>
+                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Material</label><input type="text" value={packingForm.material} onChange={e => setPackingForm(prev => ({ ...prev, material: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {activeAction === "delete" ? (
+                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer">
+                  🗑️ CONFIRM DELETE PACKING
+                </button>
+              ) : activeAction !== "display" && (
+                <button type="submit" className="w-full py-2 bg-emerald-600 text-white font-mono text-xs font-black rounded-lg shadow">
+                  {activeAction === "edit" ? "SAVE PACKING EDITS" : `SAVE PACKING PROFILE (${masterUiMode.toUpperCase()})`} [ENTER]
+                </button>
+              )}
+            </form>
+
+            <div className="col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED PACKINGS ({packings.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
+              <div className="flex-1 overflow-y-auto p-1">
+                <table className="w-full text-left font-mono text-xs">
+                  <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
+                    <tr>
+                      <th className="py-1.5 px-3">NAME</th>
+                      <th className="py-1.5 px-2 text-right">CAPACITY</th>
+                      <th className="py-1.5 px-3">MATERIAL</th>
+                      <th className="py-1.5 px-2 text-center">ACT</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40">
+                    {packings.map(p => (
+                      <tr key={p.id} className={`hover:bg-secondary/20 ${selectedId === p.id ? "bg-emerald-500/10" : ""}`}>
+                        <td className="py-1.5 px-3 font-bold">{p.name}</td>
+                        <td className="py-1.5 px-2 text-right font-bold text-emerald-600">{p.capacityKg} kg</td>
+                        <td className="py-1.5 px-3 text-muted-foreground">{p.material}</td>
+                        <td className="py-1.5 px-2 text-center flex items-center justify-center gap-1">
+                          <button type="button" onClick={() => { setSelectedId(p.id); setActiveAction("edit"); }} className="text-amber-500 hover:text-amber-600 p-0.5 hover:bg-amber-500/10 rounded" title="Edit Packing"><Edit size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(p.id); setActiveAction("display"); }} className="text-emerald-500 hover:text-emerald-600 p-0.5 hover:bg-emerald-500/10 rounded" title="Display Specs"><Eye size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(p.id); setActiveAction("delete"); }} className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded" title="Delete Packing"><Trash2 size={12} /></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── 4. GODOWN / WAREHOUSE MASTER WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
+      {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && masterUiMode !== "standard" && (
+        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+          <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+            <div className="flex items-center gap-2">
+              <Sparkles size={16} className="text-emerald-500 animate-pulse" />
+              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <span>🏢 WAREHOUSE MASTER WORKSTATION ({masterUiMode.toUpperCase()})</span>
+                <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-500/20 text-emerald-600 rounded font-bold">SINGLE FRAME</span>
+              </span>
+            </div>
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+              {[
+                { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
+                { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
+              ].map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveAction(opt.id as any);
+                    if (opt.id === "create") {
+                      setSelectedId("");
+                      setGodownForm({ code: "", name: "", location: "", temperature: "Ambient", capacityKg: 50000, managerName: "", status: "Active", notes: "" });
+                    }
+                  }}
+                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"}`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
+            <form onSubmit={handleActionSubmit} className="col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+              <div className="space-y-2.5">
+                <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">🏢 WAREHOUSE SPECIFICATIONS</span>
+                
+                {activeAction !== "create" && (
+                  <div className="bg-card border border-border p-2 rounded-lg space-y-1">
+                    <label className="block text-[9px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                      SELECT GODOWN TO {activeAction.toUpperCase()}
+                    </label>
+                    <select
+                      value={selectedId}
+                      onChange={e => setSelectedId(e.target.value)}
+                      className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
+                    >
+                      <option value="">-- Select Godown --</option>
+                      {godowns.map(g => (
+                        <option key={g.id} value={g.id}>{g.name} ({g.code})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {activeAction === "display" ? (
+                  (() => {
+                    const g = godowns.find(x => x.id === selectedId);
+                    return g ? (
+                      <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                        <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
+                          <span>🏢 {g.name}</span>
+                          <span className="text-[10px] text-emerald-600 font-bold">CODE: {g.code}</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div><span className="text-muted-foreground">LOCATION:</span> <span className="font-bold">{g.location || "Default Yard"}</span></div>
+                          <div><span className="text-muted-foreground">TEMP:</span> <span className="font-bold text-emerald-600">{g.temperature || "Ambient"}</span></div>
+                          <div><span className="text-muted-foreground">CAPACITY:</span> <span className="font-bold">{g.capacityKg ? `${g.capacityKg} kg` : "Standard"}</span></div>
+                          <div><span className="text-muted-foreground">STATUS:</span> <span className="font-bold text-blue-500">{g.status}</span></div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select a warehouse to inspect details.</div>
+                    );
+                  })()
+                ) : activeAction === "delete" ? (
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
+                    <span className="font-bold text-red-600 block">⚠️ Delete Warehouse Confirmation</span>
+                    <span className="text-[11px] text-muted-foreground block">Removing godown "{godowns.find(x => x.id === selectedId)?.name || 'selected'}" from registry.</span>
+                  </div>
+                ) : (
+                  <>
+                    {masterUiMode === "ui_5" && activeAction === "create" && (
+                      <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl space-y-1">
+                        <span className="text-[9px] font-mono text-emerald-600 font-black block">🤖 1-CLICK GODOWN AI PRESETS:</span>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[
+                            { code: "GW-MAIN", name: "Main Central Depot", loc: "Sector A Zone 1" },
+                            { code: "GW-COLD", name: "Cold Storage Hub", loc: "Block C Zone 4" }
+                          ].map((preset, idx) => (
+                            <button key={idx} type="button" onClick={() => setGodownForm({ code: preset.code, name: preset.name, location: preset.loc, temperature: "Ambient", capacityKg: 50000, managerName: "", status: "Active", notes: "" })} className="text-[9px] font-mono font-bold px-2 py-0.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded border border-emerald-400/40 shadow-sm">+ {preset.name.split(" ")[0]}</button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Godown Code *</label><input type="text" required value={godownForm.code} onChange={e => setGodownForm(prev => ({ ...prev, code: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-mono font-bold" /></div>
+                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Warehouse Name *</label><input type="text" required value={godownForm.name} onChange={e => setGodownForm(prev => ({ ...prev, name: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
+                    </div>
+                    <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Location Address</label><input type="text" value={godownForm.location} onChange={e => setGodownForm(prev => ({ ...prev, location: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-semibold" /></div>
+                  </>
+                )}
+              </div>
+
+              {activeAction === "delete" ? (
+                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer">
+                  🗑️ CONFIRM DELETE WAREHOUSE
+                </button>
+              ) : activeAction !== "display" && (
+                <button type="submit" className="w-full py-2 bg-emerald-600 text-white font-mono text-xs font-black rounded-lg shadow">
+                  {activeAction === "edit" ? "SAVE WAREHOUSE EDITS" : `SAVE WAREHOUSE HUB (${masterUiMode.toUpperCase()})`} [ENTER]
+                </button>
+              )}
+            </form>
+
+            <div className="col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED WAREHOUSES ({godowns.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
+              <div className="flex-1 overflow-y-auto p-1">
+                <table className="w-full text-left font-mono text-xs">
+                  <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
+                    <tr>
+                      <th className="py-1.5 px-3">CODE</th>
+                      <th className="py-1.5 px-3">NAME</th>
+                      <th className="py-1.5 px-3">LOCATION</th>
+                      <th className="py-1.5 px-2 text-center">ACT</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40">
+                    {godowns.map(g => (
+                      <tr key={g.id} className={`hover:bg-secondary/20 ${selectedId === g.id ? "bg-emerald-500/10" : ""}`}>
+                        <td className="py-1.5 px-3 font-bold text-emerald-600">{g.code}</td>
+                        <td className="py-1.5 px-3 font-bold">{g.name}</td>
+                        <td className="py-1.5 px-3 text-muted-foreground">{g.location}</td>
+                        <td className="py-1.5 px-2 text-center flex items-center justify-center gap-1">
+                          <button type="button" onClick={() => { setSelectedId(g.id); setActiveAction("edit"); }} className="text-amber-500 hover:text-amber-600 p-0.5 hover:bg-amber-500/10 rounded" title="Edit Warehouse"><Edit size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(g.id); setActiveAction("display"); }} className="text-emerald-500 hover:text-emerald-600 p-0.5 hover:bg-emerald-500/10 rounded" title="Display Specs"><Eye size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(g.id); setActiveAction("delete"); }} className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded" title="Delete Warehouse"><Trash2 size={12} /></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── 5. ACCOUNTS MASTER WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
+      {page.startsWith("master-accounts") && masterUiMode !== "standard" && (
+        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+          <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+            <div className="flex items-center gap-2">
+              <Sparkles size={16} className="text-emerald-500 animate-pulse" />
+              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <span>💰 ACCOUNTS & LEDGER MASTER WORKSTATION ({masterUiMode.toUpperCase()} - {activeSubTab.toUpperCase()})</span>
+                <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-500/20 text-emerald-600 rounded font-bold">SINGLE FRAME</span>
+              </span>
+            </div>
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+              {[
+                { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
+                { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
+              ].map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveAction(opt.id as any);
+                    if (opt.id === "create") {
+                      setSelectedId("");
+                      if (activeSubTab === "groups") setGroupForm({ code: "", name: "", type: "Asset", description: "" });
+                      else setLedgerForm({ code: "", name: "", group: "Current Assets", openingBalance: 0, description: "" });
+                    }
+                  }}
+                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"}`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
+            <form onSubmit={handleActionSubmit} className="col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+              <div className="space-y-2.5">
+                <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">💰 {activeSubTab.toUpperCase()} SPECIFICATIONS</span>
+                
+                {activeAction !== "create" && (
+                  <div className="bg-card border border-border p-2 rounded-lg space-y-1">
+                    <label className="block text-[9px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                      SELECT RECORD TO {activeAction.toUpperCase()}
+                    </label>
+                    <select
+                      value={selectedId}
+                      onChange={e => setSelectedId(e.target.value)}
+                      className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
+                    >
+                      <option value="">-- Select {activeSubTab === "groups" ? "Group" : "Ledger"} --</option>
+                      {activeSubTab === "groups"
+                        ? groups.map(g => <option key={g.id} value={g.id}>{g.name} ({g.type})</option>)
+                        : ledgers.map(l => <option key={l.id} value={l.id}>{l.name} ({l.group})</option>)}
+                    </select>
+                  </div>
+                )}
+
+                {activeAction === "display" ? (
+                  (() => {
+                    if (activeSubTab === "groups") {
+                      const g = groups.find(x => x.id === selectedId);
+                      return g ? (
+                        <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                          <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
+                            <span>📂 {g.name}</span>
+                            <span className="text-[10px] text-emerald-600 font-bold">{g.type}</span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 text-[11px]">
+                            <div><span className="text-muted-foreground">GROUP CODE:</span> <span className="font-bold">{g.code || "N/A"}</span></div>
+                            <div><span className="text-muted-foreground">TYPE:</span> <span className="font-bold text-emerald-600">{g.type}</span></div>
+                          </div>
+                        </div>
+                      ) : <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select a group to display specs.</div>;
+                    } else {
+                      const l = ledgers.find(x => x.id === selectedId);
+                      return l ? (
+                        <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                          <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
+                            <span>📒 {l.name}</span>
+                            <span className="text-[10px] text-emerald-600 font-bold">UNDER: {l.group}</span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 text-[11px]">
+                            <div><span className="text-muted-foreground">OPENING BAL:</span> <span className="font-bold text-emerald-600">₹{l.openingBalance}</span></div>
+                            <div><span className="text-muted-foreground">LEDGER CODE:</span> <span className="font-bold">{l.code || "N/A"}</span></div>
+                          </div>
+                        </div>
+                      ) : <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select a ledger to display specs.</div>;
+                    }
+                  })()
+                ) : activeAction === "delete" ? (
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
+                    <span className="font-bold text-red-600 block">⚠️ Delete Record Confirmation</span>
+                    <span className="text-[11px] text-muted-foreground block">Removing selected record from account ledger registry.</span>
+                  </div>
+                ) : (
+                  <>
+                    {masterUiMode === "ui_5" && activeAction === "create" && (
+                      <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl space-y-1">
+                        <span className="text-[9px] font-mono text-emerald-600 font-black block">🤖 1-CLICK ACCOUNTS AI PRESETS:</span>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[
+                            { name: "Sales Account", group: "Sales Accounts" },
+                            { name: "Purchase Account", group: "Purchase Accounts" },
+                            { name: "City Retailers Corp", group: "Sundry Debtors" },
+                            { name: "Global Spice Suppliers", group: "Sundry Creditors" }
+                          ].map((preset, idx) => (
+                            <button key={idx} type="button" onClick={() => {
+                              if (activeSubTab === "groups") setGroupForm(prev => ({ ...prev, name: preset.group }));
+                              else setLedgerForm(prev => ({ ...prev, name: preset.name, group: preset.group }));
+                            }} className="text-[9px] font-mono font-bold px-2 py-0.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded border border-emerald-400/40 shadow-sm">+ {preset.name}</button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {activeSubTab === "groups" ? (
+                      <div className="space-y-2">
+                        <div>
+                          <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Account Group Name *</label>
+                          <input type="text" required value={groupForm.name} onChange={e => setGroupForm(prev => ({ ...prev, name: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Financial Classification / Parent Group</label>
+                          <select
+                            value={groupForm.type}
+                            onChange={e => setGroupForm(prev => ({ ...prev, type: e.target.value }))}
+                            className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold"
+                          >
+                            <optgroup label="Primary Financial Classifications">
+                              <option value="Asset">Asset</option>
+                              <option value="Liability">Liability</option>
+                              <option value="Income">Income</option>
+                              <option value="Expense">Expense</option>
+                              <option value="Equity">Equity</option>
+                            </optgroup>
+                            {groups.length > 0 && (
+                              <optgroup label="Created Master Groups">
+                                {groups.map(g => (
+                                  <option key={g.id} value={g.name}>
+                                    📂 {g.name} ({g.type || "Group"})
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                          </select>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div>
+                          <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Ledger Name *</label>
+                          <input type="text" required value={ledgerForm.name} onChange={e => setLedgerForm(prev => ({ ...prev, name: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Under Group</label>
+                          <select value={ledgerForm.group} onChange={e => setLedgerForm(prev => ({ ...prev, group: e.target.value }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold">
+                            {groups.map(g => <option key={g.id} value={g.name}>{g.name}</option>)}
+                          </select>
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {activeAction === "delete" ? (
+                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer">
+                  🗑️ CONFIRM DELETE RECORD
+                </button>
+              ) : activeAction !== "display" && (
+                <button type="submit" className="w-full py-2 bg-emerald-600 text-white font-mono text-xs font-black rounded-lg shadow">
+                  {activeAction === "edit" ? "SAVE ACCOUNT EDITS" : `SAVE ACCOUNTS RECORD (${masterUiMode.toUpperCase()})`} [ENTER]
+                </button>
+              )}
+            </form>
+
+            <div className="col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED ACCOUNTS ({activeSubTab === "groups" ? groups.length : ledgers.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
+              <div className="flex-1 overflow-y-auto p-1">
+                <table className="w-full text-left font-mono text-xs">
+                  <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
+                    <tr>
+                      <th className="py-1.5 px-3">NAME</th>
+                      <th className="py-1.5 px-3">GROUP / NATURE</th>
+                      <th className="py-1.5 px-2 text-center">ACT</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40">
+                    {activeSubTab === "groups"
+                      ? groups.map(g => (
+                          <tr key={g.id} className={`hover:bg-secondary/20 ${selectedId === g.id ? "bg-emerald-500/10" : ""}`}>
+                            <td className="py-1.5 px-3 font-bold">{g.name}</td>
+                            <td className="py-1.5 px-3 text-muted-foreground">{g.type || g.nature}</td>
+                            <td className="py-1.5 px-2 text-center flex items-center justify-center gap-1">
+                              <button type="button" onClick={() => { setSelectedId(g.id); setActiveAction("edit"); }} className="text-amber-500 hover:text-amber-600 p-0.5 hover:bg-amber-500/10 rounded" title="Edit Group"><Edit size={12} /></button>
+                              <button type="button" onClick={() => { setSelectedId(g.id); setActiveAction("display"); }} className="text-emerald-500 hover:text-emerald-600 p-0.5 hover:bg-emerald-500/10 rounded" title="Display Specs"><Eye size={12} /></button>
+                              <button type="button" onClick={() => { setSelectedId(g.id); setActiveAction("delete"); }} className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded" title="Delete Group"><Trash2 size={12} /></button>
+                            </td>
+                          </tr>
+                        ))
+                      : ledgers.map(l => (
+                          <tr key={l.id} className={`hover:bg-secondary/20 ${selectedId === l.id ? "bg-emerald-500/10" : ""}`}>
+                            <td className="py-1.5 px-3 font-bold">{l.name}</td>
+                            <td className="py-1.5 px-3 font-bold text-emerald-600">{l.group}</td>
+                            <td className="py-1.5 px-2 text-center flex items-center justify-center gap-1">
+                              <button type="button" onClick={() => { setSelectedId(l.id); setActiveAction("edit"); }} className="text-amber-500 hover:text-amber-600 p-0.5 hover:bg-amber-500/10 rounded" title="Edit Ledger"><Edit size={12} /></button>
+                              <button type="button" onClick={() => { setSelectedId(l.id); setActiveAction("display"); }} className="text-emerald-500 hover:text-emerald-600 p-0.5 hover:bg-emerald-500/10 rounded" title="Display Specs"><Eye size={12} /></button>
+                              <button type="button" onClick={() => { setSelectedId(l.id); setActiveAction("delete"); }} className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded" title="Delete Ledger"><Trash2 size={12} /></button>
+                            </td>
+                          </tr>
+                        ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── 6. USERS & EMPLOYEES WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
+      {page.startsWith("master-users") && masterUiMode !== "standard" && (
+        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+          <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+            <div className="flex items-center gap-2">
+              <Sparkles size={16} className="text-emerald-500 animate-pulse" />
+              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <span>👥 USERS & EMPLOYEE MASTER WORKSTATION ({masterUiMode.toUpperCase()})</span>
+                <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-500/20 text-emerald-600 rounded font-bold">SINGLE FRAME</span>
+              </span>
+            </div>
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+              {[
+                { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
+                { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
+              ].map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveAction(opt.id as any);
+                    if (opt.id === "create") {
+                      setSelectedId("");
+                      setUserForm({
+                        employeeId: "", employeeName: "", passportNumber: "", passportIssue: "", passportExpiry: "",
+                        workPermitNumber: "", workPermitIssue: "", workPermitExpiry: "", visaNumber: "", visaIssue: "", visaExpiry: "",
+                        insuranceNumber: "", insuranceIssue: "", insuranceExpiry: "", healthMedicalNumber: "", healthMedicalIssue: "",
+                        healthMedicalExpiry: "", dateOfBirth: "", dateOfJoin: "", dateOfRejoin: "", basicSalary: 0, allowances: 0,
+                        overtime: 0, totalSalary: 0, role: "Staff", responsibility: "", username: "", password: "", allowedFeatures: []
+                      });
+                    }
+                  }}
+                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"}`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
+            <form onSubmit={handleActionSubmit} className="col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+              <div className="space-y-2.5">
+                <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">👥 EMPLOYEE PROFILE & ROLE</span>
+                
+                {activeAction !== "create" && (
+                  <div className="bg-card border border-border p-2 rounded-lg space-y-1">
+                    <label className="block text-[9px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                      SELECT EMPLOYEE TO {activeAction.toUpperCase()}
+                    </label>
+                    <select
+                      value={selectedId}
+                      onChange={e => setSelectedId(e.target.value)}
+                      className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
+                    >
+                      <option value="">-- Select Employee --</option>
+                      {users.map(u => (
+                        <option key={u.id} value={u.id}>{u.employeeName} ({u.role})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {activeAction === "display" ? (
+                  (() => {
+                    const u = users.find(x => x.id === selectedId);
+                    return u ? (
+                      <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                        <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
+                          <span>👤 {u.employeeName}</span>
+                          <span className="text-[10px] text-emerald-600 font-bold">{u.role}</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div><span className="text-muted-foreground">EMP ID:</span> <span className="font-bold text-emerald-600">{u.employeeId}</span></div>
+                          <div><span className="text-muted-foreground">USERNAME:</span> <span className="font-bold">{u.username || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">SALARY:</span> <span className="font-bold">₹{u.totalSalary || u.basicSalary || 0}</span></div>
+                          <div><span className="text-muted-foreground">PASSPORT:</span> <span className="font-semibold">{u.passportNumber || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">VISA:</span> <span className="font-semibold">{u.visaNumber || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">JOIN DATE:</span> <span className="font-semibold">{u.dateOfJoin || "N/A"}</span></div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select an employee to view details.</div>
+                    );
+                  })()
+                ) : activeAction === "delete" ? (
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
+                    <span className="font-bold text-red-600 block">⚠️ Delete Employee Confirmation</span>
+                    <span className="text-[11px] text-muted-foreground block">Removing employee "{users.find(x => x.id === selectedId)?.employeeName || 'selected'}" from system.</span>
+                  </div>
+                ) : (
+                  <>
+                    {masterUiMode === "ui_5" && activeAction === "create" && (
+                      <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl space-y-1">
+                        <span className="text-[9px] font-mono text-emerald-600 font-black block">🤖 1-CLICK EMPLOYEE AI PRESETS:</span>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[
+                            { id: "EMP-001", name: "Rahul Sharma", role: "Sales Manager" },
+                            { id: "EMP-002", name: "Priya Patel", role: "Cashier" },
+                            { id: "EMP-003", name: "Vikram Singh", role: "Store Manager" }
+                          ].map((preset, idx) => (
+                            <button key={idx} type="button" onClick={() => setUserForm(prev => ({ ...prev, employeeId: preset.id, employeeName: preset.name, role: preset.role, username: preset.name.toLowerCase().replace(/\s+/g, "") }))} className="text-[9px] font-mono font-bold px-2 py-0.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded border border-emerald-400/40 shadow-sm">+ {preset.name}</button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Emp ID *</label><input type="text" required value={userForm.employeeId} onChange={e => setUserForm(prev => ({ ...prev, employeeId: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-mono font-bold" /></div>
+                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Full Name *</label><input type="text" required value={userForm.employeeName} onChange={e => setUserForm(prev => ({ ...prev, employeeName: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
+                    </div>
+                    <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Assigned Role</label><select value={userForm.role} onChange={e => setUserForm(prev => ({ ...prev, role: e.target.value }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-emerald-600">{availableRoles.map(r => <option key={r} value={r}>{r}</option>)}</select></div>
+                  </>
+                )}
+              </div>
+
+              {activeAction === "delete" ? (
+                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer">
+                  🗑️ CONFIRM DELETE EMPLOYEE
+                </button>
+              ) : activeAction !== "display" && (
+                <button type="submit" className="w-full py-2 bg-emerald-600 text-white font-mono text-xs font-black rounded-lg shadow">
+                  {activeAction === "edit" ? "SAVE EMPLOYEE EDITS" : `REGISTER EMPLOYEE PROFILE (${masterUiMode.toUpperCase()})`} [ENTER]
+                </button>
+              )}
+            </form>
+
+            <div className="col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED EMPLOYEES ({users.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
+              <div className="flex-1 overflow-y-auto p-1">
+                <table className="w-full text-left font-mono text-xs">
+                  <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
+                    <tr>
+                      <th className="py-1.5 px-3">EMP ID</th>
+                      <th className="py-1.5 px-3">NAME</th>
+                      <th className="py-1.5 px-3">ROLE</th>
+                      <th className="py-1.5 px-2 text-center">ACT</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40">
+                    {users.map(u => (
+                      <tr key={u.id} className={`hover:bg-secondary/20 ${selectedId === u.id ? "bg-emerald-500/10" : ""}`}>
+                        <td className="py-1.5 px-3 font-bold text-emerald-600">{u.employeeId}</td>
+                        <td className="py-1.5 px-3 font-bold">{u.employeeName}</td>
+                        <td className="py-1.5 px-3 text-muted-foreground">{u.role}</td>
+                        <td className="py-1.5 px-2 text-center flex items-center justify-center gap-1">
+                          <button type="button" onClick={() => { setSelectedId(u.id); setActiveAction("edit"); }} className="text-amber-500 hover:text-amber-600 p-0.5 hover:bg-amber-500/10 rounded" title="Edit Employee"><Edit size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(u.id); setActiveAction("display"); }} className="text-emerald-500 hover:text-emerald-600 p-0.5 hover:bg-emerald-500/10 rounded" title="Display Specs"><Eye size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(u.id); setActiveAction("delete"); }} className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded" title="Delete Employee"><Trash2 size={12} /></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+
+      {effectiveSubPage === "master-inventory-items" && itemsUiMode === "ui_5" ? (
+        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+          
+          {/* Header Ribbon with AI Title, Action Modes & Switcher */}
+          <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+            <div className="flex items-center gap-2">
+              <Sparkles size={16} className="text-emerald-500 animate-pulse" />
+              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <span>🤖 MASTER INVENTORY AI DISPATCH & PROFIT INTELLIGENCE (UI 5)</span>
+                <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-500/20 text-emerald-600 rounded font-bold">SMART COCKPIT</span>
+              </span>
+            </div>
+
+            {/* ACTION MODE CONTROLS */}
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+              {[
+                { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
+                { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
+              ].map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveAction(opt.id as any);
+                    if (opt.id === "create") {
+                      setSelectedId("");
+                      setItemForm({ name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", buyPrice: 0, sellPrice: 0 });
+                    }
+                  }}
+                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold transition-all border ${opt.color} ${
+                    activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 4-QUADRANT AI MATRIX WORKSTATION */}
+          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
+            
+            {/* QUADRANT 1 (Top Left 50% width - 6 cols) */}
+            <div className="col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
+              <div className="space-y-2">
+                <div className="border-b border-border pb-1 flex items-center justify-between">
+                  <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    📌 Q1: PRODUCT IDENTITY & FAST AI PRESETS
+                  </span>
+                  <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.2 rounded border border-border">[ENTER = NEXT]</span>
+                </div>
+
+                {/* 🤖 HIGH-VISIBILITY AI FAST PRESET FILL BUTTONS */}
+                <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl space-y-1.5 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black tracking-wider flex items-center gap-1">
+                      <Sparkles size={13} className="animate-spin text-emerald-500" />
+                      🤖 AI 1-CLICK FAST PRODUCT PRESETS:
+                    </span>
+                    <span className="text-[8px] font-mono bg-emerald-600 text-white px-1.5 py-0.2 rounded font-black">AUTO-FILL FORM</span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {[
+                      { icon: "🌾", label: "Cardamom 8mm", name: "Cardamom Bold 8mm", category: "Spices", unit: "kg", buyPrice: 2800, packing1: "50kg Sack", price1: "3400", packing2: "25kg Bag", price2: "3500", packing3: "10kg Box", price3: "3600" },
+                      { icon: "🫘", label: "Cashew W320", name: "Cashew W320 King", category: "Dry Fruits", unit: "kg", buyPrice: 750, packing1: "20kg Box", price1: "920", packing2: "10kg Bag", price2: "950", packing3: "1kg Pouch", price3: "980" },
+                      { icon: "🥜", label: "Almond Cali", name: "Almond California Top", category: "Dry Fruits", unit: "kg", buyPrice: 620, packing1: "50kg Bag", price1: "780", packing2: "25kg Bag", price2: "800", packing3: "5kg Box", price3: "820" },
+                      { icon: "🫚", label: "Cloves Ceylon", name: "Cloves Ceylon Extra", category: "Spices", unit: "kg", buyPrice: 850, packing1: "25kg Bag", price1: "1100", packing2: "10kg Box", price2: "1150", packing3: "1kg Bag", price3: "1200" }
+                    ].map((preset, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => {
+                          setItemForm({
+                            name: preset.name,
+                            category: preset.category,
+                            unit: preset.unit,
+                            packingType: preset.packing1,
+                            buyPrice: preset.buyPrice,
+                            sellPrice: parseFloat(preset.price1) || 0,
+                            packing1: preset.packing1,
+                            price1: preset.price1,
+                            packing2: preset.packing2,
+                            price2: preset.price2,
+                            packing3: preset.packing3,
+                            price3: preset.price3
+                          });
+                          toast.success(`⚡ AI Auto-filled ${preset.name} preset!`);
+                        }}
+                        className="text-[10px] font-mono font-bold px-2.5 py-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-lg border border-emerald-400/40 shadow-sm transition-all transform active:scale-95 cursor-pointer flex items-center gap-1"
+                      >
+                        <span>{preset.icon}</span> <span>+ {preset.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Dropdown Selector when in Edit, Delete, or Display Mode */}
+                {activeAction !== "create" && (
+                  <div className="bg-card border border-border p-2 rounded-lg space-y-1">
+                    <label className="block text-[9px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                      SELECT ITEM TO {activeAction.toUpperCase()}
+                    </label>
+                    <select
+                      value={selectedId}
+                      onChange={e => setSelectedId(e.target.value)}
+                      className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
+                    >
+                      <option value="">-- Select Product Item --</option>
+                      {products.map(p => (
+                        <option key={p.id} value={p.id}>{p.name} ({p.category})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {activeAction === "display" ? (
+                  (() => {
+                    const item = products.find(x => x.id === selectedId);
+                    return item ? (
+                      <div className="p-2.5 bg-card border border-border rounded-lg space-y-1 text-xs font-mono">
+                        <div className="font-bold text-foreground border-b border-border pb-1 flex items-center justify-between">
+                          <span>📦 {item.name}</span>
+                          <span className="text-[10px] text-emerald-600 font-bold">{item.category}</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div><span className="text-muted-foreground">UNIT:</span> <span className="font-bold">{item.unit}</span></div>
+                          <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">₹{item.buyPrice}</span></div>
+                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-emerald-600">₹{item.sellPrice}</span></div>
+                          <div><span className="text-muted-foreground">GST TAX:</span> <span className="font-bold text-emerald-600 dark:text-emerald-400">{item.gstPercent ?? 0}%</span></div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-3 text-center text-muted-foreground text-xs font-mono">Select item to display full specs.</div>
+                    );
+                  })()
+                ) : (
+                  <>
+                    <div>
+                      <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Product Catalog Name *</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Cardamom Bold 8mm"
+                        value={itemForm.name}
+                        onChange={e => setItemForm(prev => ({ ...prev, name: e.target.value }))}
+                        className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Category Group</label>
+                        <select
+                          value={itemForm.category}
+                          onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
+                          onFocus={e => e.target.showPicker?.()}
+                          className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold cursor-pointer"
+                        >
+                          {availableCategoryNames.length === 0 ? (
+                            <option value="">-- No Categories (Create in Categories Master) --</option>
+                          ) : (
+                            <>
+                              {!itemForm.category && <option value="">-- Select Category --</option>}
+                              {availableCategoryNames.map(catName => (
+                                <option key={catName} value={catName}>{catName}</option>
+                              ))}
+                            </>
+                          )}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Billing Unit</label>
+                        <select
+                          value={itemForm.unit}
+                          onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
+                          onFocus={e => e.target.showPicker?.()}
+                          className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold cursor-pointer"
+                        >
+                          {units.map(u => (
+                            <option key={u.id} value={u.shortName}>{u.shortName} ({u.fullName})</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Standard Purchase Cost (Inward Unit Rate)</label>
+                        <input
+                          type="number"
+                          required
+                          placeholder="Purchase cost..."
+                          value={itemForm.buyPrice || ""}
+                          onChange={e => setItemForm(prev => ({ ...prev, buyPrice: parseFloat(e.target.value) || 0 }))}
+                          className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">GST Rate (%)</label>
+                        <select
+                          value={itemForm.gstPercent ?? 0}
+                          onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
+                          onFocus={e => e.target.showPicker?.()}
+                          className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold cursor-pointer"
+                        >
+                          <option value="0">0% (GST Free)</option>
+                          <option value="5">5% GST</option>
+                          <option value="8">8% GST</option>
+                          <option value="12">12% GST</option>
+                          <option value="18">18% GST</option>
+                          <option value="28">28% GST</option>
+                        </select>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="p-1.5 bg-emerald-500/10 border border-emerald-500/30 rounded text-[9px] font-mono text-emerald-600 text-center font-bold">
+                Q1 AI Smart Identity & Fast Preset Desk
+              </div>
+            </div>
+
+            {/* QUADRANT 2 (Top Right 50% width - 6 cols) */}
+            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
+              <div className="space-y-2">
+                <div className="border-b border-border pb-1 flex items-center justify-between">
+                  <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    📦 Q2: 3 PACKING TYPES & LIVE PROFIT MARGINS
+                  </span>
+                  <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.2 rounded border border-border">[ENTER = NEXT]</span>
+                </div>
+
+                {activeAction === "delete" ? (
+                  <div className="p-2.5 bg-red-500/10 border border-red-500/30 rounded-lg space-y-1.5 text-xs font-mono text-center">
+                    <span className="font-bold text-red-600 block">⚠️ Delete Confirmation</span>
+                    <span className="text-[10px] text-muted-foreground block">Select item in Q1 and confirm delete below.</span>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    {/* Pack 1 */}
+                    {(() => {
+                      const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing1);
+                      const price = parseFloat(itemForm.price1) || 0;
+                      const profit = price - cost;
+                      const margin = cost > 0 ? ((profit / cost) * 100).toFixed(1) : "0";
+                      return (
+                        <div className="bg-card p-2 rounded-lg border border-border space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[9px] font-mono font-bold text-emerald-600 uppercase">Pack 1</span>
+                            {price > 0 && (
+                              <span className={`text-[8px] font-mono font-bold px-1 rounded ${profit > 0 ? "bg-emerald-500/20 text-emerald-600" : "bg-red-500/20 text-red-600"}`}>
+                                {profit >= 0 ? `+${margin}%` : `${margin}%`}
+                              </span>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            placeholder="e.g. 50kg Sack"
+                            value={itemForm.packing1 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, packing1: e.target.value }))}
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                          />
+                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                            <span className="text-muted-foreground">SPC Cost:</span>
+                            <span className="font-bold text-foreground">₹{cost.toFixed(2)}</span>
+                          </div>
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="Price (INR)"
+                            value={itemForm.price1 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                          />
+                        </div>
+                      );
+                    })()}
+
+                    {/* Pack 2 */}
+                    {(() => {
+                      const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing2);
+                      const price = parseFloat(itemForm.price2) || 0;
+                      const profit = price - cost;
+                      const margin = cost > 0 ? ((profit / cost) * 100).toFixed(1) : "0";
+                      return (
+                        <div className="bg-card p-2 rounded-lg border border-border space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[9px] font-mono font-bold text-indigo-500 uppercase">Pack 2</span>
+                            {price > 0 && (
+                              <span className={`text-[8px] font-mono font-bold px-1 rounded ${profit > 0 ? "bg-emerald-500/20 text-emerald-600" : "bg-red-500/20 text-red-600"}`}>
+                                {profit >= 0 ? `+${margin}%` : `${margin}%`}
+                              </span>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            placeholder="e.g. 25kg Bag"
+                            value={itemForm.packing2 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, packing2: e.target.value }))}
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                          />
+                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                            <span className="text-muted-foreground">SPC Cost:</span>
+                            <span className="font-bold text-foreground">₹{cost.toFixed(2)}</span>
+                          </div>
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="Price (INR)"
+                            value={itemForm.price2 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                          />
+                        </div>
+                      );
+                    })()}
+
+                    {/* Pack 3 */}
+                    {(() => {
+                      const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing3);
+                      const price = parseFloat(itemForm.price3) || 0;
+                      const profit = price - cost;
+                      const margin = cost > 0 ? ((profit / cost) * 100).toFixed(1) : "0";
+                      return (
+                        <div className="bg-card p-2 rounded-lg border border-border space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[9px] font-mono font-bold text-purple-500 uppercase">Pack 3</span>
+                            {price > 0 && (
+                              <span className={`text-[8px] font-mono font-bold px-1 rounded ${profit > 0 ? "bg-emerald-500/20 text-emerald-600" : "bg-red-500/20 text-red-600"}`}>
+                                {profit >= 0 ? `+${margin}%` : `${margin}%`}
+                              </span>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            placeholder="e.g. 10kg Box"
+                            value={itemForm.packing3 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, packing3: e.target.value }))}
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                          />
+                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                            <span className="text-muted-foreground">SPC Cost:</span>
+                            <span className="font-bold text-foreground">₹{cost.toFixed(2)}</span>
+                          </div>
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="Price (INR)"
+                            value={itemForm.price3 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                          />
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+              </div>
+
+              {activeAction === "delete" ? (
+                <button
+                  type="button"
+                  onClick={handleDeleteRecord}
+                  disabled={!selectedId}
+                  className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer"
+                >
+                  🗑️ CONFIRM DELETE PRODUCT
+                </button>
+              ) : activeAction !== "display" && (
+                <button
+                  type="submit"
+                  className="w-full py-2 bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:opacity-95 text-white font-mono text-xs font-black rounded-lg shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer"
+                >
+                  <PlusCircle size={15} /> {activeAction === "edit" ? "SAVE PRODUCT EDITS" : "REGISTER INVENTORY ITEM"} <span className="text-[9px] opacity-90 font-mono bg-emerald-950/80 px-1.5 py-0.2 rounded text-white">[PRESS ENTER]</span>
+                </button>
+              )}
+            </form>
+
+            {/* QUADRANT 3 (Bottom Left 35% width - 4 cols) */}
+            <div className="col-span-4 bg-card border border-border p-2.5 rounded-xl flex flex-col justify-between space-y-2 shadow-sm">
+              <div className="space-y-1.5">
+                <div className="border-b border-border pb-1 flex items-center justify-between">
+                  <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    🤖 Q3: AI PROFIT INTELLIGENCE HUD
+                  </span>
+                  <span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-1.5 py-0.2 rounded">LIVE AI</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                  <div className="p-2 bg-secondary/30 rounded-lg border border-border">
+                    <div className="text-[9px] text-muted-foreground uppercase font-bold">TOTAL ITEMS</div>
+                    <div className="text-base font-black text-foreground">{products.length}</div>
+                  </div>
+                  <div className="p-2 bg-secondary/30 rounded-lg border border-border">
+                    <div className="text-[9px] text-muted-foreground uppercase font-bold">CATEGORIES</div>
+                    <div className="text-base font-black text-emerald-600">{Array.from(new Set(products.map(p => p.category))).length}</div>
+                  </div>
+                </div>
+
+                <div className="p-2 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-xs font-mono text-emerald-600 font-bold flex items-center justify-between">
+                  <span>AVG ITEM COST:</span>
+                  <span>₹{products.length ? (products.reduce((acc, p) => acc + (p.buyPrice || 0), 0) / products.length).toFixed(2) : "0.00"}</span>
+                </div>
+              </div>
+
+              <div className="text-[9px] font-mono text-muted-foreground text-center">
+                Q3 AI Profit Intelligence & Margins HUD
+              </div>
+            </div>
+
+            {/* QUADRANT 4 (Bottom Right 65% width - 8 cols) */}
+            <div className="col-span-8 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3 py-1.5 bg-secondary/40 border-b border-border flex items-center justify-between flex-shrink-0 gap-2">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Tag size={14} className="text-emerald-600" />
+                  <span className="text-[10px] font-mono font-black text-foreground uppercase tracking-wider">
+                    Q4: LIVE DATA FEED ({products.length})
+                  </span>
+                </div>
+
+                <div className="w-44">
+                  <input
+                    type="text"
+                    value={itemSearchQuery}
+                    onChange={e => setItemSearchQuery(e.target.value)}
+                    placeholder="🔍 Search item..."
+                    className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-1">
+                <table className="w-full text-left font-mono text-xs border-collapse">
+                  <thead className="bg-secondary/50 text-muted-foreground text-[9px] uppercase border-b border-border sticky top-0 z-10">
+                    <tr>
+                      <th className="py-1 px-2 font-black">ITEM NAME</th>
+                      <th className="py-1 px-2 font-black">CATEGORY</th>
+                      <th className="py-1 px-2 font-black">UNIT</th>
+                      <th className="py-1 px-2 font-black text-right">COST</th>
+                      <th className="py-1 px-2 font-black text-right">SELL</th>
+                      <th className="py-1 px-2 font-black text-right">GST %</th>
+                      <th className="py-1 px-1 text-center font-black">ACT</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40 text-foreground">
+                    {products
+                      .filter(p => !itemSearchQuery || p.name.toLowerCase().includes(itemSearchQuery.toLowerCase()) || p.category.toLowerCase().includes(itemSearchQuery.toLowerCase()))
+                      .map(p => (
+                        <tr key={p.id} className="hover:bg-secondary/20 transition-colors">
+                          <td className="py-1.5 px-2 font-bold text-foreground">{p.name}</td>
+                          <td className="py-1.5 px-2 text-emerald-600 font-semibold">{p.category}</td>
+                          <td className="py-1.5 px-2 text-muted-foreground">{p.unit}</td>
+                          <td className="py-1.5 px-2 text-right text-muted-foreground font-bold">₹{p.buyPrice}</td>
+                          <td className="py-1.5 px-2 text-right font-bold text-emerald-600">₹{p.sellPrice}</td>
+                          <td className="py-1.5 px-2 text-right font-bold text-emerald-600 dark:text-emerald-400">{p.gstPercent ?? 0}%</td>
+                          <td className="py-1.5 px-1 text-center">
+                            {onDeleteProduct && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteProduct(p.id)}
+                                className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded transition-all"
+                                title="Delete Product"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+      ) : effectiveSubPage === "master-inventory-items" && itemsUiMode === "ui_4" ? (
+        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+          
+          {/* Header Ribbon with Title, Action Modes & Switcher */}
+          <div className="bg-secondary/30 border border-border p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+            <div className="flex items-center gap-2">
+              <Sparkles size={16} className="text-purple-500 animate-pulse" />
+              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider">
+                ⚡ MASTER INVENTORY 4-QUADRANT COMMAND CENTER (UI 4)
+              </span>
+            </div>
+
+            {/* ACTION MODE CONTROLS */}
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+              {[
+                { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
+                { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
+              ].map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveAction(opt.id as any);
+                    if (opt.id === "create") {
+                      setSelectedId("");
+                      setItemForm({ name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", buyPrice: 0, sellPrice: 0 });
+                    }
+                  }}
+                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold transition-all border ${opt.color} ${
+                    activeAction === opt.id ? "ring-2 ring-purple-500 border-purple-500 shadow font-black" : "border-border/60"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Switcher Bar */}
+            <div className="flex items-center gap-1 bg-secondary/70 p-0.5 rounded-xl border border-border shadow-inner">
+              <button
+                type="button"
+                onClick={() => {
+                  setItemsUiMode("ui_5");
+                  localStorage.setItem("master_items_ui_mode", "ui_5");
+                  toast.success("Switched to UI 5: AI Smart Dispatch & Profit Intelligence!");
+                }}
+                className={`px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold transition-all ${
+                  itemsUiMode === "ui_5" ? "bg-emerald-600 text-white font-black" : "text-muted-foreground hover:bg-secondary/70"
+                }`}
+              >
+                🤖 UI 5 (AI SMART)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setItemsUiMode("ui_4");
+                  localStorage.setItem("master_items_ui_mode", "ui_4");
+                  toast.success("Switched to UI 4: 4-Quadrant Command Center!");
+                }}
+                className="px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md font-black"
+              >
+                ⚡ UI 4 (4-QUAD)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setItemsUiMode("ui_3");
+                  localStorage.setItem("master_items_ui_mode", "ui_3");
+                  toast.info("Switched to UI 3: 3-Column Matrix");
+                }}
+                className="px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold text-muted-foreground hover:bg-secondary/70"
+              >
+                🚀 UI 3 (3-COL)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setItemsUiMode("ui_2");
+                  localStorage.setItem("master_items_ui_mode", "ui_2");
+                  toast.info("Switched to UI 2: Compact Grid Layout");
+                }}
+                className="px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold text-muted-foreground hover:bg-secondary/70"
+              >
+                ⚡ UI 2 (GRID)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setItemsUiMode("standard");
+                  localStorage.setItem("master_items_ui_mode", "standard");
+                  toast.info("Switched to UI 1: Standard Full Page");
+                }}
+                className="px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold text-muted-foreground hover:bg-secondary/70"
+              >
+                📋 UI 1 (FULL)
+              </button>
+            </div>
+          </div>
+
+          {/* 4-QUADRANT GRID WORKSTATION (2x2 Matrix) */}
+          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
+            
+            {/* QUADRANT 1 (Top Left 50% width, 55% height - 6 cols) */}
+            <div className="col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
+              <div className="space-y-2">
+                <div className="border-b border-border pb-1 flex items-center justify-between">
+                  <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    📌 Q1: PRODUCT IDENTITY & PURCHASE COST
+                  </span>
+                  <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.2 rounded border border-border">[ENTER = NEXT]</span>
+                </div>
+
+                {/* Dropdown Selector when in Edit, Delete, or Display Mode */}
+                {activeAction !== "create" && (
+                  <div className="bg-card border border-border p-2 rounded-lg space-y-1">
+                    <label className="block text-[9px] font-mono text-purple-600 dark:text-purple-400 uppercase font-black">
+                      SELECT ITEM TO {activeAction.toUpperCase()}
+                    </label>
+                    <select
+                      value={selectedId}
+                      onChange={e => setSelectedId(e.target.value)}
+                      className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
+                    >
+                      <option value="">-- Select Product Item --</option>
+                      {products.map(p => (
+                        <option key={p.id} value={p.id}>{p.name} ({p.category})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {activeAction === "display" ? (
+                  (() => {
+                    const item = products.find(x => x.id === selectedId);
+                    return item ? (
+                      <div className="p-2.5 bg-card border border-border rounded-lg space-y-1 text-xs font-mono">
+                        <div className="font-bold text-foreground border-b border-border pb-1 flex items-center justify-between">
+                          <span>📦 {item.name}</span>
+                          <span className="text-[10px] text-purple-600 font-bold">{item.category}</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div><span className="text-muted-foreground">UNIT:</span> <span className="font-bold">{item.unit}</span></div>
+                          <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">₹{item.buyPrice}</span></div>
+                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-emerald-600">₹{item.sellPrice}</span></div>
+                          <div><span className="text-muted-foreground">GST TAX:</span> <span className="font-bold text-emerald-600 dark:text-emerald-400">{item.gstPercent ?? 0}%</span></div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-3 text-center text-muted-foreground text-xs font-mono">Select item to display full specs.</div>
+                    );
+                  })()
+                ) : (
+                  <>
+                    <div>
+                      <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Product Catalog Name *</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Cardamom Bold 8mm"
+                        value={itemForm.name}
+                        onChange={e => setItemForm(prev => ({ ...prev, name: e.target.value }))}
+                        className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-purple-500"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Category Group</label>
+                        <select
+                          value={itemForm.category}
+                          onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
+                          className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold"
+                        >
+                          {availableCategoryNames.length === 0 ? (
+                            <option value="">-- No Categories (Create in Categories Master) --</option>
+                          ) : (
+                            <>
+                              {!itemForm.category && <option value="">-- Select Category --</option>}
+                              {availableCategoryNames.map(catName => (
+                                <option key={catName} value={catName}>{catName}</option>
+                              ))}
+                            </>
+                          )}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Billing Unit</label>
+                        <select
+                          value={itemForm.unit}
+                          onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
+                          className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold"
+                        >
+                          {units.map(u => (
+                            <option key={u.id} value={u.shortName}>{u.shortName} ({u.fullName})</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Standard Purchase Cost (Inward Unit Rate)</label>
+                        <input
+                          type="number"
+                          required
+                          placeholder="Purchase cost..."
+                          value={itemForm.buyPrice || ""}
+                          onChange={e => setItemForm(prev => ({ ...prev, buyPrice: parseFloat(e.target.value) || 0 }))}
+                          className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-purple-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">GST Rate (%)</label>
+                        <select
+                          value={itemForm.gstPercent ?? 0}
+                          onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
+                          className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                        >
+                          <option value="0">0% (GST Free)</option>
+                          <option value="5">5% GST</option>
+                          <option value="8">8% GST</option>
+                          <option value="12">12% GST</option>
+                          <option value="18">18% GST</option>
+                          <option value="28">28% GST</option>
+                        </select>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="p-1.5 bg-purple-500/10 border border-purple-500/30 rounded text-[9px] font-mono text-purple-600 text-center font-bold">
+                Q1 Identity & Cost Desk
+              </div>
+            </div>
+
+            {/* QUADRANT 2 (Top Right 50% width, 55% height - 6 cols) */}
+            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
+              <div className="space-y-2">
+                <div className="border-b border-border pb-1 flex items-center justify-between">
+                  <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    📦 Q2: 3 PACKING TYPES & SELLING PRICES
+                  </span>
+                  <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.2 rounded border border-border">[ENTER = NEXT]</span>
+                </div>
+
+                {activeAction === "delete" ? (
+                  <div className="p-2.5 bg-red-500/10 border border-red-500/30 rounded-lg space-y-1.5 text-xs font-mono text-center">
+                    <span className="font-bold text-red-600 block">⚠️ Delete Confirmation</span>
+                    <span className="text-[10px] text-muted-foreground block">Select item in Q1 and confirm delete below.</span>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    {/* Pack 1 */}
+                    {(() => {
+                      const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing1);
+                      return (
+                        <div className="bg-card p-2 rounded-lg border border-border space-y-1">
+                          <span className="text-[9px] font-mono font-bold text-emerald-600 uppercase block">Pack 1</span>
+                          <input
+                            type="text"
+                            placeholder="e.g. 50kg Sack"
+                            value={itemForm.packing1 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, packing1: e.target.value }))}
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                          />
+                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                            <span className="text-muted-foreground">SPC Cost:</span>
+                            <span className="font-bold text-foreground">₹{cost.toFixed(2)}</span>
+                          </div>
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="Price (INR)"
+                            value={itemForm.price1 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                          />
+                        </div>
+                      );
+                    })()}
+
+                    {/* Pack 2 */}
+                    {(() => {
+                      const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing2);
+                      return (
+                        <div className="bg-card p-2 rounded-lg border border-border space-y-1">
+                          <span className="text-[9px] font-mono font-bold text-indigo-500 uppercase block">Pack 2</span>
+                          <input
+                            type="text"
+                            placeholder="e.g. 25kg Bag"
+                            value={itemForm.packing2 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, packing2: e.target.value }))}
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                          />
+                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                            <span className="text-muted-foreground">SPC Cost:</span>
+                            <span className="font-bold text-foreground">₹{cost.toFixed(2)}</span>
+                          </div>
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="Price (INR)"
+                            value={itemForm.price2 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                          />
+                        </div>
+                      );
+                    })()}
+
+                    {/* Pack 3 */}
+                    {(() => {
+                      const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing3);
+                      return (
+                        <div className="bg-card p-2 rounded-lg border border-border space-y-1">
+                          <span className="text-[9px] font-mono font-bold text-purple-500 uppercase block">Pack 3</span>
+                          <input
+                            type="text"
+                            placeholder="e.g. 10kg Box"
+                            value={itemForm.packing3 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, packing3: e.target.value }))}
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                          />
+                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                            <span className="text-muted-foreground">SPC Cost:</span>
+                            <span className="font-bold text-foreground">₹{cost.toFixed(2)}</span>
+                          </div>
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="Price (INR)"
+                            value={itemForm.price3 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                          />
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+              </div>
+
+              {activeAction === "delete" ? (
+                <button
+                  type="button"
+                  onClick={handleDeleteRecord}
+                  disabled={!selectedId}
+                  className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer"
+                >
+                  🗑️ CONFIRM DELETE PRODUCT
+                </button>
+              ) : activeAction !== "display" && (
+                <button
+                  type="submit"
+                  className="w-full py-2 bg-purple-600 hover:bg-purple-700 text-white font-mono text-xs font-black rounded-lg shadow flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer"
+                >
+                  <PlusCircle size={15} /> {activeAction === "edit" ? "SAVE PRODUCT EDITS" : "REGISTER INVENTORY ITEM"} <span className="text-[9px] opacity-90 font-mono bg-purple-800 px-1.5 py-0.2 rounded text-white">[PRESS ENTER]</span>
+                </button>
+              )}
+            </form>
+
+            {/* QUADRANT 3 (Bottom Left 35% width, 45% height - 4 cols) */}
+            <div className="col-span-4 bg-card border border-border p-2.5 rounded-xl flex flex-col justify-between space-y-2 shadow-sm">
+              <div className="space-y-1.5">
+                <div className="border-b border-border pb-1 flex items-center justify-between">
+                  <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    📊 Q3: CATALOG METRICS HUD
+                  </span>
+                  <span className="text-[9px] font-mono text-purple-600 font-bold bg-purple-500/10 px-1.5 py-0.2 rounded">LIVE</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                  <div className="p-2 bg-secondary/30 rounded-lg border border-border">
+                    <div className="text-[9px] text-muted-foreground uppercase font-bold">TOTAL ITEMS</div>
+                    <div className="text-base font-black text-foreground">{products.length}</div>
+                  </div>
+                  <div className="p-2 bg-secondary/30 rounded-lg border border-border">
+                    <div className="text-[9px] text-muted-foreground uppercase font-bold">CATEGORIES</div>
+                    <div className="text-base font-black text-purple-600">{Array.from(new Set(products.map(p => p.category))).length}</div>
+                  </div>
+                </div>
+
+                <div className="p-2 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-xs font-mono text-emerald-600 font-bold flex items-center justify-between">
+                  <span>AVG ITEM BUY COST:</span>
+                  <span>₹{products.length ? (products.reduce((acc, p) => acc + (p.buyPrice || 0), 0) / products.length).toFixed(2) : "0.00"}</span>
+                </div>
+              </div>
+
+              <div className="text-[9px] font-mono text-muted-foreground text-center">
+                Q3 High-Density Inventory Analytics HUD
+              </div>
+            </div>
+
+            {/* QUADRANT 4 (Bottom Right 65% width, 45% height - 8 cols) */}
+            <div className="col-span-8 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3 py-1.5 bg-secondary/40 border-b border-border flex items-center justify-between flex-shrink-0 gap-2">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Tag size={14} className="text-purple-600" />
+                  <span className="text-[10px] font-mono font-black text-foreground uppercase tracking-wider">
+                    Q4: LIVE DATA FEED ({products.length})
+                  </span>
+                </div>
+
+                <div className="w-44">
+                  <input
+                    type="text"
+                    value={itemSearchQuery}
+                    onChange={e => setItemSearchQuery(e.target.value)}
+                    placeholder="🔍 Search item..."
+                    className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-purple-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-1">
+                <table className="w-full text-left font-mono text-xs border-collapse">
+                  <thead className="bg-secondary/50 text-muted-foreground text-[9px] uppercase border-b border-border sticky top-0 z-10">
+                    <tr>
+                      <th className="py-1 px-2 font-black">ITEM NAME</th>
+                      <th className="py-1 px-2 font-black">CATEGORY</th>
+                      <th className="py-1 px-2 font-black">UNIT</th>
+                      <th className="py-1 px-2 font-black text-right">COST</th>
+                      <th className="py-1 px-2 font-black text-right">SELL</th>
+                      <th className="py-1 px-2 font-black text-right">GST %</th>
+                      <th className="py-1 px-1 text-center font-black">ACT</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40 text-foreground">
+                    {products
+                      .filter(p => !itemSearchQuery || p.name.toLowerCase().includes(itemSearchQuery.toLowerCase()) || p.category.toLowerCase().includes(itemSearchQuery.toLowerCase()))
+                      .map(p => (
+                        <tr key={p.id} className="hover:bg-secondary/20 transition-colors">
+                          <td className="py-1.5 px-2 font-bold text-foreground">{p.name}</td>
+                          <td className="py-1.5 px-2 text-purple-600 font-semibold">{p.category}</td>
+                          <td className="py-1.5 px-2 text-muted-foreground">{p.unit}</td>
+                          <td className="py-1.5 px-2 text-right text-muted-foreground font-bold">₹{p.buyPrice}</td>
+                          <td className="py-1.5 px-2 text-right font-bold text-emerald-600">₹{p.sellPrice}</td>
+                          <td className="py-1.5 px-2 text-right font-bold text-emerald-600 dark:text-emerald-400">{p.gstPercent ?? 0}%</td>
+                          <td className="py-1.5 px-1 text-center">
+                            {onDeleteProduct && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteProduct(p.id)}
+                                className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded transition-all"
+                                title="Delete Product"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+      ) : effectiveSubPage === "master-inventory-items" && itemsUiMode === "ui_3" ? (
+        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-3 gap-2.5 font-sans text-foreground relative">
+          
+          {/* Header Bar with Title, Action Modes & UI Switcher */}
+          <div className="bg-secondary/30 border border-border p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+            <div className="flex items-center gap-2">
+              <Sparkles size={16} className="text-emerald-600 dark:text-emerald-400 animate-pulse" />
+              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider">
+                📦 MASTER INVENTORY 3-COLUMN EXECUTIVE COCKPIT (UI 3)
+              </span>
+            </div>
+
+            {/* ACTION MODE CONTROLS */}
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+              {[
+                { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
+                { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
+              ].map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveAction(opt.id as any);
+                    if (opt.id === "create") {
+                      setSelectedId("");
+                      setItemForm({ name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", buyPrice: 0, sellPrice: 0 });
+                    }
+                  }}
+                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold transition-all border ${opt.color} ${
+                    activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 3-Column Workstation Grid: Col 1 (30%) + Col 2 (35%) + Col 3 (35%) */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 flex-1 min-h-0 overflow-hidden">
+            
+            {/* COL 1: Product Identification & Costing (30% - 4 cols) */}
+            <div className="md:col-span-4 bg-secondary/15 border border-border p-3.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-3 shadow-sm">
+              <div className="space-y-3">
+                <div className="border-b border-border pb-1.5 flex items-center justify-between">
+                  <span className="text-xs font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    <User size={14} className="text-emerald-600" /> ITEM SPECIFICATIONS
+                  </span>
+                  <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.5 rounded border border-border">[ENTER = NEXT]</span>
+                </div>
+
+                {/* Dropdown Selector when in Edit, Delete, or Display Mode */}
+                {activeAction !== "create" && (
+                  <div className="bg-card border border-border p-2.5 rounded-xl space-y-1">
+                    <label className="block text-[10px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                      SELECT ITEM TO {activeAction.toUpperCase()}
+                    </label>
+                    <select
+                      value={selectedId}
+                      onChange={e => setSelectedId(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
+                    >
+                      <option value="">-- Select Product Item --</option>
+                      {products.map(p => (
+                        <option key={p.id} value={p.id}>{p.name} ({p.category})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {activeAction === "display" ? (
+                  (() => {
+                    const item = products.find(x => x.id === selectedId);
+                    return item ? (
+                      <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                        <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
+                          <span>📦 {item.name}</span>
+                          <span className="text-[10px] text-emerald-600 font-bold">{item.category}</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div><span className="text-muted-foreground">UNIT:</span> <span className="font-bold">{item.unit}</span></div>
+                          <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">₹{item.buyPrice}</span></div>
+                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-emerald-600">₹{item.sellPrice}</span></div>
+                          <div><span className="text-muted-foreground">PACKING:</span> <span className="font-bold">{item.packingType || "Standard"}</span></div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select an item above to display full specifications.</div>
+                    );
+                  })()
+                ) : (
+                  <>
+                    {/* Product Name */}
+                    <div>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Product Catalog Name *</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Cardamom Bold 8mm"
+                        value={itemForm.name}
+                        onChange={e => setItemForm(prev => ({ ...prev, name: e.target.value }))}
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                      />
+                    </div>
+
+                    {/* Category Group */}
+                    <div>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Category Group</label>
+                      <select
+                        value={itemForm.category}
+                        onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
+                      >
+                        {availableCategoryNames.length === 0 ? (
+                          <option value="">-- No Categories (Create in Categories Master) --</option>
+                        ) : (
+                          <>
+                            {!itemForm.category && <option value="">-- Select Category --</option>}
+                            {availableCategoryNames.map(catName => (
+                              <option key={catName} value={catName}>{catName}</option>
+                            ))}
+                          </>
+                        )}
+                      </select>
+                    </div>
+
+                    {/* Billing Unit */}
+                    <div>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Billing Unit</label>
+                      <select
+                        value={itemForm.unit}
+                        onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
+                      >
+                        {units.map(u => (
+                          <option key={u.id} value={u.shortName}>{u.shortName} ({u.fullName})</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Standard Purchase Cost</label>
+                        <input
+                          type="number"
+                          required
+                          placeholder="Purchase cost..."
+                          value={itemForm.buyPrice || ""}
+                          onChange={e => setItemForm(prev => ({ ...prev, buyPrice: parseFloat(e.target.value) || 0 }))}
+                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">GST Rate (%)</label>
+                        <select
+                          value={itemForm.gstPercent ?? 0}
+                          onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
+                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold"
+                        >
+                          <option value="0">0% (GST Free)</option>
+                          <option value="5">5% GST</option>
+                          <option value="8">8% GST</option>
+                          <option value="12">12% GST</option>
+                          <option value="18">18% GST</option>
+                          <option value="28">28% GST</option>
+                        </select>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="p-2 bg-secondary/40 border border-border rounded-lg text-[10px] font-mono text-muted-foreground text-center">
+                3-Column Executive Matrix Terminal
+              </div>
+            </div>
+
+            {/* COL 2: 3 Packing Types & 3 Individual Selling Prices + Action Button (35% - 4 cols) */}
+            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="md:col-span-4 bg-secondary/15 border border-border p-3.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-3 shadow-sm">
+              <div className="space-y-3">
+                <div className="border-b border-border pb-1.5 flex items-center justify-between">
+                  <span className="text-xs font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    <Sparkles size={14} className="text-emerald-600" /> PACKING & SELLING PRICES
+                  </span>
+                  <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.5 rounded border border-border">[ENTER = NEXT]</span>
+                </div>
+
+                {activeAction === "delete" ? (
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
+                    <span className="font-bold text-red-600 block">⚠️ Delete Item Confirmation</span>
+                    <span className="text-[11px] text-muted-foreground block">Select item in left panel and click delete below.</span>
+                  </div>
+                ) : (
+                  <div className="space-y-2 text-xs">
+                    {/* Pack 1 */}
+                    {(() => {
+                      const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing1);
+                      return (
+                        <div className="bg-card p-2.5 rounded-xl border border-border space-y-1.5">
+                          <span className="text-[10px] font-mono font-bold text-emerald-600 uppercase block">Packing Option 1</span>
+                          <input
+                            type="text"
+                            placeholder="Pack 1 (e.g. 50kg Sack)"
+                            value={itemForm.packing1 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, packing1: e.target.value }))}
+                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                          />
+                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                            <span className="text-muted-foreground">SPC Cost:</span>
+                            <span className="font-bold text-foreground">₹{cost.toFixed(2)}</span>
+                          </div>
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="Price 1 (INR)"
+                            value={itemForm.price1 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
+                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                          />
+                        </div>
+                      );
+                    })()}
+
+                    {/* Pack 2 */}
+                    {(() => {
+                      const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing2);
+                      return (
+                        <div className="bg-card p-2.5 rounded-xl border border-border space-y-1.5">
+                          <span className="text-[10px] font-mono font-bold text-indigo-500 uppercase block">Packing Option 2</span>
+                          <input
+                            type="text"
+                            placeholder="Pack 2 (e.g. 25kg Bag)"
+                            value={itemForm.packing2 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, packing2: e.target.value }))}
+                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                          />
+                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                            <span className="text-muted-foreground">SPC Cost:</span>
+                            <span className="font-bold text-foreground">₹{cost.toFixed(2)}</span>
+                          </div>
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="Price 2 (INR)"
+                            value={itemForm.price2 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
+                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                          />
+                        </div>
+                      );
+                    })()}
+
+                    {/* Pack 3 */}
+                    {(() => {
+                      const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing3);
+                      return (
+                        <div className="bg-card p-2.5 rounded-xl border border-border space-y-1.5">
+                          <span className="text-[10px] font-mono font-bold text-purple-500 uppercase block">Packing Option 3</span>
+                          <input
+                            type="text"
+                            placeholder="Pack 3 (e.g. 10kg Box)"
+                            value={itemForm.packing3 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, packing3: e.target.value }))}
+                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                          />
+                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                            <span className="text-muted-foreground">SPC Cost:</span>
+                            <span className="font-bold text-foreground">₹{cost.toFixed(2)}</span>
+                          </div>
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="Price 3 (INR)"
+                            value={itemForm.price3 || ""}
+                            onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}
+                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                          />
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+              </div>
+
+              {activeAction === "delete" ? (
+                <button
+                  type="button"
+                  onClick={handleDeleteRecord}
+                  disabled={!selectedId}
+                  className="w-full py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer mt-2"
+                >
+                  🗑️ CONFIRM DELETE PRODUCT
+                </button>
+              ) : activeAction !== "display" && (
+                <button
+                  type="submit"
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-mono text-xs font-black rounded-xl shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer mt-2"
+                >
+                  <PlusCircle size={16} /> {activeAction === "edit" ? "SAVE PRODUCT CHANGES" : "REGISTER INVENTORY ITEM"} <span className="text-[9px] opacity-90 font-mono bg-emerald-800/80 px-1.5 py-0.5 rounded text-white">[PRESS ENTER]</span>
+                </button>
+              )}
+            </form>
+
+            {/* COL 3: Live Inventory Catalog Table Panel (35% - 4 cols) */}
+            <div className="md:col-span-4 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3.5 py-2.5 bg-secondary/40 border-b border-border flex items-center justify-between flex-shrink-0 gap-2">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Tag size={15} className="text-emerald-600" />
+                  <span className="text-[11px] font-mono font-black text-foreground uppercase tracking-wider">
+                    CATALOG ({products.length})
+                  </span>
+                </div>
+
+                <div className="flex-1 max-w-[160px]">
+                  <input
+                    type="text"
+                    value={itemSearchQuery}
+                    onChange={e => setItemSearchQuery(e.target.value)}
+                    placeholder="🔍 Search..."
+                    className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-1.5">
+                <table className="w-full text-left font-mono text-xs border-collapse">
+                  <thead className="bg-secondary/50 text-muted-foreground text-[10px] uppercase border-b border-border sticky top-0 z-10">
+                    <tr>
+                      <th className="py-2 px-2 font-black">ITEM NAME</th>
+                      <th className="py-2 px-2 font-black text-right">COST</th>
+                      <th className="py-2 px-2 font-black text-right">SELL</th>
+                      <th className="py-2 px-2 font-black text-right">GST %</th>
+                      <th className="py-2 px-1 text-center font-black">ACT</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40 text-foreground">
+                    {products
+                      .filter(p => !itemSearchQuery || p.name.toLowerCase().includes(itemSearchQuery.toLowerCase()) || p.category.toLowerCase().includes(itemSearchQuery.toLowerCase()))
+                      .map(p => (
+                        <tr key={p.id} className="hover:bg-secondary/20 transition-colors">
+                          <td className="py-2 px-2 font-bold text-foreground">
+                            <div>{p.name}</div>
+                            <div className="text-[9px] text-emerald-600 font-semibold">{p.category} ({p.unit})</div>
+                          </td>
+                          <td className="py-2 px-2 text-right text-muted-foreground font-bold">₹{p.buyPrice}</td>
+                          <td className="py-2 px-2 text-right font-bold text-emerald-600">₹{p.sellPrice}</td>
+                          <td className="py-2 px-2 text-right font-bold text-emerald-600 dark:text-emerald-400">{p.gstPercent ?? 0}%</td>
+                          <td className="py-2 px-1 text-center">
+                            {onDeleteProduct && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteProduct(p.id)}
+                                className="text-red-500 hover:text-red-700 p-1 hover:bg-red-500/10 rounded transition-all"
+                                title="Delete Product"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+      ) : effectiveSubPage === "master-inventory-items" && itemsUiMode === "ui_2" ? (
+        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-3 gap-2.5 font-sans text-foreground relative">
+          
+          {/* Header Bar with Title & UI Switcher */}
+          <div className="bg-secondary/40 border border-border p-2 rounded-xl flex items-center justify-between gap-3 flex-shrink-0 shadow-sm">
+            <div className="flex items-center gap-2">
+              <Sparkles size={16} className="text-emerald-600 dark:text-emerald-400 animate-pulse" />
+              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider">
+                📦 MASTER INVENTORY CATALOG & PRICES (UI 2 COMPACT WORKSTATION)
+              </span>
+            </div>
+          </div>
+
+          {/* 2-Column Split Workstation: Left Item Form (40%) + Right Catalog Table (60%) */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 flex-1 min-h-0 overflow-hidden">
+            
+            {/* Left Form Panel (40% - 5 cols) */}
+            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="md:col-span-5 bg-secondary/15 border border-border p-3.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-3 shadow-sm">
+              <div className="space-y-3">
+                
+                {/* CREATE - EDIT - DELETE - DISPLAY Controls for UI 2 */}
+                <div className="space-y-1.5 border-b border-border pb-2.5">
+                  <span className="text-[10px] font-mono text-muted-foreground uppercase font-bold tracking-wider block">ACTION MODE</span>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[
+                      { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
+                      { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                      { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
+                      { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
+                    ].map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveAction(opt.id as any);
+                          if (opt.id === "create") {
+                            setSelectedId("");
+                            setItemForm({ name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", buyPrice: 0, sellPrice: 0 });
+                          }
+                        }}
+                        className={`py-1.5 px-2 rounded-lg text-xs font-mono font-bold transition-all border ${opt.color} ${
+                          activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Dropdown Selector when in Edit, Delete, or Display Mode */}
+                {activeAction !== "create" && (
+                  <div className="bg-card border border-border p-2.5 rounded-xl space-y-1">
+                    <label className="block text-[10px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                      SELECT ITEM TO {activeAction.toUpperCase()}
+                    </label>
+                    <select
+                      value={selectedId}
+                      onChange={e => setSelectedId(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
+                    >
+                      <option value="">-- Select Product Item --</option>
+                      {products.map(p => (
+                        <option key={p.id} value={p.id}>{p.name} ({p.category})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* DISPLAY MODE 360 SPECS CARD */}
+                {activeAction === "display" ? (
+                  (() => {
+                    const item = products.find(x => x.id === selectedId);
+                    return item ? (
+                      <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                        <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
+                          <span>📦 {item.name}</span>
+                          <span className="text-[10px] text-emerald-600 font-bold">{item.category}</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div><span className="text-muted-foreground">UNIT:</span> <span className="font-bold">{item.unit}</span></div>
+                          <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">₹{item.buyPrice}</span></div>
+                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-emerald-600">₹{item.sellPrice}</span></div>
+                          <div><span className="text-muted-foreground">PACKING:</span> <span className="font-bold">{item.packingType || "Standard"}</span></div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select an item above to display full specifications.</div>
+                    );
+                  })()
+                ) : activeAction === "delete" ? (
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
+                    <span className="font-bold text-red-600 block">⚠️ Delete Item Confirmation</span>
+                    <span className="text-[11px] text-muted-foreground block">Select item above and click delete to permanently remove from catalog.</span>
+                    <button
+                      type="button"
+                      onClick={handleDeleteRecord}
+                      disabled={!selectedId}
+                      className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all"
+                    >
+                      🗑️ CONFIRM DELETE PRODUCT
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                        <PlusCircle size={14} className="text-emerald-600" /> {activeAction === "edit" ? "EDIT ITEM SPECIFICATIONS" : "REGISTER NEW INVENTORY ITEM"}
+                      </span>
+                      <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.5 rounded border border-border">[ENTER = NEXT]</span>
+                    </div>
+
+                {/* Product Name */}
+                <div>
+                  <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Product Catalog Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Cardamom Bold 8mm"
+                    value={itemForm.name}
+                    onChange={e => setItemForm(prev => ({ ...prev, name: e.target.value }))}
+                    className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                  />
+                </div>
+
+                {/* Category & Billing Unit */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Category Group</label>
+                    <select
+                      value={itemForm.category}
+                      onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
+                    >
+                      {availableCategoryNames.length === 0 ? (
+                        <option value="">-- No Categories (Create in Categories Master) --</option>
+                      ) : (
+                        <>
+                          {!itemForm.category && <option value="">-- Select Category --</option>}
+                          {availableCategoryNames.map(catName => (
+                            <option key={catName} value={catName}>{catName}</option>
+                          ))}
+                        </>
+                      )}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Billing Unit</label>
+                    <select
+                      value={itemForm.unit}
+                      onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
+                    >
+                      {units.map(u => (
+                        <option key={u.id} value={u.shortName}>{u.shortName} ({u.fullName})</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Standard Purchase Cost</label>
+                    <input
+                      type="number"
+                      required
+                      placeholder="Purchase cost..."
+                      value={itemForm.buyPrice || ""}
+                      onChange={e => setItemForm(prev => ({ ...prev, buyPrice: parseFloat(e.target.value) || 0 }))}
+                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">GST Rate (%)</label>
+                    <select
+                      value={itemForm.gstPercent ?? 0}
+                      onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
+                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold"
+                    >
+                      <option value="0">0% (GST Free)</option>
+                      <option value="5">5% GST</option>
+                      <option value="8">8% GST</option>
+                      <option value="12">12% GST</option>
+                      <option value="18">18% GST</option>
+                      <option value="28">28% GST</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* 3 Packing Types & 3 Selling Prices */}
+                <div className="border border-border bg-card p-3 rounded-xl space-y-2.5">
+                  <span className="text-[10px] font-mono font-bold text-foreground uppercase tracking-wider block border-b border-border pb-1">
+                    📦 3 Packing Types & 3 Individual Selling Prices
+                  </span>
+
+                  <div className="space-y-2 text-xs">
+                    {/* Pack 1 */}
+                    <div className="grid grid-cols-2 gap-2 bg-secondary/20 p-2 rounded-lg border border-border">
+                      <input
+                        type="text"
+                        placeholder="Pack 1 (e.g. 50kg Sack)"
+                        value={itemForm.packing1 || ""}
+                        onChange={e => setItemForm(prev => ({ ...prev, packing1: e.target.value }))}
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="Price 1 (INR)"
+                        value={itemForm.price1 || ""}
+                        onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                      />
+                    </div>
+
+                    {/* Pack 2 */}
+                    <div className="grid grid-cols-2 gap-2 bg-secondary/20 p-2 rounded-lg border border-border">
+                      <input
+                        type="text"
+                        placeholder="Pack 2 (e.g. 25kg Bag)"
+                        value={itemForm.packing2 || ""}
+                        onChange={e => setItemForm(prev => ({ ...prev, packing2: e.target.value }))}
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="Price 2 (INR)"
+                        value={itemForm.price2 || ""}
+                        onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                      />
+                    </div>
+
+                    {/* Pack 3 */}
+                    <div className="grid grid-cols-2 gap-2 bg-secondary/20 p-2 rounded-lg border border-border">
+                      <input
+                        type="text"
+                        placeholder="Pack 3 (e.g. 10kg Box)"
+                        value={itemForm.packing3 || ""}
+                        onChange={e => setItemForm(prev => ({ ...prev, packing3: e.target.value }))}
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="Price 3 (INR)"
+                        value={itemForm.price3 || ""}
+                        onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+              {activeAction !== "display" && activeAction !== "delete" && (
+                <button
+                  type="submit"
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-mono text-xs font-black rounded-xl shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer mt-2"
+                >
+                  <PlusCircle size={16} /> {activeAction === "edit" ? "SAVE PRODUCT CHANGES" : "REGISTER INVENTORY ITEM"} <span className="text-[9px] opacity-90 font-mono bg-emerald-800/80 px-1.5 py-0.5 rounded text-white">[PRESS ENTER]</span>
+                </button>
+              )}
+            </form>
+
+            {/* Right Live Catalog Table Panel (60% - 7 cols) */}
+            <div className="md:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-4 py-2.5 bg-secondary/40 border-b border-border flex items-center justify-between flex-shrink-0 gap-3">
+                <div className="flex items-center gap-2 shrink-0">
+                  <Tag size={16} className="text-emerald-600" />
+                  <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider">
+                    LIVE INVENTORY CATALOG ({products.length} ITEMS)
+                  </span>
+                </div>
+
+                <div className="w-56">
+                  <input
+                    type="text"
+                    value={itemSearchQuery}
+                    onChange={e => setItemSearchQuery(e.target.value)}
+                    placeholder="🔍 Search catalog item..."
+                    className="w-full px-2.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-1.5">
+                <table className="w-full text-left font-mono text-xs border-collapse">
+                  <thead className="bg-secondary/50 text-muted-foreground text-[10px] uppercase border-b border-border sticky top-0 z-10">
+                    <tr>
+                      <th className="py-2 px-3 font-black">ITEM NAME</th>
+                      <th className="py-2 px-2 font-black">CATEGORY</th>
+                      <th className="py-2 px-2 font-black">UNIT</th>
+                      <th className="py-2 px-2 font-black">PACKING & PRICES</th>
+                      <th className="py-2 px-3 text-right font-black">COST (INR)</th>
+                      <th className="py-2 px-3 text-right font-black">SELL RATE (INR)</th>
+                      <th className="py-2 px-3 text-right font-black">GST %</th>
+                      <th className="py-2 px-2 text-center font-black">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40 text-foreground">
+                    {products
+                      .filter(p => !itemSearchQuery || p.name.toLowerCase().includes(itemSearchQuery.toLowerCase()) || p.category.toLowerCase().includes(itemSearchQuery.toLowerCase()))
+                      .map(p => (
+                        <tr key={p.id} className="hover:bg-secondary/20 transition-colors">
+                          <td className="py-2 px-3 font-bold text-foreground">{p.name}</td>
+                          <td className="py-2 px-2 text-emerald-600 dark:text-emerald-400 font-semibold">{p.category}</td>
+                          <td className="py-2 px-2 text-muted-foreground">{p.unit}</td>
+                          <td className="py-2 px-2 font-semibold">
+                            {p.packingTypes && p.packingTypes.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {p.packingTypes.map((pt, idx) => {
+                                  const priceVal = (p as any).packingPrices?.[pt];
+                                  return (
+                                    <span key={idx} className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/30">
+                                      {pt} {priceVal ? `(₹${priceVal})` : ""}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <span className="text-muted-foreground italic text-[10px]">Standard ({p.unit})</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-right text-muted-foreground font-bold">₹{p.buyPrice}</td>
+                          <td className="py-2 px-3 text-right font-bold text-emerald-600">₹{p.sellPrice}</td>
+                          <td className="py-2 px-3 text-right font-bold text-emerald-600 dark:text-emerald-400">{p.gstPercent ?? 0}%</td>
+                          <td className="py-2 px-2 text-center">
+                            {onDeleteProduct && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteProduct(p.id)}
+                                className="text-red-500 hover:text-red-700 p-1 hover:bg-red-500/10 rounded transition-all"
+                                title="Delete Product"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+      ) : null}
+
       {effectiveSubPage === "master-users-creation" && (
         <div className="bg-card border border-border rounded-xl shadow-sm p-4 space-y-3">
           {/* Header Banner */}
@@ -1111,7 +4228,7 @@ export default function MasterConsoleView({
             </span>
           </div>
 
-          <form onSubmit={handleActionSubmit} className="space-y-3 text-left">
+          <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="space-y-3 text-left">
             {/* The Compact Grid Sheet */}
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-x-3 gap-y-2">
               
@@ -1687,7 +4804,7 @@ export default function MasterConsoleView({
 
             {/* CREATE & EDIT MODE PANEL FOR USERS */}
             {(activeAction === "create" || activeAction === "edit") && (
-              <form onSubmit={handleActionSubmit} className="space-y-4 text-left">
+              <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="space-y-4 text-left">
                 {activeAction === "edit" && (
                   <div className="space-y-1 mb-3">
                     <label className="block text-[10px] font-mono text-muted-foreground uppercase">Select Employee to Edit</label>
@@ -2081,12 +5198,26 @@ export default function MasterConsoleView({
                             </span>
                           </div>
                           <p className="text-[10px] text-muted-foreground font-mono mt-0.5">
-                            Tick the feature checkboxes below. Only ticked features will be visual in the side navigation bar when this user logs in with their User ID and Password.
+                            Click any Side Navigation Title to expand/collapse its feature options. Only checked features will be visible in the side navigation bar when this user logs in.
                           </p>
                         </div>
 
-                        {/* Quick Presets */}
+                        {/* Quick Actions & Presets */}
                         <div className="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => setOpenPermissionCategories(Array.from(new Set(ALL_WEBSITE_FEATURES.map(f => f.category))))}
+                            className="px-2 py-1 bg-secondary text-foreground hover:bg-secondary/80 border border-border rounded text-[9px] font-mono font-bold transition-all cursor-pointer"
+                          >
+                            📂 Expand All
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setOpenPermissionCategories([])}
+                            className="px-2 py-1 bg-secondary text-foreground hover:bg-secondary/80 border border-border rounded text-[9px] font-mono font-bold transition-all cursor-pointer"
+                          >
+                            📁 Collapse All
+                          </button>
                           <button
                             type="button"
                             onClick={() => setUserForm(prev => ({ ...prev, allowedFeatures: ALL_WEBSITE_FEATURES.map(f => f.id) }))}
@@ -2099,7 +5230,7 @@ export default function MasterConsoleView({
                             onClick={() => setUserForm(prev => ({ ...prev, allowedFeatures: [] }))}
                             className="px-2 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30 rounded text-[9px] font-mono font-bold transition-all cursor-pointer"
                           >
-                            ✗ Deselect All
+                            ✕ Deselect All
                           </button>
                           <button
                             type="button"
@@ -2128,81 +5259,177 @@ export default function MasterConsoleView({
                         </div>
                       </div>
 
-                      {/* Categorized Checkbox Grid */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+                      {/* Collapsible Dropdown Cards Styled Like Side Navigation Titles */}
+                      <div className="space-y-2 pt-1">
                         {Array.from(new Set(ALL_WEBSITE_FEATURES.map(f => f.category))).map(cat => {
                           const catFeatures = ALL_WEBSITE_FEATURES.filter(f => f.category === cat);
                           const selectedCatCount = catFeatures.filter(f => userForm.allowedFeatures?.includes(f.id)).length;
                           const isAllCatSelected = selectedCatCount === catFeatures.length;
+                          const isOpen = openPermissionCategories.includes(cat);
+
+                          const catIcon = catFeatures[0]?.icon || "📁";
 
                           return (
-                            <div key={cat} className="bg-secondary/20 border border-border/70 rounded-xl p-2.5 space-y-2">
-                              <div className="flex items-center justify-between border-b border-border/40 pb-1.5">
-                                <span className="text-[10px] font-mono font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                                  <span>{cat}</span>
-                                  <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono font-bold ${selectedCatCount > 0 ? "bg-emerald-500/20 text-emerald-600" : "bg-muted text-muted-foreground"}`}>
-                                    {selectedCatCount}/{catFeatures.length}
+                            <div key={cat} className="bg-card border border-border/80 rounded-xl overflow-hidden shadow-xs transition-all">
+                              {/* Side Navigation Bar Title Header (Click to Drop Down) */}
+                              <div
+                                onClick={() => {
+                                  setOpenPermissionCategories(prev =>
+                                    prev.includes(cat) ? prev.filter(c => c !== cat) : [...prev, cat]
+                                  );
+                                }}
+                                className="px-3.5 py-2.5 bg-secondary/40 hover:bg-secondary/70 flex items-center justify-between cursor-pointer select-none transition-colors"
+                              >
+                                <div className="flex items-center gap-2.5">
+                                  <span className="text-sm">{catIcon}</span>
+                                  <span className="text-xs font-mono font-extrabold text-foreground uppercase tracking-wider">
+                                    {cat}
                                   </span>
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setUserForm(prev => {
-                                      const current = prev.allowedFeatures || [];
-                                      const catIds = catFeatures.map(f => f.id);
-                                      let updated: string[];
-                                      if (isAllCatSelected) {
-                                        updated = current.filter(id => !catIds.includes(id));
-                                      } else {
-                                        updated = Array.from(new Set([...current, ...catIds]));
-                                      }
-                                      return { ...prev, allowedFeatures: updated };
-                                    });
-                                  }}
-                                  className="text-[9px] font-mono text-primary hover:underline font-semibold cursor-pointer"
-                                >
-                                  {isAllCatSelected ? "Uncheck All" : "Check All"}
-                                </button>
+                                  <span className={`text-[9px] px-2 py-0.5 rounded-full font-mono font-bold border ${
+                                    selectedCatCount === catFeatures.length
+                                      ? "bg-emerald-500/20 text-emerald-600 border-emerald-500/30"
+                                      : selectedCatCount > 0
+                                      ? "bg-blue-500/20 text-blue-600 border-blue-500/30"
+                                      : "bg-muted text-muted-foreground border-border/50"
+                                  }`}>
+                                    {selectedCatCount} / {catFeatures.length} Features Enabled
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-2.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setUserForm(prev => {
+                                        const current = prev.allowedFeatures || [];
+                                        const catIds = catFeatures.map(f => f.id);
+                                        let updated: string[];
+                                        if (isAllCatSelected) {
+                                          updated = current.filter(id => !catIds.includes(id));
+                                        } else {
+                                          updated = Array.from(new Set([...current, ...catIds]));
+                                        }
+                                        return { ...prev, allowedFeatures: updated };
+                                      });
+                                    }}
+                                    className="text-[9px] font-mono px-2.5 py-1 rounded bg-background border border-border hover:bg-primary/10 text-primary font-bold transition-all cursor-pointer shadow-xs"
+                                  >
+                                    {isAllCatSelected ? "Uncheck All" : "Check All"}
+                                  </button>
+
+                                  <span className="text-xs font-mono text-muted-foreground transition-transform">
+                                    {isOpen ? "▼" : "▶"}
+                                  </span>
+                                </div>
                               </div>
 
-                              <div className="space-y-1.5">
-                                {catFeatures.map(feat => {
-                                  const isChecked = userForm.allowedFeatures?.includes(feat.id);
-                                  return (
-                                    <label
-                                      key={feat.id}
-                                      className={`flex items-start gap-2 p-1.5 rounded-lg border transition-all cursor-pointer select-none ${
-                                        isChecked
-                                          ? "bg-emerald-500/10 border-emerald-500/40 text-foreground"
-                                          : "bg-card/50 border-border/40 text-muted-foreground hover:bg-secondary/30"
-                                      }`}
-                                    >
-                                      <input
-                                        type="checkbox"
-                                        checked={isChecked}
-                                        onChange={() => {
-                                          setUserForm(prev => {
-                                            const current = prev.allowedFeatures || [];
-                                            const exists = current.includes(feat.id);
-                                            const updated = exists ? current.filter(id => id !== feat.id) : [...current, feat.id];
-                                            return { ...prev, allowedFeatures: updated };
-                                          });
-                                        }}
-                                        className="mt-0.5 w-3.5 h-3.5 accent-emerald-600 rounded cursor-pointer"
-                                      />
-                                      <div className="space-y-0.5 leading-none">
-                                        <div className="flex items-center gap-1 text-[11px] font-mono font-bold text-foreground">
-                                          <span>{feat.icon}</span>
-                                          <span>{feat.name}</span>
+                              {/* Dropdown Feature Checkboxes (Visible When Clicked) */}
+                              {isOpen && (
+                                <div className="p-3 bg-background/40 border-t border-border/50 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 animate-in fade-in duration-150">
+                                  {catFeatures.map(feat => {
+                                    const isChecked = userForm.allowedFeatures?.includes(feat.id);
+                                    const currentPerm = getFeaturePermission(feat.id);
+
+                                    return (
+                                      <div
+                                        key={feat.id}
+                                        className={`p-2.5 rounded-xl border transition-all select-none ${
+                                          isChecked
+                                            ? "bg-emerald-500/10 border-emerald-500/50 text-foreground font-semibold shadow-xs"
+                                            : "bg-card/40 border-border/40 text-muted-foreground hover:bg-secondary/40"
+                                        }`}
+                                      >
+                                        <div className="flex items-start justify-between gap-2">
+                                          <div
+                                            onClick={() => {
+                                              if (!isChecked) {
+                                                updateFeaturePermission(feat.id, { edit: true, display: true, delete: true });
+                                                setPermissionModalFeature(feat);
+                                              } else {
+                                                setPermissionModalFeature(feat);
+                                              }
+                                            }}
+                                            className="flex items-start gap-2 cursor-pointer flex-1"
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={isChecked}
+                                              onChange={(e) => {
+                                                e.stopPropagation();
+                                                if (!isChecked) {
+                                                  updateFeaturePermission(feat.id, { edit: true, display: true, delete: true });
+                                                  setPermissionModalFeature(feat);
+                                                } else {
+                                                  updateFeaturePermission(feat.id, { edit: false, display: false, delete: false });
+                                                }
+                                              }}
+                                              className="mt-0.5 w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0"
+                                            />
+                                            <div className="space-y-0.5 leading-none">
+                                              <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-foreground">
+                                                <span>{feat.icon}</span>
+                                                <span>{feat.name}</span>
+                                              </div>
+                                              <div className="text-[9.5px] font-mono text-muted-foreground leading-tight">
+                                                {feat.description}
+                                              </div>
+                                            </div>
+                                          </div>
+
+                                          <button
+                                            type="button"
+                                            onClick={() => setPermissionModalFeature(feat)}
+                                            className="p-1 rounded bg-secondary/80 hover:bg-secondary border border-border text-[10px] font-mono font-bold text-primary shrink-0 flex items-center gap-1 transition-all cursor-pointer hover:border-primary/40"
+                                            title="Click to open Pop-up Tab for EDIT, DISPLAY & DELETE permissions"
+                                          >
+                                            ⚙️ Rights
+                                          </button>
                                         </div>
-                                        <div className="text-[9px] font-mono text-muted-foreground leading-tight">
-                                          {feat.description}
-                                        </div>
+
+                                        {/* Granular Permission Status Badges */}
+                                        {isChecked && (
+                                          <div className="flex items-center gap-1 mt-2 pt-1.5 border-t border-border/40 flex-wrap">
+                                            <button
+                                              type="button"
+                                              onClick={() => setPermissionModalFeature(feat)}
+                                              className={`px-1.5 py-0.5 rounded text-[8.5px] font-mono font-bold border transition-all cursor-pointer ${
+                                                currentPerm.edit
+                                                  ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/40 font-extrabold"
+                                                  : "bg-muted/40 text-muted-foreground border-border/40 opacity-50"
+                                              }`}
+                                            >
+                                              ✏️ EDIT: {currentPerm.edit ? "ON" : "OFF"}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setPermissionModalFeature(feat)}
+                                              className={`px-1.5 py-0.5 rounded text-[8.5px] font-mono font-bold border transition-all cursor-pointer ${
+                                                currentPerm.display
+                                                  ? "bg-blue-500/20 text-blue-700 dark:text-blue-300 border-blue-500/40 font-extrabold"
+                                                  : "bg-muted/40 text-muted-foreground border-border/40 opacity-50"
+                                              }`}
+                                            >
+                                              👁️ DISPLAY: {currentPerm.display ? "ON" : "OFF"}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setPermissionModalFeature(feat)}
+                                              className={`px-1.5 py-0.5 rounded text-[8.5px] font-mono font-bold border transition-all cursor-pointer ${
+                                                currentPerm.delete
+                                                  ? "bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/40 font-extrabold"
+                                                  : "bg-muted/40 text-muted-foreground border-border/40 opacity-50"
+                                              }`}
+                                            >
+                                              🗑️ DELETE: {currentPerm.delete ? "ON" : "OFF"}
+                                            </button>
+                                          </div>
+                                        )}
                                       </div>
-                                    </label>
-                                  );
-                                })}
-                              </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -2280,6 +5507,7 @@ export default function MasterConsoleView({
                   {effectiveSubPage === "master-inventory-unit" && units.map(u => <option key={u.id} value={u.id}>{u.fullName} ({u.shortName})</option>)}
                   {effectiveSubPage === "master-inventory-packing" && packings.map(pk => <option key={pk.id} value={pk.id}>{pk.name}</option>)}
                   {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && godowns.map(g => <option key={g.id} value={g.id}>Godown {g.code}: {g.name}</option>)}
+                  {effectiveSubPage.startsWith("master-users") && users.map(u => <option key={u.id} value={u.id}>{u.employeeName} ({u.role})</option>)}
                 </select>
 
                 {selectedId ? (
@@ -2331,27 +5559,323 @@ export default function MasterConsoleView({
                         <>
                           <div><span className="text-muted-foreground">SUPPLIER ID:</span> <span className="font-bold">{item.id}</span></div>
                           <div><span className="text-muted-foreground">SUPPLIER NAME:</span> <span className="text-foreground font-bold">{item.name}</span></div>
+                          <div><span className="text-muted-foreground">BILLING & PURCHASE CURRENCY:</span> <span className="text-emerald-500 font-bold">{item.currency === "USD" ? "$ USD (US Dollar)" : "Rf MVR (Maldivian Rufiyaa)"}</span></div>
                           <div><span className="text-muted-foreground">EMAIL ADDRESS:</span> <span className="text-foreground">{(item as any).email || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">MOBILE PHONE:</span> <span className="text-foreground">{item.phone || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">GST NO:</span> <span className="text-primary font-bold">{item.gstNo || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">CREDIT LIMIT (DAYS):</span> <span className="font-bold text-amber-500">{item.creditLimitDays ? `${item.creditLimitDays} Days` : "None (0)"}</span></div>
+                          <div><span className="text-muted-foreground">CREDIT LIMIT (AMOUNT):</span> <span className="font-bold text-emerald-500">{item.creditLimitAmount ? `${item.currency === "USD" ? "$" : "Rf"} ${item.creditLimitAmount.toLocaleString()}` : "No Limit"}</span></div>
                           <div><span className="text-muted-foreground">PHYSICAL ADDRESS:</span> <span className="text-foreground">{item.address || "N/A"}</span></div>
                         </>
                       ) : null;
                     })()}
 
-                    {effectiveSubPage === "master-inventory-items" && (() => {
-                      const item = products.find(x => x.id === selectedId);
-                      return item ? (
+                    {effectiveSubPage === "master-inventory-items-old" ? (
+        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-3 gap-2.5 font-sans text-foreground relative">
+          
+          {/* Top Control Bar with Title & UI Switcher */}
+          <div className="bg-secondary/30 border border-border p-2.5 rounded-xl flex items-center justify-between gap-3 flex-shrink-0 shadow-sm">
+            <div className="flex items-center gap-2">
+              <Sparkles size={16} className="text-emerald-600 dark:text-emerald-400 animate-pulse" />
+              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider">
+                📦 MASTER INVENTORY CATALOG & PRICE SETUP (UI 2)
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border shadow-inner">
+              <button
+                type="button"
+                onClick={() => {
+                  setItemsUiMode("ui_2");
+                  localStorage.setItem("master_items_ui_mode", "ui_2");
+                  toast.success("Switched to UI 2: Compact Single-Frame Grid!");
+                }}
+                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1.5 ${
+                  itemsUiMode === "ui_2" ? "bg-emerald-600 text-white shadow-md font-black" : "text-muted-foreground hover:bg-secondary/70"
+                }`}
+              >
+                ⚡ UI 2 (COMPACT FRAME NO SCROLL)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setItemsUiMode("standard");
+                  localStorage.setItem("master_items_ui_mode", "standard");
+                  toast.info("Switched to UI 1: Standard Full Page");
+                }}
+                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all ${
+                  itemsUiMode === "standard" ? "bg-primary text-primary-foreground shadow-md font-bold" : "text-muted-foreground hover:bg-secondary/70"
+                }`}
+              >
+                📋 UI 1 (STANDARD FULL)
+              </button>
+            </div>
+          </div>
+
+          {/* 2-Column Split Workstation: Left Form (40%) + Right Table (60%) */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 flex-1 min-h-0 overflow-hidden">
+            
+            {/* Left Item Creation / Edit Form (40% - 5 cols) */}
+            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="md:col-span-5 bg-secondary/15 border border-border p-3.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-3 shadow-sm">
+              <div className="space-y-3">
+                <div className="border-b border-border pb-1.5 flex items-center justify-between">
+                  <span className="text-xs font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    <PlusCircle size={14} className="text-emerald-600" /> NEW ITEM DISPATCH FORM
+                  </span>
+                  <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.5 rounded border border-border">[ENTER = NEXT FIELD]</span>
+                </div>
+
+                {/* Product Name */}
+                <div>
+                  <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Product Catalog Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Cardamom Bold 8mm"
+                    value={itemForm.name}
+                    onChange={e => setItemForm(prev => ({ ...prev, name: e.target.value }))}
+                    className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                  />
+                </div>
+
+                {/* Category & Unit */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Category Group</label>
+                    <select
+                      value={itemForm.category}
+                      onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
+                    >
+                      {availableCategoryNames.length === 0 ? (
+                        <option value="">-- No Categories (Create in Categories Master) --</option>
+                      ) : (
                         <>
-                          <div><span className="text-muted-foreground">PRODUCT ID:</span> <span className="font-bold">{item.id}</span></div>
-                          <div><span className="text-muted-foreground">PRODUCT NAME:</span> <span className="text-foreground font-bold">{item.name}</span></div>
-                          <div><span className="text-primary font-bold">{item.category}</span></div>
-                          <div><span className="text-muted-foreground">UNIT MEASURE:</span> <span className="text-foreground">{item.unit}</span></div>
-                          <div><span className="text-muted-foreground">STANDARD BUY RATE:</span> <span className="text-foreground">₹{item.buyPrice}</span></div>
-                          <div><span className="text-muted-foreground">STANDARD SELL RATE:</span> <span className="text-foreground">₹{item.sellPrice}</span></div>
+                          {!itemForm.category && <option value="">-- Select Category --</option>}
+                          {availableCategoryNames.map(catName => (
+                            <option key={catName} value={catName}>{catName}</option>
+                          ))}
                         </>
-                      ) : null;
-                    })()}
+                      )}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Billing Unit</label>
+                    <select
+                      value={itemForm.unit}
+                      onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
+                    >
+                      {units.map(u => (
+                        <option key={u.id} value={u.shortName}>{u.shortName} ({u.fullName})</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Standard Purchase Cost</label>
+                    <input
+                      type="number"
+                      required
+                      placeholder="Standard buying cost..."
+                      value={itemForm.buyPrice || ""}
+                      onChange={e => setItemForm(prev => ({ ...prev, buyPrice: parseFloat(e.target.value) || 0 }))}
+                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">GST Rate (%)</label>
+                    <select
+                      value={itemForm.gstPercent ?? 0}
+                      onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
+                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold"
+                    >
+                      <option value="0">0% (GST Free)</option>
+                      <option value="5">5% GST</option>
+                      <option value="8">8% GST</option>
+                      <option value="12">12% GST</option>
+                      <option value="18">18% GST</option>
+                      <option value="28">28% GST</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* 3 Packing Types & 3 Selling Prices Box */}
+                <div className="border border-border bg-card p-3 rounded-xl space-y-2.5">
+                  <span className="text-[10px] font-mono font-bold text-foreground uppercase tracking-wider block border-b border-border pb-1">
+                    📦 3 Packing Types & 3 Individual Selling Prices
+                  </span>
+
+                  <div className="space-y-2 text-xs">
+                    {/* Pack 1 */}
+                    <div className="grid grid-cols-2 gap-2 bg-secondary/20 p-2 rounded-lg border border-border">
+                      <input
+                        type="text"
+                        placeholder="Pack 1 (e.g. 50kg Sack)"
+                        value={itemForm.packing1 || ""}
+                        onChange={e => setItemForm(prev => ({ ...prev, packing1: e.target.value }))}
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="Price 1 (INR)"
+                        value={itemForm.price1 || ""}
+                        onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                      />
+                    </div>
+
+                    {/* Pack 2 */}
+                    <div className="grid grid-cols-2 gap-2 bg-secondary/20 p-2 rounded-lg border border-border">
+                      <input
+                        type="text"
+                        placeholder="Pack 2 (e.g. 25kg Bag)"
+                        value={itemForm.packing2 || ""}
+                        onChange={e => setItemForm(prev => ({ ...prev, packing2: e.target.value }))}
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="Price 2 (INR)"
+                        value={itemForm.price2 || ""}
+                        onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                      />
+                    </div>
+
+                    {/* Pack 3 */}
+                    <div className="grid grid-cols-2 gap-2 bg-secondary/20 p-2 rounded-lg border border-border">
+                      <input
+                        type="text"
+                        placeholder="Pack 3 (e.g. 10kg Box)"
+                        value={itemForm.packing3 || ""}
+                        onChange={e => setItemForm(prev => ({ ...prev, packing3: e.target.value }))}
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="Price 3 (INR)"
+                        value={itemForm.price3 || ""}
+                        onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-mono text-xs font-black rounded-xl shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer mt-2"
+              >
+                <PlusCircle size={16} /> REGISTER / UPDATE INVENTORY ITEM <span className="text-[9px] opacity-90 font-mono bg-emerald-800/80 px-1.5 py-0.5 rounded text-white">[PRESS ENTER]</span>
+              </button>
+            </form>
+
+            {/* Right Live Items Catalog Table (60% - 7 cols) */}
+            <div className="md:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-4 py-2.5 bg-secondary/40 border-b border-border flex items-center justify-between flex-shrink-0 gap-3">
+                <div className="flex items-center gap-2 shrink-0">
+                  <Tag size={16} className="text-emerald-600" />
+                  <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider">
+                    LIVE INVENTORY CATALOG ({products.length} ITEMS)
+                  </span>
+                </div>
+
+                {/* Quick Item Search Input */}
+                <div className="w-56">
+                  <input
+                    type="text"
+                    value={itemSearchQuery}
+                    onChange={e => setItemSearchQuery(e.target.value)}
+                    placeholder="🔍 Search catalog item..."
+                    className="w-full px-2.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-1.5">
+                <table className="w-full text-left font-mono text-xs border-collapse">
+                  <thead className="bg-secondary/50 text-muted-foreground text-[10px] uppercase border-b border-border sticky top-0 z-10">
+                    <tr>
+                      <th className="py-2 px-3 font-black">ITEM NAME</th>
+                      <th className="py-2 px-2 font-black">CATEGORY</th>
+                      <th className="py-2 px-2 font-black">UNIT</th>
+                      <th className="py-2 px-2 font-black">PACKING & PRICES</th>
+                      <th className="py-2 px-3 text-right font-black">COST (INR)</th>
+                      <th className="py-2 px-3 text-right font-black">SELL RATE (INR)</th>
+                      <th className="py-2 px-2 text-center font-black">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40 text-foreground">
+                    {products
+                      .filter(p => !itemSearchQuery || p.name.toLowerCase().includes(itemSearchQuery.toLowerCase()) || p.category.toLowerCase().includes(itemSearchQuery.toLowerCase()))
+                      .map(p => (
+                        <tr key={p.id} className="hover:bg-secondary/20 transition-colors">
+                          <td className="py-2 px-3 font-bold text-foreground">{p.name}</td>
+                          <td className="py-2 px-2 text-emerald-600 dark:text-emerald-400 font-semibold">{p.category}</td>
+                          <td className="py-2 px-2 text-muted-foreground">{p.unit}</td>
+                          <td className="py-2 px-2 font-semibold">
+                            {p.packingTypes && p.packingTypes.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {p.packingTypes.map((pt, idx) => {
+                                  const priceVal = (p as any).packingPrices?.[pt];
+                                  return (
+                                    <span key={idx} className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/30">
+                                      {pt} {priceVal ? `(₹${priceVal})` : ""}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <span className="text-muted-foreground italic text-[10px]">Standard ({p.unit})</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-right text-muted-foreground font-bold">₹{p.buyPrice}</td>
+                          <td className="py-2 px-3 text-right font-bold text-emerald-600">₹{p.sellPrice}</td>
+                          <td className="py-2 px-2 text-center">
+                            {onDeleteProduct && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteProduct(p.id)}
+                                className="text-red-500 hover:text-red-700 p-1 hover:bg-red-500/10 rounded transition-all"
+                                title="Delete Product"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+      ) : effectiveSubPage === "master-inventory-items" ? (
+        (() => {
+          const item = products.find(x => x.id === selectedId);
+          return item ? (
+            <>
+              <div><span className="text-muted-foreground">PRODUCT ID:</span> <span className="font-bold">{item.id}</span></div>
+              <div><span className="text-muted-foreground">PRODUCT NAME:</span> <span className="text-foreground font-bold">{item.name}</span></div>
+              <div><span className="text-primary font-bold">{item.category}</span></div>
+              <div><span className="text-muted-foreground">UNIT MEASURE:</span> <span className="text-foreground">{item.unit}</span></div>
+              <div><span className="text-muted-foreground">STANDARD BUY RATE:</span> <span className="text-foreground">₹{item.buyPrice}</span></div>
+              <div><span className="text-muted-foreground">STANDARD SELL RATE:</span> <span className="text-foreground">₹{item.sellPrice}</span></div>
+            </>
+          ) : null;
+        })()
+      ) : null}
 
                     {effectiveSubPage === "master-inventory-categories" && (() => {
                       const item = categories.find(x => x.id === selectedId);
@@ -2453,6 +5977,7 @@ export default function MasterConsoleView({
                   {effectiveSubPage === "master-inventory-unit" && units.map(u => <option key={u.id} value={u.id}>{u.fullName} ({u.shortName})</option>)}
                   {effectiveSubPage === "master-inventory-packing" && packings.map(pk => <option key={pk.id} value={pk.id}>{pk.name}</option>)}
                   {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && godowns.map(g => <option key={g.id} value={g.id}>Godown {g.code}: {g.name}</option>)}
+                  {effectiveSubPage.startsWith("master-users") && users.map(u => <option key={u.id} value={u.id}>{u.employeeName} ({u.role})</option>)}
                 </select>
 
                 {selectedId ? (
@@ -2478,7 +6003,7 @@ export default function MasterConsoleView({
 
             {/* CREATE & EDIT FORM MODES */}
             {(activeAction === "create" || activeAction === "edit") && (
-              <form onSubmit={handleActionSubmit} className="space-y-4 text-left">
+              <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="space-y-4 text-left">
                 
                 {activeAction === "edit" && (
                   <div className="space-y-1 mb-3">
@@ -2498,6 +6023,7 @@ export default function MasterConsoleView({
                       {effectiveSubPage === "master-inventory-unit" && units.map(u => <option key={u.id} value={u.id}>{u.fullName} ({u.shortName})</option>)}
                       {effectiveSubPage === "master-inventory-packing" && packings.map(pk => <option key={pk.id} value={pk.id}>{pk.name}</option>)}
                       {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && godowns.map(g => <option key={g.id} value={g.id}>Godown {g.code}: {g.name}</option>)}
+                      {effectiveSubPage.startsWith("master-users") && users.map(u => <option key={u.id} value={u.id}>{u.employeeName} ({u.role})</option>)}
                     </select>
                   </div>
                 )}
@@ -2517,17 +6043,30 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Financial Classification</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Financial Classification / Parent Group</label>
                       <select
                         value={groupForm.type}
-                        onChange={e => setGroupForm(prev => ({ ...prev, type: e.target.value as any }))}
+                        onChange={e => setGroupForm(prev => ({ ...prev, type: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
                       >
-                        <option value="Asset">Asset</option>
-                        <option value="Liability">Liability</option>
-                        <option value="Income">Income</option>
-                        <option value="Expense">Expense</option>
-                        <option value="Equity">Equity</option>
+                        <optgroup label="Primary Financial Classifications">
+                          <option value="Asset">Asset</option>
+                          <option value="Liability">Liability</option>
+                          <option value="Income">Income</option>
+                          <option value="Expense">Expense</option>
+                          <option value="Equity">Equity</option>
+                        </optgroup>
+                        {groups.filter(g => activeAction !== "edit" || g.id !== selectedId).length > 0 && (
+                          <optgroup label="User Created Master Groups">
+                            {groups
+                              .filter(g => activeAction !== "edit" || g.id !== selectedId)
+                              .map(g => (
+                                <option key={g.id} value={g.name}>
+                                  📂 {g.name} ({g.type || "Group"})
+                                </option>
+                              ))}
+                          </optgroup>
+                        )}
                       </select>
                     </div>
                     <div className="md:col-span-2">
@@ -2603,9 +6142,10 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Email</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Email *</label>
                       <input
                         type="email"
+                        required
                         placeholder="email@address.com"
                         value={customerForm.email}
                         onChange={e => setCustomerForm(prev => ({ ...prev, email: e.target.value }))}
@@ -2613,9 +6153,10 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Contact Phone</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Contact Phone *</label>
                       <input
                         type="text"
+                        required
                         placeholder="+91-XXXXX-XXXXX"
                         value={customerForm.phone}
                         onChange={e => setCustomerForm(prev => ({ ...prev, phone: e.target.value }))}
@@ -2623,9 +6164,10 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Tax GST Identification (GSTIN)</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Tax GST Identification (GSTIN) *</label>
                       <input
                         type="text"
+                        required
                         placeholder="15-digit GSTIN"
                         value={customerForm.gstNo}
                         onChange={e => setCustomerForm(prev => ({ ...prev, gstNo: e.target.value }))}
@@ -2741,9 +6283,10 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Email</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Email *</label>
                       <input
                         type="email"
+                        required
                         placeholder="supplier@company.com"
                         value={supplierForm.email}
                         onChange={e => setSupplierForm(prev => ({ ...prev, email: e.target.value }))}
@@ -2751,9 +6294,10 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Contact Phone</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Contact Phone *</label>
                       <input
                         type="text"
+                        required
                         placeholder="+91-XXXXX-XXXXX"
                         value={supplierForm.phone}
                         onChange={e => setSupplierForm(prev => ({ ...prev, phone: e.target.value }))}
@@ -2761,13 +6305,76 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">GST / Tax Registration (GSTIN)</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">GST / Tax Registration (GSTIN) *</label>
                       <input
                         type="text"
+                        required
                         placeholder="15-digit GSTIN"
                         value={supplierForm.gstNo}
                         onChange={e => setSupplierForm(prev => ({ ...prev, gstNo: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Currency (USD / MVR) *</label>
+                      <div className="flex gap-2">
+                        <select
+                          value={supplierForm.currency || "MVR"}
+                          onChange={e => setSupplierForm(prev => ({ ...prev, currency: e.target.value as "USD" | "MVR" }))}
+                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                        >
+                          <option value="MVR">MVR - Maldivian Rufiyaa (Rf)</option>
+                          <option value="USD">USD - US Dollar ($)</option>
+                        </select>
+                        <div className="flex gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setSupplierForm(prev => ({ ...prev, currency: "USD" }))}
+                            className={`px-2.5 py-1 rounded-lg border font-mono text-xs font-bold transition-all ${
+                              supplierForm.currency === "USD"
+                                ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                                : "bg-input-background text-muted-foreground border-border hover:bg-secondary/40"
+                            }`}
+                            title="Set to USD"
+                          >
+                            $ USD
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSupplierForm(prev => ({ ...prev, currency: "MVR" }))}
+                            className={`px-2.5 py-1 rounded-lg border font-mono text-xs font-bold transition-all ${
+                              (supplierForm.currency || "MVR") === "MVR"
+                                ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                                : "bg-input-background text-muted-foreground border-border hover:bg-secondary/40"
+                            }`}
+                            title="Set to MVR"
+                          >
+                            Rf MVR
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Credit Limit (Days)</label>
+                      <input
+                        type="number"
+                        placeholder="e.g. 30"
+                        value={supplierForm.creditLimitDays ?? ""}
+                        onChange={e => setSupplierForm(prev => ({ ...prev, creditLimitDays: e.target.value === "" ? 0 : parseInt(e.target.value, 10) || 0 }))}
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">
+                        Credit Limit (Amount {supplierForm.currency === "USD" ? "$" : "Rf"})
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="e.g. 50000"
+                        value={supplierForm.creditLimitAmount ?? ""}
+                        onChange={e => setSupplierForm(prev => ({ ...prev, creditLimitAmount: e.target.value === "" ? 0 : parseFloat(e.target.value) || 0 }))}
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold text-emerald-600"
                       />
                     </div>
                     <div className="md:col-span-2 space-y-2 border border-border/70 bg-secondary/10 p-3 rounded-xl">
@@ -2846,7 +6453,7 @@ export default function MasterConsoleView({
 
                 {effectiveSubPage === "master-inventory-items" && (
                   <div className="space-y-4 text-left">
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
                       <div>
                         <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Product Catalog Name *</label>
                         <input
@@ -2865,9 +6472,16 @@ export default function MasterConsoleView({
                           onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
                           className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
                         >
-                          {availableCategoryNames.map(catName => (
-                            <option key={catName} value={catName}>{catName}</option>
-                          ))}
+                          {availableCategoryNames.length === 0 ? (
+                            <option value="">-- No Categories (Create in Categories Master) --</option>
+                          ) : (
+                            <>
+                              {!itemForm.category && <option value="">-- Select Category --</option>}
+                              {availableCategoryNames.map(catName => (
+                                <option key={catName} value={catName}>{catName}</option>
+                              ))}
+                            </>
+                          )}
                         </select>
                       </div>
                       <div>
@@ -2891,6 +6505,21 @@ export default function MasterConsoleView({
                           onChange={e => setItemForm(prev => ({ ...prev, buyPrice: parseFloat(e.target.value) || 0 }))}
                           className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
                         />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-mono text-emerald-600 dark:text-emerald-400 uppercase mb-1 font-bold">GST Rate (%) *</label>
+                        <select
+                          value={itemForm.gstPercent ?? 0}
+                          onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
+                          className="w-full px-3 py-1.5 border border-emerald-500/50 focus:border-emerald-500 rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono font-bold shadow-sm"
+                        >
+                          <option value="0">0% (GST Free)</option>
+                          <option value="5">5% GST</option>
+                          <option value="8">8% GST</option>
+                          <option value="12">12% GST</option>
+                          <option value="18">18% GST</option>
+                          <option value="28">28% GST</option>
+                        </select>
                       </div>
                     </div>
 
@@ -3296,6 +6925,7 @@ export default function MasterConsoleView({
                   <th className="py-2">Group Name</th>
                   <th className="py-2">Financial Type</th>
                   <th className="py-2">Description</th>
+                  <th className="py-2 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40 text-foreground">
@@ -3304,6 +6934,13 @@ export default function MasterConsoleView({
                     <td className="py-2 font-bold">{g.name}</td>
                     <td className="py-2"><span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[10px]">{g.type}</span></td>
                     <td className="py-2 text-muted-foreground text-[11px] truncate max-w-[200px]">{g.description}</td>
+                    <td className="py-2 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button type="button" onClick={() => { setActiveAction("edit"); setSelectedId(g.id); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Group"><Edit size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("display"); setSelectedId(g.id); }} className="p-1 hover:bg-blue-500/10 text-blue-600 rounded transition-all" title="Display Group"><Eye size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("delete"); setSelectedId(g.id); }} className="p-1 hover:bg-red-500/10 text-red-600 rounded transition-all" title="Delete Group"><Trash2 size={14} /></button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -3317,6 +6954,7 @@ export default function MasterConsoleView({
                   <th className="py-2">Ledger Account</th>
                   <th className="py-2">Parent Group</th>
                   <th className="py-2 text-right">Opening Bal (INR)</th>
+                  <th className="py-2 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40 text-foreground">
@@ -3325,6 +6963,13 @@ export default function MasterConsoleView({
                     <td className="py-2 font-bold">{l.name}</td>
                     <td className="py-2 text-muted-foreground">{l.group}</td>
                     <td className="py-2 text-right font-semibold">{new Intl.NumberFormat("en-IN").format(l.openingBalance)}</td>
+                    <td className="py-2 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button type="button" onClick={() => { setActiveAction("edit"); setSelectedId(l.id); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Ledger"><Edit size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("display"); setSelectedId(l.id); }} className="p-1 hover:bg-blue-500/10 text-blue-600 rounded transition-all" title="Display Ledger"><Eye size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("delete"); setSelectedId(l.id); }} className="p-1 hover:bg-red-500/10 text-red-600 rounded transition-all" title="Delete Ledger"><Trash2 size={14} /></button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -3341,6 +6986,7 @@ export default function MasterConsoleView({
                   <th className="py-2.5 px-4 text-left font-bold">Credit Limit (Days)</th>
                   <th className="py-2.5 px-4 text-left font-bold">Credit Limit (INR)</th>
                   <th className="py-2.5 px-4 text-left font-bold">Billing Address</th>
+                  <th className="py-2.5 px-3 text-center font-bold">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40 text-foreground">
@@ -3356,6 +7002,13 @@ export default function MasterConsoleView({
                       {c.creditLimitAmount !== undefined && c.creditLimitAmount !== null ? `₹${new Intl.NumberFormat("en-IN").format(c.creditLimitAmount)}` : "₹0"}
                     </td>
                     <td className="py-3 px-4 text-muted-foreground truncate max-w-[250px]">{c.address || "N/A"}</td>
+                    <td className="py-3 px-3 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button type="button" onClick={() => { setActiveAction("edit"); setSelectedId(c.id); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Customer"><Edit size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("display"); setSelectedId(c.id); }} className="p-1 hover:bg-blue-500/10 text-blue-600 rounded transition-all" title="Display Customer"><Eye size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("delete"); setSelectedId(c.id); }} className="p-1 hover:bg-red-500/10 text-red-600 rounded transition-all" title="Delete Customer"><Trash2 size={14} /></button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -3367,20 +7020,42 @@ export default function MasterConsoleView({
               <thead>
                 <tr className="border-b border-border text-[10px] text-muted-foreground uppercase tracking-wider bg-secondary/20">
                   <th className="py-2.5 px-4 text-left font-bold">Supplier Account</th>
+                  <th className="py-2.5 px-3 text-center font-bold">Currency</th>
                   <th className="py-2.5 px-4 text-left font-bold">Phone</th>
                   <th className="py-2.5 px-4 text-left font-bold">Email</th>
                   <th className="py-2.5 px-4 text-left font-bold">GST Registration</th>
+                  <th className="py-2.5 px-4 text-left font-bold">Credit Limit (Days)</th>
+                  <th className="py-2.5 px-4 text-left font-bold">Credit Limit (Amount)</th>
                   <th className="py-2.5 px-4 text-left font-bold">Physical Address</th>
+                  <th className="py-2.5 px-3 text-center font-bold">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40 text-foreground">
                 {suppliers.map(s => (
                   <tr key={s.id} className="hover:bg-secondary/30 transition-colors">
                     <td className="py-3 px-4 font-bold text-foreground">{s.name}</td>
+                    <td className="py-3 px-3 text-center">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${s.currency === "USD" ? "bg-blue-500/10 text-blue-600 border-blue-500/30" : "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"}`}>
+                        {s.currency === "USD" ? "$ USD" : "Rf MVR"}
+                      </span>
+                    </td>
                     <td className="py-3 px-4 text-muted-foreground">{s.phone || "N/A"}</td>
                     <td className="py-3 px-4 text-muted-foreground">{(s as any).email || "N/A"}</td>
                     <td className="py-3 px-4 font-semibold text-muted-foreground">{s.gstNo || "N/A"}</td>
+                    <td className="py-3 px-4 text-left font-bold text-amber-500 font-mono">
+                      {s.creditLimitDays !== undefined && s.creditLimitDays !== null ? `${s.creditLimitDays} Days` : "0 Days"}
+                    </td>
+                    <td className="py-3 px-4 text-left font-bold text-emerald-500 font-mono">
+                      {s.creditLimitAmount !== undefined && s.creditLimitAmount !== null ? `${s.currency === "USD" ? "$" : "Rf"} ${s.creditLimitAmount.toLocaleString()}` : "0"}
+                    </td>
                     <td className="py-3 px-4 text-muted-foreground truncate max-w-[280px]">{s.address || "N/A"}</td>
+                    <td className="py-3 px-3 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button type="button" onClick={() => { setActiveAction("edit"); setSelectedId(s.id); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Supplier"><Edit size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("display"); setSelectedId(s.id); }} className="p-1 hover:bg-blue-500/10 text-blue-600 rounded transition-all" title="Display Supplier"><Eye size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("delete"); setSelectedId(s.id); }} className="p-1 hover:bg-red-500/10 text-red-600 rounded transition-all" title="Delete Supplier"><Trash2 size={14} /></button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -3397,10 +7072,11 @@ export default function MasterConsoleView({
                   <th className="py-2">Packing Type</th>
                   <th className="py-2 text-right">Acquisition standard Price</th>
                   <th className="py-2 text-right">Standard sales Rate</th>
+                  <th className="py-2 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40 text-foreground">
-                {products.slice().sort((a, b) => (a.godownStocks ? Object.values(a.godownStocks).reduce((s, v) => s + v, 0) : 0) - (b.godownStocks ? Object.values(b.godownStocks).reduce((s, v) => s + v, 0) : 0)).map(p => (
+                {products.filter(p => p && p.name && !isRemovedProduct(p)).slice().sort((a, b) => (a.godownStocks ? Object.values(a.godownStocks).reduce((s, v) => s + v, 0) : 0) - (b.godownStocks ? Object.values(b.godownStocks).reduce((s, v) => s + v, 0) : 0)).map(p => (
                   <tr key={p.id} className="hover:bg-secondary/20">
                     <td className="py-2 font-bold">{p.name}</td>
                     <td className="py-2 text-primary">{p.category}</td>
@@ -3435,6 +7111,26 @@ export default function MasterConsoleView({
                     </td>
                     <td className="py-2 text-right">₹{p.buyPrice}</td>
                     <td className="py-2 text-right font-semibold text-green-500">₹{p.sellPrice}</td>
+                    <td className="py-2 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button type="button" onClick={() => { setActiveAction("edit"); setSelectedId(p.id); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Item"><Edit size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("display"); setSelectedId(p.id); }} className="p-1 hover:bg-blue-500/10 text-blue-600 rounded transition-all" title="Display Item"><Eye size={14} /></button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (window.confirm(`Are you sure you want to permanently delete "${p.name}"? This cannot be undone.`)) {
+                              if (onDeleteProduct) {
+                                await onDeleteProduct(p.id);
+                              }
+                            }
+                          }}
+                          className="p-1 hover:bg-red-500/10 text-red-600 rounded transition-all cursor-pointer"
+                          title="Delete Item"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -3449,6 +7145,7 @@ export default function MasterConsoleView({
                   <th className="py-2">HSN Code prefix</th>
                   <th className="py-2">Standard GST %</th>
                   <th className="py-2">Group Description</th>
+                  <th className="py-2 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40 text-foreground">
@@ -3458,6 +7155,13 @@ export default function MasterConsoleView({
                     <td className="py-2">{c.hsnCode}</td>
                     <td className="py-2 text-primary font-bold">{c.gstRate}%</td>
                     <td className="py-2 text-muted-foreground truncate max-w-[250px]">{c.description}</td>
+                    <td className="py-2 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button type="button" onClick={() => { setActiveAction("edit"); setSelectedId(c.id); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Category"><Edit size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("display"); setSelectedId(c.id); }} className="p-1 hover:bg-blue-500/10 text-blue-600 rounded transition-all" title="Display Category"><Eye size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("delete"); setSelectedId(c.id); }} className="p-1 hover:bg-red-500/10 text-red-600 rounded transition-all" title="Delete Category"><Trash2 size={14} /></button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -3471,6 +7175,7 @@ export default function MasterConsoleView({
                   <th className="py-2">Short Label</th>
                   <th className="py-2">Full Unit Label</th>
                   <th className="py-2">Fraction Decimals Allowed</th>
+                  <th className="py-2 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40 text-foreground">
@@ -3479,6 +7184,13 @@ export default function MasterConsoleView({
                     <td className="py-2 font-bold text-primary">{u.shortName}</td>
                     <td className="py-2">{u.fullName}</td>
                     <td className="py-2 text-muted-foreground">{u.decimalPlaces} places</td>
+                    <td className="py-2 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button type="button" onClick={() => { setActiveAction("edit"); setSelectedId(u.id); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Unit"><Edit size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("display"); setSelectedId(u.id); }} className="p-1 hover:bg-blue-500/10 text-blue-600 rounded transition-all" title="Display Unit"><Eye size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("delete"); setSelectedId(u.id); }} className="p-1 hover:bg-red-500/10 text-red-600 rounded transition-all" title="Delete Unit"><Trash2 size={14} /></button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -3493,6 +7205,7 @@ export default function MasterConsoleView({
                   <th className="py-2">Gross Capacity</th>
                   <th className="py-2">Material Compound</th>
                   <th className="py-2">General Usage Notes</th>
+                  <th className="py-2 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40 text-foreground">
@@ -3502,6 +7215,13 @@ export default function MasterConsoleView({
                     <td className="py-2 font-semibold text-primary">{pk.capacityKg} {pk.capacityUnit || "kg"}</td>
                     <td className="py-2">{pk.material}</td>
                     <td className="py-2 text-muted-foreground truncate max-w-[200px]">{pk.notes}</td>
+                    <td className="py-2 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button type="button" onClick={() => { setActiveAction("edit"); setSelectedId(pk.id); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Packing"><Edit size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("display"); setSelectedId(pk.id); }} className="p-1 hover:bg-blue-500/10 text-blue-600 rounded transition-all" title="Display Packing"><Eye size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("delete"); setSelectedId(pk.id); }} className="p-1 hover:bg-red-500/10 text-red-600 rounded transition-all" title="Delete Packing"><Trash2 size={14} /></button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -3518,6 +7238,7 @@ export default function MasterConsoleView({
                   <th className="py-2.5 px-3 text-right font-bold">Max Capacity</th>
                   <th className="py-2.5 px-3 text-left font-bold">Supervisor</th>
                   <th className="py-2.5 px-3 text-center font-bold">Status</th>
+                  <th className="py-2.5 px-3 text-center font-bold">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40 text-foreground">
@@ -3538,6 +7259,13 @@ export default function MasterConsoleView({
                         {g.status}
                       </span>
                     </td>
+                    <td className="py-2.5 px-3 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button type="button" onClick={() => { setActiveAction("edit"); setSelectedId(g.id); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Godown"><Edit size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("display"); setSelectedId(g.id); }} className="p-1 hover:bg-blue-500/10 text-blue-600 rounded transition-all" title="Display Godown"><Eye size={14} /></button>
+                        <button type="button" onClick={() => { setActiveAction("delete"); setSelectedId(g.id); }} className="p-1 hover:bg-red-500/10 text-red-600 rounded transition-all" title="Delete Godown"><Trash2 size={14} /></button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -3554,12 +7282,13 @@ export default function MasterConsoleView({
                   <th className="py-2.5 px-3">Responsibilities Scope</th>
                   <th className="py-2.5 px-3 text-right">Total Salary</th>
                   <th className="py-2.5 px-3 text-center">Visa Expiry</th>
+                  <th className="py-2.5 px-3 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40 text-foreground">
                 {users.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-4 text-center text-muted-foreground italic">No employees registered yet. Please create one below!</td>
+                    <td colSpan={7} className="py-4 text-center text-muted-foreground italic">No employees registered yet. Please create one below!</td>
                   </tr>
                 ) : (
                   users.map(u => {
@@ -3571,6 +7300,13 @@ export default function MasterConsoleView({
                         <td className="py-2.5 px-3 text-foreground text-[11px] truncate max-w-[180px]">{u.responsibility || "General Responsibilities"}</td>
                         <td className="py-2.5 px-3 text-right font-bold text-emerald-500 font-mono">₹{u.totalSalary ? u.totalSalary.toLocaleString("en-IN") : "0"}</td>
                         <td className="py-2.5 px-3 text-center text-muted-foreground font-mono">{u.visaExpiry || "N/A"}</td>
+                        <td className="py-2.5 px-3 text-center">
+                          <div className="flex items-center justify-center gap-1">
+                            <button type="button" onClick={() => { setActiveSubTab("creation"); setActiveAction("edit"); setSelectedId(u.id); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Employee"><Edit size={14} /></button>
+                            <button type="button" onClick={() => { setActiveAction("display"); setSelectedId(u.id); }} className="p-1 hover:bg-blue-500/10 text-blue-600 rounded transition-all" title="Display Employee"><Eye size={14} /></button>
+                            <button type="button" onClick={() => { setActiveAction("delete"); setSelectedId(u.id); }} className="p-1 hover:bg-red-500/10 text-red-600 rounded transition-all" title="Delete Employee"><Trash2 size={14} /></button>
+                          </div>
+                        </td>
                       </tr>
                     );
                   })
@@ -3580,6 +7316,216 @@ export default function MasterConsoleView({
           )}
         </div>
       </div>
+      )}
+
+      {/* ── Granular Feature Access Permission Pop-up Modal ── */}
+      {permissionModalFeature && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
+          <div className="bg-card border border-border rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 text-left font-sans relative">
+            {/* Close Button */}
+            <button
+              type="button"
+              onClick={() => setPermissionModalFeature(null)}
+              className="absolute top-4 right-4 text-muted-foreground hover:text-foreground p-1.5 rounded-lg bg-secondary/50 hover:bg-secondary transition-colors cursor-pointer"
+            >
+              ✕
+            </button>
+
+            {/* Header */}
+            <div className="flex items-center gap-3 border-b border-border/60 pb-3">
+              <div className="p-2.5 rounded-xl bg-primary/10 border border-primary/20 text-2xl">
+                {permissionModalFeature.icon}
+              </div>
+              <div>
+                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-secondary text-muted-foreground uppercase tracking-wider block w-max mb-0.5">
+                  {permissionModalFeature.category}
+                </span>
+                <h3 className="text-sm font-bold text-foreground font-mono">
+                  {permissionModalFeature.name}
+                </h3>
+                <p className="text-[10px] text-muted-foreground font-mono">
+                  {permissionModalFeature.description}
+                </p>
+              </div>
+            </div>
+
+            {/* Access Control Title */}
+            <div>
+              <span className="text-xs font-mono font-bold text-foreground uppercase tracking-wider block mb-1">
+                🔐 Configure Feature Access Rights & Action Modes
+              </span>
+              <p className="text-[10px] text-muted-foreground font-mono">
+                Select which actions this user is permitted to perform in <span className="font-bold text-foreground">{permissionModalFeature.name}</span>:
+              </p>
+            </div>
+
+            {/* 3 Interactive Action Mode Option Cards */}
+            {(() => {
+              const featId = permissionModalFeature.id;
+              const currentPerm = getFeaturePermission(featId);
+
+              return (
+                <div className="space-y-2.5 pt-1">
+                  {/* 1. EDIT / CREATE OPTION */}
+                  <div
+                    onClick={() => updateFeaturePermission(featId, { edit: !currentPerm.edit })}
+                    className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between select-none ${
+                      currentPerm.edit
+                        ? "bg-emerald-500/15 border-emerald-500/50 shadow-xs"
+                        : "bg-secondary/20 border-border/60 opacity-75 hover:opacity-100"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className={`p-2 rounded-lg text-lg font-bold ${currentPerm.edit ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>
+                        ✏️
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-mono font-extrabold uppercase text-foreground">
+                            EDIT (CREATE & EDIT DATA)
+                          </span>
+                          {currentPerm.edit && (
+                            <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-600 border border-emerald-500/30">
+                              ACTIVE
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-muted-foreground font-mono mt-0.5 leading-tight">
+                          Make the user able to edit or create entries in this accessed feature.
+                        </p>
+                      </div>
+                    </div>
+
+                    <input
+                      type="checkbox"
+                      checked={currentPerm.edit}
+                      onChange={() => updateFeaturePermission(featId, { edit: !currentPerm.edit })}
+                      className="w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0 ml-2"
+                      onClick={e => e.stopPropagation()}
+                    />
+                  </div>
+
+                  {/* 2. DISPLAY / VIEW ONLY OPTION */}
+                  <div
+                    onClick={() => updateFeaturePermission(featId, { display: !currentPerm.display })}
+                    className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between select-none ${
+                      currentPerm.display
+                        ? "bg-blue-500/15 border-blue-500/50 shadow-xs"
+                        : "bg-secondary/20 border-border/60 opacity-75 hover:opacity-100"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className={`p-2 rounded-lg text-lg font-bold ${currentPerm.display ? "bg-blue-500/20 text-blue-600 dark:text-blue-400" : "bg-muted text-muted-foreground"}`}>
+                        👁️
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-mono font-extrabold uppercase text-foreground">
+                            DISPLAY (READ ONLY VIEW)
+                          </span>
+                          {currentPerm.display && (
+                            <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-blue-500/20 text-blue-600 border border-blue-500/30">
+                              ACTIVE
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-muted-foreground font-mono mt-0.5 leading-tight">
+                          Make the user only see the accessed feature; not allowed for any edit or create option.
+                        </p>
+                      </div>
+                    </div>
+
+                    <input
+                      type="checkbox"
+                      checked={currentPerm.display}
+                      onChange={() => updateFeaturePermission(featId, { display: !currentPerm.display })}
+                      className="w-4 h-4 accent-blue-600 rounded cursor-pointer shrink-0 ml-2"
+                      onClick={e => e.stopPropagation()}
+                    />
+                  </div>
+
+                  {/* 3. DELETE OPTION */}
+                  <div
+                    onClick={() => updateFeaturePermission(featId, { delete: !currentPerm.delete })}
+                    className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between select-none ${
+                      currentPerm.delete
+                        ? "bg-rose-500/15 border-rose-500/50 shadow-xs"
+                        : "bg-secondary/20 border-border/60 opacity-75 hover:opacity-100"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className={`p-2 rounded-lg text-lg font-bold ${currentPerm.delete ? "bg-rose-500/20 text-rose-600 dark:text-rose-400" : "bg-muted text-muted-foreground"}`}>
+                        🗑️
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-mono font-extrabold uppercase text-foreground">
+                            DELETE (DELETE SAVED DATA)
+                          </span>
+                          {currentPerm.delete && (
+                            <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-600 border border-rose-500/30">
+                              ACTIVE
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-muted-foreground font-mono mt-0.5 leading-tight">
+                          Make the user able to delete any saved data in this accessed feature.
+                        </p>
+                      </div>
+                    </div>
+
+                    <input
+                      type="checkbox"
+                      checked={currentPerm.delete}
+                      onChange={() => updateFeaturePermission(featId, { delete: !currentPerm.delete })}
+                      className="w-4 h-4 accent-rose-600 rounded cursor-pointer shrink-0 ml-2"
+                      onClick={e => e.stopPropagation()}
+                    />
+                  </div>
+
+                  {/* Quick Action Presets Bar */}
+                  <div className="flex items-center justify-between pt-2 border-t border-border/40">
+                    <span className="text-[10px] font-mono text-muted-foreground font-bold uppercase">Quick Mode Presets:</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => updateFeaturePermission(featId, { edit: true, display: true, delete: true })}
+                        className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 text-[9px] font-mono font-bold rounded border border-emerald-500/30 transition-all cursor-pointer"
+                      >
+                        Full Access (Edit+Display+Delete)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateFeaturePermission(featId, { edit: false, display: true, delete: false })}
+                        className="px-2 py-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 text-[9px] font-mono font-bold rounded border border-blue-500/30 transition-all cursor-pointer"
+                      >
+                        Display Only
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateFeaturePermission(featId, { edit: false, display: false, delete: false })}
+                        className="px-2 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-600 text-[9px] font-mono font-bold rounded border border-red-500/30 transition-all cursor-pointer"
+                      >
+                        Disable Feature
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Modal Actions */}
+            <div className="pt-3 border-t border-border/60 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPermissionModalFeature(null)}
+                className="px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-xl font-mono text-xs font-bold transition-all shadow-md cursor-pointer"
+              >
+                ✓ Save Permissions & Done
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

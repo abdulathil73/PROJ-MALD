@@ -3,6 +3,14 @@ import { createRoot } from "react-dom/client";
 import App from "./app/App.tsx";
 import "./styles/index.css";
 
+window.addEventListener("error", (event) => {
+  console.error("Global Window Error:", event.error || event.message);
+});
+
+window.addEventListener("unhandledrejection", (event) => {
+  console.error("Unhandled Rejection:", event.reason);
+});
+
 class GlobalErrorBoundary extends Component<{ children: React.ReactNode }, { hasError: boolean; error: any }> {
   constructor(props: any) {
     super(props);
@@ -22,7 +30,7 @@ class GlobalErrorBoundary extends Component<{ children: React.ReactNode }, { has
       return (
         <div style={{ padding: "40px", fontFamily: "sans-serif", backgroundColor: "#020906", color: "#fff", minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textTransform: "none" }}>
           <div style={{ maxWidth: "600px", width: "100%", background: "#061510", border: "1px solid rgba(16, 185, 129, 0.3)", padding: "24px", borderRadius: "16px" }}>
-            <h2 style={{ color: "#ef4444", marginTop: 0 }}>Spice Route System Auto-Recovery</h2>
+            <h2 style={{ color: "#ef4444", marginTop: 0 }}>Enterprise ERP System Auto-Recovery</h2>
             <p style={{ color: "#9ca3af", fontSize: "14px" }}>A rendering exception was intercepted during application boot:</p>
             <pre style={{ background: "rgba(239, 68, 68, 0.1)", padding: "16px", borderRadius: "8px", color: "#f87171", fontSize: "12px", overflowX: "auto" }}>
               {this.state.error?.stack || this.state.error?.toString() || "Unknown error"}
@@ -54,8 +62,11 @@ class GlobalErrorBoundary extends Component<{ children: React.ReactNode }, { has
   }
 }
 
-createRoot(document.getElementById("root")!).render(
-  <GlobalErrorBoundary>
-    <App />
-  </GlobalErrorBoundary>
-);
+const rootElement = document.getElementById("root");
+if (rootElement) {
+  createRoot(rootElement).render(
+    <GlobalErrorBoundary>
+      <App />
+    </GlobalErrorBoundary>
+  );
+}

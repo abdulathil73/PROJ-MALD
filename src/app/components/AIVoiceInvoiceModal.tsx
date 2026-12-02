@@ -31,6 +31,9 @@ export interface Supplier {
   address: string;
   phone: string;
   gstNo: string;
+  currency?: "USD" | "MVR" | string;
+  creditLimitDays?: number;
+  creditLimitAmount?: number;
 }
 
 export interface ExtractedVoiceItem {

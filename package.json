@@ -87,7 +87,7 @@
     "@types/express": "^5.0.6",
     "@vitejs/plugin-react": "4.7.0",
     "concurrently": "^10.0.3",
-    "puppeteer": "^25.4.0",
+    "puppeteer": "^25.12.0",
     "tailwindcss": "4.1.12",
     "tsx": "^4.22.4",
     "vite": "^6.3.5"

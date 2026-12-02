@@ -81,7 +81,7 @@
 
 @theme inline {
   --font-sans: 'Outfit', sans-serif;
-  --font-mono: 'DM Mono', monospace;
+  --font-mono: 'Outfit', sans-serif;
   --font-serif: 'Outfit', sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -738,12 +738,30 @@
 .animate-ticker-slide {
   display: flex;
   width: 200%;
-  animation: tickerMarqueeSlide 25s linear infinite;
+  animation: tickerMarqueeSlide 10s linear infinite;
 }
 
-.animate-corp-glow {
-  animation: corporatePulseGlow 4s ease-in-out infinite;
+
+.led-matrix-bg {
+  background-color: #040906;
+  background-image: radial-gradient(rgba(16, 185, 129, 0.25) 1px, transparent 0);
+  background-size: 5px 5px;
 }
+
+.led-text-glow-emerald {
+  color: #34d399;
+  text-shadow: 0 0 8px rgba(52, 211, 153, 0.8), 0 0 16px rgba(16, 185, 129, 0.4);
+}
+
+.led-text-glow-amber {
+  color: #fbbf24;
+  text-shadow: 0 0 8px rgba(251, 191, 36, 0.8), 0 0 16px rgba(245, 158, 11, 0.4);
+}
+
+.led-bezel-shadow {
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.95), 0 0 10px rgba(16, 185, 129, 0.15);
+}
+
 
 
 

@@ -2,7 +2,7 @@
   {
     "id": "kb1",
     "title": "Godown Setup & Specifications",
-    "content": "Spice Route Trading Co. operates three distinct warehouses, each optimized for specific cargo types. Godown A: Specializes in dry, ventilated storage for spices (Cardamom, Turmeric, Black Pepper, Saffron). Temperature is kept at 20-25°C with low humidity (< 60%) to prevent mold. Godown B: Temperature-controlled room (10-15°C) with medium humidity for dry fruits (Almonds, Cashews, Pistachios, Walnuts) to prevent oil rancidity and insect infestation. Godown C: Cold storage unit (2-6°C) equipped with ethylene filtration for perishables (Mangoes, Pomegranates, Tomatoes, Onions) to retard ripening and preserve freshness.",
+    "content": "Spice Route Trading Co. operates distinct warehouses, each optimized for specific cargo types. Spices Warehouse: Specializes in dry, ventilated storage for spices (Cardamom, Turmeric, Black Pepper, Saffron). Temperature is kept at 20-25°C with low humidity (< 60%) to prevent mold. Dry Fruits Warehouse: Temperature-controlled room (10-15°C) with medium humidity for dry fruits (Almonds, Cashews, Pistachios, Walnuts) to prevent oil rancidity and insect infestation. Cold Storage Warehouse: Cold storage unit (2-6°C) equipped with ethylene filtration for perishables (Mangoes, Pomegranates, Tomatoes, Onions) to retard ripening and preserve freshness.",
     "tags": ["godown", "warehouse", "capacity", "temperature", "humidity", "refrigeration"]
   },
   {
