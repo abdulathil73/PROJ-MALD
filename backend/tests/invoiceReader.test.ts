@@ -488,4 +488,50 @@ describe("AI PDF Invoice Reader & Auto Cart Filler — 10 Scenarios", () => {
       /OCR failed|image|worker|read/i
     );
   });
+
+  it("Duplicate check ignores punctuation, spacing and company suffixes", () => {
+    const header: any = {
+      invoiceNumber: "inv 2026 0099", invoiceDate: "2026-12-01", supplierName: "Malabar Spice Exports",
+      supplierGstin: null, customerName: null, customerGstin: null, billingAddress: null, shippingAddress: null,
+      currency: "MVR", subtotal: null, cgst: null, sgst: null, igst: null, discount: null, additionalCharges: null, grandTotal: null,
+    };
+    const v = validateExtractedInvoice({ header, matchedItems: [], resolvedSupplierName: "Malabar Spice Exports", existingEntries: SAMPLE_ENTRIES });
+    assert.equal(v.hasDuplicates, true);
+    const other = validateExtractedInvoice({ header: { ...header, invoiceNumber: "INV-2026-0100" }, matchedItems: [], resolvedSupplierName: "Malabar Spice Exports", existingEntries: SAMPLE_ENTRIES });
+    assert.equal(other.hasDuplicates, false);
+  });
+
+  it("Warns when invoice currency differs from the base currency (no silent conversion)", () => {
+    const header: any = {
+      invoiceNumber: "X-1", invoiceDate: "2026-12-01", supplierName: "Someone", supplierGstin: null, customerName: null, customerGstin: null,
+      billingAddress: null, shippingAddress: null, currency: "USD", subtotal: null, cgst: null, sgst: null, igst: null,
+      discount: null, additionalCharges: null, grandTotal: null,
+    };
+    const v = validateExtractedInvoice({ header, matchedItems: [], resolvedSupplierName: null, existingEntries: [] });
+    assert.ok(v.warnings.some((w) => w.code === "CURRENCY_MISMATCH"));
+    const same = validateExtractedInvoice({ header: { ...header, currency: "MVR" }, matchedItems: [], resolvedSupplierName: null, existingEntries: [] });
+    assert.ok(!same.warnings.some((w) => w.code === "CURRENCY_MISMATCH"));
+  });
+
+  it("Perishable expiry is counted from the invoice date", () => {
+    const perishable: Product[] = [{ id: "P1", name: "Fresh Milk 1L", category: "Other", unit: "NOS", buyPrice: 1, sellPrice: 2, isPerishable: true, expiryDays: 10 }];
+    const [m] = matchProductsAgainstCatalogue(
+      [{ lineId: "l1", productName: "Fresh Milk 1L", sku: null, hsnCode: null, quantity: 1, unit: "NOS", unitPrice: 1, discount: null, gstPercent: null, gstAmount: null, lineTotal: null }],
+      perishable, "CGD", "2026-01-01"
+    );
+    assert.equal(m.expiryDate, "2026-01-11");
+  });
+
+  it("Rejects invoices too large to send to Gemini inline", async () => {
+    const prev = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = "test-key";
+    try {
+      await assert.rejects(
+        () => extractInvoiceWithGemini({ fileName: "big.pdf", extractedText: "", inlineMedia: { mimeType: "application/pdf", dataBuffer: Buffer.alloc(14 * 1024 * 1024) } }),
+        (err: any) => err.code === "AI_PAYLOAD_TOO_LARGE" && err.statusCode === 413
+      );
+    } finally {
+      if (prev === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = prev;
+    }
+  });
 });

@@ -6,6 +6,12 @@ import type { ExtractedInvoiceData } from "../../types/invoiceReader.types.js";
 dotenv.config();
 
 const GEMINI_TIMEOUT_MS = 45_000;
+/** Hard cap for one extraction across all models and retries. */
+const GEMINI_TOTAL_BUDGET_MS = 75_000;
+/** Gemini rejects inline request bodies above ~20 MB; base64 adds ~33%, so stay below this raw size. */
+const MAX_INLINE_RAW_BYTES = 13 * 1024 * 1024;
+/** Models that returned 404 once are skipped for the rest of this process. */
+const unavailableModels = new Set<string>();
 
 const EXTRACTION_SYSTEM_PROMPT = `You are a high-precision Supplier Invoice Data Extraction Engine for a wholesale trading ERP.
 Extract structured invoice data from the provided supplier invoice document (which may be digital text, OCR text, scanned PDF, or invoice image).
@@ -109,8 +115,20 @@ export async function extractInvoiceWithGemini(
     );
   }
 
+  const inlineBytes =
+    (input.inlineMedia?.dataBuffer.length || 0) +
+    (input.extraImages || []).slice(0, 10).reduce((sum, img) => sum + img.dataBuffer.length, 0);
+  if (inlineBytes > MAX_INLINE_RAW_BYTES) {
+    throw new InvoiceAiExtractionError(
+      `Invoice is too large for AI reading (${(inlineBytes / 1024 / 1024).toFixed(1)} MB of page data, limit ${(MAX_INLINE_RAW_BYTES / 1024 / 1024).toFixed(0)} MB). Please upload a smaller or lower-resolution file.`,
+      413,
+      "AI_PAYLOAD_TOO_LARGE"
+    );
+  }
+
+  const startedAt = Date.now();
   const genAI = new GoogleGenerativeAI(apiKey);
-  const candidateModels = [
+  const allModels = [
     process.env.GEMINI_MODEL?.trim(),
     "gemini-3.5-flash-lite",
     "gemini-3-flash-preview",
@@ -118,6 +136,9 @@ export async function extractInvoiceWithGemini(
     "gemini-flash-latest",
     "gemini-2.5-flash",
   ].filter((m, idx, arr): m is string => Boolean(m) && arr.indexOf(m) === idx);
+  // Skip models already known to be unavailable, but never end up with an empty list.
+  const usableModels = allModels.filter((m) => !unavailableModels.has(m));
+  const candidateModels = usableModels.length > 0 ? usableModels : allModels;
 
   const parts: any[] = [
     `${EXTRACTION_SYSTEM_PROMPT}\n\nSource File Name: "${input.fileName}"`,
@@ -158,6 +179,16 @@ export async function extractInvoiceWithGemini(
     const maxAttempts = 2;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const remainingMs = GEMINI_TOTAL_BUDGET_MS - (Date.now() - startedAt);
+      if (remainingMs < 5_000) {
+        throw new InvoiceAiExtractionError(
+          lastTransientMsg
+            ? `Gemini AI is busy and did not answer in time. Please retry in a moment. (${lastTransientMsg})`
+            : "Gemini AI extraction timed out. Please try again.",
+          504,
+          "AI_TIMEOUT"
+        );
+      }
       try {
         const model = genAI.getGenerativeModel({
           model: modelName,
@@ -166,7 +197,10 @@ export async function extractInvoiceWithGemini(
             temperature: 0.1,
           },
         });
-        const response = await runWithTimeout(model.generateContent(parts), GEMINI_TIMEOUT_MS);
+        const response = await runWithTimeout(
+          model.generateContent(parts),
+          Math.min(GEMINI_TIMEOUT_MS, remainingMs)
+        );
         rawResponseText = response.response.text();
         lastError = null;
         lastTransientMsg = null;
@@ -187,6 +221,7 @@ export async function extractInvoiceWithGemini(
         const isNotFound =
           status === 404 || /404 Not Found|no longer available|not found for API version/i.test(msg);
         if (isNotFound) {
+          unavailableModels.add(modelName);
           break;
         }
 
