@@ -19,6 +19,7 @@ import {
   SPOILAGE_KNOWN_KEYS,
   pickExtra,
   rowToProduct,
+  rowToItem,
   rowToCustomer,
   rowToSupplier,
   rowToEntry,
