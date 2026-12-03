@@ -1,0 +1,731 @@
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import {
+  Warehouse, Search, Lock, FileText, CheckCircle2, Receipt
+} from "lucide-react";
+import { toast } from "sonner";
+import type { VoucherType, Customer, Supplier, StockEntry, Voucher } from "../types";
+import {
+  DDMMYYYYDateInput
+} from "../components/SharedWidgets";
+
+// ─── Voucher Management Cockpit ──────────────────────────────────────────────
+
+function VouchersPage({
+  vouchers,
+  entries = [],
+  currentPage,
+  setPage,
+  customers,
+  suppliers,
+  onRefresh,
+  onUpdateEntry,
+  activeEditRecord,
+  activeCompanyId = "fb_evening",
+}: {
+  vouchers: Voucher[];
+  entries?: StockEntry[];
+  currentPage: string;
+  setPage: (p: string) => void;
+  customers: Customer[];
+  suppliers: Supplier[];
+  onRefresh: () => void;
+  onUpdateEntry?: (entryId: string, updates: Partial<StockEntry>) => void;
+  activeEditRecord?: any;
+  activeCompanyId?: string;
+}) {
+  const [submitting, setSubmitting] = useState(false);
+  const debitAccountInputRef = useRef<any>(null);
+  const [registerFilter, setRegisterFilter] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+
+  // Form State
+  const [formType, setFormType] = useState<VoucherType>(() => {
+    if (currentPage === "vouchers-receipt") return "receipt";
+    if (currentPage === "vouchers-contra") return "contra";
+    if (currentPage === "vouchers-journal") return "journal";
+    return "payment";
+  });
+  const [formDate, setFormDate] = useState(new Date().toISOString().split("T")[0]);
+  const [formDebit, setFormDebit] = useState("");
+  const [formCredit, setFormCredit] = useState("");
+  const [formAmount, setFormAmount] = useState("");
+  const [formMode, setFormMode] = useState<Voucher["mode"]>("bank");
+  const [formRefNo, setFormRefNo] = useState("");
+  const [formNarration, setFormNarration] = useState("");
+
+  const focusDebitAccount = () => {
+    setTimeout(() => {
+      debitAccountInputRef.current?.focus();
+    }, 100);
+  };
+
+  // Synchronize clicked activeEditRecord into voucher form fields
+  useEffect(() => {
+    if (!activeEditRecord) return;
+    if (activeEditRecord.voucherNo || activeEditRecord.debitAccount || activeEditRecord.creditAccount) {
+      if (activeEditRecord.type) setFormType(activeEditRecord.type);
+      if (activeEditRecord.date) setFormDate(activeEditRecord.date);
+      if (activeEditRecord.debitAccount) setFormDebit(activeEditRecord.debitAccount);
+      if (activeEditRecord.creditAccount) setFormCredit(activeEditRecord.creditAccount);
+      if (activeEditRecord.amount) setFormAmount(String(activeEditRecord.amount));
+      if (activeEditRecord.mode) setFormMode(activeEditRecord.mode);
+      if (activeEditRecord.referenceNo || activeEditRecord.voucherNo) setFormRefNo(activeEditRecord.referenceNo || activeEditRecord.voucherNo);
+      if (activeEditRecord.narration) setFormNarration(activeEditRecord.narration);
+    }
+  }, [activeEditRecord]);
+
+  // List of all open/outstanding invoices (both Sales/Receivables and Purchases/Payables)
+  const outstandingInvoices = useMemo(() => {
+    if (!entries) return [];
+    return entries
+      .filter(e => {
+        if (e.subType === "quotation" || e.subType === "purchase_order") return false;
+        const total = e.grandTotal || (e.subTotal || 0) || ((e.quantity || 0) * (e.pricePerUnit || 0));
+        const paid = (e as any).paidAmount || 0;
+        const remaining = Math.max(0, total - paid);
+        return remaining > 0.01 && !(e as any).isPaid;
+      })
+      .map(e => {
+        const total = e.grandTotal || (e.subTotal || 0) || ((e.quantity || 0) * (e.pricePerUnit || 0));
+        const paid = (e as any).paidAmount || 0;
+        const remaining = Math.max(0, total - paid);
+        const isSales = e.type === "out";
+        return {
+          entry: e,
+          invoiceNo: e.invoiceNo || e.id,
+          partner: e.partner || (isSales ? "Customer" : "Supplier"),
+          type: isSales ? ("Receivable" as const) : ("Payable" as const),
+          total,
+          paid,
+          remaining,
+        };
+      });
+  }, [entries]);
+
+  // Find matching invoice for the entered reference number
+  const matchedInvoice = useMemo(() => {
+    if (!formRefNo.trim() || !entries) return null;
+    const raw = formRefNo.trim().toLowerCase();
+    const q = raw.split(" ")[0].trim();
+    const cleanQ = q.replace(/^(inv|bill|pur|dn|grn)-/i, "");
+
+    return entries.find(e => {
+      const inv = (e.invoiceNo || "").toLowerCase().trim();
+      const eid = (e.id || "").toLowerCase().trim();
+      const cleanInv = inv.replace(/^(inv|bill|pur|dn|grn)-/i, "");
+      return inv === q || eid === q || inv === raw || (cleanQ.length >= 3 && cleanInv === cleanQ);
+    }) || null;
+  }, [formRefNo, entries]);
+
+  // List of Bank and Petty Cash accounts
+  const bankAndCashAccounts = useMemo(() => {
+    return [
+      "HDFC Bank A/C 50200088991122",
+      "State Bank of India A/C 1002998811",
+      "Petty Cash Account",
+    ];
+  }, []);
+
+  // Helper check for Bank or Cash accounts
+  const isBankOrCashAccount = (accName: string) => {
+    const lower = accName.toLowerCase();
+    return lower.includes("bank") || lower.includes("cash") || lower.includes("hdfc") || lower.includes("sbi") || lower.includes("petty");
+  };
+
+  // List of all Non-Bank and Non-Petty Cash ledgers
+  const nonBankCashAccounts = useMemo(() => {
+    const custNames = customers.map(c => c.name);
+    const suppNames = suppliers.map(s => s.name);
+    const standardAccounts = [
+      "Warehouse Rent Expense",
+      "Staff Salary & Wages",
+      "Freight & Customs Duty",
+      "Electricity & Utilities",
+      "Office Maintenance",
+      "Sales Revenue Account",
+      "Purchase Cost Account",
+      "Port Authority Lessor",
+    ];
+    const all = Array.from(new Set([...standardAccounts, ...suppNames, ...custNames]));
+    return all.filter(acc => !isBankOrCashAccount(acc));
+  }, [customers, suppliers]);
+
+  // Allowed Debit Account Options based on Voucher Type rules
+  const debitAccountOptions = useMemo(() => {
+    if (formType === "payment") return nonBankCashAccounts; // Payment: Debit = EXCEPT Bank & Petty Cash
+    if (formType === "receipt") return bankAndCashAccounts; // Receipt: Debit = ONLY Bank & Petty Cash
+    if (formType === "contra") return bankAndCashAccounts;  // Contra: Debit = ONLY Bank & Petty Cash
+    if (formType === "journal") return nonBankCashAccounts;// Journal: Debit = EXCEPT Bank & Petty Cash
+    return nonBankCashAccounts;
+  }, [formType, nonBankCashAccounts, bankAndCashAccounts]);
+
+  // Allowed Credit Account Options based on Voucher Type rules
+  const creditAccountOptions = useMemo(() => {
+    if (formType === "payment") return bankAndCashAccounts; // Payment: Credit = ONLY Bank & Petty Cash
+    if (formType === "receipt") return nonBankCashAccounts;// Receipt: Credit = EXCEPT Bank & Petty Cash
+    if (formType === "contra") return bankAndCashAccounts;  // Contra: Credit = ONLY Bank & Petty Cash
+    if (formType === "journal") return nonBankCashAccounts;// Journal: Credit = EXCEPT Bank & Petty Cash
+    return bankAndCashAccounts;
+  }, [formType, nonBankCashAccounts, bankAndCashAccounts]);
+
+  const selectVoucherType = (type: VoucherType) => {
+    setFormType(type);
+    setFormDate(new Date().toISOString().split("T")[0]);
+    setFormAmount("");
+    setFormRefNo("");
+    setFormNarration("");
+
+    if (type === "payment") {
+      setFormDebit(suppliers[0]?.name || nonBankCashAccounts[0] || "Warehouse Rent Expense");
+      setFormCredit(bankAndCashAccounts[0] || "HDFC Bank A/C 50200088991122");
+      setFormMode("bank");
+    } else if (type === "receipt") {
+      setFormDebit(bankAndCashAccounts[2] || bankAndCashAccounts[0] || "Petty Cash Account");
+      setFormCredit(customers[0]?.name || nonBankCashAccounts[0] || "Sales Revenue Account");
+      setFormMode("cash");
+    } else if (type === "contra") {
+      setFormDebit(bankAndCashAccounts[0] || "HDFC Bank A/C 50200088991122");
+      setFormCredit(bankAndCashAccounts[2] || "Petty Cash Account");
+      setFormMode("cash");
+    } else {
+      setFormDebit(nonBankCashAccounts[0] || "Warehouse Rent Expense");
+      setFormCredit(nonBankCashAccounts[1] || "Office Maintenance");
+      setFormMode("journal");
+    }
+
+    focusDebitAccount();
+  };
+
+  useEffect(() => {
+    let targetType: VoucherType = "payment";
+    if (currentPage === "vouchers-receipt") targetType = "receipt";
+    else if (currentPage === "vouchers-contra") targetType = "contra";
+    else if (currentPage === "vouchers-journal") targetType = "journal";
+
+    if (currentPage !== "vouchers-all") {
+      selectVoucherType(targetType);
+    }
+  }, [currentPage]);
+
+  const handleSaveVoucher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (activeCompanyId === "all") {
+      toast.error("🔒 Read-Only Mode: Posting vouchers is disabled in All Companies combined view. Switch to a specific company branch to post vouchers.");
+      return;
+    }
+    if (!formDebit.trim()) {
+      toast.error("Please enter a valid Debit Account.");
+      return;
+    }
+    if (!formCredit.trim()) {
+      toast.error("Please enter a valid Credit Account.");
+      return;
+    }
+    if (!formAmount || Number(formAmount) <= 0) {
+      toast.error("Please enter a valid voucher amount.");
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      const res = await fetch("/api/vouchers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: formType,
+          date: formDate,
+          debitAccount: formDebit.trim(),
+          creditAccount: formCredit.trim(),
+          amount: Number(formAmount),
+          mode: formMode,
+          referenceNo: formRefNo.trim(),
+          narration: formNarration.trim() || `${formType.toUpperCase()} voucher entry`,
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Failed to create voucher");
+      }
+
+      const created: Voucher = await res.json();
+
+      // If referenceNo matches an invoice/bill, deduct amount from invoice remaining balance
+      if (matchedInvoice) {
+        const vAmount = Number(formAmount);
+        const prevPaid = (matchedInvoice as any).paidAmount || 0;
+        const newPaid = prevPaid + vAmount;
+        const invTotal = matchedInvoice.grandTotal || (matchedInvoice.subTotal || 0) || ((matchedInvoice.quantity || 0) * (matchedInvoice.pricePerUnit || 0));
+        const isFullyPaid = newPaid >= invTotal - 0.01;
+        const newRemaining = Math.max(0, invTotal - newPaid);
+
+        if (onUpdateEntry) {
+          onUpdateEntry(matchedInvoice.id, {
+            paidAmount: newPaid,
+            isPaid: isFullyPaid,
+          });
+        }
+
+        try {
+          await fetch(`/api/entries/${encodeURIComponent(matchedInvoice.id)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              paidAmount: newPaid,
+              isPaid: isFullyPaid,
+            }),
+          });
+        } catch (syncErr) {
+          console.error("Failed to sync invoice update to server:", syncErr);
+        }
+
+        const invTypeStr = matchedInvoice.type === "out" ? "Receivable" : "Payable";
+        toast.success(
+          `✓ ${formType.toUpperCase()} Voucher ${created.voucherNo} posted! Deducted ₹${vAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })} from ${invTypeStr} #${matchedInvoice.invoiceNo || matchedInvoice.id.slice(0, 8)}. Remaining: ₹${newRemaining.toLocaleString("en-IN", { minimumFractionDigits: 2 })}${isFullyPaid ? " (Fully Settled 🎉)" : ""}`
+        );
+      } else {
+        toast.success(`${formType.toUpperCase()} Voucher ${created.voucherNo} successfully created & posted!`);
+      }
+
+      setFormAmount("");
+      setFormRefNo("");
+      setFormNarration("");
+      onRefresh();
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const filteredVouchers = useMemo(() => {
+    return (vouchers || []).filter(v => {
+      let matchesType = true;
+      if (currentPage === "vouchers-receipt") matchesType = v.type === "receipt";
+      else if (currentPage === "vouchers-payment") matchesType = v.type === "payment";
+      else if (currentPage === "vouchers-contra") matchesType = v.type === "contra";
+      else if (currentPage === "vouchers-journal") matchesType = v.type === "journal";
+      else if (registerFilter !== "all") matchesType = v.type === registerFilter;
+
+      if (!matchesType) return false;
+
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
+      return (
+        (v.voucherNo || "").toLowerCase().includes(q) ||
+        (v.debitAccount || "").toLowerCase().includes(q) ||
+        (v.creditAccount || "").toLowerCase().includes(q) ||
+        (v.narration || "").toLowerCase().includes(q) ||
+        (v.referenceNo || "").toLowerCase().includes(q)
+      );
+    });
+  }, [vouchers, currentPage, registerFilter, searchQuery]);
+
+  return (
+    <div className="space-y-6 max-w-5xl mx-auto">
+      {/* Title Header & Type Selectors */}
+      <div className="bg-card border border-border p-5 rounded-2xl shadow-sm space-y-5">
+        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 border-b border-border/60 pb-4">
+          <div>
+            <h1 className="text-2xl font-bold text-foreground font-serif tracking-tight flex items-center gap-2.5">
+              <Receipt className="text-primary" size={24} /> Accounting Voucher Entry Console
+            </h1>
+            <p className="text-xs text-muted-foreground font-mono mt-0.5">
+              Directly fill and post Payment, Receipt, Contra, and Journal Vouchers to General Ledger
+            </p>
+          </div>
+
+          <div className="flex bg-secondary/50 p-1 rounded-xl gap-1 text-xs font-mono font-bold flex-wrap">
+            {[
+              { type: "payment", label: "Payment", keyBadge: "F5 / Ctrl+1", color: "bg-red-600 text-white shadow font-bold", icon: "💳" },
+              { type: "receipt", label: "Receipt", keyBadge: "F6 / Ctrl+2", color: "bg-emerald-600 text-white shadow font-bold", icon: "📥" },
+              { type: "contra", label: "Contra", keyBadge: "F4 / Ctrl+3", color: "bg-blue-600 text-white shadow font-bold", icon: "🔄" },
+              { type: "journal", label: "Journal", keyBadge: "F7 / Ctrl+4", color: "bg-purple-600 text-white shadow font-bold", icon: "📑" },
+            ].map(item => {
+              const active = formType === item.type && currentPage !== "vouchers-all";
+              const activeColor = active ? item.color : "text-muted-foreground hover:text-foreground";
+
+              return (
+                <button
+                  key={item.type}
+                  type="button"
+                  onClick={() => { selectVoucherType(item.type as VoucherType); setPage(`vouchers-${item.type}`); }}
+                  className={`px-3 py-1.5 rounded-lg transition-all capitalize flex items-center gap-1.5 ${activeColor}`}
+                >
+                  <span>{item.icon} {item.label}</span>
+                  <span className={`text-[9px] px-1 py-0.2 rounded font-mono font-bold ${active ? "bg-white/20 text-white" : "bg-muted text-muted-foreground"}`}>
+                    {item.keyBadge}
+                  </span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setPage("vouchers-all")}
+              className={`px-3 py-1.5 rounded-lg transition-all capitalize flex items-center gap-1.5 ${currentPage === "vouchers-all" ? "bg-amber-600 text-white shadow font-bold" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              <span>📋 All Vouchers</span>
+              <span className={`text-[9px] px-1 py-0.2 rounded font-mono font-bold ${currentPage === "vouchers-all" ? "bg-white/20 text-white" : "bg-muted text-muted-foreground"}`}>
+                Alt+V / Ctrl+5
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Direct Voucher Entry Form */}
+        {activeCompanyId === "all" ? (
+          <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono text-amber-700 dark:text-amber-400">
+            <div className="flex items-center gap-2 font-bold">
+              <Lock size={16} /> READ-ONLY DISPLAY MODE (ALL COMPANIES)
+            </div>
+            <div className="text-[11px] opacity-90">
+              Vouchers cannot be created or posted in All Companies combined view. Switch to a specific company branch to post transactions.
+            </div>
+          </div>
+        ) : (
+        <form onSubmit={handleSaveVoucher} className="space-y-4 text-xs font-sans pt-1">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">Voucher Type</label>
+              <select
+                value={formType}
+                onChange={e => { selectVoucherType(e.target.value as VoucherType); setPage(`vouchers-${e.target.value}`); }}
+                className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+              >
+                <option value="payment">💳 PAYMENT VOUCHER (DISBURSAL) [F5 / CTRL+1]</option>
+                <option value="receipt">📥 RECEIPT VOUCHER (COLLECTION) [F6 / CTRL+2]</option>
+                <option value="contra">🔄 CONTRA VOUCHER (INTERNAL TRANSFER) [F4 / CTRL+3]</option>
+                <option value="journal">📑 JOURNAL VOUCHER (ADJUSTMENT) [F7 / CTRL+4]</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">Voucher Date</label>
+              <DDMMYYYYDateInput
+                value={formDate}
+                onChange={setFormDate}
+                className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-secondary/15 p-4 rounded-xl border border-border/70">
+            {/* Debit Account (Dr) Dropdown */}
+            <div>
+              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider flex items-center justify-between">
+                <span>Debit Account (Dr)</span>
+                <span className="text-emerald-600 dark:text-emerald-400 font-mono text-[9px] font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                  {formType === "payment" || formType === "journal" ? "• Ledgers Except Bank/Cash" : "• Only Bank & Petty Cash"}
+                </span>
+              </label>
+              <select
+                ref={debitAccountInputRef}
+                value={formDebit}
+                onChange={e => setFormDebit(e.target.value)}
+                className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
+              >
+                <option value="">-- Select Debit Account --</option>
+                {debitAccountOptions.map((acc, i) => (
+                  <option key={i} value={acc}>{acc}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Credit Account (Cr) Dropdown */}
+            <div>
+              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider flex items-center justify-between">
+                <span>Credit Account (Cr)</span>
+                <span className="text-emerald-600 dark:text-emerald-400 font-mono text-[9px] font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                  {formType === "payment" || formType === "contra" ? "• Only Bank & Petty Cash" : "• Ledgers Except Bank/Cash"}
+                </span>
+              </label>
+              <select
+                value={formCredit}
+                onChange={e => setFormCredit(e.target.value)}
+                className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
+              >
+                <option value="">-- Select Credit Account --</option>
+                {creditAccountOptions.map((acc, i) => (
+                  <option key={i} value={acc}>{acc}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                Voucher Amount (INR) <span className="text-red-500">*</span>
+              </label>
+              <div className="relative">
+                <span className="absolute left-3.5 top-2.5 text-muted-foreground font-mono font-bold text-xs">₹</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="1"
+                  value={formAmount}
+                  onChange={e => setFormAmount(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full pl-8 pr-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-sm font-mono font-extrabold focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider flex items-center justify-between">
+                <span>Cheque / UTR / Reference No</span>
+                {outstandingInvoices.length > 0 && (
+                  <span className="text-[9px] text-primary font-mono font-bold">
+                    ({outstandingInvoices.length} Outstanding Invoices Available)
+                  </span>
+                )}
+              </label>
+              <input
+                type="text"
+                list="outstanding-invoices-datalist"
+                value={formRefNo}
+                onChange={e => {
+                  const val = e.target.value;
+                  setFormRefNo(val);
+                  const cleanVal = val.split(" ")[0].trim().toLowerCase();
+                  const found = entries?.find(inv => {
+                    const invNo = (inv.invoiceNo || "").toLowerCase().trim();
+                    const eId = (inv.id || "").toLowerCase().trim();
+                    return invNo === cleanVal || eId === cleanVal || invNo === val.toLowerCase().trim();
+                  });
+                  if (found) {
+                    if (found.partner) {
+                      if (formType === "payment") {
+                        if (nonBankCashAccounts.includes(found.partner)) setFormDebit(found.partner);
+                      } else if (formType === "receipt") {
+                        if (nonBankCashAccounts.includes(found.partner)) setFormCredit(found.partner);
+                      }
+                    }
+                    const invTot = found.grandTotal || (found.subTotal || 0) || ((found.quantity || 0) * (found.pricePerUnit || 0));
+                    const rem = Math.max(0, invTot - ((found as any).paidAmount || 0));
+                    if (!formAmount && rem > 0) {
+                      setFormAmount(String(rem));
+                    }
+                  }
+                }}
+                placeholder="Enter or select Invoice # (e.g. INV-261008-0001, BILL-001)"
+                className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
+              />
+              <datalist id="outstanding-invoices-datalist">
+                {outstandingInvoices.map(inv => (
+                  <option 
+                    key={inv.invoiceNo} 
+                    value={inv.invoiceNo} 
+                    label={`${inv.type}: ${inv.partner} | Bal: ₹${inv.remaining.toFixed(2)}`} 
+                  />
+                ))}
+              </datalist>
+
+              {/* Matched Invoice Live Deduction Preview Card */}
+              {matchedInvoice && (() => {
+                const isSales = matchedInvoice.type === "out";
+                const invTotal = matchedInvoice.grandTotal || (matchedInvoice.subTotal || 0) || ((matchedInvoice.quantity || 0) * (matchedInvoice.pricePerUnit || 0));
+                const prevPaid = (matchedInvoice as any).paidAmount || 0;
+                const currentBalance = Math.max(0, invTotal - prevPaid);
+                const enteredAmt = Number(formAmount) || 0;
+                const newBalanceAfter = Math.max(0, currentBalance - enteredAmt);
+
+                return (
+                  <div className={`mt-2 p-3 rounded-xl border text-xs font-mono shadow-xs transition-all ${
+                    isSales 
+                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-950 dark:text-emerald-200" 
+                      : "bg-blue-500/10 border-blue-500/30 text-blue-950 dark:text-blue-200"
+                  }`}>
+                    <div className="flex items-center justify-between gap-2 font-bold mb-1.5 border-b border-border/40 pb-1">
+                      <span className="flex items-center gap-1.5">
+                        <span>{isSales ? "📈 Sales Invoice (Receivable)" : "📦 Purchase Bill (Payable)"}</span>
+                        <span className="underline font-bold">#{matchedInvoice.invoiceNo || matchedInvoice.id}</span>
+                      </span>
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-background/80 border border-border text-foreground font-semibold">
+                        Party: {matchedInvoice.partner || "Walk-in"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] py-1">
+                      <div>
+                        <span className="text-muted-foreground block text-[9px] uppercase font-bold">Invoice Total:</span>
+                        <span className="font-bold">₹{invTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[9px] uppercase font-bold">Already Paid:</span>
+                        <span className="font-bold text-muted-foreground">₹{prevPaid.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[9px] uppercase font-bold">Outstanding Balance:</span>
+                        <span className="font-bold text-amber-600 dark:text-amber-400">₹{currentBalance.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[9px] uppercase font-bold">After This Voucher:</span>
+                        <span className={`font-bold ${newBalanceAfter <= 0.01 ? "text-emerald-600 dark:text-emerald-400" : "text-foreground"}`}>
+                          {enteredAmt > 0 ? `₹${newBalanceAfter.toLocaleString("en-IN", { minimumFractionDigits: 2 })}` : "—"}
+                          {enteredAmt > 0 && newBalanceAfter <= 0.01 && " (Fully Settled)"}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mt-2 pt-1.5 border-t border-border/30 flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-[10px] text-muted-foreground font-sans">
+                        💡 Amount ₹{enteredAmt > 0 ? enteredAmt.toFixed(2) : "0.00"} will be subtracted from this invoice's {isSales ? "receivable" : "payable"} balance upon posting.
+                      </span>
+                      {currentBalance > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setFormAmount(String(currentBalance))}
+                          className="px-2.5 py-1 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-[10px] font-bold transition-all cursor-pointer shadow-xs"
+                          title="Auto-fill with remaining outstanding balance"
+                        >
+                          Use Balance ₹{currentBalance.toFixed(2)}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+              Narration / Ledger Remarks
+            </label>
+            <textarea
+              rows={3}
+              value={formNarration}
+              onChange={e => setFormNarration(e.target.value)}
+              placeholder="Enter detailed narration note for general ledger..."
+              className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
+            />
+          </div>
+
+          <div className="pt-3 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-border/60">
+            <button
+              type="button"
+              onClick={() => {
+                setFormAmount("");
+                setFormRefNo("");
+                setFormNarration("");
+                toast.info("Cleared voucher form.");
+              }}
+              className="w-full sm:w-auto px-4 py-2 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-xl text-xs font-mono font-bold"
+            >
+              Reset Form
+            </button>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full sm:w-auto px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl font-mono text-xs font-bold flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all uppercase tracking-wider"
+            >
+              <CheckCircle2 size={16} /> {submitting ? "POSTING VOUCHER..." : `POST ${formType.toUpperCase()} VOUCHER ENTRY [CTRL + ENTER]`}
+            </button>
+          </div>
+        </form>
+        )}
+      </div>
+
+      {/* Posted Vouchers Register Table */}
+      <div className="bg-card border border-border p-5 rounded-2xl shadow-sm space-y-4 font-mono text-xs">
+        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 border-b border-border/60 pb-3">
+          <div>
+            <h3 className="text-base font-bold text-foreground font-serif tracking-tight flex items-center gap-2">
+              <FileText size={18} className="text-primary" /> Posted Vouchers Register
+            </h3>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              Live general ledger journal entries ({filteredVouchers.length} records)
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search size={14} className="absolute left-2.5 top-2.5 text-muted-foreground" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder="Search voucher # or account..."
+                className="pl-8 pr-3 py-1.5 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono focus:outline-none focus:ring-1 focus:ring-primary w-48 sm:w-64"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex gap-1.5 text-[11px] font-bold flex-wrap">
+          {["all", "payment", "receipt", "contra", "journal"].map(t => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => {
+                setRegisterFilter(t);
+                if (t !== "all") setPage(`vouchers-${t}`);
+                else setPage("vouchers-all");
+              }}
+              className={`px-3 py-1 rounded-lg transition-all capitalize border ${
+                (currentPage === "vouchers-all" && t === "all") || (currentPage === `vouchers-${t}`) || (registerFilter === t)
+                  ? "bg-primary text-primary-foreground border-primary font-bold shadow-sm"
+                  : "bg-secondary/40 text-muted-foreground border-border/60 hover:text-foreground"
+              }`}
+            >
+              {t === "all" ? "All Vouchers (Alt+V)" : `${t}`}
+            </button>
+          ))}
+        </div>
+
+        {/* Table of Vouchers */}
+        <div className="overflow-x-auto border border-border/60 rounded-xl">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-secondary/40 text-muted-foreground font-mono font-bold uppercase text-[10px] border-b border-border/60">
+              <tr>
+                <th className="px-3.5 py-2.5">Date</th>
+                <th className="px-3.5 py-2.5">Voucher #</th>
+                <th className="px-3.5 py-2.5">Type</th>
+                <th className="px-3.5 py-2.5">Debit Account (Dr)</th>
+                <th className="px-3.5 py-2.5">Credit Account (Cr)</th>
+                <th className="px-3.5 py-2.5 text-right">Amount (₹)</th>
+                <th className="px-3.5 py-2.5">Mode / Ref</th>
+                <th className="px-3.5 py-2.5">Narration</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/50">
+              {filteredVouchers.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="text-center py-8 text-muted-foreground font-mono text-xs">
+                    No voucher logs found matching filter criteria.
+                  </td>
+                </tr>
+              ) : (
+                filteredVouchers.map((v, i) => (
+                  <tr key={v.id || i} className="hover:bg-secondary/30 transition-colors">
+                    <td className="px-3.5 py-2 whitespace-nowrap font-mono">{v.date}</td>
+                    <td className="px-3.5 py-2 font-mono font-bold text-primary whitespace-nowrap">{v.voucherNo}</td>
+                    <td className="px-3.5 py-2 whitespace-nowrap">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
+                        v.type === "payment" ? "bg-red-500/10 text-red-600 border border-red-500/30" :
+                        v.type === "receipt" ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30" :
+                        v.type === "contra" ? "bg-blue-500/10 text-blue-600 border border-blue-500/30" :
+                        "bg-purple-500/10 text-purple-600 border border-purple-500/30"
+                      }`}>
+                        {v.type}
+                      </span>
+                    </td>
+                    <td className="px-3.5 py-2 font-medium">{v.debitAccount}</td>
+                    <td className="px-3.5 py-2 font-medium">{v.creditAccount}</td>
+                    <td className="px-3.5 py-2 text-right font-mono font-bold text-foreground whitespace-nowrap">
+                      ₹{(v.amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                    </td>
+                    <td className="px-3.5 py-2 font-mono text-[11px] text-muted-foreground uppercase">{v.mode} {v.referenceNo ? `(${v.referenceNo})` : ""}</td>
+                    <td className="px-3.5 py-2 text-muted-foreground truncate max-w-xs">{v.narration || "-"}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default VouchersPage;

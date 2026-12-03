@@ -30,7 +30,7 @@ jobs:
 
       - name: Verify server TypeScript bundles
         run: |
-          node -e "const esbuild = require('esbuild'); for (const f of ['server/pg.ts','server/db.ts','server/index.ts','server/ai.ts','server/migrate-json.ts']) { esbuild.buildSync({ entryPoints:[f], bundle:false, write:false, platform:'node', format:'esm' }); console.log('OK:', f); }"
+          node -e "const fs=require('fs'),path=require('path'),esbuild=require('esbuild'); function walk(d){let r=[]; for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name); if(e.isDirectory()&&e.name!=='voice-ai') r.push(...walk(p)); else if(e.isFile()&&p.endsWith('.ts')) r.push(p);} return r;} for (const f of walk('backend')) { esbuild.buildSync({ entryPoints:[f], bundle:false, write:false, platform:'node', format:'esm' }); console.log('OK:', f); }"
 
       - name: Verify frontend production build
         run: npm run build

@@ -1,0 +1,305 @@
+import type { Product, Customer, Supplier, InvoiceItem, StockEntry, Voucher, SpoilageRecord, Godown } from "../types/index.js";
+
+export const ALL_GODOWNS: string[] = ["CGD", "CGP", "CGU", "CSD", "CSU"];
+
+export function getGodownClimate(g: string): string {
+  if (!g) return "Standard Storage (22°C)";
+  const lower = String(g).toLowerCase();
+  if (lower.includes("cold") || lower.includes("chilled") || lower.includes("refrigerat") || lower.includes("fruit") || lower.includes("perish")) {
+    return "Refrigerated Cold Room (4°C)";
+  }
+  if (lower.includes("temp") || lower.includes("dry fruit") || lower.includes("cool")) {
+    return "Temperate Storage (12°C)";
+  }
+  return "Spices & Standard Storage (22°C)";
+}
+
+export const PRODUCT_KNOWN_KEYS = new Set([
+  "id",
+  "name",
+  "category",
+  "unit",
+  "packingType",
+  "packingTypes",
+  "packingPrices",
+  "buyPrice",
+  "sellPrice",
+  "isPerishable",
+  "expiryDays",
+  "gstPercent",
+  "godownStocks",
+  "stock",
+]);
+
+export const CUSTOMER_KNOWN_KEYS = new Set([
+  "id",
+  "name",
+  "address",
+  "phone",
+  "gstNo",
+  "email",
+  "creditLimitDays",
+  "creditLimitAmount",
+]);
+
+export const SUPPLIER_KNOWN_KEYS = new Set([
+  "id",
+  "name",
+  "address",
+  "phone",
+  "gstNo",
+  "email",
+]);
+
+export const ENTRY_KNOWN_KEYS = new Set([
+  "id",
+  "productId",
+  "godown",
+  "type",
+  "quantity",
+  "pricePerUnit",
+  "date",
+  "dueDate",
+  "expiryDate",
+  "partner",
+  "note",
+  "subType",
+  "paymentType",
+  "partnerAddress",
+  "partnerPhone",
+  "partnerGST",
+  "gstPercent",
+  "subTotal",
+  "grandTotal",
+  "invoiceNo",
+  "deliveryStatus",
+  "godownDeliveryStatus",
+  "productDeliveryStatus",
+  "billedInvoiceNo",
+  "isBilled",
+  "paidAmount",
+  "isPaid",
+  "items",
+  "payments",
+]);
+
+export const ITEM_KNOWN_KEYS = new Set([
+  "productId",
+  "godown",
+  "quantity",
+  "pricePerUnit",
+  "gstPercent",
+  "subTotal",
+  "grandTotal",
+  "expiryDate",
+  "buyPrice",
+  "deliveryStatus",
+]);
+
+export const VOUCHER_KNOWN_KEYS = new Set([
+  "id",
+  "voucherNo",
+  "type",
+  "date",
+  "debitAccount",
+  "creditAccount",
+  "amount",
+  "mode",
+  "referenceNo",
+  "narration",
+]);
+
+export const SPOILAGE_KNOWN_KEYS = new Set([
+  "id",
+  "spoilageNo",
+  "productId",
+  "productName",
+  "godown",
+  "quantity",
+  "unit",
+  "unitCost",
+  "totalLoss",
+  "date",
+  "reason",
+  "loggedBy",
+  "notes",
+]);
+
+export function pickExtra(obj: Record<string, any>, known: Set<string>): Record<string, any> {
+  const extra: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!known.has(k) && v !== undefined) {
+      extra[k] = v;
+    }
+  }
+  return extra;
+}
+
+export function rowToProduct(r: any): Product {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  const prod: any = {
+    ...extra,
+    id: r.id,
+    name: r.name,
+    category: r.category,
+    unit: r.unit,
+    packingType: r.packing_type || "",
+    packingTypes: Array.isArray(r.packing_types) ? r.packing_types : [],
+    packingPrices: r.packing_prices && typeof r.packing_prices === "object" ? r.packing_prices : {},
+    buyPrice: Number(r.buy_price || 0),
+    sellPrice: Number(r.sell_price || 0),
+    isPerishable: Boolean(r.is_perishable),
+    expiryDays: Number(r.expiry_days || 0),
+  };
+  if (r.gst_percent !== null && r.gst_percent !== undefined) prod.gstPercent = Number(r.gst_percent);
+  if (r.godown_stocks && typeof r.godown_stocks === "object" && Object.keys(r.godown_stocks).length > 0) {
+    prod.godownStocks = r.godown_stocks;
+  }
+  if (r.stock !== null && r.stock !== undefined) prod.stock = Number(r.stock);
+  return prod;
+}
+
+export function rowToCustomer(r: any): Customer & Record<string, any> {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  return {
+    ...extra,
+    id: r.id,
+    name: r.name,
+    address: r.address,
+    phone: r.phone,
+    gstNo: r.gst_no,
+    ...(r.email ? { email: r.email } : {}),
+    ...(r.credit_limit_days ? { creditLimitDays: Number(r.credit_limit_days) } : {}),
+    ...(r.credit_limit_amount ? { creditLimitAmount: Number(r.credit_limit_amount) } : {}),
+  };
+}
+
+export function rowToSupplier(r: any): Supplier & Record<string, any> {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  return {
+    ...extra,
+    id: r.id,
+    name: r.name,
+    address: r.address,
+    phone: r.phone,
+    gstNo: r.gst_no,
+    ...(r.email ? { email: r.email } : {}),
+  };
+}
+
+export function rowToItem(r: any): InvoiceItem {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  return {
+    ...extra,
+    productId: r.product_id,
+    godown: r.godown,
+    quantity: Number(r.quantity || 0),
+    pricePerUnit: Number(r.price_per_unit || 0),
+    gstPercent: Number(r.gst_percent || 0),
+    subTotal: Number(r.sub_total || 0),
+    grandTotal: Number(r.grand_total || 0),
+    ...(r.expiry_date ? { expiryDate: r.expiry_date } : {}),
+    ...(r.buy_price !== null && r.buy_price !== undefined ? { buyPrice: Number(r.buy_price) } : {}),
+    ...(r.delivery_status ? { deliveryStatus: r.delivery_status } : {}),
+  };
+}
+
+export function rowToEntry(r: any, items: InvoiceItem[], payments: { method: "cash" | "card" | "transfer" | "credit"; amount: number }[]): StockEntry {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  const entry: any = {
+    ...extra,
+    id: r.id,
+    productId: r.product_id,
+    godown: r.godown,
+    type: r.type,
+    quantity: Number(r.quantity || 0),
+    pricePerUnit: Number(r.price_per_unit || 0),
+    date: r.date,
+    partner: r.partner,
+    note: r.note || "",
+    paymentType: r.payment_type || "cash",
+    partnerAddress: r.partner_address || "",
+    partnerPhone: r.partner_phone || "",
+    partnerGST: r.partner_gst || "",
+    gstPercent: Number(r.gst_percent || 0),
+    subTotal: Number(r.sub_total || 0),
+    grandTotal: Number(r.grand_total || 0),
+    deliveryStatus: r.delivery_status || "not_delivered",
+    godownDeliveryStatus: r.godown_delivery_status || {},
+    productDeliveryStatus: r.product_delivery_status || {},
+    items,
+  };
+  if (r.due_date) entry.dueDate = r.due_date;
+  if (r.expiry_date) entry.expiryDate = r.expiry_date;
+  if (r.sub_type) entry.subType = r.sub_type;
+  if (r.invoice_no) entry.invoiceNo = r.invoice_no;
+  if (r.billed_invoice_no) entry.billedInvoiceNo = r.billed_invoice_no;
+  if (r.is_billed !== null && r.is_billed !== undefined) entry.isBilled = Boolean(r.is_billed);
+  if (r.paid_amount) entry.paidAmount = Number(r.paid_amount);
+  if (r.is_paid) entry.isPaid = Boolean(r.is_paid);
+  if (payments.length > 0) entry.payments = payments;
+  return entry;
+}
+
+export function rowToVoucher(r: any): Voucher {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  return {
+    ...extra,
+    id: r.id,
+    voucherNo: r.voucher_no,
+    type: r.type,
+    date: r.date,
+    debitAccount: r.debit_account,
+    creditAccount: r.credit_account,
+    amount: Number(r.amount || 0),
+    mode: r.mode,
+    referenceNo: r.reference_no || "",
+    narration: r.narration || "",
+  };
+}
+
+export function rowToSpoilage(r: any): SpoilageRecord {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  return {
+    ...extra,
+    id: r.id,
+    spoilageNo: r.spoilage_no,
+    productId: r.product_id,
+    productName: r.product_name,
+    godown: r.godown,
+    quantity: Number(r.quantity || 0),
+    unit: r.unit,
+    unitCost: Number(r.unit_cost || 0),
+    totalLoss: Number(r.total_loss || 0),
+    date: r.date,
+    reason: r.reason,
+    ...(r.logged_by ? { loggedBy: r.logged_by } : {}),
+    ...(r.notes ? { notes: r.notes } : {}),
+  };
+}
+
+export function computeStockFromEntries(entries: StockEntry[], productId: string, godown?: Godown): number {
+  let total = 0;
+  for (const e of entries) {
+    if (e.subType === "quotation" || e.subType === "purchase_order") continue;
+    const isGRN = e.subType === "grn" || e.subType === "purchase-grn" || e.subType === "purchase_grn";
+    const isDN = e.subType === "delivery_note" || e.subType === "sales-delivery";
+    const coeff = e.type === "in" ? 1 : -1;
+
+    if (e.items && e.items.length > 0) {
+      for (const item of e.items) {
+        if (item.productId === productId && (!godown || item.godown === godown)) {
+          if (isGRN || isDN) {
+            const itemDelivered = item.deliveryStatus === "delivered" || (!item.deliveryStatus && e.deliveryStatus === "delivered");
+            if (!itemDelivered) continue;
+          }
+          total += item.quantity * coeff;
+        }
+      }
+    } else if (e.productId === productId && (!godown || e.godown === godown)) {
+      if ((isGRN || isDN) && e.deliveryStatus !== "delivered") continue;
+      total += (e.quantity || 0) * coeff;
+    }
+  }
+  return total;
+}
