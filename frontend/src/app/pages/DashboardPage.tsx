@@ -501,9 +501,6 @@ function DashboardPage({
                     <span className={`text-lg font-bold font-mono ${kpiP.box1.text} block group-hover:scale-105 transition-transform`}>
                       {fmt(cashSales)}
                     </span>
-                    <span className={`text-[9px] font-mono ${kpiP.box1.sub} font-semibold block`}>
-                      {cashSalesCount} Completed Orders
-                    </span>
                   </div>
                   <div className="text-right flex flex-col items-end">
                     <span className={`text-[9px] font-mono font-bold ${kpiP.box1.badge} px-1.5 py-0.5 rounded border`}>
@@ -523,9 +520,6 @@ function DashboardPage({
                     </span>
                     <span className={`text-lg font-bold font-mono ${kpiP.box2.text} block group-hover:scale-105 transition-transform`}>
                       {fmt(creditSales)}
-                    </span>
-                    <span className={`text-[9px] font-mono ${kpiP.box2.sub} font-semibold block`}>
-                      {creditSalesCount} Pending Invoices
                     </span>
                   </div>
                   <div className="text-right flex flex-col items-end">
@@ -547,9 +541,6 @@ function DashboardPage({
                     <span className={`text-lg font-bold font-mono ${kpiP.box3.text} block group-hover:scale-105 transition-transform`}>
                       {fmt(revenue)}
                     </span>
-                    <span className={`text-[9px] font-mono ${kpiP.box3.sub} font-semibold block`}>
-                      {cashSalesCount + creditSalesCount} Volume Billed
-                    </span>
                   </div>
                   <div className="text-right flex flex-col items-end">
                     <span className={`text-[9px] font-mono font-bold ${kpiP.box3.badge} px-1.5 py-0.5 rounded border`}>
@@ -570,9 +561,6 @@ function DashboardPage({
                     </span>
                     <span className={`text-lg font-bold font-mono ${kpiP.box4.text} block group-hover:scale-105 transition-transform`}>
                       {fmt(consumption)}
-                    </span>
-                    <span className={`text-[8.5px] font-mono ${kpiP.box4.sub} font-semibold block truncate`} title={`Opening: ${fmt(openingStockValuation)} | Purchases: ${fmt(cost)}`}>
-                      {`Opening: ${fmt(openingStockValuation)} • Purchases: ${fmt(cost)}`}
                     </span>
                   </div>
                   <div className="text-right flex flex-col items-end shrink-0 pl-1.5">
@@ -596,9 +584,6 @@ function DashboardPage({
                         {fmt(profit)}
                       </span>
                     </div>
-                    <span className={`text-[9px] font-mono ${kpiP.box5.sub} font-semibold block`}>
-                      Operating Margin
-                    </span>
                   </div>
                   <div className="text-right flex flex-col items-end shrink-0">
                     <span className={`text-lg font-mono font-bold px-1.5 py-0.5 rounded border ${kpiP.box5.badge}`}>
