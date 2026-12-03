@@ -43,9 +43,7 @@ function DashboardPage({
 
   const kpiP = useMemo(() => getCompanyKpiPalette(activeCompany, activeCompanyId), [activeCompany, activeCompanyId]);
 
-  const [dashboardUiMode, setDashboardUiMode] = useState<"standard" | "ui_2" | "ui_3" | "ui_4">(
-    () => (localStorage.getItem("dashboard_ui_mode") as "standard" | "ui_2" | "ui_3" | "ui_4") || "ui_4"
-  );
+  const dashboardUiMode = "ui_2" as "standard" | "ui_2" | "ui_3" | "ui_4";
 
   type DashboardPeriod = "today" | "one_week" | "this_month" | "last_30" | "all_time";
   const [selectedPeriod, setSelectedPeriod] = useState<DashboardPeriod>(
@@ -558,61 +556,6 @@ function DashboardPage({
           </div>
         )}
 
-        {/* 4-Way Mode Switcher */}
-        <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border shadow-inner">
-          <button
-            type="button"
-            onClick={() => {
-              setDashboardUiMode("ui_4");
-              localStorage.setItem("dashboard_ui_mode", "ui_4");
-              toast.info("Switched to UI 4: Cyber Command Center Dashboard");
-            }}
-            className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-all ${
-              dashboardUiMode === "ui_4" ? "bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md font-bold" : "text-muted-foreground hover:bg-secondary/70"
-            }`}
-          >
-            🚀 UI 4 (COMMAND CENTER)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setDashboardUiMode("ui_3");
-              localStorage.setItem("dashboard_ui_mode", "ui_3");
-              toast.info("Switched to UI 3: Ultra Executive Single-Frame Dashboard");
-            }}
-            className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-all ${
-              dashboardUiMode === "ui_3" ? "bg-emerald-600 text-white shadow-md font-bold" : "text-muted-foreground hover:bg-secondary/70"
-            }`}
-          >
-            ⚡ UI 3 (ULTRA)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setDashboardUiMode("ui_2");
-              localStorage.setItem("dashboard_ui_mode", "ui_2");
-              toast.info("Switched to UI 2: Executive Single-Frame Dashboard");
-            }}
-            className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-all ${
-              dashboardUiMode === "ui_2" ? "bg-blue-600 text-white shadow-md font-bold" : "text-muted-foreground hover:bg-secondary/70"
-            }`}
-          >
-            📊 UI 2 (SINGLE FRAME)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setDashboardUiMode("standard");
-              localStorage.setItem("dashboard_ui_mode", "standard");
-              toast.info("Switched to Standard UI: Full Scroll Dashboard");
-            }}
-            className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-all ${
-              dashboardUiMode === "standard" ? "bg-primary text-primary-foreground shadow-md" : "text-muted-foreground hover:bg-secondary/70"
-            }`}
-          >
-            📋 UI 1 (FULL)
-          </button>
-        </div>
       </div>
 
       {/* Time Horizon / Period Condition Filter Bar */}
@@ -652,24 +595,6 @@ function DashboardPage({
           })}
         </div>
 
-        {/* Selected Period Explanation Badge */}
-        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-muted-foreground ml-auto">
-          <span className="bg-secondary/70 border border-border px-2 py-0.5 rounded flex items-center gap-1 font-semibold">
-            📅 {periodDates.startDate ? `${periodDates.startDate} → ${periodDates.endDate}` : "All Time"}
-          </span>
-          <span className="bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded font-bold" title={selectedPeriod === "today" ? `Opening Stock as of yesterday (${periodDates.dayBeforeStr || "Yesterday"})` : `Closing stock of day before period (${periodDates.dayBeforeStr})`}>
-            {`Opening: ${fmt(openingStockValuation)}`}
-          </span>
-          <span className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded font-bold" title={`Total Purchases in period: ${fmt(cost)}`}>
-            {`Purchases: ${fmt(cost)}`}
-          </span>
-          <span className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded font-bold" title={`Live Closing Stock Valuation: ${fmt(closingStockValuation)}`}>
-            {`Closing: ${fmt(closingStockValuation)}`}
-          </span>
-          <span className="bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-500/20 px-2 py-0.5 rounded font-bold" title={`Consumption (COGS) = Opening + Purchases - Closing: ${fmt(consumption)}`}>
-            {`Consumption: ${fmt(consumption)}`}
-          </span>
-        </div>
       </div>
 
       {dashboardUiMode === "ui_4" ? (
