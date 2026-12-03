@@ -4196,6 +4196,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         products={products}
         customers={customers}
         suppliers={suppliers}
+        entries={entries}
+        activeCompanyId={activeCompanyId}
+        mode="sales"
         onApplyToCart={({ customerId, partyName, date: pdfDate, dueDate: pdfDueDate, paymentType: pdfPaymentType, notes, items }) => {
           if (customerId) {
             setSelectedCustomerId(customerId);
