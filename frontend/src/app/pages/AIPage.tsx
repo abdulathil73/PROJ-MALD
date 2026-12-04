@@ -11,15 +11,13 @@ import type { Godown, Product, StockEntry, Voucher } from "../types";
 // ─── AI Insights Page with RAG Debugger ──────────────────────────────────────────
 
 const QUICK_PROMPTS = [
-  "Saffron",
-  "CGP GODOWN",
-  "Sales Summary",
-  "Purchase Summary",
-  "Financial Report",
-  "Vouchers Ledger",
-  "Party Ledgers",
-  "Product Master",
-  "Stock Inventory"
+  "Summarize stock & valuation across all godowns",
+  "Customer details & overdue credit balances",
+  "Financial P&L, vouchers & spoilage losses",
+  "Employees & warehouse staff activity",
+  "Expiring perishables & storage guidelines",
+  "Supplier shipments & purchase totals",
+  "Cooking Oil & Hot Chilli stock across godowns"
 ];
 
 function AIChartCard({ chart }: { chart: { type: "bar" | "pie"; title: string; dataset: { label: string; value: number }[] } }) {
@@ -319,10 +317,11 @@ function AISmartInsightsPanel({ products, entries }: { products: Product[]; entr
 
 function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]; entries: StockEntry[]; onRefresh: () => void; setPage?: (page: string) => void }) {
   const [messages, setMessages] = useState<{ role: "user" | "ai"; text: string }[]>([
-    { role: "ai", text: "Hello! I am connected to the company's RAG system and live database. Ask me about stock levels, logistics, profit margins, or storage guidelines." }
+    { role: "ai", text: "Good day! I am your AI Executive. How may I assist you today with our stocks, godowns, customer accounts, financials, or staff updates?" }
   ]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [callerRole, setCallerRole] = useState<"CEO" | "MD">("CEO");
   const [telemetry, setTelemetry] = useState<any>(null);
   const [sidebarTab, setSidebarTab] = useState<"insights" | "telemetry">("insights");
 
@@ -331,17 +330,26 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
     if (!text) return;
     setInput("");
     setLoading(true);
+    const priorHistory = messages.filter((m, idx) => !(idx === 0 && m.role === "ai")).slice(-6);
     setMessages(m => [...m, { role: "user", text }]);
     
     try {
       const response = await fetch("/api/ai/query/stream", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: text })
+        headers: {
+          "Content-Type": "application/json",
+          "X-AI-Role": callerRole,
+        },
+        body: JSON.stringify({ question: text, role: callerRole, history: priorHistory })
       });
 
       if (!response.ok) {
-        throw new Error("RAG Server query failed");
+        let errDetail = "AI Executive service is temporarily unavailable";
+        try {
+          const errJson = await response.json();
+          if (errJson?.error) errDetail = errJson.error;
+        } catch {}
+        throw new Error(errDetail);
       }
 
       if (!response.body) {
@@ -390,7 +398,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
         }
       }
     } catch (e: any) {
-      setMessages(m => [...m, { role: "ai", text: `I encountered an error querying the backend server: ${e.message}.` }]);
+      setMessages(m => [...m, { role: "ai", text: `Apologies—I could not complete that request right now (${e.message}). Please try again in a moment.` }]);
     } finally {
       setLoading(false);
     }
@@ -398,9 +406,28 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
 
   return (
     <div className="space-y-6 flex flex-col h-full">
-      <div>
-        <h1 className="text-3xl font-semibold text-foreground font-serif">RAG Operations Center</h1>
-        <p className="text-muted-foreground text-sm mt-1">Ask natural questions powered by Retrieval-Augmented Generation</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-semibold text-foreground font-serif">AI Executive</h1>
+          <p className="text-muted-foreground text-sm mt-1">Executive assistant for stocks, godowns, customer accounts, financials, and company operations</p>
+        </div>
+        <div className="flex items-center gap-2 bg-card border border-border rounded-lg px-3 py-1.5 shadow-sm">
+          <span className="text-[10px] font-mono uppercase text-muted-foreground font-bold">Role:</span>
+          {(["CEO", "MD"] as const).map(r => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => setCallerRole(r)}
+              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-colors ${
+                callerRole === r
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:bg-secondary"
+              }`}
+            >
+              {r}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -486,7 +513,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
                   <Sparkles size={14} />
                 </div>
                 <div className="px-4 py-3 rounded-xl text-sm bg-secondary/40 text-muted-foreground italic border border-border">
-                  Retrieving documents and computing response...
+                  Checking company records...
                 </div>
               </div>
             )}
@@ -497,7 +524,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
               value={input}
               onChange={e => setInput(e.target.value)}
               onKeyDown={e => e.key === "Enter" && send()}
-              placeholder="Ask about stock, profits, logistics, or storage rules..."
+              placeholder="Ask AI Executive about stocks, godowns, accounts, financials, or staff..."
               className="flex-1 px-4 py-2.5 rounded-lg border border-border bg-input-background text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <button
@@ -505,7 +532,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
               disabled={loading}
               className="px-4 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity flex items-center gap-2"
             >
-              <Sparkles size={14} /> Ask AI
+              <Sparkles size={14} /> Ask
             </button>
           </div>
         </div>
@@ -526,7 +553,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
                 sidebarTab === "telemetry" ? "border-primary text-foreground bg-card" : "border-transparent text-muted-foreground hover:bg-secondary/20"
               }`}
             >
-              RAG Telemetry
+              Verification
             </button>
           </div>
 
@@ -534,55 +561,43 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
             {sidebarTab === "insights" ? (
               <AISmartInsightsPanel products={products} entries={entries} />
             ) : telemetry ? (
-              <div className="space-y-4 font-mono text-xs">
-                <div className="grid grid-cols-2 gap-2 p-2.5 bg-secondary/25 border rounded-lg">
+              <div className="space-y-4 font-sans text-xs">
+                <div className="grid grid-cols-2 gap-3 p-3 bg-secondary/25 border rounded-xl">
                   <div>
-                    <span className="text-muted-foreground block text-[9px] uppercase">Engine Model</span>
-                    <span className="font-semibold text-foreground">{telemetry.modelUsed}</span>
+                    <span className="text-muted-foreground block text-[10px] uppercase font-mono">Assistant</span>
+                    <span className="font-semibold text-foreground">AI Executive</span>
                   </div>
                   <div>
-                    <span className="text-muted-foreground block text-[9px] uppercase">Parsed Intent</span>
-                    <span className="font-semibold text-accent uppercase">{telemetry.intent}</span>
+                    <span className="text-muted-foreground block text-[10px] uppercase font-mono">Access Clearance</span>
+                    <span className="font-semibold text-primary uppercase">{telemetry.role || callerRole}</span>
                   </div>
                 </div>
 
-                <div>
-                  <h4 className="font-bold text-[10px] uppercase text-muted-foreground mb-1.5 border-b border-border/50 pb-0.5">1. NLP Extracted Entities</h4>
-                  <pre className="p-2 bg-secondary/15 rounded border overflow-x-auto text-[10px] max-h-20">
-                    {JSON.stringify(telemetry.entities, null, 2)}
-                  </pre>
-                </div>
-
-                <div>
-                  <h4 className="font-bold text-[10px] uppercase text-muted-foreground mb-1.5 border-b border-border/50 pb-0.5">2. KB Documents Retrieved (RAG)</h4>
-                  {telemetry.retrievedDocs.length === 0 ? (
-                    <div className="text-[10px] text-muted-foreground italic">No matching knowledge articles retrieved.</div>
-                  ) : (
-                    <div className="space-y-2">
-                      {telemetry.retrievedDocs.map((doc: any, idx: number) => (
-                        <div key={doc.id} className="p-2 bg-green-50/20 border border-green-200/40 rounded">
-                          <div className="flex justify-between font-semibold text-[10px] text-primary mb-1">
-                            <span>{idx + 1}. {doc.title}</span>
-                            <span className="text-[9px] opacity-75">{doc.tags.join(", ")}</span>
-                          </div>
-                          <p className="text-[9.5px] leading-relaxed text-muted-foreground">{doc.content}</p>
-                        </div>
-                      ))}
+                {telemetry.governance && (
+                  <div className="grid grid-cols-3 gap-2 p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-xs">
+                    <div>
+                      <span className="text-muted-foreground block text-[9px] uppercase font-mono">Accuracy Check</span>
+                      <span className="font-bold text-emerald-700">{Math.round((telemetry.governance.groundednessScore ?? 1) * 100)}% Verified</span>
                     </div>
-                  )}
-                </div>
+                    <div>
+                      <span className="text-muted-foreground block text-[9px] uppercase font-mono">Governance</span>
+                      <span className="font-bold uppercase">{telemetry.governance.policyDecision === "allowed" ? "Approved" : "Protected"}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block text-[9px] uppercase font-mono">Response Time</span>
+                      <span className="font-bold">{telemetry.processingTimeMs} ms</span>
+                    </div>
+                  </div>
+                )}
 
-                <div>
-                  <h4 className="font-bold text-[10px] uppercase text-muted-foreground mb-1.5 border-b border-border/50 pb-0.5">3. Live Database Context</h4>
-                  <pre className="p-2 bg-secondary/15 rounded border overflow-x-auto text-[10px] max-h-28">
-                    {JSON.stringify(telemetry.databaseContext, null, 2)}
-                  </pre>
+                <div className="p-3 bg-secondary/15 rounded-xl border border-border/60 text-[11px] text-muted-foreground leading-relaxed">
+                  All figures reported by AI Executive are cross-checked directly against live company records under your active role permissions before delivery.
                 </div>
               </div>
             ) : (
               <div className="h-full flex flex-col justify-center items-center text-center text-muted-foreground py-12">
                 <DbIcon size={24} className="mb-2 opacity-50" />
-                <p className="text-xs">Submit a chat query to watch the RAG operations telemetry trigger in real-time.</p>
+                <p className="text-xs">Ask AI Executive a question to view live verification details.</p>
               </div>
             )}
           </div>

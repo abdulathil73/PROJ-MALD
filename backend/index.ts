@@ -1,7 +1,8 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import { Database } from "./db/index.js";
+import { Database, pool } from "./db/index.js";
+import { ensureKnowledgeBaseSynced } from "./services/ai.service.js";
 import { startCreditRecoveryCron } from "./services/creditRecoveryMailer.js";
 import healthRoutes from "./routes/health.routes.js";
 import productsRoutes from "./routes/products.routes.js";
@@ -14,7 +15,6 @@ import reportsRoutes from "./routes/reports.routes.js";
 import aiRoutes from "./routes/ai.routes.js";
 import invoiceReaderRoutes from "./routes/invoiceReader.routes.js";
 import creditRecoveryRoutes from "./routes/creditRecovery.routes.js";
-import voiceRoutes from "./routes/voice.routes.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -40,20 +40,33 @@ app.use("/api", reportsRoutes);
 app.use("/api/ai/invoices", invoiceReaderRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/credit-recovery", creditRecoveryRoutes);
-app.use("/api", voiceRoutes);
 
 // Start scheduled background jobs
 startCreditRecoveryCron();
 
 const startServer = () => {
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`Backend server running on http://localhost:${PORT}`);
   });
+  const shutdown = async () => {
+    server.close();
+    await pool.end().catch(() => {});
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
 };
 
 Database.init()
   .then(() => {
     console.log("[DB] PostgreSQL connected and schema verified.");
+    ensureKnowledgeBaseSynced()
+      .then((kb) =>
+        console.log(
+          `[RAG] Cohere embed-v5.0-fast KB ready (synced=${kb.synced}, cached=${kb.skipped}, total=${kb.total}).`
+        )
+      )
+      .catch((err) => console.warn("[RAG] Non-fatal KB startup sync warning:", err?.message || err));
     startServer();
   })
   .catch((err) => {

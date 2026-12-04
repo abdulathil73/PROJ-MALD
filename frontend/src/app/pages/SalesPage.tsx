@@ -15,11 +15,10 @@ import {
   DDMMYYYYDateInput
 } from "../components/SharedWidgets";
 import AddPartnerModal from "../components/AddPartnerModal";
-import VoiceBillingAssistant from "../components/VoiceBillingAssistant";
 import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import AIOrderSlipScannerModal from "../components/AIOrderSlipScannerModal";
 
-function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onDeleteEntry, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, voiceHandlersRef, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
+function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onDeleteEntry, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
   onDeleteEntry?: (id: string) => Promise<boolean>;
   onUpdateDeliveryStatus?: (id: string, status: "delivered" | "not_delivered" | "", targetGodown?: string, targetProductId?: string, targetItemIndex?: number) => void;
@@ -35,7 +34,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   setPage?: (page: string) => void;
   darkMode?: boolean;
   setDarkMode?: (dark: boolean) => void;
-  voiceHandlersRef?: React.MutableRefObject<any>;
   transactionType?: "quotation" | "billing" | "delivery_note" | "credit_note" | "stock_transfer";
   onViewInvoice?: (invoice: StockEntry) => void;
   activeEditRecord?: any;
@@ -1760,35 +1758,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
   }
 
-  // Sync voice assistant handlers globally
-  useEffect(() => {
-    if (voiceHandlersRef) {
-      voiceHandlersRef.current = {
-        type: "out",
-        partners: customers,
-        cartItems,
-        setCartItems,
-        setProductId,
-        setProductSearch,
-        setGodown,
-        setQuantity,
-        setRate,
-        setSelectedPartnerId: setSelectedCustomerId,
-        setPartnerSearch: setCustomerSearch,
-        handleAddItem,
-        handleGenerateBill,
-        onRegisterPartner: async (name: string) => {
-          return await onAddCustomer({ name, email: "auto@spiceroute.co", phone: "0000000000", address: "Registered via AI Voice", gstNo: "URP" });
-        }
-      };
-    }
-    return () => {
-      if (voiceHandlersRef) {
-        voiceHandlersRef.current = null;
-      }
-    };
-  }, [cartItems, customers, productId, godown, quantity, rate, voiceHandlersRef]);
-
   // Hotkey listener for Ctrl + Enter to Save Invoice in Sales Billing
   useEffect(() => {
     if (transactionType !== "billing") return;
@@ -3306,8 +3275,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         
-        {/* Left Side: Table & inputs - Expanded Big Space */}
-        <div className="xl:col-span-10 space-y-4 min-h-[500px] flex flex-col">
+        {/* Table & inputs - Full Width */}
+        <div className="xl:col-span-12 space-y-4 min-h-[500px] flex flex-col">
           
           {/* Top Row: Invoice Header (left) & Total Panel (right) */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-card border border-border p-4 rounded-xl shadow-sm">
@@ -4152,38 +4121,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               </span>
             </div>
           </div>
-        </div>
-
-        {/* Right Side: Voice Billing Assistant - Compact Decreased Size */}
-        <div className="xl:col-span-2 no-print">
-          <VoiceBillingAssistant
-            type="out"
-            products={products}
-            partners={customers}
-            customers={customers}
-            suppliers={suppliers}
-            cartItems={cartItems}
-            setCartItems={setCartItems}
-            setProductId={setProductId}
-            setProductSearch={setProductSearch}
-            setGodown={setGodown}
-            setQuantity={setQuantity}
-            setRate={setRate}
-            setSelectedPartnerId={setSelectedCustomerId}
-            setPartnerSearch={setCustomerSearch}
-            setNote={setNote}
-            setPaymentType={setPaymentType}
-            handleAddItem={handleAddItem}
-            handleGenerateBill={handleGenerateBill}
-            setPage={setPage}
-            darkMode={darkMode}
-            setDarkMode={setDarkMode}
-            onRegisterPartner={async (name) => {
-              return await onAddCustomer({ name, address: "Registered via AI Voice", phone: "0000000000", gstNo: "URP" });
-            }}
-            isCartActive={true}
-            onAddEntry={onAddEntry}
-          />
         </div>
 
       </div>

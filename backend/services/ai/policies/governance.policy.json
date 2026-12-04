@@ -1,0 +1,60 @@
+{
+  "version": "1.0.0",
+  "aiActCompliance": {
+    "systemName": "Spice Route ERP Governed Executive Copilot",
+    "riskTier": "limited-risk-enterprise-decision-support",
+    "humanInTheLoopForMutations": true,
+    "prohibitedPractices": [
+      "automated_employee_termination_or_behavioral_scoring",
+      "biometric_categorization",
+      "autonomous_financial_posting_without_human_confirmation"
+    ],
+    "transparencyNotice": "AI-generated ERP insights grounded in live PostgreSQL records and verified SOPs. Mutations require explicit human confirmation.",
+    "providerTrainingOptOut": true
+  },
+  "limits": {
+    "maxQuestionChars": 2000,
+    "maxAgentSteps": 4,
+    "maxSqlRows": 40,
+    "maxToolPayloadChars": 4800,
+    "sqlTimeoutMs": 3000
+  },
+  "finopsPricingUsdPer1M": {
+    "gemini-3.5-flash-lite": {
+      "input": 0.30,
+      "cachedInput": 0.03,
+      "output": 2.50
+    },
+    "embed-v5.0-fast": {
+      "input": 0.08
+    }
+  },
+  "roles": {
+    "CEO": {
+      "allowedTools": [
+        "query_stock_and_godowns",
+        "query_customers_and_credit",
+        "query_suppliers_and_purchases",
+        "query_financials_and_vouchers",
+        "query_employees_and_staff",
+        "search_company_knowledge",
+        "run_readonly_erp_sql",
+        "emit_ui_directive"
+      ],
+      "maskedFields": []
+    },
+    "MD": {
+      "allowedTools": [
+        "query_stock_and_godowns",
+        "query_customers_and_credit",
+        "query_suppliers_and_purchases",
+        "query_financials_and_vouchers",
+        "query_employees_and_staff",
+        "search_company_knowledge",
+        "run_readonly_erp_sql",
+        "emit_ui_directive"
+      ],
+      "maskedFields": []
+    }
+  }
+}

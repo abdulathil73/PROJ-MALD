@@ -22,6 +22,7 @@ import {
   rowToItem,
   rowToCustomer,
   rowToSupplier,
+  rowToItem,
   rowToEntry,
   rowToVoucher,
   rowToSpoilage,
