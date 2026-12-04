@@ -33,7 +33,7 @@ export function SpoilageReportView({
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
-  const fmt = (val: number) => `₹${(val || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const fmt = (val: number) => `MVR ${(val || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
   const filtered = useMemo(() => {
     return safeSpoilages.filter(s => {
@@ -73,7 +73,7 @@ export function SpoilageReportView({
       doc.setFont("helvetica", "normal");
       doc.setFontSize(10);
       doc.text(`Total Incidents: ${filtered.length}`, 14, 34);
-      doc.text(`Total Financial Loss: ₹${totalFinancialLoss.toLocaleString("en-IN")}`, 14, 40);
+      doc.text(`Total Financial Loss: MVR ${totalFinancialLoss.toLocaleString("en-US")}`, 14, 40);
       doc.text(`Date Generated: ${new Date().toLocaleDateString()}`, 140, 34);
 
       let y = 50;
@@ -85,7 +85,7 @@ export function SpoilageReportView({
       doc.text("PRODUCT", 80, y + 5.5);
       doc.text("GODOWN", 125, y + 5.5);
       doc.text("QTY", 150, y + 5.5);
-      doc.text("LOSS (INR)", 190, y + 5.5, { align: "right" });
+      doc.text("LOSS (MVR)", 190, y + 5.5, { align: "right" });
 
       y += 8;
       doc.setFont("helvetica", "normal");
@@ -104,7 +104,7 @@ export function SpoilageReportView({
         doc.text(row.productName.slice(0, 20), 80, y + 3.5);
         doc.text(`Gdn ${row.godown}`, 125, y + 3.5);
         doc.text(`${row.quantity} ${row.unit}`, 150, y + 3.5);
-        doc.text(`₹${row.totalLoss.toLocaleString("en-IN")}`, 190, y + 3.5, { align: "right" });
+        doc.text(`MVR ${row.totalLoss.toLocaleString("en-US")}`, 190, y + 3.5, { align: "right" });
       });
 
       doc.save(`spoilage_report_${Date.now()}.pdf`);
@@ -191,7 +191,7 @@ export function SpoilageReportView({
               <th className="p-3">Godown</th>
               <th className="p-3 text-right">Spoiled Qty</th>
               <th className="p-3 text-right">Unit Buy Rate</th>
-              <th className="p-3 text-right">Total Loss (INR)</th>
+              <th className="p-3 text-right">Total Loss (MVR)</th>
               <th className="p-3">Reason</th>
               <th className="p-3">Inspector</th>
             </tr>
@@ -5027,7 +5027,7 @@ function ReportsPage({
                     <th className="px-4 py-3">Partner Account</th>
                     <th className="px-4 py-3">Line Items Summary</th>
                     <th className="px-4 py-3 text-center">Delivery Status</th>
-                    <th className="px-4 py-3 text-right">Grand Total (INR)</th>
+                    <th className="px-4 py-3 text-right">Grand Total (MVR)</th>
                     <th className="px-4 py-3 text-center w-16 no-print">Action</th>
                   </tr>
                 </thead>
@@ -5242,7 +5242,7 @@ function ReportsPage({
                       <th className="px-4 py-3 text-center">Bills Count</th>
                       <th className="px-4 py-3 text-right text-emerald-600">Paid Collections</th>
                       <th className="px-4 py-3 text-right text-amber-600">Credit Outstanding</th>
-                      <th className="px-4 py-3 text-right">Total Revenue (INR)</th>
+                      <th className="px-4 py-3 text-right">Total Revenue (MVR)</th>
                       <th className="px-4 py-3 text-center">Contribution %</th>
                     </tr>
                   </thead>
@@ -5305,7 +5305,7 @@ function ReportsPage({
                       <th className="px-4 py-3">Customer Name</th>
                       <th className="px-4 py-3">Sales Person</th>
                       <th className="px-4 py-3 text-center">Payment</th>
-                      <th className="px-4 py-3 text-right">Grand Total (INR)</th>
+                      <th className="px-4 py-3 text-right">Grand Total (MVR)</th>
                       <th className="px-4 py-3 text-center no-print">Action</th>
                     </tr>
                   </thead>
@@ -5481,7 +5481,7 @@ function ReportsPage({
                       <th className="px-4 py-3 text-center">GRN Bills</th>
                       <th className="px-4 py-3 text-right text-emerald-600">Paid to Vendors</th>
                       <th className="px-4 py-3 text-right text-red-600">Supplier Credit</th>
-                      <th className="px-4 py-3 text-right">Total Procurement Value (INR)</th>
+                      <th className="px-4 py-3 text-right">Total Procurement Value (MVR)</th>
                       <th className="px-4 py-3 text-center">Share %</th>
                     </tr>
                   </thead>
@@ -5544,7 +5544,7 @@ function ReportsPage({
                       <th className="px-4 py-3">Supplier Name</th>
                       <th className="px-4 py-3">Purchase Officer</th>
                       <th className="px-4 py-3 text-center">Payment</th>
-                      <th className="px-4 py-3 text-right">Grand Total (INR)</th>
+                      <th className="px-4 py-3 text-right">Grand Total (MVR)</th>
                       <th className="px-4 py-3 text-center no-print">Action</th>
                     </tr>
                   </thead>
@@ -5878,7 +5878,7 @@ function ReportsPage({
               <div className="bg-card border border-border p-4 rounded-xl shadow-sm space-y-3 no-print">
                 <div className="flex justify-between items-center border-b border-border/60 pb-2">
                   <span className="text-xs font-mono font-bold text-foreground uppercase tracking-widest flex items-center gap-2">
-                    <BarChart2 size={14} className="text-red-500" /> Top Financial Loss Contributing Products (INR / MVR)
+                    <BarChart2 size={14} className="text-red-500" /> Top Financial Loss Contributing Products (MVR)
                   </span>
                 </div>
                 <div className="h-48 w-full">

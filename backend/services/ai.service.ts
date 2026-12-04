@@ -139,7 +139,7 @@ async function parseNLP(query: string) {
   }
 
   // Price extraction
-  const priceMatch = q.match(/(?:at|for|price|rate|cost|rs|inr)\s*(?:of)?\s*(\d+)/i);
+  const priceMatch = q.match(/(?:at|for|price|rate|cost|mvr|rf|rs|inr)\s*(?:of)?\s*(\d+)/i);
   if (priceMatch) {
     result.entities.pricePerUnit = parseInt(priceMatch[1], 10);
   }
@@ -215,7 +215,7 @@ async function parseNLP(query: string) {
 
 // Generate context-driven answer using Local Smart Template System
 async function generateLocalFallback(intent: string, entities: Record<string, any>, dbContext: any, retrievedDocs: { article: KBArticle; score: number }[]): Promise<string> {
-  const fmtMoney = (n: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n);
+  const fmtMoney = (n: number) => `MVR ${(n || 0).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
   const q = entities.queryText ? entities.queryText.toLowerCase() : "";
   let response = "";
 
@@ -719,7 +719,7 @@ async function generateLocalFallback(intent: string, entities: Record<string, an
     let title = "Product Stock Levels";
     
     if (isProfit) {
-      title = "Product Realized Profits (INR)";
+      title = "Product Realized Profits (MVR)";
       dataset = products.slice(0, 6).map((p: any) => ({
         label: p.name,
         value: analytics.productPL[p.id]?.profit || 0
@@ -863,7 +863,7 @@ ${knowledgeStr || "No direct knowledge base articles matched. Use general indust
 --- DATABASE CONTEXT ---
 Parsed Intent: ${intent}
 Parsed Entities: ${JSON.stringify(entities)}
-Financial Totals: Revenue = INR ${analytics.revenue}, Cost = INR ${analytics.cost}, Profit = INR ${analytics.profit}
+Financial Totals: Revenue = MVR ${analytics.revenue}, Cost = MVR ${analytics.cost}, Profit = MVR ${analytics.profit}
 Godowns:
 ${analytics.godownStats.map((g: any) => `- ${g.godown} (${getGodownClimate(g.godown)}): Stock = ${g.current} units, Unique SKUs = ${g.uniqueProducts}`).join("\n")}
 
@@ -875,7 +875,7 @@ ${products.map(p => {
     const s = computeStockFromEntries(entries, p.id, g);
     return s > 0 ? `${g}: ${s}` : null;
   }).filter(Boolean).join(", ");
-  return `- ${p.name} (ID: ${p.id}, Category: ${p.category}): Stock = ${stock} ${p.unit} [${godownBreakdown || "No stock"}], Buy: INR ${p.buyPrice}, Sell: INR ${p.sellPrice}, Realized Profit: INR ${pl.profit}, Sold: ${pl.sold} ${p.unit}`;
+  return `- ${p.name} (ID: ${p.id}, Category: ${p.category}): Stock = ${stock} ${p.unit} [${godownBreakdown || "No stock"}], Buy: MVR ${p.buyPrice}, Sell: MVR ${p.sellPrice}, Realized Profit: MVR ${pl.profit}, Sold: ${pl.sold} ${p.unit}`;
 }).join("\n")}
 
 Vouchers Summary (${vouchers.length} total):
@@ -884,14 +884,14 @@ Vouchers Summary (${vouchers.length} total):
 - Contra Vouchers: ${vouchers.filter(v => v.type === "contra").length}
 - Journal Vouchers: ${vouchers.filter(v => v.type === "journal").length}
 
-Spoilages Summary (${spoilages.length} records, Total Loss: INR ${spoilages.reduce((sum, s) => sum + s.totalLoss, 0)}):
-${spoilages.slice(-5).map(s => `- ${s.date} ${s.productName} in ${s.godown}: ${s.quantity} ${s.unit} (Loss: INR ${s.totalLoss}, Reason: ${s.reason})`).join("\n")}
+Spoilages Summary (${spoilages.length} records, Total Loss: MVR ${spoilages.reduce((sum, s) => sum + s.totalLoss, 0)}):
+${spoilages.slice(-5).map(s => `- ${s.date} ${s.productName} in ${s.godown}: ${s.quantity} ${s.unit} (Loss: MVR ${s.totalLoss}, Reason: ${s.reason})`).join("\n")}
 
 Registered Customers (${customers.length}): ${customers.map(c => c.name).join(", ")}
 Registered Suppliers (${suppliers.length}): ${suppliers.map(s => s.name).join(", ")}
 
 Recent Stock Movements (Inward/Outward Ledger):
-${entries.slice(-10).map(e => `- Date: ${e.date}, Type: ${e.type.toUpperCase()}, Ref: ${e.invoiceNo || e.id}, Product: ${products.find(p => p.id === e.productId)?.name || e.productId}, Qty: ${e.quantity}, Rate: INR ${e.pricePerUnit}, Partner: ${e.partner}, Godown: ${e.godown}`).join("\n")}
+${entries.slice(-10).map(e => `- Date: ${e.date}, Type: ${e.type.toUpperCase()}, Ref: ${e.invoiceNo || e.id}, Product: ${products.find(p => p.id === e.productId)?.name || e.productId}, Qty: ${e.quantity}, Rate: MVR ${e.pricePerUnit}, Partner: ${e.partner}, Godown: ${e.godown}`).join("\n")}
 
 --- INSTRUCTIONS ---
 - IF THE USER TYPES A PRODUCT NAME or asks about a product, provide a complete, well-formatted markdown report including:

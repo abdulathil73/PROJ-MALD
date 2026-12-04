@@ -337,7 +337,7 @@ export default function AIVoiceInvoiceModal({
     onClose();
   };
 
-  const fmt = (val: number) => `₹${(val || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+  const fmt = (val: number) => `MVR ${(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
 
   return (
     <div className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">

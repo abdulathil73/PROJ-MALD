@@ -164,7 +164,7 @@ function AddProductModal({ isOpen, onClose, onSave }: AddProductModalProps) {
 
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="block font-mono text-muted-foreground mb-1">Buy Price (₹)</label>
+              <label className="block font-mono text-muted-foreground mb-1">Buy Price (MVR)</label>
               <input
                 type="number" value={buyPrice} onChange={e => setBuyPrice(e.target.value)}
                 placeholder="0"
@@ -172,7 +172,7 @@ function AddProductModal({ isOpen, onClose, onSave }: AddProductModalProps) {
               />
             </div>
             <div>
-              <label className="block font-mono text-muted-foreground mb-1">Sell Price (₹)</label>
+              <label className="block font-mono text-muted-foreground mb-1">Sell Price (MVR)</label>
               <input
                 type="number" value={sellPrice} onChange={e => setSellPrice(e.target.value)}
                 placeholder="0"

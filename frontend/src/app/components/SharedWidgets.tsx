@@ -267,7 +267,7 @@ export function ShipmentLedBoardCard({ ship, products, idx }: { ship: StockEntry
               <div key={i} className="inline-flex items-center gap-2 mr-6 text-[11px] bg-background/80 px-2.5 py-1 rounded-md border border-border/60 shadow-xs shrink-0">
                 <span className="text-primary font-bold">▸ {item.name}</span>
                 <span className="text-muted-foreground font-semibold">({item.qty} {item.unit})</span>
-                <span className="text-foreground font-extrabold">₹{item.total.toLocaleString("en-IN")}</span>
+                <span className="text-foreground font-extrabold">MVR {item.total.toLocaleString("en-US")}</span>
               </div>
             ))}
           </div>
@@ -282,7 +282,7 @@ export function ShipmentLedBoardCard({ ship, products, idx }: { ship: StockEntry
           <span className="text-foreground font-bold">{totalQty} {mainUnit}</span>
         </div>
         <div className="text-sm font-extrabold font-mono text-primary">
-          ₹{totalBillValue.toLocaleString("en-IN")}
+          MVR {totalBillValue.toLocaleString("en-US")}
         </div>
       </div>
     </div>
@@ -515,8 +515,8 @@ export function PerishableMonitor({
                     Godown {b.entry.godown} • {b.daysRemaining} days to expire
                   </div>
                   <div className="mt-1 flex items-baseline gap-2 font-mono">
-                    <span className="text-xs font-bold text-emerald-600">₹{b.suggestedClearanceRate}/{b.product.unit}</span>
-                    <span className="text-[10px] line-through text-muted-foreground">₹{b.product.sellPrice}</span>
+                    <span className="text-xs font-bold text-emerald-600">MVR {b.suggestedClearanceRate}/{b.product.unit}</span>
+                    <span className="text-[10px] line-through text-muted-foreground">MVR {b.product.sellPrice}</span>
                   </div>
                 </div>
 

@@ -1710,7 +1710,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     if (isSplitPayment) {
       const diff = Math.abs(totalAllocated - invoiceTotals.grandTotal);
       if (diff > 0.05) {
-        toast.error(`Payment allocation mismatch! Total allocated: ₹${totalAllocated.toFixed(2)}, Grand Total: ₹${invoiceTotals.grandTotal.toFixed(2)}.`);
+        toast.error(`Payment allocation mismatch! Total allocated: MVR ${totalAllocated.toFixed(2)}, Grand Total: MVR ${invoiceTotals.grandTotal.toFixed(2)}.`);
         return;
       }
     }
@@ -1721,7 +1721,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
     if (effectivePaymentType === "credit" && activeCustomer?.creditLimitAmount && Number(activeCustomer.creditLimitAmount) > 0) {
       if (invoiceTotals.grandTotal > Number(activeCustomer.creditLimitAmount)) {
-        toast.warning(`⚠️ Notice: Bill total (₹${invoiceTotals.grandTotal.toFixed(2)}) exceeds customer credit limit (₹${Number(activeCustomer.creditLimitAmount).toFixed(2)})`);
+        toast.warning(`⚠️ Notice: Bill total (MVR ${invoiceTotals.grandTotal.toFixed(2)}) exceeds customer credit limit (MVR ${Number(activeCustomer.creditLimitAmount).toFixed(2)})`);
       }
     }
 
@@ -1851,7 +1851,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           <div className="bg-card border border-border p-4 rounded-xl shadow-sm border-l-4 border-l-blue-500">
             <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest block mb-1 font-bold">Cumulative Sales Value</span>
             <span className="text-2xl font-bold font-mono text-emerald-600">
-              ₹{totalHistoryRevenue.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+              MVR {totalHistoryRevenue.toLocaleString("en-US", { maximumFractionDigits: 2 })}
             </span>
           </div>
 
@@ -1904,7 +1904,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   <th className="px-4 py-3 font-semibold">Customer Account</th>
                   <th className="px-4 py-3 font-semibold text-left">Items / Products</th>
                   {transactionType !== "delivery_note" && (
-                    <th className="px-4 py-3 font-semibold text-right">Grand Total (INR)</th>
+                    <th className="px-4 py-3 font-semibold text-right">Grand Total (MVR)</th>
                   )}
                   <th className="px-4 py-3 font-semibold text-center">{transactionType === "delivery_note" ? "Delivery Status" : "Payment Mode"}</th>
                   <th className="px-4 py-3 font-semibold text-center">Actions</th>
@@ -2007,7 +2007,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         </td>
                         {transactionType !== "delivery_note" && (
                           <td className="px-4 py-3 text-right font-mono font-bold text-emerald-600">
-                            ₹{amt.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                            MVR {amt.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                           </td>
                         )}
                         {transactionType === "delivery_note" ? (
@@ -2497,8 +2497,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         </span>
                       ) : null}
                       {activeCustomer.creditLimitAmount ? (
-                        <span className="text-[9px] font-mono font-bold text-blue-600 dark:text-blue-400 bg-blue-500/15 px-1.5 py-0.2 rounded border border-blue-500/30" title={`Credit Limit Amount: ₹${new Intl.NumberFormat("en-IN").format(activeCustomer.creditLimitAmount)}`}>
-                          💳 Limit: ₹{new Intl.NumberFormat("en-IN").format(activeCustomer.creditLimitAmount)}
+                        <span className="text-[9px] font-mono font-bold text-blue-600 dark:text-blue-400 bg-blue-500/15 px-1.5 py-0.2 rounded border border-blue-500/30" title={`Credit Limit Amount: MVR ${new Intl.NumberFormat("en-US").format(activeCustomer.creditLimitAmount)}`}>
+                          💳 Limit: MVR {new Intl.NumberFormat("en-US").format(activeCustomer.creditLimitAmount)}
                         </span>
                       ) : null}
                     </div>
@@ -2551,7 +2551,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                 <span className="text-[9px] font-mono text-amber-600 dark:text-amber-400 font-medium">
                                   {c.creditLimitDays ? `⏱️ ${c.creditLimitDays} Days Credit` : ""}
                                   {c.creditLimitDays && c.creditLimitAmount ? " • " : ""}
-                                  {c.creditLimitAmount ? `💳 Limit: ₹${new Intl.NumberFormat("en-IN").format(c.creditLimitAmount)}` : ""}
+                                  {c.creditLimitAmount ? `💳 Limit: MVR ${new Intl.NumberFormat("en-US").format(c.creditLimitAmount)}` : ""}
                                 </span>
                               ) : null}
                             </div>
@@ -2749,10 +2749,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               {paymentType === "credit" && activeCustomer?.creditLimitAmount && invoiceTotals.grandTotal > activeCustomer.creditLimitAmount ? (
                 <div className="w-full px-3 py-1.5 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center justify-between text-xs font-mono text-amber-700 dark:text-amber-400">
                   <span className="font-bold flex items-center gap-1.5">
-                    ⚠️ CREDIT LIMIT EXCEEDED: Bill total ₹{invoiceTotals.grandTotal.toFixed(2)} exceeds customer's credit limit of ₹{new Intl.NumberFormat("en-IN").format(activeCustomer.creditLimitAmount)}!
+                    ⚠️ CREDIT LIMIT EXCEEDED: Bill total MVR {invoiceTotals.grandTotal.toFixed(2)} exceeds customer's credit limit of MVR {new Intl.NumberFormat("en-US").format(activeCustomer.creditLimitAmount)}!
                   </span>
                   <span className="font-bold text-[10px] bg-amber-500/20 px-2 py-0.5 rounded">
-                    Over by ₹{(invoiceTotals.grandTotal - activeCustomer.creditLimitAmount).toFixed(2)}
+                    Over by MVR {(invoiceTotals.grandTotal - activeCustomer.creditLimitAmount).toFixed(2)}
                   </span>
                 </div>
               ) : null}
@@ -3325,8 +3325,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         </span>
                       ) : null}
                       {activeCustomer.creditLimitAmount ? (
-                        <span className="text-[9px] font-mono font-bold text-blue-600 dark:text-blue-400 bg-blue-500/15 px-1.5 py-0.2 rounded border border-blue-500/30" title={`Credit Limit Amount: ₹${new Intl.NumberFormat("en-IN").format(activeCustomer.creditLimitAmount)}`}>
-                          💳 ₹{new Intl.NumberFormat("en-IN").format(activeCustomer.creditLimitAmount)}
+                        <span className="text-[9px] font-mono font-bold text-blue-600 dark:text-blue-400 bg-blue-500/15 px-1.5 py-0.2 rounded border border-blue-500/30" title={`Credit Limit Amount: MVR ${new Intl.NumberFormat("en-US").format(activeCustomer.creditLimitAmount)}`}>
+                          💳 MVR {new Intl.NumberFormat("en-US").format(activeCustomer.creditLimitAmount)}
                         </span>
                       ) : null}
                     </div>
@@ -3385,7 +3385,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             {(c.creditLimitDays || c.creditLimitAmount) ? (
                               <div className="flex items-center gap-2 text-[10px] font-mono text-amber-600 dark:text-amber-400 font-semibold">
                                 {c.creditLimitDays ? <span>⏱️ Credit: {c.creditLimitDays} Days</span> : null}
-                                {c.creditLimitAmount ? <span>💳 Limit: ₹{new Intl.NumberFormat("en-IN").format(c.creditLimitAmount)}</span> : null}
+                                {c.creditLimitAmount ? <span>💳 Limit: MVR {new Intl.NumberFormat("en-US").format(c.creditLimitAmount)}</span> : null}
                               </div>
                             ) : null}
                           </button>
@@ -3554,7 +3554,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         const amt = q.grandTotal || (q.subTotal ? q.subTotal * 1.12 : 0);
                         return (
                           <option key={q.id} value={q.id}>
-                            #{qRef} | {q.partner} | ₹{amt.toFixed(0)}
+                            #{qRef} | {q.partner} | MVR {amt.toFixed(0)}
                           </option>
                         );
                       })}
@@ -3585,7 +3585,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         const amt = d.grandTotal || (d.subTotal ? d.subTotal * 1.12 : 0);
                         return (
                           <option key={d.id} value={d.id}>
-                            #{dRef} | {d.partner} | ₹{amt.toFixed(0)}
+                            #{dRef} | {d.partner} | MVR {amt.toFixed(0)}
                           </option>
                         );
                       })}
@@ -3662,10 +3662,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           {paymentType === "credit" && activeCustomer?.creditLimitAmount && invoiceTotals.grandTotal > activeCustomer.creditLimitAmount ? (
             <div className="px-4 py-2 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center justify-between text-xs font-mono text-amber-700 dark:text-amber-400">
               <span className="font-bold flex items-center gap-1.5">
-                ⚠️ CREDIT LIMIT EXCEEDED: Bill total ₹{invoiceTotals.grandTotal.toFixed(2)} exceeds customer's credit limit of ₹{new Intl.NumberFormat("en-IN").format(activeCustomer.creditLimitAmount)}!
+                ⚠️ CREDIT LIMIT EXCEEDED: Bill total MVR {invoiceTotals.grandTotal.toFixed(2)} exceeds customer's credit limit of MVR {new Intl.NumberFormat("en-US").format(activeCustomer.creditLimitAmount)}!
               </span>
               <span className="font-bold text-[10px] bg-amber-500/20 px-2 py-0.5 rounded">
-                Over by ₹{(invoiceTotals.grandTotal - activeCustomer.creditLimitAmount).toFixed(2)}
+                Over by MVR {(invoiceTotals.grandTotal - activeCustomer.creditLimitAmount).toFixed(2)}
               </span>
             </div>
           ) : null}
@@ -3708,7 +3708,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         </span>
                       )}
                       <span className="text-[9px] font-mono font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
-                        RATE: ₹{getProductRecordedSellPrice(activeProduct, packingType)}
+                        RATE: MVR {getProductRecordedSellPrice(activeProduct, packingType)}
                       </span>
                     </div>
                   )}
@@ -3880,7 +3880,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                           handleAddItem();
                         }
                       }}
-                      placeholder={activeProduct ? `₹${activeProduct.sellPrice}` : "Rate"}
+                      placeholder={activeProduct ? `MVR ${activeProduct.sellPrice}` : "Rate"}
                       className="w-full px-2 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-bold"
                     />
                   </div>
@@ -4022,10 +4022,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               className="w-24 px-1.5 py-0.5 text-center font-mono bg-transparent border border-transparent hover:border-border focus:bg-background rounded text-xs"
                             />
                           </td>
-                          {/* Total (INR) Column */}
+                          {/* Total (MVR) Column */}
                           {transactionType !== "delivery_note" && (
                             <td className="px-2 py-1.5 text-right font-mono font-bold text-foreground">
-                              {item.grandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                              {item.grandTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                             </td>
                           )}
                           {/* Action Column */}

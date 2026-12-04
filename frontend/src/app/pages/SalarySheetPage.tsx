@@ -198,7 +198,7 @@ function SalarySheetPage({
       parsedSheets[date] = sheetData;
       localStorage.setItem(`company_${activeCompanyId}_payroll_salary_sheets`, JSON.stringify(parsedSheets));
 
-      toast.success(`Disbursal Voucher ${newVoucher.voucherNo} posted for ₹${totalNetSalary.toLocaleString("en-IN")} via ${creditAccount}!`);
+      toast.success(`Disbursal Voucher ${newVoucher.voucherNo} posted for MVR ${totalNetSalary.toLocaleString("en-US")} via ${creditAccount}!`);
       if (onRefresh) await onRefresh();
     } catch (err: any) {
       toast.error(err.message || "Failed to post payroll voucher");
@@ -258,7 +258,7 @@ function SalarySheetPage({
         <div className="bg-teal-500/10 border border-teal-500/30 p-3.5 rounded-xl shadow-sm">
           <span className="text-[10px] text-teal-600 dark:text-teal-400 uppercase font-bold block">Total Gross Salary</span>
           <div className="text-2xl font-extrabold text-teal-600 dark:text-teal-400 mt-0.5">
-            ₹{(totalBasic + totalAllowances + totalOt).toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+            MVR {(totalBasic + totalAllowances + totalOt).toLocaleString("en-US", { maximumFractionDigits: 0 })}
           </div>
           <span className="text-[10px] text-teal-600/80">Basic + Allowances + OT</span>
         </div>
@@ -266,7 +266,7 @@ function SalarySheetPage({
         <div className="bg-red-500/10 border border-red-500/30 p-3.5 rounded-xl shadow-sm">
           <span className="text-[10px] text-red-600 dark:text-red-400 uppercase font-bold block">Total Deductions</span>
           <div className="text-2xl font-extrabold text-red-600 dark:text-red-400 mt-0.5">
-            ₹{totalDeductions.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+            MVR {totalDeductions.toLocaleString("en-US", { maximumFractionDigits: 0 })}
           </div>
           <span className="text-[10px] text-red-600/80">Leaves & Advances</span>
         </div>
@@ -274,7 +274,7 @@ function SalarySheetPage({
         <div className="bg-emerald-500/15 border-2 border-emerald-500/40 p-3.5 rounded-xl shadow-sm">
           <span className="text-[10px] text-emerald-700 dark:text-emerald-300 uppercase font-extrabold block">Net Disbursal Payable</span>
           <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
-            ₹{totalNetSalary.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+            MVR {totalNetSalary.toLocaleString("en-US", { maximumFractionDigits: 0 })}
           </div>
           <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80 font-bold">Consolidated Net Wages</span>
         </div>
@@ -356,8 +356,8 @@ function SalarySheetPage({
                     <div className="font-bold text-foreground font-sans">{emp.employeeName}</div>
                     <div className="text-[10px] text-muted-foreground">{emp.role}</div>
                   </td>
-                  <td className="py-2.5 px-3 text-right">₹{Number(emp.basicSalary || 0).toLocaleString()}</td>
-                  <td className="py-2.5 px-3 text-right">₹{Number(emp.allowances || 0).toLocaleString()}</td>
+                  <td className="py-2.5 px-3 text-right">MVR {Number(emp.basicSalary || 0).toLocaleString()}</td>
+                  <td className="py-2.5 px-3 text-right">MVR {Number(emp.allowances || 0).toLocaleString()}</td>
                   <td className="py-2.5 px-3 text-center">
                     <input
                       type="number"
@@ -377,7 +377,7 @@ function SalarySheetPage({
                       className="w-14 text-center border border-border rounded-lg bg-input-background text-foreground py-1 font-bold focus:outline-none focus:ring-1 focus:ring-teal-500"
                     />
                   </td>
-                  <td className="py-2.5 px-3 text-right text-muted-foreground">₹{Math.round(emp.earnedOt).toLocaleString()}</td>
+                  <td className="py-2.5 px-3 text-right text-muted-foreground">MVR {Math.round(emp.earnedOt).toLocaleString()}</td>
                   <td className="py-2.5 px-3 text-right font-bold text-red-500">
                     <input
                       type="number"
@@ -388,7 +388,7 @@ function SalarySheetPage({
                     />
                   </td>
                   <td className="py-2.5 px-3 text-right font-extrabold text-emerald-600 dark:text-emerald-400 text-sm">
-                    ₹{Math.round(emp.net).toLocaleString()}
+                    MVR {Math.round(emp.net).toLocaleString()}
                   </td>
                   <td className="py-2.5 px-3 text-center">
                     <button
@@ -429,15 +429,15 @@ function SalarySheetPage({
               <div className="pt-2 flex justify-between"><span>Employee Name:</span><strong>{selectedPaySlipEmp.employeeName}</strong></div>
               <div className="pt-2 flex justify-between"><span>Employee ID:</span><strong>{selectedPaySlipEmp.employeeId}</strong></div>
               <div className="pt-2 flex justify-between"><span>Role:</span><strong>{selectedPaySlipEmp.role}</strong></div>
-              <div className="pt-2 flex justify-between"><span>Basic Salary:</span><span>₹{selectedPaySlipEmp.basicSalary?.toLocaleString()}</span></div>
+              <div className="pt-2 flex justify-between"><span>Basic Salary:</span><span>MVR {selectedPaySlipEmp.basicSalary?.toLocaleString()}</span></div>
               <div className="pt-2 flex justify-between"><span>Worked Days (of 30):</span><span>{selectedPaySlipEmp.workedDays} days</span></div>
-              <div className="pt-2 flex justify-between"><span>Earned Basic:</span><span>₹{Math.round(selectedPaySlipEmp.earnedBasic)?.toLocaleString()}</span></div>
-              <div className="pt-2 flex justify-between"><span>Allowances:</span><span>₹{selectedPaySlipEmp.allowances?.toLocaleString()}</span></div>
-              <div className="pt-2 flex justify-between"><span>Overtime Hours:</span><span>{selectedPaySlipEmp.overtimeHours} hrs (₹{Math.round(selectedPaySlipEmp.earnedOt)})</span></div>
-              <div className="pt-2 flex justify-between text-red-500 font-bold"><span>Deductions:</span><span>-₹{selectedPaySlipEmp.deductions?.toLocaleString()}</span></div>
+              <div className="pt-2 flex justify-between"><span>Earned Basic:</span><span>MVR {Math.round(selectedPaySlipEmp.earnedBasic)?.toLocaleString()}</span></div>
+              <div className="pt-2 flex justify-between"><span>Allowances:</span><span>MVR {selectedPaySlipEmp.allowances?.toLocaleString()}</span></div>
+              <div className="pt-2 flex justify-between"><span>Overtime Hours:</span><span>{selectedPaySlipEmp.overtimeHours} hrs (MVR {Math.round(selectedPaySlipEmp.earnedOt)})</span></div>
+              <div className="pt-2 flex justify-between text-red-500 font-bold"><span>Deductions:</span><span>-MVR {selectedPaySlipEmp.deductions?.toLocaleString()}</span></div>
               <div className="pt-3 flex justify-between text-emerald-600 dark:text-emerald-400 font-extrabold text-sm border-t-2 border-border">
                 <span>Net Pay Disbursed:</span>
-                <span>₹{Math.round(selectedPaySlipEmp.net)?.toLocaleString()}</span>
+                <span>MVR {Math.round(selectedPaySlipEmp.net)?.toLocaleString()}</span>
               </div>
             </div>
 
