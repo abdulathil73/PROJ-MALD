@@ -1,9 +1,9 @@
-import { useState, useMemo } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Bar
 } from "recharts";
 import {
-  Warehouse, Sparkles, RefreshCw, Database as DbIcon
+  Warehouse, Sparkles, RefreshCw, Database as DbIcon, History, RotateCcw
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Product, StockEntry, Voucher } from "../types";
@@ -202,128 +202,159 @@ function AIDraftInvoiceCard({ invoice, onRefresh }: { invoice: any; onRefresh: (
   );
 }
 
-function AISmartInsightsPanel({ products, entries }: { products: Product[]; entries: StockEntry[] }) {
-  // Low stock alerts (stock < 100)
-  const lowStock = useMemo(() => {
-    return products.map(p => {
-      const qty = Number(p?.stock || 0);
-      return { ...p, qty };
-    }).filter(p => p.qty < 100);
-  }, [products]);
+interface AIHistoryItem {
+  id: string;
+  role: string;
+  question: string;
+  answer: string;
+  processingTimeMs: number;
+  groundednessScore: number | null;
+  cacheHit: boolean;
+  createdAt: string;
+}
 
-  // Expiry alerts (perishables expiring within 14 days)
-  const expiringLots = useMemo(() => {
-    const today = new Date();
-    return entries.filter(e => {
-      if (e.type !== "in" || !e.expiryDate) return false;
-      const expDate = new Date(e.expiryDate);
-      const diffDays = Math.ceil((expDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-      const prod = products.find(p => p && p.id === e.productId);
-      const currentStock = prod ? Number(prod?.stock || 0) : 0;
-      return currentStock > 0 && diffDays <= 14;
-    }).map(e => {
-      const prod = products.find(p => p && p.id === e.productId);
-      const expDate = new Date(e.expiryDate!);
-      const diffDays = Math.ceil((expDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-      return {
-        id: e.id,
-        prodName: prod ? prod.name : "Product",
-        expiryDate: e.expiryDate,
-        daysLeft: diffDays,
-        godown: e.godown
-      };
-    }).sort((a, b) => a.daysLeft - b.daysLeft);
-  }, [entries, products]);
+const AI_GREETING = { role: "ai" as const, text: "Good day! I am your AI Executive. How may I assist you today with our stocks, godowns, customer accounts, financials, or staff updates?" };
 
-  // Margin Opportunities
-  const marginOpps = useMemo(() => {
-    return products.slice(0, 4).map(p => ({
-      name: p.name,
-      category: p.category,
-      desc: p.category === "Spices" ? "High global demand in EU markets." : "Premium quality grade."
-    }));
-  }, [products]);
+function stripDirective(text: string) {
+  return text.replace(/<DIRECTIVE>[\s\S]*?<\/DIRECTIVE>/g, "").trim();
+}
+
+function formatHistoryTime(iso: string) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function AIHistoryPanel({
+  history,
+  loading,
+  resetting,
+  onReset,
+}: {
+  history: AIHistoryItem[];
+  loading: boolean;
+  resetting: boolean;
+  onReset: () => void;
+}) {
+  const [roleFilter, setRoleFilter] = useState<"ALL" | "CEO" | "MD">("ALL");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const visible = roleFilter === "ALL" ? history : history.filter(h => h.role === roleFilter);
 
   return (
-    <div className="space-y-4 font-sans text-xs">
-      {/* Low Stock Section */}
-      <div>
-        <h4 className="font-bold text-[10px] uppercase text-amber-600 mb-2 flex items-center gap-1 font-mono">
-          ⚠️ Low Stock Alarms
-        </h4>
-        {lowStock.length === 0 ? (
-          <div className="p-3 bg-secondary/10 text-muted-foreground rounded-lg italic">All inventory levels are secure.</div>
-        ) : (
-          <div className="space-y-2">
-            {lowStock.slice(0, 3).map(p => (
-              <div key={p.id} className="p-2.5 bg-amber-50/20 border border-amber-200/30 rounded-lg flex justify-between items-center">
-                <div>
-                  <span className="font-semibold text-foreground">{p.name}</span>
-                  <span className="block text-[9px] text-muted-foreground uppercase">{p.category}</span>
-                </div>
-                <span className="font-mono font-bold text-amber-700 bg-amber-500/10 px-2 py-0.5 rounded text-[10px]">{p.qty} {p.unit} remaining</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Expiration Alert Section */}
-      <div>
-        <h4 className="font-bold text-[10px] uppercase text-rose-600 mb-2 flex items-center gap-1 font-mono">
-          🍎 Expiration Warnings
-        </h4>
-        {expiringLots.length === 0 ? (
-          <div className="p-3 bg-secondary/10 text-muted-foreground rounded-lg italic">No batches expiring within 14 days.</div>
-        ) : (
-          <div className="space-y-2">
-            {expiringLots.slice(0, 3).map(lot => (
-              <div key={lot.id} className="p-2.5 bg-rose-50/20 border border-rose-200/30 rounded-lg flex justify-between items-center">
-                <div>
-                  <span className="font-semibold text-foreground">{lot.prodName}</span>
-                  <span className="block text-[9px] text-muted-foreground uppercase">Godown {lot.godown} • Expiry: {lot.expiryDate}</span>
-                </div>
-                <span className={`font-mono font-bold px-2 py-0.5 rounded text-[9px] ${
-                  lot.daysLeft <= 0 ? "bg-rose-600 text-white animate-pulse" : "bg-rose-500/10 text-rose-700"
-                }`}>
-                  {lot.daysLeft <= 0 ? "Expired" : `${lot.daysLeft} days left`}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Margin Opportunities Section */}
-      <div>
-        <h4 className="font-bold text-[10px] uppercase text-emerald-600 mb-2 flex items-center gap-1 font-mono">
-          💡 Profit Opportunities
-        </h4>
-        <div className="space-y-2">
-          {marginOpps.map((opp, idx) => (
-            <div key={idx} className="p-2.5 bg-emerald-50/15 border border-emerald-200/20 rounded-lg">
-              <div className="flex justify-between items-center mb-1">
-                <span className="font-semibold text-foreground">{opp.name}</span>
-                <span className="text-[9px] font-mono text-emerald-600 bg-emerald-500/10 px-1.5 py-0.2 rounded font-bold">Priority Target</span>
-              </div>
-              <p className="text-[10px] text-muted-foreground leading-normal">{opp.desc}</p>
-            </div>
+    <div className="space-y-3 font-sans text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1">
+          {(["ALL", "CEO", "MD"] as const).map(r => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => setRoleFilter(r)}
+              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-colors ${
+                roleFilter === r ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-secondary"
+              }`}
+            >
+              {r}
+            </button>
           ))}
+          <span className="ml-1 text-[10px] font-mono text-muted-foreground">({visible.length})</span>
         </div>
+        <button
+          type="button"
+          onClick={onReset}
+          disabled={resetting || history.length === 0}
+          title="Clear all CEO & MD AI history"
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-200 text-rose-600 text-[9px] font-mono font-bold uppercase hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        >
+          <RotateCcw size={9} className={resetting ? "animate-spin" : ""} />
+          Reset
+        </button>
       </div>
+
+      {loading && history.length === 0 ? (
+        <div className="p-3 text-muted-foreground italic">Loading AI history...</div>
+      ) : visible.length === 0 ? (
+        <div className="flex flex-col justify-center items-center text-center text-muted-foreground py-12">
+          <History size={24} className="mb-2 opacity-50" />
+          <p className="text-xs">No AI history yet. Questions you ask AI Executive will be saved here.</p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {visible.map(h => {
+            const expanded = expandedId === h.id;
+            return (
+              <button
+                key={h.id}
+                type="button"
+                onClick={() => setExpandedId(expanded ? null : h.id)}
+                className="w-full text-left p-2.5 bg-secondary/10 border border-border/60 rounded-lg hover:bg-secondary/20 transition-colors"
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                    h.role === "MD" ? "bg-sky-500/10 text-sky-700" : "bg-emerald-500/10 text-emerald-700"
+                  }`}>
+                    {h.role}
+                  </span>
+                  <span className="text-[9px] font-mono text-muted-foreground">{formatHistoryTime(h.createdAt)}</span>
+                </div>
+                <p className="font-semibold text-foreground leading-snug">{h.question}</p>
+                <p className={`mt-1 text-[11px] text-muted-foreground leading-relaxed whitespace-pre-line ${expanded ? "" : "line-clamp-3"}`}>
+                  {stripDirective(h.answer)}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
 
 function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]; entries: StockEntry[]; onRefresh: () => void; setPage?: (page: string) => void }) {
-  const [messages, setMessages] = useState<{ role: "user" | "ai"; text: string }[]>([
-    { role: "ai", text: "Good day! I am your AI Executive. How may I assist you today with our stocks, godowns, customer accounts, financials, or staff updates?" }
-  ]);
+  const [messages, setMessages] = useState<{ role: "user" | "ai"; text: string }[]>([AI_GREETING]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [callerRole, setCallerRole] = useState<"CEO" | "MD">("CEO");
   const [telemetry, setTelemetry] = useState<any>(null);
-  const [sidebarTab, setSidebarTab] = useState<"insights" | "telemetry">("insights");
+  const [sidebarTab, setSidebarTab] = useState<"history" | "telemetry">("history");
+  const [history, setHistory] = useState<AIHistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyResetting, setHistoryResetting] = useState(false);
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const res = await fetch("/api/ai/history?limit=200");
+      if (res.ok) setHistory(await res.json());
+    } catch (e) {
+      console.error("Failed to load AI history:", e);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadHistory();
+  }, [loadHistory]);
+
+  async function resetHistory() {
+    if (!window.confirm("Clear all AI history for both CEO and MD? This cannot be undone.")) return;
+    setHistoryResetting(true);
+    try {
+      const res = await fetch("/api/ai/history", { method: "DELETE" });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error || "Server error");
+      }
+      setHistory([]);
+      setMessages([AI_GREETING]);
+      setTelemetry(null);
+      toast.success("AI history cleared for CEO and MD.");
+    } catch (e: any) {
+      toast.error(`Could not clear AI history: ${e.message}`);
+    } finally {
+      setHistoryResetting(false);
+    }
+  }
 
   async function send(q?: string) {
     const text = q || input.trim();
@@ -401,6 +432,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
       setMessages(m => [...m, { role: "ai", text: `Apologies—I could not complete that request right now (${e.message}). Please try again in a moment.` }]);
     } finally {
       setLoading(false);
+      loadHistory();
     }
   }
 
@@ -540,12 +572,12 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
         <div className="lg:col-span-2 bg-card rounded-xl border border-border flex flex-col overflow-hidden shadow-sm h-full" style={{ minHeight: 450 }}>
           <div className="bg-secondary/50 border-b border-border flex items-center">
             <button
-              onClick={() => setSidebarTab("insights")}
+              onClick={() => setSidebarTab("history")}
               className={`flex-1 py-3 text-xs font-mono font-bold uppercase tracking-wider border-b-2 text-center transition-colors ${
-                sidebarTab === "insights" ? "border-primary text-foreground bg-card" : "border-transparent text-muted-foreground hover:bg-secondary/20"
+                sidebarTab === "history" ? "border-primary text-foreground bg-card" : "border-transparent text-muted-foreground hover:bg-secondary/20"
               }`}
             >
-              Smart Insights
+              AI History
             </button>
             <button
               onClick={() => setSidebarTab("telemetry")}
@@ -558,8 +590,13 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
           </div>
 
           <div className="flex-1 p-4 overflow-y-auto space-y-4 max-h-[460px]">
-            {sidebarTab === "insights" ? (
-              <AISmartInsightsPanel products={products} entries={entries} />
+            {sidebarTab === "history" ? (
+              <AIHistoryPanel
+                history={history}
+                loading={historyLoading}
+                resetting={historyResetting}
+                onReset={resetHistory}
+              />
             ) : telemetry ? (
               <div className="space-y-4 font-sans text-xs">
                 <div className="grid grid-cols-2 gap-3 p-3 bg-secondary/25 border rounded-xl">

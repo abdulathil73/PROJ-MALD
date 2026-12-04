@@ -1,15 +1,36 @@
 import { Router } from "express";
 import {
+  getAIChatHistory,
   getGovernanceAndMonitoringStatus,
   ingestKnowledgeDocuments,
   parseInvoiceAI,
   queryAI,
   queryAIStream,
   refreshDatabaseSchemaForAI,
+  resetAIChatHistory,
   scanOrderSlipAI,
 } from "../services/ai.service.js";
 
 const router = Router();
+
+// AI History (CEO + MD conversation cache memory)
+router.get("/history", async (req, res) => {
+  try {
+    const role = typeof req.query.role === "string" ? req.query.role : undefined;
+    const limit = req.query.limit ? Number(req.query.limit) : undefined;
+    res.json(await getAIChatHistory(role, limit));
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.delete("/history", async (_req, res) => {
+  try {
+    res.json(await resetAIChatHistory());
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
 
 router.post("/query", async (req, res) => {
   try {

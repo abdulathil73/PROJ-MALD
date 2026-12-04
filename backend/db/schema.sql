@@ -226,6 +226,23 @@ CREATE TABLE IF NOT EXISTS ai_audit_logs (
 CREATE INDEX IF NOT EXISTS idx_ai_audit_created_at ON ai_audit_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_ai_audit_trace_id ON ai_audit_logs(trace_id);
 
+-- AI Executive conversation history (cache memory for CEO / MD chats; resettable from the UI)
+CREATE TABLE IF NOT EXISTS ai_chat_history (
+  id BIGSERIAL PRIMARY KEY,
+  role TEXT NOT NULL DEFAULT 'CEO',
+  user_id TEXT,
+  question TEXT NOT NULL,
+  answer TEXT NOT NULL,
+  model_used TEXT,
+  processing_time_ms INTEGER NOT NULL DEFAULT 0,
+  groundedness_score DOUBLE PRECISION,
+  cache_hit BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_chat_history_created_at ON ai_chat_history(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ai_chat_history_role ON ai_chat_history(role);
+
 -- Semantic Read-Only Views for Governed SQL Exploration & Executive Analytics
 CREATE OR REPLACE VIEW v_ai_stock_movements AS
 WITH raw_lines AS (
