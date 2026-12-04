@@ -2,6 +2,7 @@ import { invalidateAIResponseCache, type ChatTurn } from "./ai/contextManager.js
 import { runGovernedAgenticRag, type AgenticRagResult } from "./ai/agentGraph.js";
 import { generateStructuredJsonWithGemini } from "./ai/geminiChatModel.js";
 import { getAIMonitoringDashboard } from "./ai/observability.js";
+import { clearChatHistory, listChatHistory, saveChatHistory } from "./ai/chatHistory.js";
 import { getLiveSchemaSnapshot, invalidateSchemaSnapshot } from "./ai/schemaRegistry.js";
 import {
   ensureKnowledgeBaseSynced,
@@ -24,12 +25,34 @@ export async function queryAI(
   userQuestion: string,
   options?: AIQueryOptions
 ): Promise<AIResponseTelemetry> {
-  return runGovernedAgenticRag({
+  const result = await runGovernedAgenticRag({
     question: userQuestion,
     role: options?.role,
     userId: options?.userId,
     history: options?.history,
   });
+  await persistChatHistory(userQuestion, result, options);
+  return result;
+}
+
+/** Store the Q&A turn in `ai_chat_history`; never fails the user's request. */
+async function persistChatHistory(question: string, result: AIResponseTelemetry, options?: AIQueryOptions) {
+  try {
+    await saveChatHistory(question, result, { role: options?.role, userId: options?.userId });
+  } catch (err: any) {
+    console.warn("[AI History] Failed to store chat history:", err?.message || err);
+  }
+}
+
+export async function getAIChatHistory(role?: string, limit?: number) {
+  return listChatHistory({ role, limit });
+}
+
+/** Wipes all CEO + MD AI history and the in-memory response cache. */
+export async function resetAIChatHistory() {
+  const deleted = await clearChatHistory();
+  invalidateAIResponseCache();
+  return { deleted };
 }
 
 /**
@@ -51,6 +74,7 @@ export async function queryAIStream(
   });
 
   onTelemetry(result);
+  await persistChatHistory(userQuestion, result, options);
 
   const fullText = result.responseText || "";
   const directiveIdx = fullText.indexOf("<DIRECTIVE>");
