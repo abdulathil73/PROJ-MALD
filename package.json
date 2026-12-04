@@ -14,7 +14,9 @@
   "dependencies": {
     "@emotion/react": "11.14.0",
     "@emotion/styled": "11.14.1",
-    "@google/generative-ai": "^0.24.1",
+    "@google/genai": "^3.7.0",
+    "@langchain/core": "^1.5.2",
+    "@langchain/langgraph": "^1.7.7",
     "@mui/icons-material": "7.3.5",
     "@mui/material": "7.3.5",
     "@popperjs/core": "2.11.8",
@@ -81,9 +83,11 @@
     "tailwind-merge": "3.2.0",
     "tesseract.js": "^7.0.0",
     "tw-animate-css": "1.3.8",
-    "vaul": "1.1.2"
+    "vaul": "1.1.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@tailwindcss/vite": "4.1.12",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",

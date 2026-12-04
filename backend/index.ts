@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import { Database } from "./db/index.js";
+import { ensureKnowledgeBaseSynced } from "./services/ai.service.js";
 import { startCreditRecoveryCron } from "./services/creditRecoveryMailer.js";
 import healthRoutes from "./routes/health.routes.js";
 import productsRoutes from "./routes/products.routes.js";
@@ -44,6 +45,13 @@ startCreditRecoveryCron();
 Database.init()
   .then(() => {
     console.log("[DB] PostgreSQL connected and schema verified.");
+    ensureKnowledgeBaseSynced()
+      .then((kb) =>
+        console.log(
+          `[RAG] Cohere embed-v5.0-fast KB ready (synced=${kb.synced}, cached=${kb.skipped}, total=${kb.total}).`
+        )
+      )
+      .catch((err) => console.warn("[RAG] Non-fatal KB startup sync warning:", err?.message || err));
     app.listen(PORT, () => {
       console.log(`Backend server running on http://localhost:${PORT}`);
     });

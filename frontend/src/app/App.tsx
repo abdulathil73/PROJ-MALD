@@ -961,7 +961,7 @@ export default function App() {
         if (k === "r") { e.preventDefault(); setPage("credit-recovery"); toast.info("⚡ [Alt + R] Credit Recovery"); return; }
         if (k === "m") { e.preventDefault(); setPage("perishables"); toast.info("⚡ [Alt + M] Perishable Monitor"); return; }
         if (k === "f") { e.preventDefault(); setPage("reports"); toast.info("⚡ [Alt + F] Financial Reports"); return; }
-        if (k === "z") { e.preventDefault(); setPage("ai"); toast.info("⚡ [Alt + Z] AI Operations Insights"); return; }
+        if (k === "z") { e.preventDefault(); setPage("ai"); toast.info("⚡ [Alt + Z] AI Executive"); return; }
         if (k === "v") { e.preventDefault(); setPage("vouchers-all"); toast.info("⚡ [Alt + V] All Vouchers Register"); return; }
         if (k === "o" || codeStr.toLowerCase() === "keyo") { e.preventDefault(); setPage("purchase-order"); toast.info("⚡ [Alt + O] Purchase Order"); return; }
         if (k === "y" || codeStr.toLowerCase() === "keyy") { e.preventDefault(); setPage("purchase-spoilage"); toast.info("⚡ [Alt + Y] Spoilage Entry"); return; }

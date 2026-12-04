@@ -99,7 +99,7 @@ export default function ShortcutsModal({ isOpen, onClose, setPage }: ShortcutsMo
                       { key: "Alt + M", desc: "Perishables Monitor", page: "perishables" },
                       { key: "Alt + F", desc: "Financial Reports Console", page: "reports" },
                       // Alt+K (Masters Setup) removed from shortcuts
-                      { key: "Alt + Z", desc: "AI Operations Insights", page: "ai" },
+                      { key: "Alt + Z", desc: "AI Executive", page: "ai" },
                       { key: "Alt + V", desc: "All Vouchers Register", page: "vouchers-all" },
                       { key: "Alt + O", desc: "Purchase Order", page: "purchase-order" },
                       { key: "Alt + Y", desc: "Spoilage Entry (POS Console)", page: "purchase-spoilage" },
