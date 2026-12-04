@@ -1,102 +1,135 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import {
-  Bar
-} from "recharts";
-import {
-  History, Upload
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
-import * as pdfjsLib from "pdfjs-dist";
-import type { Godown, Product, Customer, Supplier, InvoiceItem, Voucher } from "../types";
-import {
-  setupPdfWorker
-} from "../utils/appUtils";
+import type { Godown, Product, Customer, Supplier, InvoiceItem, StockEntry } from "../types";
+import { getCompanyGodowns } from "../utils/appUtils";
+import { preparePdfPageImagesIfScanned } from "../utils/pdfClientHelper";
 
-// ─── AI PDF → Sales & Purchase Billing AI Converter ─────────────────────────────
+interface ExtractedInvoiceHeader {
+  invoiceNumber: string | null;
+  invoiceDate: string | null;
+  supplierName: string | null;
+  supplierGstin: string | null;
+  customerName: string | null;
+  customerGstin: string | null;
+  billingAddress: string | null;
+  shippingAddress: string | null;
+  currency: string | null;
+  subtotal: number | null;
+  cgst: number | null;
+  sgst: number | null;
+  igst: number | null;
+  discount: number | null;
+  additionalCharges: number | null;
+  grandTotal: number | null;
+}
 
-interface ExtractedPdfLineItem {
-  id: string;
-  extractedName: string;
-  matchedProductId: string;
-  quantity: number;
-  unit?: string;
-  rate: number;
-  priceMissing?: boolean;
-  gstPercent: number;
+interface MatchCandidate {
+  productId: string;
+  name: string;
+  score: number;
+  method: string;
+}
+
+interface MatchedInvoiceItem {
+  lineId: string;
+  productName: string | null;
+  sku: string | null;
+  hsnCode: string | null;
+  quantity: number | null;
+  unit: string | null;
+  unitPrice: number | null;
+  discount: number | null;
+  gstPercent: number | null;
+  gstAmount: number | null;
+  lineTotal: number | null;
+  matchedProductId: string | null;
+  matchedProductName: string | null;
+  confidence: number;
+  matchMethod: string;
+  isMatched: boolean;
+  candidateMatches: MatchCandidate[];
   godown: string;
   expiryDate?: string | null;
-  subTotal: number;
+}
+
+interface MatchedSupplierResult {
+  matchedSupplierId: string | null;
+  matchedSupplierName: string | null;
   confidence: number;
-  notesForReview?: string;
+  matchMethod: string;
 }
 
-interface NonProductCharge {
-  label: string;
-  amount: number;
+interface ValidationIssue {
+  code: string;
+  severity: "error" | "warning";
+  field?: string;
+  lineId?: string;
+  message: string;
 }
 
-interface PdfExtractionHistoryItem {
-  ts: string;
-  sourceName: string;
-  usedDemo: boolean;
-  itemCount: number;
-  grand: number;
-  currency: string;
+interface InvoiceValidationResult {
+  isValid: boolean;
+  hasDuplicates: boolean;
+  duplicateEntryId?: string;
+  errors: ValidationIssue[];
+  warnings: ValidationIssue[];
+  computed: {
+    linesTaxableSum: number;
+    linesGstSum: number;
+    linesTotalSum: number;
+    headerTaxSum: number;
+    computedGrandTotal: number;
+  };
+}
+
+interface ExtractionSourceMeta {
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  pageCount: number;
+  extractionMethod: "digital_pdf" | "ocr_pdf" | "ocr_image" | "multimodal_ai";
+  ocrUsed: boolean;
+}
+
+const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024;
+const ALLOWED_TYPES = new Set(["application/pdf", "image/jpeg", "image/jpg", "image/png"]);
+
+export interface PdfCartApplyPayload {
+  customerId?: string;
+  supplierId?: string;
+  partyName: string;
+  supplierGstin?: string | null;
+  supplierInvoiceNo?: string | null;
+  date: string;
+  dueDate?: string;
+  paymentType?: "cash" | "card" | "transfer" | "credit";
+  currency?: string;
+  notes: string;
   transactionType: "sales" | "purchase";
-  counterpartyName: string;
-  header: any;
-  items: ExtractedPdfLineItem[];
-  charges: NonProductCharge[];
-  fxRate?: number | string;
+  items: InvoiceItem[];
+  extractedTotals?: {
+    subtotal: number | null;
+    cgst: number | null;
+    sgst: number | null;
+    igst: number | null;
+    discount: number | null;
+    additionalCharges: number | null;
+    grandTotal: number | null;
+  };
 }
-
-const DEFAULT_OUR_NAMES = "City Sales Pvt Ltd, F&B Evening Stores Pvt Ltd";
-const GODOWNS_LIST = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R"];
-const GST_OPTIONS = [5, 8, 12, 18, 28];
-
-const SAMPLES = [
-  {
-    key: "clean",
-    label: "Clean Purchase Order",
-    difficulty: "easy",
-    sub: "Typed PO, clear rates & dates — the easy case",
-    fileName: "PO-77291_Island_Retail.txt",
-    text: `ISLAND RETAIL SUPERMARKET PVT LTD
-PURCHASE ORDER
-PO Number: PO-77291
-Date: 28/07/2026
-Deliver To: Island Retail Supermarket, Male' City
-
-Please supply the following:
-1. Basmati Rice 25kg bags - Qty: 10 bags - Rate: 3150 each
-2. Green Cardamom (Elaichi) - Qty: 4 kg - Rate: 4750/kg
-3. Kashmiri Chili Powder - Qty: 15 kg - Rate: 400/kg
-4. Premium Almonds - Qty: 8 kg - Rate: 1320/kg
-5. Medjool Dates - Qty: 6 kg - Rate: 870/kg
-
-Payment Terms: Net 30 days credit
-Authorized by: Procurement Dept`
-  },
-  {
-    key: "messy",
-    label: "Messy Daily Veg Order",
-    difficulty: "hard",
-    sub: "No rates, shorthand names, informal date — the hard case",
-    fileName: "FBE_veg_order_scan.txt",
-    text: `F&B EVENING STORES - DAILY VEG ORDER
-27.07.2026
-FBE branch
-
-GREEN BEANS - 40KG
-LADIES FINGER - 25KG
-CORIANDER LEAVES - 60 BUNCH
-BELLPEPPERS RED - 20KG
-BELLPEPPERS YELLOW - 18KG
-ROCK MELON - 30PCS
-
-cash on delivery`
-  }
-];
 
 function AIPdfInvoiceModal({
   isOpen,
@@ -104,6 +137,9 @@ function AIPdfInvoiceModal({
   products = [],
   customers = [],
   suppliers = [],
+  entries = [],
+  activeCompanyId = "fb_evening",
+  mode = "purchase",
   onApplyToCart,
 }: {
   isOpen: boolean;
@@ -111,1099 +147,1060 @@ function AIPdfInvoiceModal({
   products: Product[];
   customers: Customer[];
   suppliers?: Supplier[];
-  onApplyToCart: (data: {
-    customerId?: string;
-    supplierId?: string;
-    partyName: string;
-    date: string;
-    dueDate?: string;
-    paymentType?: "cash" | "card" | "transfer" | "credit";
-    notes: string;
-    transactionType: "sales" | "purchase";
-    items: InvoiceItem[];
-  }) => void;
+  entries?: StockEntry[];
+  activeCompanyId?: string;
+  mode?: "purchase" | "sales";
+  onApplyToCart: (data: PdfCartApplyPayload) => void;
 }) {
-  const [screen, setScreen] = useState<"start" | "extracting" | "review" | "cart" | "error">("start");
-  const [extractStep, setExtractStep] = useState<number>(0);
-  const [fileName, setFileName] = useState<string>("");
-  const [rawText, setRawText] = useState<string>("");
-  const [pastedTextInput, setPastedTextInput] = useState<string>("");
-  const [ourNames, setOurNames] = useState<string>(DEFAULT_OUR_NAMES);
-  const [baseCurrency, setBaseCurrency] = useState<string>("MVR");
-  const [fxRate, setFxRate] = useState<number | string>(1);
-  const [usedDemo, setUsedDemo] = useState<boolean>(false);
-  const [errorMsg, setErrorMsg] = useState<string>("");
-  const [debugPrompt, setDebugPrompt] = useState<string>("");
-  const [debugResponse, setDebugResponse] = useState<string>("");
-  const [showDebug, setShowDebug] = useState<boolean>(false);
-  const [showCatalogDetails, setShowCatalogDetails] = useState<boolean>(false);
+  const [step, setStep] = useState<"upload" | "extracting" | "review" | "error">("upload");
+  const [extractStage, setExtractStage] = useState<number>(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [isValidating, setIsValidating] = useState(false);
 
-  const [header, setHeader] = useState<{
-    transactionType: "sales" | "purchase";
-    detectionReason: string;
-    counterpartyName: string;
-    matchedPartyId: string;
-    date: string;
-    dueDate: string;
-    paymentType: "cash" | "card" | "transfer" | "credit";
-    note: string;
-    currency: string;
-  }>({
-    transactionType: "sales",
-    detectionReason: "",
-    counterpartyName: "",
-    matchedPartyId: "",
-    date: new Date().toISOString().split("T")[0],
-    dueDate: "",
-    paymentType: "cash",
-    note: "",
-    currency: "MVR",
+  const [sourceMeta, setSourceMeta] = useState<ExtractionSourceMeta | null>(null);
+  const [header, setHeader] = useState<ExtractedInvoiceHeader>({
+    invoiceNumber: null,
+    invoiceDate: null,
+    supplierName: null,
+    supplierGstin: null,
+    customerName: null,
+    customerGstin: null,
+    billingAddress: null,
+    shippingAddress: null,
+    currency: null,
+    subtotal: null,
+    cgst: null,
+    sgst: null,
+    igst: null,
+    discount: null,
+    additionalCharges: null,
+    grandTotal: null,
   });
 
-  const [items, setItems] = useState<ExtractedPdfLineItem[]>([]);
-  const [charges, setCharges] = useState<NonProductCharge[]>([]);
-  const [cartResult, setCartResult] = useState<any>(null);
-  const [history, setHistory] = useState<PdfExtractionHistoryItem[]>([]);
+  const [matchedSupplier, setMatchedSupplier] = useState<MatchedSupplierResult>({
+    matchedSupplierId: null,
+    matchedSupplierName: null,
+    confidence: 0,
+    matchMethod: "unmatched",
+  });
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string>("");
+  const [paymentType, setPaymentType] = useState<"cash" | "card" | "transfer" | "credit">("credit");
+  const [dueDate, setDueDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return d.toISOString().split("T")[0];
+  });
+  const [items, setItems] = useState<MatchedInvoiceItem[]>([]);
+  const [validation, setValidation] = useState<InvoiceValidationResult | null>(null);
+
+  const companyGodowns = useMemo(() => {
+    const list = getCompanyGodowns(activeCompanyId);
+    return list.length > 0 ? list : ["CGD"];
+  }, [activeCompanyId]);
+
+  const resetModal = useCallback(() => {
+    setStep("upload");
+    setExtractStage(0);
+    setErrorMsg("");
+    setSourceMeta(null);
+    setItems([]);
+    setValidation(null);
+    setSelectedSupplierId("");
+  }, []);
 
   useEffect(() => {
-    if (!isOpen) {
-      setScreen("start");
-      setExtractStep(0);
-      setFileName("");
-      setRawText("");
-      setPastedTextInput("");
-      setShowDebug(false);
-      setErrorMsg("");
-    }
-  }, [isOpen]);
+    if (!isOpen) resetModal();
+  }, [isOpen, resetModal]);
 
-  // ⌨️ ESC Key Shortcut: Go back to start screen or close PDF modal
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        if (screen !== "start") {
-          setScreen("start");
-        } else {
-          onClose();
-        }
+        onClose();
       }
     };
-    if (isOpen) {
-      window.addEventListener("keydown", handleKeyDown);
-      return () => window.removeEventListener("keydown", handleKeyDown);
-    }
-  }, [isOpen, screen, onClose]);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
-
-  const todayStr = () => new Date().toISOString().split("T")[0];
-  const money = (n: number) => Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const curSym = (code: string) => {
-    const map: Record<string, string> = { MVR: "Rf", USD: "$", INR: "₹", AED: "Dhs", GBP: "£", EUR: "€" };
-    return map[String(code || "").toUpperCase()] || (code ? code + " " : "");
-  };
-
-  const extractPdfText = async (file: File): Promise<string> => {
-    const lib = (window as any).pdfjsLib || pdfjsLib;
-    if (!lib || !lib.getDocument) {
-      throw new Error("PDF engine not initialized — try 'Paste text' instead");
-    }
-
-    try {
-      setupPdfWorker(lib);
-    } catch (e) {
-      console.warn("WorkerSrc setup notice:", e);
-    }
-
-    const buf = await file.arrayBuffer();
-    let pdfDoc;
-    try {
-      const loadingTask = lib.getDocument({ data: new Uint8Array(buf) });
-      pdfDoc = await loadingTask.promise;
-    } catch (workerErr: any) {
-      console.warn("Worker loading failed, attempting direct inline fallback...", workerErr);
-      if (lib.GlobalWorkerOptions) {
-        lib.GlobalWorkerOptions.workerSrc = "";
-      }
-      const fallbackTask = lib.getDocument({ data: new Uint8Array(buf), verbosity: 0 });
-      pdfDoc = await fallbackTask.promise;
-    }
-
-    let full = "";
-    for (let i = 1; i <= pdfDoc.numPages; i++) {
-      const page = await pdfDoc.getPage(i);
-      const content = await page.getTextContent();
-      const rows: Record<string, any[]> = {};
-      for (const item of content.items) {
-        if (!item.str || !item.str.trim()) continue;
-        const y = item.transform ? Math.round(item.transform[5]) : 0;
-        let matchedY = Object.keys(rows).find(ry => Math.abs(Number(ry) - y) <= 4);
-        if (!matchedY) {
-          matchedY = String(y);
-          rows[matchedY] = [];
+  const revalidateOnServer = useCallback(
+    async (
+      nextHeader: ExtractedInvoiceHeader,
+      nextItems: MatchedInvoiceItem[],
+      nextSupplierId: string
+    ) => {
+      setIsValidating(true);
+      try {
+        const res = await fetch("/api/ai/invoices/validate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            header: nextHeader,
+            matchedItems: nextItems,
+            supplierId: nextSupplierId || undefined,
+            defaultGodown: companyGodowns[0] || "CGD",
+            sourceFileName: sourceMeta?.fileName,
+            suppliersContext: suppliers.map((s) => ({
+              id: s.id,
+              name: s.name,
+              gstNo: s.gstNo,
+              phone: s.phone,
+              address: s.address,
+              currency: s.currency,
+            })),
+            entriesContext: entries.map((e) => ({
+              id: e.id,
+              type: e.type,
+              partner: e.partner,
+              invoiceNo: e.invoiceNo,
+              supplierInvoiceNo: (e as any).supplierInvoiceNo,
+              date: e.date,
+            })),
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.validation) setValidation(data.validation);
+          if (data.matchedSupplier) setMatchedSupplier(data.matchedSupplier);
         }
-        rows[matchedY].push(item);
+      } catch {
+        // Ignore transient network errors during live revalidation
+      } finally {
+        setIsValidating(false);
       }
-      const sortedY = Object.keys(rows).map(Number).sort((a, b) => b - a);
-      for (const y of sortedY) {
-        const lineItems = rows[y].sort((a, b) => (a.transform ? a.transform[4] : 0) - (b.transform ? b.transform[4] : 0));
-        full += lineItems.map((it: any) => it.str).join("   ") + "\n";
-      }
-    }
-    return full.trim();
-  };
+    },
+    [companyGodowns, sourceMeta?.fileName, suppliers, entries]
+  );
 
-  const runExtraction = async (textToExtract: string, sourceName: string, isDemo: boolean) => {
-    setScreen("extracting");
-    setExtractStep(0);
-    setFileName(sourceName);
-    setRawText(textToExtract);
-    setUsedDemo(isDemo);
-
-    if (!textToExtract || textToExtract.trim().length < 5) {
-      setScreen("error");
-      setErrorMsg("No readable text found. Please check document or paste text directly.");
+  const handleFileProcess = async (file: File) => {
+    const ext = file.name.split(".").pop()?.toLowerCase() || "";
+    const validExt = ["pdf", "jpg", "jpeg", "png"].includes(ext);
+    if (!validExt && !ALLOWED_TYPES.has(file.type.toLowerCase())) {
+      setStep("error");
+      setErrorMsg("Unsupported file format. Please upload a PDF, JPG, JPEG, or PNG invoice.");
       return;
     }
 
-    await new Promise(r => setTimeout(r, 300));
-    setExtractStep(1);
-
-    const cleanText = textToExtract.replace(/[^\x20-\x7E\n\r\t]/g, " ").replace(/[ \t]+/g, " ");
-    const lowerText = cleanText.toLowerCase();
-
-    const ourNamesList = ourNames.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
-    const isOurInBillTo = /bill to|consignee|importer|buyer|ship to/i.test(cleanText) && ourNamesList.some(nm => lowerText.includes(nm));
-    const isOurIssuer = /exporter|issuer|seller|from|shipper/i.test(cleanText) && ourNamesList.some(nm => lowerText.includes(nm));
-
-    let detectedType: "sales" | "purchase" = "sales";
-    let reason = "";
-
-    if (/rj\s*exports|export\s*invoice|c\&f|air\s*freight/i.test(cleanText)) {
-      detectedType = "purchase";
-      reason = "Supplier export invoice headers matched (RJ EXPORTS / Foreign Vendor)";
-    } else if (isOurInBillTo) {
-      detectedType = "purchase";
-      reason = "Our company name found in Bill To / Consignee field (Supplier billing us)";
-    } else if (isOurIssuer) {
-      detectedType = "sales";
-      reason = "Our company name found in Letterhead / Issuer field (We are billing customer)";
-    } else {
-      detectedType = "sales";
-      reason = "Customer purchase order / sales requisition pattern";
+    if (file.size === 0) {
+      setStep("error");
+      setErrorMsg("The selected file is empty.");
+      return;
     }
 
-    const partyList = detectedType === "purchase" ? (suppliers && suppliers.length > 0 ? suppliers : customers) : customers;
-    let foundPartyName = "";
-    let foundPartyId = "";
-
-    for (const p of partyList) {
-      if (!p || !p.name) continue;
-      const keywords = p.name.toLowerCase().split(/\s+/).filter(w => w.length > 2 && w !== 'pvt' && w !== 'ltd' && w !== 'store' && w !== 'stores');
-      if (keywords.length > 0 && keywords.every(kw => lowerText.includes(kw))) {
-        foundPartyName = p.name;
-        foundPartyId = p.id;
-        break;
-      }
+    if (file.size > MAX_FILE_SIZE_BYTES) {
+      setStep("error");
+      setErrorMsg("File exceeds the 15 MB upload limit.");
+      return;
     }
 
-    if (!foundPartyName) {
-      const partyRx = /(?:CONSIGNEE\s*:|Importer|Customer Name|Consignee|Bill To|Buyer|Client)[:\s]+([A-Za-z0-9\s\.\&\,\-\'\(\)]{3,45})/i;
-      const m = cleanText.match(partyRx);
-      if (m && m[1]) {
-        foundPartyName = m[1].trim();
-      } else {
-        foundPartyName = partyList[0]?.name || (detectedType === "purchase" ? "Foreign Vendor" : "Walk-in Customer");
-        foundPartyId = partyList[0]?.id || "";
-      }
-    }
+    setStep("extracting");
+    setExtractStage(1);
+    setErrorMsg("");
 
-    let foundDate = todayStr();
-    let foundDueDate = "";
-    const dateRx = /(?:INVOICE DATE\s*:|Date|Dated|Invoice Date|PO Date)[:\s]+([0-9]{1,2}[\/\-\.][0-9]{1,2}[\/\-\.][0-9]{2,4}|[0-9]{4}-[0-9]{2}-[0-9]{2})/i;
-    const dMatch = cleanText.match(dateRx);
-    if (dMatch && dMatch[1]) {
-      const rawD = dMatch[1].replace(/[\/\.]/g, "-");
-      const parts = rawD.split("-");
-      if (parts.length === 3) {
-        if (parts[0].length === 4) {
-          foundDate = rawD;
-        } else if (parts[2].length === 4) {
-          foundDate = `${parts[2]}-${parts[1].padStart(2, "0")}-${parts[0].padStart(2, "0")}`;
-        }
-      }
-    }
-
-    let pType: "cash" | "card" | "transfer" | "credit" = "cash";
-    if (/net\s*30|30\s*days/i.test(cleanText)) {
-      const d = new Date(foundDate);
-      d.setDate(d.getDate() + 30);
-      foundDueDate = d.toISOString().split("T")[0];
-      pType = "credit";
-    } else if (/net\s*7|7\s*days/i.test(cleanText)) {
-      const d = new Date(foundDate);
-      d.setDate(d.getDate() + 7);
-      foundDueDate = d.toISOString().split("T")[0];
-      pType = "credit";
-    } else if (/cash|cod|cash on delivery/i.test(cleanText)) {
-      pType = "cash";
-    }
-
-    let invNoStr = "";
-    const invNoMatch = cleanText.match(/(?:INVOICE NO\s*:|Invoice No|Proforma Invoice|PO Number|PO No)[:\s]+([A-Za-z0-9\/\-\.]+)/i);
-    if (invNoMatch) invNoStr = invNoMatch[1].trim();
-
-    let vesselStr = "";
-    const vesselMatch = cleanText.match(/(?:Vessel Name|Vessel)[:\s]+([^\n\r]+)/i);
-    if (vesselMatch) vesselStr = vesselMatch[1].trim();
-
-    const noteStr = [
-      invNoStr ? `Inv #${invNoStr}` : "",
-      vesselStr ? `Vessel: ${vesselStr}` : "",
-      `Source: ${sourceName}`
-    ].filter(Boolean).join(" | ");
-
-    let docCur = baseCurrency;
-    let fx = 1;
-    if (/usd|\$|fob usd|c\&f male/i.test(cleanText)) {
-      docCur = "USD";
-      fx = 15.42;
-    } else if (/eur|€/i.test(cleanText)) {
-      docCur = "EUR";
-      fx = 16.75;
-    } else if (/inr|₹/i.test(cleanText)) {
-      docCur = "INR";
-      fx = 0.185;
-    }
-
-    await new Promise(r => setTimeout(r, 300));
-    setExtractStep(2);
-
-    const parsedItems: ExtractedPdfLineItem[] = [];
-    const parsedCharges: NonProductCharge[] = [];
-    const lines = cleanText.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 2 && /[a-zA-Z0-9]/.test(l));
-
-    lines.forEach((line, lineIdx) => {
-      if (/(?:freight|sea freight|shipping|container|handling|logistics|insurance|port fee)\s+(?:charges\s+)?(?:[\d,\.]+)/i.test(line)) {
-        const numMatch = line.match(/(\d+(?:\.\d{1,2})?)/g);
-        if (numMatch) {
-          const amt = parseFloat(numMatch[numMatch.length - 1]);
-          if (amt > 0 && amt < 100000) parsedCharges.push({ label: line.slice(0, 50), amount: amt });
-        }
-        return;
-      }
-
-      if (/^\/|\/Creator|\/Producer|\/MediaBox|\/GS|PDFsharp|migradoc|stream|endobj|\bobj\b/i.test(line)) return;
-      if (/^Sl|^#|Total|Subtotal|Page \d|Bank Details|IE Code|TIN:|Payment Terms|Pre-Carriage|Authorized/i.test(line)) return;
-
-      const p1 = line.match(/^\s*(\d{1,3})\s+(\d{1,4})\s+(.+?)\s+([\d,]+(?:\.\d+)?)\s*(?:Kg|Bags|Crates|Pcs|Tins|Bunches|Case|Ctn|Pkt)?\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)$/i);
-      const p2 = line.match(/^\s*(\d{1,3})\s+(?:\d{6,8}\s+)?(.+?)\s+([\d,]+(?:\.\d+)?)\s+\$?([\d,]+(?:\.\d+)?)\s+\$?([\d,]+(?:\.\d+)?)$/i);
-      const p3 = line.match(/^\s*(\d{1,3})\s+(.+?)\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)$/i);
-
-      let extractedDesc = "";
-      let qty = 1;
-      let rateRaw = 0;
-      let totRaw = 0;
-      let isMatch = false;
-
-      if (p1) {
-        extractedDesc = p1[3].trim();
-        qty = parseFloat(p1[4].replace(/,/g, ''));
-        rateRaw = parseFloat(p1[5].replace(/,/g, ''));
-        totRaw = parseFloat(p1[6].replace(/,/g, ''));
-        isMatch = true;
-      } else if (p2) {
-        extractedDesc = p2[2].trim();
-        qty = parseFloat(p2[3].replace(/,/g, ''));
-        rateRaw = parseFloat(p2[4].replace(/,/g, ''));
-        totRaw = parseFloat(p2[5].replace(/,/g, ''));
-        isMatch = true;
-      } else if (p3) {
-        extractedDesc = p3[2].trim();
-        qty = parseFloat(p3[3].replace(/,/g, ''));
-        rateRaw = parseFloat(p3[4].replace(/,/g, ''));
-        totRaw = parseFloat(p3[5].replace(/,/g, ''));
-        isMatch = true;
-      } else {
-        const numbersInLine = line.match(/(\d+(?:,\d{3})*(?:\.\d+)?)/g);
-        if (numbersInLine && numbersInLine.length >= 2) {
-          const descCandidate = line
-            .replace(/(\d+(?:,\d{3})*(?:\.\d+)?)/g, "")
-            .replace(/[$€MVR,\:\-\|]+/g, " ")
-            .replace(/[^a-zA-Z0-9\s\.\&\(\)\/]/g, "")
-            .trim();
-
-          if (
-            descCandidate.length >= 3 &&
-            /[a-zA-Z]{2,}/.test(descCandidate) &&
-            !/total|subtotal|tax|gst|date|invoice|page|bank|phone|email/i.test(descCandidate)
-          ) {
-            const cleanNums = numbersInLine.map(n => parseFloat(n.replace(/,/g, ""))).filter(n => n > 0 && n < 1000000);
-            if (cleanNums.length >= 2) {
-              qty = cleanNums[0] < 5000 ? cleanNums[0] : 1;
-              rateRaw = cleanNums[1] || cleanNums[0];
-              totRaw = cleanNums[cleanNums.length - 1] || (qty * rateRaw);
-              extractedDesc = descCandidate;
-              isMatch = true;
-            }
-          }
+    try {
+      let pageImages: string[] = [];
+      if (ext === "pdf" || file.type === "application/pdf") {
+        try {
+          const scanPrep = await preparePdfPageImagesIfScanned(file);
+          pageImages = scanPrep.pageImages;
+        } catch {
+          // Backend handles digital extraction & multimodal fallback directly
         }
       }
 
-      if (isMatch && extractedDesc.length >= 2 && !parsedItems.some(i => i.extractedName === extractedDesc)) {
-        let bestProd: Product | null = null;
-        let maxScore = 0;
-        
-        const cleanDesc = extractedDesc
-          .replace(/\([^\)]*\)/g, " ")
-          .replace(/1X\d+KG|10x1kg|24x400gm|12x32Oz|24x340ml/gi, " ")
-          .replace(/CASE|BAG|CTN|SLING|J\/BAG/gi, " ")
-          .replace(/[^\w\s]/g, " ")
-          .trim();
-
-        const words1 = cleanDesc.toLowerCase().split(/\s+/).filter(w => w.length > 2);
-        products.forEach(p => {
-          if (!p || !p.name) return;
-          const pClean = p.name.toLowerCase().replace(/[^\w\s]/g, " ");
-          const words2 = pClean.split(/\s+/).filter(w => w.length > 2);
-          let matches = 0;
-          words1.forEach(w => {
-            if (words2.some(w2 => w2.includes(w) || w.includes(w2))) matches++;
-          });
-          const score = words1.length > 0 && words2.length > 0 ? matches / Math.max(words1.length, words2.length) : 0;
-          if (score > maxScore) {
-            maxScore = score;
-            bestProd = p;
-          }
-        });
-
-        const matchedProduct = maxScore >= 0.35 ? bestProd : null;
-        const confidenceScore = matchedProduct ? Math.min(100, Math.round(maxScore * 100)) : 0;
-
-        parsedItems.push({
-          id: `pdf-line-${Date.now()}-${lineIdx}`,
-          extractedName: extractedDesc,
-          matchedProductId: matchedProduct ? (matchedProduct as any).id : "",
-          quantity: qty,
-          unit: (matchedProduct as any)?.unit || "Kg",
-          rate: rateRaw || (matchedProduct as any)?.sellPrice || 100,
-          gstPercent: 0,
-          godown: "1",
-          expiryDate: (matchedProduct as any)?.isPerishable ? new Date(Date.now() + ((matchedProduct as any).expiryDays || 30) * 86400000).toISOString().split("T")[0] : null,
-          subTotal: totRaw || (qty * (rateRaw || (matchedProduct as any)?.sellPrice || 100)),
-          confidence: confidenceScore,
-        });
+      setExtractStage(2);
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("defaultGodown", companyGodowns[0] || "CGD");
+      if (pageImages.length > 0) {
+        formData.append("pageImages", JSON.stringify(pageImages));
       }
+      if (products.length > 0) {
+        formData.append(
+          "catalogueProducts",
+          JSON.stringify(
+            products.map((p) => ({
+              id: p.id,
+              name: p.name,
+              category: p.category,
+              unit: p.unit,
+              buyPrice: p.buyPrice,
+              sellPrice: p.sellPrice,
+              gstPercent: p.gstPercent,
+              isPerishable: p.isPerishable,
+              expiryDays: p.expiryDays,
+            }))
+          )
+        );
+      }
+
+      if (suppliers.length > 0) {
+        formData.append(
+          "suppliersContext",
+          JSON.stringify(
+            suppliers.map((s) => ({
+              id: s.id,
+              name: s.name,
+              gstNo: s.gstNo,
+              phone: s.phone,
+              address: s.address,
+              currency: s.currency,
+            }))
+          )
+        );
+      }
+      if (entries.length > 0) {
+        formData.append(
+          "entriesContext",
+          JSON.stringify(
+            entries.map((e) => ({
+              id: e.id,
+              type: e.type,
+              partner: e.partner,
+              invoiceNo: e.invoiceNo,
+              supplierInvoiceNo: (e as any).supplierInvoiceNo,
+              date: e.date,
+            }))
+          )
+        );
+      }
+
+      setExtractStage(3);
+      const res = await fetch("/api/ai/invoices/extract", {
+        method: "POST",
+        body: formData,
+      });
+
+      const rawBody = await res.text().catch(() => "");
+      let data: any = {};
+      try {
+        data = rawBody ? JSON.parse(rawBody) : {};
+      } catch {
+        data = {};
+      }
+      if (!res.ok) {
+        const proxyHint =
+          !data?.error && [500, 502, 503, 504].includes(res.status)
+            ? `Backend API server is unreachable or returned no JSON response (HTTP ${res.status}). Confirm the Express server on port 5000 and PostgreSQL are running.`
+            : null;
+        throw new Error(data?.error || proxyHint || `Extraction failed (HTTP ${res.status})`);
+      }
+
+      setExtractStage(4);
+      setSourceMeta(data.source);
+      setHeader(data.extracted.header);
+      setMatchedSupplier(data.matchedSupplier);
+      setSelectedSupplierId(data.matchedSupplier?.matchedSupplierId || "");
+      setItems(data.matchedItems || []);
+      setValidation(data.validation || null);
+      setStep("review");
+      toast.success(`Extracted ${data.matchedItems?.length || 0} item(s) from ${file.name}`);
+    } catch (err: any) {
+      setStep("error");
+      setErrorMsg(err?.message || "Failed to read and extract supplier invoice.");
+    }
+  };
+
+  const updateHeaderField = <K extends keyof ExtractedInvoiceHeader>(
+    key: K,
+    value: ExtractedInvoiceHeader[K]
+  ) => {
+    const next = { ...header, [key]: value };
+    setHeader(next);
+    void revalidateOnServer(next, items, selectedSupplierId);
+  };
+
+  const updateLineItem = (idx: number, patch: Partial<MatchedInvoiceItem>) => {
+    const nextItems = items.map((it, i) => {
+      if (i !== idx) return it;
+      const updated = { ...it, ...patch };
+      if (patch.matchedProductId !== undefined) {
+        const prod = products.find((p) => p.id === patch.matchedProductId);
+        updated.matchedProductName = prod ? prod.name : null;
+        updated.isMatched = Boolean(prod);
+        updated.matchMethod = prod ? "exact_name" : "unmatched";
+        updated.confidence = prod ? 100 : 0;
+        if (prod && !updated.unit) updated.unit = prod.unit;
+      }
+      return updated;
     });
-
-    const headerObj = {
-      transactionType: detectedType,
-      detectionReason: reason,
-      counterpartyName: foundPartyName,
-      matchedPartyId: foundPartyId,
-      date: foundDate,
-      dueDate: foundDueDate,
-      paymentType: pType,
-      note: noteStr,
-      currency: docCur,
-    };
-
-    setHeader(headerObj);
-    setItems(parsedItems);
-    setCharges(parsedCharges);
-    setFxRate(fx);
-
-    setDebugPrompt(`AI Extraction Prompt for ${sourceName} (${detectedType.toUpperCase()})`);
-    setDebugResponse(JSON.stringify({ header: headerObj, items: parsedItems, charges: parsedCharges }, null, 2));
-
-    const grandForHist = parsedItems.reduce((s, it) => s + it.quantity * it.rate * (1 + it.gstPercent / 100), 0);
-    const newHistItem: PdfExtractionHistoryItem = {
-      ts: new Date().toLocaleTimeString(),
-      sourceName,
-      usedDemo: isDemo,
-      itemCount: parsedItems.length,
-      grand: grandForHist,
-      currency: docCur,
-      transactionType: detectedType,
-      counterpartyName: foundPartyName,
-      header: headerObj,
-      items: parsedItems,
-      charges: parsedCharges,
-      fxRate: fx,
-    };
-
-    setHistory(prev => [newHistItem, ...prev.slice(0, 11)]);
-    setScreen("review");
+    setItems(nextItems);
+    void revalidateOnServer(header, nextItems, selectedSupplierId);
   };
 
-  const handleApplyToCart = () => {
-    const unassigned = items.find(it => !it.matchedProductId);
-    if (unassigned) {
-      toast.error(`Please select a registered stock product for line "${unassigned.extractedName}" before loading to cart!`);
+  const removeLineItem = (idx: number) => {
+    const nextItems = items.filter((_, i) => i !== idx);
+    setItems(nextItems);
+    void revalidateOnServer(header, nextItems, selectedSupplierId);
+  };
+
+  const unmatchedCount = useMemo(() => items.filter((it) => !it.matchedProductId).length, [items]);
+  const invalidQtyOrPriceCount = useMemo(
+    () =>
+      items.filter(
+        (it) => it.quantity === null || it.quantity <= 0 || it.unitPrice === null || it.unitPrice < 0
+      ).length,
+    [items]
+  );
+
+  const handleAutoFillPurchaseCart = () => {
+    if (items.length === 0) {
+      toast.error("No invoice line items available to add to Purchase Cart.");
+      return;
+    }
+    if (unmatchedCount > 0) {
+      toast.error(
+        `${unmatchedCount} product line(s) are unmatched. Select a product from the catalogue dropdown or remove them first.`
+      );
+      return;
+    }
+    if (invalidQtyOrPriceCount > 0) {
+      toast.error("Fix invalid quantities or unit prices before filling the Purchase Cart.");
+      return;
+    }
+    if (validation?.hasDuplicates) {
+      toast.error(
+        `Duplicate supplier invoice "${header.invoiceNumber}" already exists. Resolve before loading into cart.`
+      );
       return;
     }
 
-    const resolved = items.filter(it => it.matchedProductId);
-    const skipped = items.length - resolved.length;
-    const fxNum = Number(fxRate) > 0 ? Number(fxRate) : 1;
-    const isFxActive = header.currency !== baseCurrency.trim().toUpperCase() && fxNum > 0;
+    const mappedItems: InvoiceItem[] = items.map((it) => {
+      const qty = Number(it.quantity || 0);
+      const rate = Number(it.unitPrice || 0);
+      const discount = Math.max(0, Number(it.discount || 0));
+      const taxable = Math.max(0, qty * rate - discount);
+      const gstPercent = Number(it.gstPercent ?? 0);
+      const gstAmount =
+        it.gstAmount !== null && it.gstAmount !== undefined
+          ? Number(it.gstAmount)
+          : Number(((taxable * gstPercent) / 100).toFixed(2));
+      const grandTotal =
+        it.lineTotal !== null && it.lineTotal !== undefined && it.lineTotal > 0
+          ? Number(it.lineTotal)
+          : Number((taxable + gstAmount).toFixed(2));
 
-    const mappedItems: InvoiceItem[] = resolved.map(it => {
-      const rateVal = isFxActive ? it.rate * fxNum : it.rate;
-      const subVal = it.quantity * rateVal;
-      const grandVal = subVal * (1 + it.gstPercent / 100);
       return {
-        productId: it.matchedProductId,
-        godown: (it.godown || "A") as Godown,
-        quantity: it.quantity,
-        pricePerUnit: rateVal,
-        gstPercent: it.gstPercent,
-        subTotal: subVal,
-        grandTotal: grandVal,
-        expiryDate: it.expiryDate,
+        productId: it.matchedProductId!,
+        godown: (it.godown || companyGodowns[0] || "CGD") as Godown,
+        quantity: qty,
+        unit: it.unit || "kg",
+        pricePerUnit: rate,
+        discount,
+        gstPercent,
+        gstAmount,
+        subTotal: Number(taxable.toFixed(2)),
+        grandTotal,
+        sku: it.sku,
+        hsnCode: it.hsnCode,
+        expiryDate: it.expiryDate || undefined,
       };
     });
 
-    onApplyToCart({
-      customerId: header.transactionType === "sales" ? header.matchedPartyId : undefined,
-      supplierId: header.transactionType === "purchase" ? header.matchedPartyId : undefined,
-      partyName: header.counterpartyName,
-      date: header.date,
-      dueDate: header.dueDate,
-      paymentType: header.paymentType,
-      notes: header.note,
-      transactionType: header.transactionType,
-      items: mappedItems,
-    });
+    const chosenSupplier = mode === "purchase" ? suppliers.find((s) => s.id === selectedSupplierId) : undefined;
+    const chosenCustomer =
+      mode === "sales"
+        ? customers.find((c) => c.id === selectedSupplierId) ||
+          customers.find(
+            (c) => header.customerName && c.name.toLowerCase() === header.customerName.toLowerCase()
+          )
+        : undefined;
+    const partyName =
+      mode === "sales"
+        ? chosenCustomer?.name || header.customerName || ""
+        : chosenSupplier?.name || header.supplierName || "";
+    const noteParts = [
+      header.invoiceNumber ? `Supplier Inv #${header.invoiceNumber}` : "",
+      header.supplierGstin ? `GSTIN: ${header.supplierGstin}` : "",
+      sourceMeta?.fileName ? `PDF: ${sourceMeta.fileName}` : "",
+    ].filter(Boolean);
 
-    const grand = resolved.reduce((s, it) => s + it.quantity * (isFxActive ? it.rate * fxNum : it.rate) * (1 + it.gstPercent / 100), 0);
-    setCartResult({ header: { ...header }, items: resolved, grand, skipped });
-    setScreen("cart");
-    toast.success(`🎉 Added ${resolved.length} line(s) to ${header.transactionType === "purchase" ? "Purchase Voucher" : "Sales Cart"}!`);
+    onApplyToCart({
+      customerId: mode === "sales" ? chosenCustomer?.id : undefined,
+      supplierId: mode === "purchase" ? selectedSupplierId || undefined : undefined,
+      partyName,
+      supplierGstin: header.supplierGstin,
+      supplierInvoiceNo: header.invoiceNumber,
+      date: header.invoiceDate || new Date().toISOString().split("T")[0],
+      dueDate: paymentType === "credit" ? dueDate : undefined,
+      paymentType,
+      currency: header.currency || "MVR",
+      notes: noteParts.join(" | "),
+      transactionType: mode,
+      items: mappedItems,
+      extractedTotals: {
+        subtotal: header.subtotal,
+        cgst: header.cgst,
+        sgst: header.sgst,
+        igst: header.igst,
+        discount: header.discount,
+        additionalCharges: header.additionalCharges,
+        grandTotal: header.grandTotal,
+      },
+    });
   };
 
-    return (
-      <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-        <div className="bg-[#141414] text-[#f8fafc] border border-border/80 rounded-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto shadow-2xl p-6 font-sans">
-          
-          {/* Terminal Header Bar */}
-          <div className="font-mono text-[12.5px] text-muted-foreground bg-secondary/40 border border-border/60 rounded-xl px-3.5 py-2 flex items-center justify-between mb-5">
-            <div className="flex items-center gap-2.5">
-              <div className="flex gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-red-400"></span>
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
-              </div>
-              <span>spice-trade-co@sales-billing:~$ ai-pdf-reader --mode=demo</span>
-            </div>
-            <button type="button" onClick={onClose} className="text-muted-foreground hover:text-foreground font-bold px-2 py-0.5">
-              ✕ Close
-            </button>
-          </div>
+  if (!isOpen) return null;
 
-          {/* Header Title */}
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+  const fmtNum = (val: number | null | undefined) =>
+    val === null || val === undefined ? "—" : val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  return (
+    <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+      <div className="bg-card text-foreground border border-border rounded-2xl w-full max-w-6xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+        {/* Top Modal Header */}
+        <div className="px-5 py-3.5 border-b border-border bg-secondary/30 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-500">
+              <Sparkles size={18} />
+            </div>
             <div>
-              <h1 className="font-mono text-xl sm:text-2xl font-extrabold flex items-center gap-3">
-                📄→🧾 AI PDF Invoice Reader
-                <span className="font-mono text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border border-indigo-500/40 bg-indigo-500/10 text-indigo-400">
-                  Standalone Demo
-                </span>
-              </h1>
-              <p className="text-muted-foreground text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
-                Fills every Sales Billing field from a real AI read of the document — customer, date, payment, due date, note, and per-item product/godown/qty/rate/GST/expiry.
+              <h2 className="text-sm sm:text-base font-bold font-mono flex items-center gap-2">
+                <span>AI PDF Invoice Reader & Auto-Cart Filler</span>
+                {sourceMeta && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 uppercase">
+                    {sourceMeta.extractionMethod.replace("_", " ")} · {sourceMeta.pageCount} pg
+                  </span>
+                )}
+              </h2>
+              <p className="text-[11px] text-muted-foreground font-mono">
+                Upload PDF or Image → Gemini AI Extraction → Catalogue Match → Validate → Auto-Fill Purchase Cart
               </p>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+            title="Close (Esc)"
+          >
+            <X size={18} />
+          </button>
+        </div>
 
-          {/* START SCREEN */}
-          {screen === "start" && (
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* STEP 1: UPLOAD */}
+          {step === "upload" && (
             <div className="space-y-4">
-              {/* History Block */}
-              {history.length > 0 && (
-                <div className="bg-card border border-border/70 rounded-xl p-4 space-y-2">
-                  <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-muted-foreground block">
-                    Recent Tests ({history.length}) — click to reopen, no re-run needed
+              <label
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  const f = e.dataTransfer.files?.[0];
+                  if (f) void handleFileProcess(f);
+                }}
+                className={`border-2 border-dashed rounded-2xl p-10 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-3 ${
+                  isDragging
+                    ? "border-indigo-500 bg-indigo-500/10"
+                    : "border-border hover:border-indigo-500/70 bg-secondary/20 hover:bg-secondary/35"
+                }`}
+              >
+                <div className="w-14 h-14 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-500">
+                  <Upload size={26} />
+                </div>
+                <div className="space-y-1">
+                  <div className="text-sm font-bold text-foreground">
+                    Drop Supplier Invoice PDF or Image here, or click to browse
+                  </div>
+                  <div className="text-xs text-muted-foreground font-mono">
+                    Supports Digital Multi-page PDFs, Scanned PDFs (OCR fallback), JPG, JPEG, PNG · Max 15 MB
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 text-[11px] font-mono text-muted-foreground pt-1">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-background border border-border">
+                    <FileText size={12} /> PDF (Digital & Scanned)
                   </span>
-                  <div className="flex flex-col gap-1.5 max-h-36 overflow-y-auto">
-                    {history.map((h, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => {
-                          setFileName(h.sourceName);
-                          setHeader({ ...h.header });
-                          setItems([...h.items]);
-                          setCharges([...h.charges]);
-                          setFxRate(h.fxRate || 1);
-                          setScreen("review");
-                        }}
-                        className="w-full text-left bg-secondary/30 hover:bg-secondary/70 border border-border/50 rounded-lg px-3 py-2 text-xs font-mono flex items-center justify-between text-foreground transition-all"
-                      >
-                        <span className="font-semibold truncate max-w-[280px]">
-                          {h.transactionType === "purchase" ? "🔵 PUR" : "🟢 SALE"} {h.usedDemo ? "🧪" : ""} {h.sourceName} — {h.counterpartyName || "Unknown"}
-                        </span>
-                        <span className="text-[11px] text-muted-foreground">
-                          {h.itemCount} items · {curSym(h.currency)}{money(h.grand)} · {h.ts}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Company Settings */}
-              <div className="bg-card border border-border/70 rounded-xl p-4 space-y-3">
-                <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-muted-foreground block">
-                  Your Company (used to auto-detect sale vs purchase)
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2 space-y-1">
-                    <label className="text-[10px] font-mono uppercase text-muted-foreground font-semibold">Our Company Name(s)</label>
-                    <input
-                      type="text"
-                      value={ourNames}
-                      onChange={e => setOurNames(e.target.value)}
-                      className="w-full px-3 py-1.5 bg-secondary/50 border border-border/70 rounded-lg font-mono text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-mono uppercase text-muted-foreground font-semibold">Base Currency</label>
-                    <input
-                      type="text"
-                      maxLength={6}
-                      value={baseCurrency}
-                      onChange={e => setBaseCurrency(e.target.value)}
-                      className="w-full px-3 py-1.5 bg-secondary/50 border border-border/70 rounded-lg font-mono text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary uppercase"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Choice Grid */}
-              <div className="bg-card border border-border/70 rounded-xl p-5 space-y-4">
-                <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-muted-foreground block">
-                  Give it a document
-                </span>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* PDF Dropzone */}
-                  <label className="border-2 border-dashed border-border/80 hover:border-emerald-500/80 bg-secondary/20 hover:bg-emerald-500/10 rounded-xl p-6 text-center cursor-pointer transition-all flex flex-col items-center justify-center space-y-2">
-                    <span className="text-3xl">📎</span>
-                    <span className="font-semibold text-sm text-foreground">Upload a real PDF</span>
-                    <span className="text-xs text-muted-foreground">Text-based PDFs work best for instant extraction</span>
-                    <input
-                      type="file"
-                      accept="application/pdf"
-                      className="hidden"
-                      onChange={async e => {
-                        const f = e.target.files?.[0];
-                        if (!f) return;
-                        try {
-                          const txt = await extractPdfText(f);
-                          runExtraction(txt, f.name, false);
-                        } catch (err: any) {
-                          setScreen("error");
-                          setErrorMsg(err.message || "Could not read PDF text");
-                        }
-                      }}
-                    />
-                  </label>
-
-                  {/* Sample Buttons */}
-                  <div className="space-y-2">
-                    {SAMPLES.map(s => (
-                      <button
-                        key={s.key}
-                        type="button"
-                        onClick={() => runExtraction(s.text, s.fileName, true)}
-                        className="w-full text-left bg-secondary/30 hover:bg-secondary/60 border border-border/70 rounded-xl p-3 text-foreground transition-all space-y-1"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-xs text-foreground">{s.label}</span>
-                          <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${s.difficulty === "easy" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30" : "bg-amber-500/10 text-amber-400 border border-amber-500/30"}`}>
-                            {s.difficulty.toUpperCase()}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-muted-foreground leading-snug">{s.sub}</p>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Paste Text */}
-                <div className="pt-2 space-y-2">
-                  <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-muted-foreground block">
-                    Or paste text directly
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-background border border-border">
+                    <ImageIcon size={12} /> JPG / JPEG / PNG
                   </span>
-                  <textarea
-                    rows={4}
-                    value={pastedTextInput}
-                    onChange={e => setPastedTextInput(e.target.value)}
-                    placeholder="Paste order/invoice text, then Extract…"
-                    className="w-full p-3 bg-secondary/30 border border-border/70 rounded-xl font-mono text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => runExtraction(pastedTextInput, "pasted-text.txt", false)}
-                    disabled={!pastedTextInput.trim()}
-                    className="px-5 py-2.5 bg-foreground text-background hover:opacity-90 disabled:opacity-40 font-mono text-xs font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer"
-                  >
-                    Extract from Pasted Text →
-                  </button>
                 </div>
+                <input
+                  type="file"
+                  accept=".pdf,application/pdf,image/jpeg,image/png"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleFileProcess(f);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
 
-                {/* Catalog Accordion */}
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowCatalogDetails(!showCatalogDetails)}
-                    className="text-xs font-mono text-muted-foreground hover:text-foreground underline"
-                  >
-                    {showCatalogDetails ? "Hide" : "Show"} sample catalog ({products.length} products, {customers.length} customers, {suppliers?.length || 0} suppliers)
-                  </button>
-
-                  {showCatalogDetails && (
-                    <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-48 overflow-y-auto p-3 bg-black/40 border border-border/50 rounded-xl font-mono text-[11px]">
-                      {products.slice(0, 18).map(p => (
-                        <div key={p.id} className="p-1.5 bg-secondary/30 rounded border border-border/40 text-muted-foreground">
-                          <b className="text-foreground">{p.name}</b><br />
-                          {p.category} · {curSym(baseCurrency)}{p.sellPrice}/{p.unit} · stock {p.stock}
-                        </div>
-                      ))}
-                    </div>
-                  )}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-mono">
+                <div className="p-3 rounded-xl bg-secondary/25 border border-border">
+                  <div className="font-bold text-foreground mb-1">1. Extract & OCR</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Reads multi-page text PDFs directly and falls back to Tesseract OCR + Gemini Vision for scans.
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-secondary/25 border border-border">
+                  <div className="font-bold text-foreground mb-1">2. Smart Catalogue Match</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Matches SKU, exact/normalized names, brand, and fuzzy similarity across {products.length} products.
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-secondary/25 border border-border">
+                  <div className="font-bold text-foreground mb-1">3. Validate & Auto-Fill</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Verifies GST, line totals, and duplicate invoice numbers before filling your Purchase Cart.
+                  </div>
                 </div>
               </div>
             </div>
           )}
 
-          {/* EXTRACTION PROGRESS SCREEN */}
-          {screen === "extracting" && (
-            <div className="bg-card border border-border/70 rounded-2xl p-8 space-y-4">
-              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground block">
-                Working…
-              </span>
-
-              <div className="space-y-3 font-mono text-sm">
-                <div className={`flex items-center gap-3 ${extractStep > 0 ? "text-emerald-400" : "text-foreground font-bold"}`}>
-                  <span>{extractStep > 0 ? "✓" : "⚡"}</span>
-                  <span>Reading document text from "{fileName}"</span>
-                </div>
-                <div className={`flex items-center gap-3 ${extractStep > 1 ? "text-emerald-400" : extractStep === 1 ? "text-indigo-400 font-bold animate-pulse" : "text-muted-foreground"}`}>
-                  <span>{extractStep > 1 ? "✓" : extractStep === 1 ? "⏳" : "○"}</span>
-                  <span>Sending to AI with catalog + party database</span>
-                </div>
-                <div className={`flex items-center gap-3 ${extractStep >= 2 ? "text-emerald-400 font-bold" : "text-muted-foreground"}`}>
-                  <span>{extractStep >= 2 ? "✓" : "○"}</span>
-                  <span>Validating matched IDs against system catalog</span>
-                </div>
+          {/* STEP 2: PROCESSING */}
+          {step === "extracting" && (
+            <div className="max-w-xl mx-auto my-8 bg-secondary/20 border border-border rounded-2xl p-6 space-y-4 font-mono text-xs">
+              <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                <Loader2 size={18} className="animate-spin text-indigo-500" />
+                <span>Processing Supplier Invoice...</span>
               </div>
+              {[
+                { id: 1, label: "Validating file format, magic bytes & PDF pages" },
+                { id: 2, label: "Extracting text / running Tesseract OCR fallback" },
+                { id: 3, label: "Extracting structured invoice JSON via Gemini AI & matching catalogue" },
+                { id: 4, label: "Validating GST consistency, totals & duplicate supplier invoices" },
+              ].map((s) => {
+                const done = extractStage > s.id;
+                const active = extractStage === s.id;
+                return (
+                  <div
+                    key={s.id}
+                    className={`flex items-center gap-3 p-2.5 rounded-lg border ${
+                      done
+                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-500"
+                        : active
+                        ? "bg-indigo-500/10 border-indigo-500/30 text-indigo-400 font-bold"
+                        : "bg-background/50 border-border text-muted-foreground"
+                    }`}
+                  >
+                    {done ? (
+                      <CheckCircle2 size={15} />
+                    ) : active ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <span className="w-3.5 h-3.5 rounded-full border border-current inline-block" />
+                    )}
+                    <span>{s.label}</span>
+                  </div>
+                );
+              })}
             </div>
           )}
 
           {/* ERROR SCREEN */}
-          {screen === "error" && (
-            <div className="space-y-4">
-              <div className="p-4 bg-red-500/10 border border-red-500/30 text-red-400 rounded-xl font-mono text-xs">
-                ⚠️ {errorMsg}
+          {step === "error" && (
+            <div className="max-w-xl mx-auto my-6 space-y-4">
+              <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 text-xs font-mono flex items-start gap-2.5">
+                <AlertCircle size={18} className="shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <div className="font-bold">Invoice Extraction Failed</div>
+                  <div>{errorMsg}</div>
+                </div>
               </div>
-              <div className="bg-card border border-border/70 rounded-xl p-4 space-y-3">
-                <span className="text-xs font-mono font-bold text-muted-foreground uppercase block">Raw Response Debug</span>
-                <pre className="p-3 bg-black/60 border border-border/50 rounded-lg font-mono text-[11px] text-slate-300 max-h-48 overflow-y-auto whitespace-pre-wrap">
-                  {debugResponse || "(no response captured)"}
-                </pre>
-                <button
-                  type="button"
-                  onClick={() => setScreen("start")}
-                  className="px-4 py-2 bg-foreground text-background font-mono text-xs font-bold rounded-lg uppercase"
-                >
-                  Try Again
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={resetModal}
+                className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-mono font-bold flex items-center gap-2"
+              >
+                <RefreshCw size={14} /> Upload Another File
+              </button>
             </div>
           )}
 
-          {/* REVIEW SCREEN */}
-          {screen === "review" && (
+          {/* STEPS 3–7: REVIEW, MATCH & VALIDATE */}
+          {step === "review" && (
             <div className="space-y-4">
-              {/* Header Detection Banner */}
-              <div className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 font-mono text-xs ${header.transactionType === "purchase" ? "bg-indigo-500/10 border-indigo-500/30 text-indigo-300" : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"}`}>
-                <span>
-                  {header.transactionType === "purchase" ? "🔵 Detected PURCHASE" : "🟢 Detected SALES"} · from "{fileName}" {header.detectionReason && <i>({header.detectionReason})</i>}
-                </span>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setHeader(prev => ({ ...prev, transactionType: prev.transactionType === "purchase" ? "sales" : "purchase" }))}
-                    className="underline hover:text-foreground font-semibold"
-                  >
-                    ↔ switch to {header.transactionType === "purchase" ? "sales" : "purchase"}
-                  </button>
-                  <button type="button" onClick={() => setScreen("start")} className="underline hover:text-foreground font-semibold">
-                    ↺ start over
-                  </button>
-                </div>
-              </div>
+              {/* Validation Status Banner */}
+              {validation && (
+                <div className="space-y-2">
+                  {validation.errors.length > 0 && (
+                    <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 text-xs font-mono space-y-1">
+                      <div className="font-bold flex items-center gap-1.5">
+                        <AlertCircle size={14} />
+                        <span>Validation Errors ({validation.errors.length})</span>
+                      </div>
+                      {validation.errors.map((err, i) => (
+                        <div key={i} className="pl-5">• {err.message}</div>
+                      ))}
+                    </div>
+                  )}
 
-              {/* Foreign Currency FX Banner */}
-              {header.currency !== baseCurrency.trim().toUpperCase() && (
-                <div className="p-3 bg-amber-500/10 border border-amber-500/30 text-amber-400 rounded-xl font-mono text-xs flex flex-wrap items-center justify-between gap-3">
-                  <span>
-                    💱 Document is in <b>{header.currency}</b>, base currency is <b>{baseCurrency}</b> — enter today's rate to convert:
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <span>1 {header.currency} = </span>
-                    <input
-                      type="number"
-                      step="0.0001"
-                      value={fxRate}
-                      onChange={e => setFxRate(e.target.value)}
-                      className="w-24 px-2 py-1 bg-black/50 border border-amber-500/40 rounded text-foreground font-bold text-xs"
-                    />
-                    <span>{baseCurrency}</span>
-                  </div>
+                  {validation.warnings.length > 0 && (
+                    <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-mono space-y-1">
+                      <div className="font-bold flex items-center gap-1.5">
+                        <AlertTriangle size={14} />
+                        <span>Review Warnings ({validation.warnings.length})</span>
+                      </div>
+                      {validation.warnings.map((w, i) => (
+                        <div key={i} className="pl-5">• {w.message}</div>
+                      ))}
+                    </div>
+                  )}
+
+                  {validation.errors.length === 0 && validation.warnings.length === 0 && (
+                    <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-mono flex items-center justify-between">
+                      <span className="flex items-center gap-2 font-bold">
+                        <ShieldCheck size={15} /> All totals, GST checks, product matches & duplicate checks passed!
+                      </span>
+                      {isValidating && <Loader2 size={14} className="animate-spin" />}
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* Fields Form */}
-              <div className="bg-card border border-border/70 rounded-xl p-5 space-y-4">
-                <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-muted-foreground block">
-                  {header.transactionType === "purchase" ? "Purchase" : "Sales"} Billing — Header Fields
-                </span>
+              {/* Step 3: Extracted Invoice Header */}
+              <div className="bg-secondary/15 border border-border rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
+                    Invoice Header & Supplier Details (Editable)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={resetModal}
+                    className="text-xs font-mono text-indigo-500 hover:underline flex items-center gap-1"
+                  >
+                    <RefreshCw size={12} /> Upload Different File
+                  </button>
+                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 font-mono text-xs">
-                  {/* Account */}
-                  <div className="space-y-1 sm:col-span-2">
-                    <label className="text-[10px] text-muted-foreground uppercase font-bold">
-                      {header.transactionType === "purchase" ? "Supplier" : "Customer"} Account
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 font-mono text-xs">
+                  <div className="space-y-1 lg:col-span-2">
+                    <label className="text-[10px] uppercase text-muted-foreground font-bold flex items-center justify-between">
+                      <span>Matched Supplier</span>
+                      <span className={matchedSupplier.matchedSupplierId ? "text-emerald-500" : "text-amber-500"}>
+                        {matchedSupplier.matchedSupplierId
+                          ? `${matchedSupplier.confidence}% (${matchedSupplier.matchMethod})`
+                          : "Unmatched supplier"}
+                      </span>
                     </label>
                     <select
-                      value={header.matchedPartyId}
-                      onChange={e => setHeader(prev => ({ ...prev, matchedPartyId: e.target.value }))}
-                      className="w-full p-2 bg-secondary/40 border border-border/70 rounded-lg text-foreground font-semibold focus:outline-none"
+                      value={selectedSupplierId}
+                      onChange={(e) => {
+                        setSelectedSupplierId(e.target.value);
+                        void revalidateOnServer(header, items, e.target.value);
+                      }}
+                      className="w-full p-2 rounded-lg bg-background border border-border text-xs font-semibold"
                     >
-                      <option value="">-- Extracted (new): {header.counterpartyName || "Unknown"} --</option>
-                      {(header.transactionType === "purchase" ? (suppliers?.length ? suppliers : customers) : customers).map(p => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} ({p.phone || "No phone"})
+                      <option value="">-- Extracted: {header.supplierName || "Unknown Supplier"} --</option>
+                      {suppliers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} {s.gstNo ? `(${s.gstNo})` : ""}
                         </option>
                       ))}
                     </select>
                   </div>
 
-                  {/* Date */}
                   <div className="space-y-1">
-                    <label className="text-[10px] text-muted-foreground uppercase font-bold">Billing Date</label>
+                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Invoice Number</label>
                     <input
-                      type="date"
-                      value={header.date}
-                      onChange={e => setHeader(prev => ({ ...prev, date: e.target.value }))}
-                      className="w-full p-2 bg-secondary/40 border border-border/70 rounded-lg text-foreground font-semibold focus:outline-none"
+                      type="text"
+                      value={header.invoiceNumber || ""}
+                      placeholder="null"
+                      onChange={(e) => updateHeaderField("invoiceNumber", e.target.value || null)}
+                      className="w-full p-2 rounded-lg bg-background border border-border text-xs font-bold"
                     />
                   </div>
 
-                  {/* Payment Type */}
                   <div className="space-y-1">
-                    <label className="text-[10px] text-muted-foreground uppercase font-bold">Payment Type</label>
+                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Invoice Date</label>
+                    <input
+                      type="date"
+                      value={header.invoiceDate || ""}
+                      onChange={(e) => updateHeaderField("invoiceDate", e.target.value || null)}
+                      className="w-full p-2 rounded-lg bg-background border border-border text-xs font-bold"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Supplier GSTIN</label>
+                    <input
+                      type="text"
+                      value={header.supplierGstin || ""}
+                      placeholder="null"
+                      onChange={(e) => updateHeaderField("supplierGstin", e.target.value || null)}
+                      className="w-full p-2 rounded-lg bg-background border border-border text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Customer Name</label>
+                    <input
+                      type="text"
+                      value={header.customerName || ""}
+                      placeholder="null"
+                      onChange={(e) => updateHeaderField("customerName", e.target.value || null)}
+                      className="w-full p-2 rounded-lg bg-background border border-border text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Customer GSTIN</label>
+                    <input
+                      type="text"
+                      value={header.customerGstin || ""}
+                      placeholder="null"
+                      onChange={(e) => updateHeaderField("customerGstin", e.target.value || null)}
+                      className="w-full p-2 rounded-lg bg-background border border-border text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Payment Mode</label>
                     <select
-                      value={header.paymentType}
-                      onChange={e => setHeader(prev => ({ ...prev, paymentType: e.target.value as any }))}
-                      className="w-full p-2 bg-secondary/40 border border-border/70 rounded-lg text-foreground font-semibold focus:outline-none"
+                      value={paymentType}
+                      onChange={(e) => setPaymentType(e.target.value as any)}
+                      className="w-full p-2 rounded-lg bg-background border border-border text-xs font-bold"
                     >
-                      <option value="cash">Cash</option>
-                      <option value="card">Card</option>
-                      <option value="transfer">Transfer</option>
                       <option value="credit">Credit</option>
+                      <option value="cash">Cash</option>
+                      <option value="transfer">Transfer</option>
+                      <option value="card">Card</option>
                     </select>
                   </div>
 
-                  {/* Credit Due Date */}
-                  {header.paymentType === "credit" && (
-                    <div className="space-y-1 sm:col-span-2">
-                      <label className="text-[10px] text-red-400 uppercase font-bold">Due Date (Credit)</label>
+                  <div className="space-y-1 lg:col-span-2">
+                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Billing Address</label>
+                    <input
+                      type="text"
+                      value={header.billingAddress || ""}
+                      placeholder="null"
+                      onChange={(e) => updateHeaderField("billingAddress", e.target.value || null)}
+                      className="w-full p-2 rounded-lg bg-background border border-border text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1 lg:col-span-2">
+                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Shipping Address</label>
+                    <input
+                      type="text"
+                      value={header.shippingAddress || ""}
+                      placeholder="null"
+                      onChange={(e) => updateHeaderField("shippingAddress", e.target.value || null)}
+                      className="w-full p-2 rounded-lg bg-background border border-border text-xs"
+                    />
+                  </div>
+
+                  {paymentType === "credit" && (
+                    <div className="space-y-1">
+                      <label className="text-[10px] uppercase text-muted-foreground font-bold">Credit Due Date</label>
                       <input
                         type="date"
-                        value={header.dueDate}
-                        onChange={e => setHeader(prev => ({ ...prev, dueDate: e.target.value }))}
-                        className="w-full p-2 bg-secondary/40 border border-red-500/40 rounded-lg text-foreground font-semibold focus:outline-none"
+                        value={dueDate}
+                        onChange={(e) => setDueDate(e.target.value)}
+                        className="w-full p-2 rounded-lg bg-background border border-border text-xs"
                       />
                     </div>
                   )}
 
-                  {/* Note */}
-                  <div className="space-y-1 sm:col-span-4">
-                    <label className="text-[10px] text-muted-foreground uppercase font-bold">Ledger Note</label>
+                  <div className="space-y-1">
+                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Currency</label>
                     <input
                       type="text"
-                      value={header.note}
-                      onChange={e => setHeader(prev => ({ ...prev, note: e.target.value }))}
-                      className="w-full p-2 bg-secondary/40 border border-border/70 rounded-lg text-foreground font-semibold focus:outline-none"
+                      value={header.currency || ""}
+                      placeholder="MVR / USD / EUR"
+                      onChange={(e) => updateHeaderField("currency", e.target.value.toUpperCase() || null)}
+                      className="w-full p-2 rounded-lg bg-background border border-border text-xs font-bold"
                     />
                   </div>
                 </div>
+              </div>
 
-                {/* Line Items Table */}
-                <div className="pt-2">
-                  <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-muted-foreground block mb-2">
-                    Line Items ({items.length}) — amounts in {header.currency}
+              {/* Steps 4 & 5: Extracted Items & Catalogue Matching */}
+              <div className="bg-secondary/15 border border-border rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
+                    Extracted Line Items ({items.length}) ·{" "}
+                    <span className={unmatchedCount > 0 ? "text-amber-500" : "text-emerald-500"}>
+                      {items.length - unmatchedCount} matched, {unmatchedCount} unmatched
+                    </span>
                   </span>
+                </div>
 
-                  <div className="border border-border/70 rounded-xl overflow-x-auto">
-                    <table className="w-full text-left font-mono text-xs border-collapse">
-                      <thead>
-                        <tr className="bg-secondary/40 text-muted-foreground uppercase text-[9.5px] tracking-wider border-b border-border/70">
-                          <th className="p-2.5">Extracted Product</th>
-                          <th className="p-2.5">Catalog Match</th>
-                          <th className="p-2.5">Godown</th>
-                          <th className="p-2.5 text-right">Qty</th>
-                          <th className="p-2.5">Unit</th>
-                          <th className="p-2.5 text-right">Rate</th>
-                          <th className="p-2.5 text-center">GST %</th>
-                          <th className="p-2.5">Expiry</th>
-                          <th className="p-2.5 text-right">Subtotal</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {items.map((it, idx) => {
-                          const sub = it.quantity * it.rate * (1 + it.gstPercent / 100);
-                          return (
-                            <tr key={it.id || idx} className={`border-b border-border/40 ${!it.matchedProductId || it.confidence < 70 ? "bg-amber-500/10" : ""}`}>
-                              <td className="p-2.5">
-                                <div className="font-bold text-foreground">{it.extractedName}</div>
-                                <div className={`text-[10px] ${it.confidence < 70 ? "text-amber-400 font-bold" : "text-purple-400"}`}>
-                                  confidence: {it.confidence}%
-                                </div>
-                                {it.notesForReview && <div className="text-[10px] text-amber-400 italic">⚠ {it.notesForReview}</div>}
-                              </td>
-                              <td className="p-2.5">
-                                <select
-                                  value={it.matchedProductId}
-                                  onChange={e => {
-                                    const newItems = [...items];
-                                    newItems[idx].matchedProductId = e.target.value;
-                                    setItems(newItems);
-                                  }}
-                                  className={`p-1 border border-border/70 rounded bg-background text-xs font-semibold ${!it.matchedProductId ? "border-amber-500 text-amber-400 font-bold" : ""}`}
+                <div className="border border-border rounded-xl overflow-x-auto bg-background">
+                  <table className="w-full text-left font-mono text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-secondary/40 text-muted-foreground uppercase text-[10px] border-b border-border">
+                        <th className="p-2.5">Extracted Product / SKU / HSN</th>
+                        <th className="p-2.5">Catalogue Match</th>
+                        <th className="p-2.5">Godown</th>
+                        <th className="p-2.5 text-right">Qty</th>
+                        <th className="p-2.5">Unit</th>
+                        <th className="p-2.5 text-right">Rate</th>
+                        <th className="p-2.5 text-right">Disc</th>
+                        <th className="p-2.5 text-right">GST %</th>
+                        <th className="p-2.5 text-right">GST Amt</th>
+                        <th className="p-2.5 text-right">Line Total</th>
+                        <th className="p-2.5 text-center">Del</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/60">
+                      {items.map((it, idx) => {
+                        const rowUnmatched = !it.matchedProductId;
+                        return (
+                          <tr
+                            key={it.lineId}
+                            className={rowUnmatched ? "bg-amber-500/10" : "hover:bg-secondary/15"}
+                          >
+                            <td className="p-2 min-w-[200px]">
+                              <div className="font-bold text-foreground">{it.productName || "Unnamed Item"}</div>
+                              <div className="flex flex-wrap gap-1.5 text-[10px] text-muted-foreground mt-0.5">
+                                {it.sku && <span className="px-1.5 py-0.2 rounded bg-secondary">SKU: {it.sku}</span>}
+                                {it.hsnCode && <span className="px-1.5 py-0.2 rounded bg-secondary">HSN: {it.hsnCode}</span>}
+                                <span
+                                  className={`px-1.5 py-0.2 rounded font-bold ${
+                                    rowUnmatched
+                                      ? "bg-amber-500/20 text-amber-500"
+                                      : "bg-emerald-500/15 text-emerald-500"
+                                  }`}
                                 >
-                                  <option value="">-- select product --</option>
-                                  {products.map(p => (
+                                  {rowUnmatched
+                                    ? `UNMATCHED (${it.confidence}%)`
+                                    : `${it.confidence}% · ${it.matchMethod}`}
+                                </span>
+                              </div>
+                            </td>
+
+                            <td className="p-2 min-w-[220px]">
+                              <select
+                                value={it.matchedProductId || ""}
+                                onChange={(e) =>
+                                  updateLineItem(idx, { matchedProductId: e.target.value || null })
+                                }
+                                className={`w-full p-1.5 rounded border text-xs bg-background font-semibold ${
+                                  rowUnmatched ? "border-amber-500 text-amber-500" : "border-border"
+                                }`}
+                              >
+                                <option value="">-- Select Catalogue Product --</option>
+                                {it.candidateMatches?.length > 0 && (
+                                  <optgroup label="Suggested Matches">
+                                    {it.candidateMatches.map((cand) => (
+                                      <option key={`cand-${cand.productId}`} value={cand.productId}>
+                                        ★ {cand.name} ({Math.round(cand.score * 100)}%)
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                )}
+                                <optgroup label="All Catalogue Products">
+                                  {products.map((p) => (
                                     <option key={p.id} value={p.id}>
-                                      {p.name} (stk {p.stock})
+                                      {p.name} ({p.unit})
                                     </option>
                                   ))}
-                                </select>
-                              </td>
-                              <td className="p-2.5">
-                                <select
-                                  value={it.godown || "A"}
-                                  onChange={e => {
-                                    const newItems = [...items];
-                                    newItems[idx].godown = e.target.value;
-                                    setItems(newItems);
-                                  }}
-                                  className="p-1 border border-border/70 rounded bg-background text-xs"
-                                >
-                                  {GODOWNS_LIST.map(g => (
-                                    <option key={g} value={g}>
-                                      {g}
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
-                              <td className="p-2.5 text-right">
-                                <input
-                                  type="number"
-                                  min="1"
-                                  value={it.quantity}
-                                  onChange={e => {
-                                    const q = parseFloat(e.target.value) || 1;
-                                    const newItems = [...items];
-                                    newItems[idx].quantity = q;
-                                    newItems[idx].subTotal = q * newItems[idx].rate;
-                                    setItems(newItems);
-                                  }}
-                                  className="w-16 p-1 border border-border/70 rounded bg-background text-right font-bold text-xs"
-                                />
-                              </td>
-                              <td className="p-2.5">
-                                <input
-                                  type="text"
-                                  value={it.unit || ""}
-                                  onChange={e => {
-                                    const newItems = [...items];
-                                    newItems[idx].unit = e.target.value;
-                                    setItems(newItems);
-                                  }}
-                                  className="w-14 p-1 border border-border/70 rounded bg-background text-xs"
-                                />
-                              </td>
-                              <td className="p-2.5 text-right">
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  value={it.rate}
-                                  onChange={e => {
-                                    const r = parseFloat(e.target.value) || 0;
-                                    const newItems = [...items];
-                                    newItems[idx].rate = r;
-                                    newItems[idx].subTotal = newItems[idx].quantity * r;
-                                    setItems(newItems);
-                                  }}
-                                  className="w-20 p-1 border border-border/70 rounded bg-background text-right font-extrabold text-emerald-400 text-xs"
-                                />
-                              </td>
-                              <td className="p-2.5 text-center">
-                                <select
-                                  value={it.gstPercent}
-                                  onChange={e => {
-                                    const newItems = [...items];
-                                    newItems[idx].gstPercent = parseInt(e.target.value) || 12;
-                                    setItems(newItems);
-                                  }}
-                                  className="p-1 border border-border/70 rounded bg-background text-xs"
-                                >
-                                  {GST_OPTIONS.map(g => (
-                                    <option key={g} value={g}>
-                                      {g}%
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
-                              <td className="p-2.5">
-                                <input
-                                  type="date"
-                                  value={it.expiryDate || ""}
-                                  onChange={e => {
-                                    const newItems = [...items];
-                                    newItems[idx].expiryDate = e.target.value;
-                                    setItems(newItems);
-                                  }}
-                                  className="w-28 p-1 border border-border/70 rounded bg-background text-xs"
-                                />
-                              </td>
-                              <td className="p-2.5 text-right font-extrabold text-foreground">
-                                {curSym(header.currency)}{money(sub)}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                                </optgroup>
+                              </select>
+                            </td>
+
+                            <td className="p-2">
+                              <select
+                                value={it.godown || companyGodowns[0]}
+                                onChange={(e) => updateLineItem(idx, { godown: e.target.value })}
+                                className="p-1.5 rounded border border-border bg-background text-xs font-bold"
+                              >
+                                {companyGodowns.map((g) => (
+                                  <option key={g} value={g}>
+                                    {g}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+
+                            <td className="p-2 text-right">
+                              <input
+                                type="number"
+                                step="any"
+                                value={it.quantity ?? ""}
+                                onChange={(e) =>
+                                  updateLineItem(idx, {
+                                    quantity: e.target.value === "" ? null : Number(e.target.value),
+                                  })
+                                }
+                                className="w-16 p-1 rounded border border-border bg-background text-right text-xs font-bold"
+                              />
+                            </td>
+
+                            <td className="p-2">
+                              <input
+                                type="text"
+                                value={it.unit || ""}
+                                placeholder="unit"
+                                onChange={(e) => updateLineItem(idx, { unit: e.target.value || null })}
+                                className="w-16 p-1 rounded border border-border bg-background text-xs"
+                              />
+                            </td>
+
+                            <td className="p-2 text-right">
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={it.unitPrice ?? ""}
+                                onChange={(e) =>
+                                  updateLineItem(idx, {
+                                    unitPrice: e.target.value === "" ? null : Number(e.target.value),
+                                  })
+                                }
+                                className="w-20 p-1 rounded border border-border bg-background text-right text-xs font-bold"
+                              />
+                            </td>
+
+                            <td className="p-2 text-right">
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={it.discount ?? ""}
+                                placeholder="0"
+                                onChange={(e) =>
+                                  updateLineItem(idx, {
+                                    discount: e.target.value === "" ? null : Number(e.target.value),
+                                  })
+                                }
+                                className="w-16 p-1 rounded border border-border bg-background text-right text-xs"
+                              />
+                            </td>
+
+                            <td className="p-2 text-right">
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={it.gstPercent ?? ""}
+                                placeholder="0"
+                                onChange={(e) =>
+                                  updateLineItem(idx, {
+                                    gstPercent: e.target.value === "" ? null : Number(e.target.value),
+                                  })
+                                }
+                                className="w-16 p-1 rounded border border-border bg-background text-right text-xs"
+                              />
+                            </td>
+
+                            <td className="p-2 text-right">
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={it.gstAmount ?? ""}
+                                placeholder="0"
+                                onChange={(e) =>
+                                  updateLineItem(idx, {
+                                    gstAmount: e.target.value === "" ? null : Number(e.target.value),
+                                  })
+                                }
+                                className="w-20 p-1 rounded border border-border bg-background text-right text-xs"
+                              />
+                            </td>
+
+                            <td className="p-2 text-right">
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={it.lineTotal ?? ""}
+                                onChange={(e) =>
+                                  updateLineItem(idx, {
+                                    lineTotal: e.target.value === "" ? null : Number(e.target.value),
+                                  })
+                                }
+                                className="w-24 p-1 rounded border border-border bg-background text-right text-xs font-bold"
+                              />
+                            </td>
+
+                            <td className="p-2 text-center">
+                              <button
+                                type="button"
+                                onClick={() => removeLineItem(idx)}
+                                className="p-1 text-red-500 hover:bg-red-500/10 rounded"
+                                title="Remove line"
+                              >
+                                <X size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-
-                {/* Charges */}
-                {charges.length > 0 && (
-                  <div className="p-3 bg-secondary/30 border border-border/70 rounded-xl space-y-1 font-mono text-xs">
-                    <span className="text-[10px] text-muted-foreground uppercase font-bold block">
-                      Non-Product Order Level Charges (Freight / Insurance / Handling)
-                    </span>
-                    <div className="flex flex-wrap gap-3 pt-1">
-                      {charges.map((c, i) => (
-                        <span key={i} className="px-2.5 py-1 bg-background rounded-lg border border-border/60 text-foreground font-bold">
-                          {c.label}: {curSym(header.currency)}{money(c.amount)}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Grand Total & Actions */}
-                <div className="pt-3 border-t border-border/70 flex flex-wrap items-center justify-between gap-4 font-mono">
-                  <div>
-                    <span className="text-[10.5px] text-muted-foreground uppercase font-bold block">Grand Total (incl. GST)</span>
-                    <div className="text-2xl font-extrabold text-emerald-400">
-                      {curSym(header.currency)}{money(items.reduce((s, it) => s + it.quantity * it.rate * (1 + it.gstPercent / 100), 0))}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setShowDebug(!showDebug)}
-                      className="px-3 py-2 border border-border/70 rounded-lg text-xs font-semibold text-muted-foreground hover:text-foreground"
-                    >
-                      {showDebug ? "Hide" : "Show"} raw AI prompt/response
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleApplyToCart}
-                      className="px-6 py-2.5 bg-gradient-to-r from-purple-600 via-indigo-600 to-emerald-600 hover:from-purple-700 hover:to-emerald-700 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg hover:shadow-xl transition-all uppercase tracking-wider cursor-pointer"
-                    >
-                      ⚡ Add to {header.transactionType === "purchase" ? "Purchase" : "Sales"} Cart
-                    </button>
-                  </div>
-                </div>
-
-                {/* Debug Panel */}
-                {showDebug && (
-                  <div className="p-4 bg-black/90 text-slate-300 rounded-xl font-mono text-[11px] space-y-3 max-h-56 overflow-y-auto">
-                    <div>
-                      <span className="text-emerald-400 font-bold block">PROMPT SENT:</span>
-                      <pre className="whitespace-pre-wrap">{debugPrompt}</pre>
-                    </div>
-                    <div>
-                      <span className="text-indigo-400 font-bold block">RAW RESPONSE:</span>
-                      <pre className="whitespace-pre-wrap">{debugResponse}</pre>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* CART SCREEN */}
-          {screen === "cart" && cartResult && (
-            <div className="space-y-4 font-mono">
-              <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 rounded-xl text-xs font-bold">
-                🎉 Added to {cartResult.header.transactionType === "purchase" ? "Purchase" : "Sales"} Cart — this is exactly what would land in your POS Billing form
               </div>
 
-              <div className="bg-card border border-border/70 rounded-xl p-5 space-y-4">
-                <span className="text-xs font-bold uppercase text-muted-foreground block">Invoice Summary</span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <div>
-                    <span className="text-[10px] text-muted-foreground uppercase block">Party</span>
-                    <span className="font-bold">{cartResult.header.counterpartyName || "(new)"}</span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-muted-foreground uppercase block">Date</span>
-                    <span className="font-bold">{cartResult.header.date}</span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-muted-foreground uppercase block">Payment</span>
-                    <span className="font-bold capitalize">{cartResult.header.paymentType}</span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-muted-foreground uppercase block">Grand Total</span>
-                    <span className="font-extrabold text-emerald-400 text-base">
-                      {curSym(cartResult.header.currency)}{money(cartResult.grand)}
-                    </span>
-                  </div>
+              {/* Extracted Totals vs Computed Summary */}
+              <div className="bg-secondary/20 border border-border rounded-xl p-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 font-mono text-xs">
+                <div>
+                  <span className="text-[10px] text-muted-foreground uppercase block">Subtotal</span>
+                  <span className="font-bold">{fmtNum(header.subtotal)}</span>
                 </div>
-
-                <div className="pt-3 border-t border-border/70">
-                  <button
-                    type="button"
-                    onClick={() => setScreen("start")}
-                    className="px-5 py-2.5 bg-foreground text-background font-mono text-xs font-bold uppercase tracking-wider rounded-lg"
-                  >
-                    ↺ Test Another Document
-                  </button>
+                <div>
+                  <span className="text-[10px] text-muted-foreground uppercase block">CGST</span>
+                  <span className="font-bold">{fmtNum(header.cgst)}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-muted-foreground uppercase block">SGST</span>
+                  <span className="font-bold">{fmtNum(header.sgst)}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-muted-foreground uppercase block">IGST</span>
+                  <span className="font-bold">{fmtNum(header.igst)}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-muted-foreground uppercase block">Discount</span>
+                  <span className="font-bold">{fmtNum(header.discount)}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-muted-foreground uppercase block">Add. Charges</span>
+                  <span className="font-bold">{fmtNum(header.additionalCharges)}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-muted-foreground uppercase block">Grand Total</span>
+                  <span className="font-extrabold text-emerald-500 text-sm">
+                    {header.currency || ""} {fmtNum(header.grandTotal ?? validation?.computed.computedGrandTotal)}
+                  </span>
                 </div>
               </div>
             </div>
           )}
-
         </div>
-      </div>
-    );
-  }
 
-// ─── Sales Billing Dashboard (Split Screen & Popup Details Flow) ──────────────
+        {/* Footer */}
+        {step === "review" && (
+          <div className="px-5 py-3.5 border-t border-border bg-secondary/25 flex flex-wrap items-center justify-between gap-3 font-mono text-xs">
+            <div className="text-muted-foreground">
+              {validation ? (
+                <span>
+                  Computed Lines: {fmtNum(validation.computed.linesTaxableSum)} + Tax{" "}
+                  {fmtNum(validation.computed.headerTaxSum || validation.computed.linesGstSum)} ={" "}
+                  <strong className="text-foreground">{fmtNum(validation.computed.computedGrandTotal)}</strong>
+                </span>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-lg border border-border hover:bg-secondary text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleAutoFillPurchaseCart}
+                disabled={unmatchedCount > 0 || invalidQtyOrPriceCount > 0 || Boolean(validation?.hasDuplicates)}
+                className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow flex items-center gap-2 cursor-pointer"
+              >
+                <CheckCircle2 size={14} /> Auto-Fill Purchase Cart (Review & Save)
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default AIPdfInvoiceModal;

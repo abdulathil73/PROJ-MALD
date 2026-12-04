@@ -281,7 +281,7 @@ function VouchersPage({
 
         const invTypeStr = matchedInvoice.type === "out" ? "Receivable" : "Payable";
         toast.success(
-          `✓ ${formType.toUpperCase()} Voucher ${created.voucherNo} posted! Deducted ₹${vAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })} from ${invTypeStr} #${matchedInvoice.invoiceNo || matchedInvoice.id.slice(0, 8)}. Remaining: ₹${newRemaining.toLocaleString("en-IN", { minimumFractionDigits: 2 })}${isFullyPaid ? " (Fully Settled 🎉)" : ""}`
+          `✓ ${formType.toUpperCase()} Voucher ${created.voucherNo} posted! Deducted MVR ${vAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} from ${invTypeStr} #${matchedInvoice.invoiceNo || matchedInvoice.id.slice(0, 8)}. Remaining: MVR ${newRemaining.toLocaleString("en-US", { minimumFractionDigits: 2 })}${isFullyPaid ? " (Fully Settled 🎉)" : ""}`
         );
       } else {
         toast.success(`${formType.toUpperCase()} Voucher ${created.voucherNo} successfully created & posted!`);
@@ -455,10 +455,10 @@ function VouchersPage({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
-                Voucher Amount (INR) <span className="text-red-500">*</span>
+                Voucher Amount (MVR) <span className="text-red-500">*</span>
               </label>
               <div className="relative">
-                <span className="absolute left-3.5 top-2.5 text-muted-foreground font-mono font-bold text-xs">₹</span>
+                <span className="absolute left-3 top-2.5 text-muted-foreground font-mono font-bold text-xs">MVR</span>
                 <input
                   type="number"
                   step="0.01"
@@ -466,7 +466,7 @@ function VouchersPage({
                   value={formAmount}
                   onChange={e => setFormAmount(e.target.value)}
                   placeholder="0.00"
-                  className="w-full pl-8 pr-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-sm font-mono font-extrabold focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
+                  className="w-full pl-12 pr-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-sm font-mono font-extrabold focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
                 />
               </div>
             </div>
@@ -516,7 +516,7 @@ function VouchersPage({
                   <option 
                     key={inv.invoiceNo} 
                     value={inv.invoiceNo} 
-                    label={`${inv.type}: ${inv.partner} | Bal: ₹${inv.remaining.toFixed(2)}`} 
+                    label={`${inv.type}: ${inv.partner} | Bal: MVR ${inv.remaining.toFixed(2)}`} 
                   />
                 ))}
               </datalist>
@@ -548,27 +548,27 @@ function VouchersPage({
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] py-1">
                       <div>
                         <span className="text-muted-foreground block text-[9px] uppercase font-bold">Invoice Total:</span>
-                        <span className="font-bold">₹{invTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                        <span className="font-bold">MVR {invTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}</span>
                       </div>
                       <div>
                         <span className="text-muted-foreground block text-[9px] uppercase font-bold">Already Paid:</span>
-                        <span className="font-bold text-muted-foreground">₹{prevPaid.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                        <span className="font-bold text-muted-foreground">MVR {prevPaid.toLocaleString("en-US", { minimumFractionDigits: 2 })}</span>
                       </div>
                       <div>
                         <span className="text-muted-foreground block text-[9px] uppercase font-bold">Outstanding Balance:</span>
-                        <span className="font-bold text-amber-600 dark:text-amber-400">₹{currentBalance.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                        <span className="font-bold text-amber-600 dark:text-amber-400">MVR {currentBalance.toLocaleString("en-US", { minimumFractionDigits: 2 })}</span>
                       </div>
                       <div>
                         <span className="text-muted-foreground block text-[9px] uppercase font-bold">After This Voucher:</span>
                         <span className={`font-bold ${newBalanceAfter <= 0.01 ? "text-emerald-600 dark:text-emerald-400" : "text-foreground"}`}>
-                          {enteredAmt > 0 ? `₹${newBalanceAfter.toLocaleString("en-IN", { minimumFractionDigits: 2 })}` : "—"}
+                          {enteredAmt > 0 ? `MVR ${newBalanceAfter.toLocaleString("en-US", { minimumFractionDigits: 2 })}` : "—"}
                           {enteredAmt > 0 && newBalanceAfter <= 0.01 && " (Fully Settled)"}
                         </span>
                       </div>
                     </div>
                     <div className="mt-2 pt-1.5 border-t border-border/30 flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-[10px] text-muted-foreground font-sans">
-                        💡 Amount ₹{enteredAmt > 0 ? enteredAmt.toFixed(2) : "0.00"} will be subtracted from this invoice's {isSales ? "receivable" : "payable"} balance upon posting.
+                        💡 Amount MVR {enteredAmt > 0 ? enteredAmt.toFixed(2) : "0.00"} will be subtracted from this invoice's {isSales ? "receivable" : "payable"} balance upon posting.
                       </span>
                       {currentBalance > 0 && (
                         <button
@@ -577,7 +577,7 @@ function VouchersPage({
                           className="px-2.5 py-1 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-[10px] font-bold transition-all cursor-pointer shadow-xs"
                           title="Auto-fill with remaining outstanding balance"
                         >
-                          Use Balance ₹{currentBalance.toFixed(2)}
+                          Use Balance MVR {currentBalance.toFixed(2)}
                         </button>
                       )}
                     </div>
@@ -683,7 +683,7 @@ function VouchersPage({
                 <th className="px-3.5 py-2.5">Type</th>
                 <th className="px-3.5 py-2.5">Debit Account (Dr)</th>
                 <th className="px-3.5 py-2.5">Credit Account (Cr)</th>
-                <th className="px-3.5 py-2.5 text-right">Amount (₹)</th>
+                <th className="px-3.5 py-2.5 text-right">Amount (MVR)</th>
                 <th className="px-3.5 py-2.5">Mode / Ref</th>
                 <th className="px-3.5 py-2.5">Narration</th>
               </tr>
@@ -713,7 +713,7 @@ function VouchersPage({
                     <td className="px-3.5 py-2 font-medium">{v.debitAccount}</td>
                     <td className="px-3.5 py-2 font-medium">{v.creditAccount}</td>
                     <td className="px-3.5 py-2 text-right font-mono font-bold text-foreground whitespace-nowrap">
-                      ₹{(v.amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                      MVR {(v.amount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                     </td>
                     <td className="px-3.5 py-2 font-mono text-[11px] text-muted-foreground uppercase">{v.mode} {v.referenceNo ? `(${v.referenceNo})` : ""}</td>
                     <td className="px-3.5 py-2 text-muted-foreground truncate max-w-xs">{v.narration || "-"}</td>

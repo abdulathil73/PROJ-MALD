@@ -214,7 +214,7 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
             </div>
             <div>
               <label className="block font-mono text-[10px] text-amber-600 dark:text-amber-400 font-bold uppercase mb-1">
-                Credit Limit (Amount {type === "Supplier" ? (currency === "USD" ? "$" : "Rf") : "₹"})
+                Credit Limit (Amount {type === "Supplier" ? (currency === "USD" ? "$" : "Rf") : "MVR"})
               </label>
               <input
                 type="number"

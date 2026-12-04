@@ -13,13 +13,14 @@ import vouchersRoutes from "./routes/vouchers.routes.js";
 import spoilagesRoutes from "./routes/spoilages.routes.js";
 import reportsRoutes from "./routes/reports.routes.js";
 import aiRoutes from "./routes/ai.routes.js";
+import invoiceReaderRoutes from "./routes/invoiceReader.routes.js";
 import creditRecoveryRoutes from "./routes/creditRecovery.routes.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "25mb" }));
 
 // Logger middleware
 app.use((req, _res, next) => {
@@ -36,11 +37,25 @@ app.use("/api/entries", entriesRoutes);
 app.use("/api/vouchers", vouchersRoutes);
 app.use("/api/spoilages", spoilagesRoutes);
 app.use("/api", reportsRoutes);
+app.use("/api/ai/invoices", invoiceReaderRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/credit-recovery", creditRecoveryRoutes);
 
 // Start scheduled background jobs
 startCreditRecoveryCron();
+
+const startServer = () => {
+  const server = app.listen(PORT, () => {
+    console.log(`Backend server running on http://localhost:${PORT}`);
+  });
+  const shutdown = async () => {
+    server.close();
+    await pool.end().catch(() => {});
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+};
 
 Database.init()
   .then(() => {
@@ -52,18 +67,15 @@ Database.init()
         )
       )
       .catch((err) => console.warn("[RAG] Non-fatal KB startup sync warning:", err?.message || err));
-    const server = app.listen(PORT, () => {
-      console.log(`Backend server running on http://localhost:${PORT}`);
-    });
-    const shutdown = async () => {
-      server.close();
-      await pool.end().catch(() => {});
-      process.exit(0);
-    };
-    process.on("SIGINT", shutdown);
-    process.on("SIGTERM", shutdown);
+    startServer();
   })
   .catch((err) => {
-    console.error("[DB] Failed to initialize PostgreSQL:", err);
-    process.exit(1);
+    console.error("[DB] Failed to initialize PostgreSQL:", err?.message || err);
+    if (process.env.NODE_ENV === "production" && process.env.ALLOW_OFFLINE_DB !== "true") {
+      process.exit(1);
+    }
+    console.warn(
+      "[DB] Starting Express server in offline-DB dev mode (AI PDF Invoice Reader & health routes remain available)."
+    );
+    startServer();
   });

@@ -22,7 +22,7 @@ function ProductHistoryModal({
 }) {
   if (!isOpen || !product) return null;
 
-  const fmt = (val: number) => `₹${(val || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const fmt = (val: number) => `MVR ${(val || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
   const unifiedMovements = useMemo(() => {
     if (!product) return [];
@@ -209,7 +209,7 @@ function ProductHistoryModal({
                     <th className="p-2.5 text-center">Godown</th>
                     <th className="p-2.5 text-right text-emerald-600">Inwards</th>
                     <th className="p-2.5 text-right text-amber-600">Outwards</th>
-                    <th className="p-2.5 text-right text-blue-600 font-extrabold">Cost Value (INR)</th>
+                    <th className="p-2.5 text-right text-blue-600 font-extrabold">Cost Value (MVR)</th>
                     <th className="p-2.5 text-right text-foreground font-extrabold">Total Stock</th>
                   </tr>
                 </thead>

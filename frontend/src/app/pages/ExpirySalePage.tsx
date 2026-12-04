@@ -30,7 +30,7 @@ function ExpirySalePage({
   const [search, setSearch] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const fmt = (val: number) => `₹${(val || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const fmt = (val: number) => `MVR ${(val || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
   const formatDDMMYYYY = (dStr: string) => {
     if (!dStr) return "N/A";
     const parts = dStr.split("-");
@@ -171,7 +171,7 @@ function ExpirySalePage({
         })
       });
       if (res.ok) {
-        toast.success(`Updated Master Selling Price of ${item.product.name} to ₹${item.offerPrice} (${item.discountPercent}% Expiry Offer)!`);
+        toast.success(`Updated Master Selling Price of ${item.product.name} to MVR ${item.offerPrice} (${item.discountPercent}% Expiry Offer)!`);
         onRefresh();
       }
     } catch (e: any) {
@@ -181,7 +181,7 @@ function ExpirySalePage({
 
   const handleCopyWhatsAppNotice = (item: typeof offerItems[0]) => {
     const activeCompName = (PRECONFIGURED_COMPANIES.find(c => c && c.id === (localStorage.getItem("active_company_id") || "fb_evening"))?.name || "F&B Evening Store Pvt Ltd").toUpperCase();
-    const msg = `🔥 *${activeCompName} - SPECIAL EXPIRY CLEARANCE SALE!* 🔥\n\nDear Valued Buyer,\n\nWe are offering a massive *${item.discountPercent}% DISCOUNT* on fresh stock approaching expiry date in Warehouse ${item.godown}:\n\n📦 *Product:* ${item.product.name}\n🏷️ *Original Price:* ₹${item.originalPrice}/${item.product.unit}\n💥 *SPECIAL OFFER PRICE:* ₹${item.offerPrice}/${item.product.unit} (Save ₹${item.savings}/${item.product.unit}!)\n📅 *Days to Expiry:* ${item.daysRemaining} Days (${formatDDMMYYYY(item.expiryDate)})\n📊 *Available Stock:* ${item.stock} ${item.product.unit}\n\n*Hurry, limited stock remaining! Call or message us to place order now.*`;
+    const msg = `🔥 *${activeCompName} - SPECIAL EXPIRY CLEARANCE SALE!* 🔥\n\nDear Valued Buyer,\n\nWe are offering a massive *${item.discountPercent}% DISCOUNT* on fresh stock approaching expiry date in Warehouse ${item.godown}:\n\n📦 *Product:* ${item.product.name}\n🏷️ *Original Price:* MVR ${item.originalPrice}/${item.product.unit}\n💥 *SPECIAL OFFER PRICE:* MVR ${item.offerPrice}/${item.product.unit} (Save MVR ${item.savings}/${item.product.unit}!)\n📅 *Days to Expiry:* ${item.daysRemaining} Days (${formatDDMMYYYY(item.expiryDate)})\n📊 *Available Stock:* ${item.stock} ${item.product.unit}\n\n*Hurry, limited stock remaining! Call or message us to place order now.*`;
     
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(msg);
@@ -193,7 +193,7 @@ function ExpirySalePage({
 
   const handleCopyViberNotice = (item: typeof offerItems[0]) => {
     const activeCompName = (PRECONFIGURED_COMPANIES.find(c => c && c.id === (localStorage.getItem("active_company_id") || "fb_evening"))?.name || "F&B Evening Store Pvt Ltd").toUpperCase();
-    const msg = `📱 *VIBER EXPIRY SALE ALERT - ${activeCompName}*\n\n*${item.discountPercent}% OFF CLEARANCE DEAL!*\nProduct: ${item.product.name}\nOffer Price: ₹${item.offerPrice}/${item.product.unit} (Was ₹${item.originalPrice})\nWarehouse: Godown ${item.godown} (${item.stock} ${item.product.unit} in stock)\nExpiry Date: ${formatDDMMYYYY(item.expiryDate)} (${item.daysRemaining} days left)\n\nReply to claim deal!`;
+    const msg = `📱 *VIBER EXPIRY SALE ALERT - ${activeCompName}*\n\n*${item.discountPercent}% OFF CLEARANCE DEAL!*\nProduct: ${item.product.name}\nOffer Price: MVR ${item.offerPrice}/${item.product.unit} (Was MVR ${item.originalPrice})\nWarehouse: Godown ${item.godown} (${item.stock} ${item.product.unit} in stock)\nExpiry Date: ${formatDDMMYYYY(item.expiryDate)} (${item.daysRemaining} days left)\n\nReply to claim deal!`;
     
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(msg);
@@ -348,16 +348,16 @@ function ExpirySalePage({
                 {/* Pricing & Discount Calculation */}
                 <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg flex justify-between items-center font-mono">
                   <div>
-                    <div className="text-[10px] text-muted-foreground line-through">Standard Price: ₹{item.originalPrice}</div>
+                    <div className="text-[10px] text-muted-foreground line-through">Standard Price: MVR {item.originalPrice}</div>
                     <div className="text-lg font-extrabold text-green-600 dark:text-green-400">
-                      ₹{item.offerPrice} <span className="text-xs font-normal">/{item.product.unit}</span>
+                      MVR {item.offerPrice} <span className="text-xs font-normal">/{item.product.unit}</span>
                     </div>
                   </div>
                   <div className="text-right">
                     <span className="text-xs font-extrabold text-amber-700 dark:text-amber-400 bg-amber-200 dark:bg-amber-950 px-2 py-0.5 rounded">
                       -{item.discountPercent}% OFF
                     </span>
-                    <div className="text-[10px] text-emerald-600 font-bold mt-1">Save ₹{item.savings}/{item.product.unit}</div>
+                    <div className="text-[10px] text-emerald-600 font-bold mt-1">Save MVR {item.savings}/{item.product.unit}</div>
                   </div>
                 </div>
               </div>

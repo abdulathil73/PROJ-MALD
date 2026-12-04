@@ -25,6 +25,7 @@ A full-stack trading, multi-godown inventory, invoicing, and credit management p
 - **AI Assistant & Document Intelligence**:
   - **RAG Chat Assistant**: Query live inventory, ledger, and knowledge-base data via Google Gemini (with local fallback when no API key is configured).
   - **AI Order Slip Scanner & Invoice Parser**: Extract structured line items from order slips and invoices (`frontend/src/app/components/AIOrderSlipScannerModal.tsx`).
+  - **AI PDF Invoice Reader & Auto-Cart Filler**: Upload digital/scanned multi-page PDFs or images (`JPG`/`PNG`), extract structured header & line items via `pdfjs-dist` + `Tesseract.js` OCR + Gemini AI, match against the catalogue, validate GST/totals/duplicates, and auto-fill the Purchase Cart ([`AIPdfInvoiceModal.tsx`](frontend/src/app/components/AIPdfInvoiceModal.tsx)).
 - **Automated Credit Recovery**: Send HTML overdue notices and automated monthly credit statements (scheduled via `node-cron` on the 1st of each month at 09:00 AM) using Gmail SMTP.
 
 ---
@@ -152,6 +153,7 @@ Configure these keys in `.env` (see [`.env.example`](.env.example) for details):
 | `npm run server` | Alias for `npm run dev:server` |
 | `npm run build` | Build the frontend for production (`vite build`) |
 | `npm run migrate:pg` | Migrate `backend/db/data.json` records into PostgreSQL |
+| `npm run test:invoice-reader` | Run automated tests for AI PDF Invoice Reader scenarios |
 
 ---
 
@@ -166,7 +168,7 @@ The Express backend ([`backend/index.ts`](backend/index.ts)) mounts domain-isola
 | **Partners** | `GET/POST/PUT/DELETE /api/customers`, `GET/POST/PUT/DELETE /api/suppliers` |
 | **Stock & Invoices** | `GET/POST/PUT/DELETE /api/entries`, `GET/POST /api/vouchers`, `GET/POST /api/spoilages` |
 | **Analytics & Reports** | `GET /api/analytics`, `GET /api/reports/under-cost` |
-| **AI** | `POST /api/ai/query`, `POST /api/ai/query/stream`, `POST /api/ai/parse-invoice`, `POST /api/ai/scan-order-slip` |
+| **AI** | `POST /api/ai/query`, `POST /api/ai/query/stream`, `POST /api/ai/parse-invoice`, `POST /api/ai/scan-order-slip`, `POST /api/ai/invoices/extract`, `POST /api/ai/invoices/validate` |
 | **Credit Recovery** | `POST /api/credit-recovery/send-mail/:customerId`, `POST /api/credit-recovery/send-monthly-all` |
 | **Maintenance** | `POST /api/clear-history` |
 

@@ -48,7 +48,7 @@ function CreditRecoveryPage({
   const nextAutoDate = useMemo(() => {
     const now = new Date();
     const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-    return next.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    return next.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
   }, []);
 
   const fmt = (val: number) => `MVR ${(val || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;

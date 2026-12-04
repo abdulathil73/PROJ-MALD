@@ -173,7 +173,7 @@ function PLPage({ products, entries = [], analytics }: { products: Product[]; en
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={chartData} layout="vertical" margin={{ left: 10 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
-              <XAxis type="number" tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 10, fontFamily: "Outfit" }} />
+              <XAxis type="number" tickFormatter={v => `MVR ${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 10, fontFamily: "Outfit" }} />
               <YAxis type="category" dataKey="name" tick={{ fontSize: 10, fontFamily: "Outfit" }} width={90} />
               <Tooltip formatter={(v: any) => fmt(v)} contentStyle={{ fontFamily: "Inter", fontSize: 12, borderRadius: 8, border: "1px solid var(--border)" }} />
               <Bar dataKey="profit" radius={[0, 3, 3, 0]}>

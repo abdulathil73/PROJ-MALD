@@ -140,11 +140,16 @@ export interface InvoiceItem {
   godown: Godown;
   quantity: number;
   pricePerUnit: number;
+  discount?: number;
   gstPercent: number;
+  gstAmount?: number;
   subTotal: number;
   grandTotal: number;
   expiryDate?: string;
   packingType?: string;
+  unit?: string;
+  sku?: string | null;
+  hsnCode?: string | null;
   buyPrice?: number;
   deliveryStatus?: "delivered" | "not_delivered" | "";
 }
@@ -170,6 +175,7 @@ export interface StockEntry {
   subTotal?: number;
   grandTotal?: number;
   invoiceNo?: string;
+  supplierInvoiceNo?: string;
   subType?: string;
 
   currency?: "USD" | "MVR" | string;

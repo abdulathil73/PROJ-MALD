@@ -502,7 +502,7 @@ function InvoiceModal({
               {isUsd && (
                 <div className="text-[10px] text-slate-500 font-mono text-right pt-1 border-t border-dashed border-slate-200">
                   <span>Exchange Rate: 1 USD = {invRate} MVR</span><br />
-                  <span className="font-bold text-slate-700">≈ Rf {(effectiveGrandTotal * invRate).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  <span className="font-bold text-slate-700">≈ MVR {(effectiveGrandTotal * invRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 </div>
               )}
             </div>
