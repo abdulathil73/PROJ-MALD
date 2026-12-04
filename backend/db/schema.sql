@@ -148,6 +148,235 @@ CREATE INDEX IF NOT EXISTS idx_entries_partner ON stock_entries(partner);
 CREATE INDEX IF NOT EXISTS idx_items_entry_id ON invoice_items(entry_id);
 CREATE INDEX IF NOT EXISTS idx_items_prod_godown ON invoice_items(product_id, godown);
 CREATE INDEX IF NOT EXISTS idx_payments_entry_id ON entry_payments(entry_id);
+
+-- ==============================================================================
+-- AGENTIC RAG, HYBRID PGVECTOR STORE, GOVERNANCE AUDIT & SEMANTIC VIEWS
+-- ==============================================================================
+
+DO $$
+BEGIN
+  CREATE EXTENSION IF NOT EXISTS vector;
+EXCEPTION
+  WHEN OTHERS THEN
+    NULL;
+END $$;
+
+CREATE TABLE IF NOT EXISTS company_documents (
+  id TEXT PRIMARY KEY,
+  doc_type TEXT NOT NULL DEFAULT 'kb',
+  title TEXT NOT NULL,
+  department TEXT NOT NULL DEFAULT 'operations',
+  access_role TEXT NOT NULL DEFAULT 'MD',
+  tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+  content TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  embedding_model TEXT NOT NULL DEFAULT 'embed-v5.0-fast',
+  embedding_dim INTEGER NOT NULL DEFAULT 1024,
+  embedding_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE company_documents ALTER COLUMN access_role SET DEFAULT 'MD';
+UPDATE company_documents SET access_role = 'MD' WHERE access_role IN ('STAFF', 'MANAGER');
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector') THEN
+    ALTER TABLE company_documents ADD COLUMN IF NOT EXISTS embedding_vec vector(1024);
+    CREATE INDEX IF NOT EXISTS idx_company_docs_hnsw
+      ON company_documents USING hnsw (embedding_vec vector_cosine_ops);
+  END IF;
+EXCEPTION
+  WHEN OTHERS THEN
+    NULL;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_company_docs_fts
+  ON company_documents
+  USING GIN (to_tsvector('english', coalesce(title, '') || ' ' || coalesce(content, '')));
+
+CREATE INDEX IF NOT EXISTS idx_company_docs_type_role
+  ON company_documents(doc_type, access_role);
+
+-- Append-only immutable audit & observability trail (Agent Governance + AI Act + FinOps)
+CREATE TABLE IF NOT EXISTS ai_audit_logs (
+  id BIGSERIAL PRIMARY KEY,
+  trace_id TEXT NOT NULL,
+  user_id TEXT NOT NULL DEFAULT 'executive',
+  user_role TEXT NOT NULL DEFAULT 'CEO',
+  question_redacted TEXT NOT NULL,
+  policy_decision TEXT NOT NULL DEFAULT 'allowed',
+  intent_route TEXT NOT NULL DEFAULT 'agentic_rag',
+  tools_called JSONB NOT NULL DEFAULT '[]'::jsonb,
+  retrieved_doc_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  citations JSONB NOT NULL DEFAULT '[]'::jsonb,
+  groundedness_score DOUBLE PRECISION NOT NULL DEFAULT 1.0,
+  citation_score DOUBLE PRECISION NOT NULL DEFAULT 1.0,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  embed_tokens INTEGER NOT NULL DEFAULT 0,
+  estimated_cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0,
+  latency_ms INTEGER NOT NULL DEFAULT 0,
+  model_used TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite',
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_audit_created_at ON ai_audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ai_audit_trace_id ON ai_audit_logs(trace_id);
+
+-- AI Executive conversation history (cache memory for CEO / MD chats; resettable from the UI)
+CREATE TABLE IF NOT EXISTS ai_chat_history (
+  id BIGSERIAL PRIMARY KEY,
+  role TEXT NOT NULL DEFAULT 'CEO',
+  user_id TEXT,
+  question TEXT NOT NULL,
+  answer TEXT NOT NULL,
+  model_used TEXT,
+  processing_time_ms INTEGER NOT NULL DEFAULT 0,
+  groundedness_score DOUBLE PRECISION,
+  cache_hit BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_chat_history_created_at ON ai_chat_history(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ai_chat_history_role ON ai_chat_history(role);
+
+-- Semantic Read-Only Views for Governed SQL Exploration & Executive Analytics
+CREATE OR REPLACE VIEW v_ai_stock_movements AS
+WITH raw_lines AS (
+  SELECT
+    se.id AS entry_id,
+    se.date,
+    se.type,
+    se.sub_type,
+    se.partner,
+    se.invoice_no,
+    COALESCE(NULLIF(ii.product_id, ''), se.product_id) AS product_id,
+    COALESCE(NULLIF(ii.godown, ''), se.godown) AS godown,
+    CASE WHEN ii.id IS NOT NULL THEN ii.quantity ELSE se.quantity END AS quantity,
+    CASE WHEN ii.id IS NOT NULL THEN ii.price_per_unit ELSE se.price_per_unit END AS price_per_unit,
+    CASE WHEN ii.id IS NOT NULL THEN ii.grand_total ELSE se.grand_total END AS line_total,
+    COALESCE(NULLIF(ii.expiry_date, ''), se.expiry_date) AS expiry_date,
+    COALESCE(NULLIF(ii.delivery_status, ''), se.delivery_status) AS effective_delivery_status
+  FROM stock_entries se
+  LEFT JOIN invoice_items ii ON ii.entry_id = se.id
+  WHERE COALESCE(se.sub_type, '') NOT IN ('quotation', 'purchase_order')
+)
+SELECT
+  entry_id,
+  date,
+  type,
+  sub_type,
+  partner,
+  invoice_no,
+  product_id,
+  godown,
+  quantity,
+  CASE WHEN type = 'in' THEN quantity ELSE -quantity END AS signed_qty,
+  price_per_unit,
+  line_total,
+  expiry_date
+FROM raw_lines
+WHERE
+  COALESCE(sub_type, '') NOT IN ('grn', 'purchase-grn', 'purchase_grn', 'delivery_note', 'sales-delivery')
+  OR effective_delivery_status = 'delivered';
+
+CREATE OR REPLACE VIEW v_ai_product_stock AS
+SELECT
+  p.id AS product_id,
+  p.name AS product_name,
+  p.category,
+  p.unit,
+  p.buy_price,
+  p.sell_price,
+  ROUND((p.sell_price - p.buy_price)::numeric, 2)::double precision AS unit_margin,
+  p.is_perishable,
+  p.expiry_days,
+  COALESCE(p.stock, COALESCE(mv.net_qty, 0)) AS current_stock,
+  COALESCE(sp.spoilage_qty, 0) AS total_spoiled_qty,
+  COALESCE(sp.spoilage_loss, 0) AS total_spoilage_loss,
+  p.godown_stocks
+FROM products p
+LEFT JOIN (
+  SELECT product_id, SUM(signed_qty) AS net_qty
+  FROM v_ai_stock_movements
+  GROUP BY product_id
+) mv ON mv.product_id = p.id
+LEFT JOIN (
+  SELECT product_id, SUM(quantity) AS spoilage_qty, SUM(total_loss) AS spoilage_loss
+  FROM spoilages
+  GROUP BY product_id
+) sp ON sp.product_id = p.id;
+
+CREATE OR REPLACE VIEW v_ai_customer_credit AS
+SELECT
+  c.id AS customer_id,
+  c.name AS customer_name,
+  c.address,
+  c.phone,
+  c.gst_no,
+  c.email,
+  c.credit_limit_days,
+  c.credit_limit_amount,
+  COALESCE(sales.invoice_count, 0) AS total_invoices,
+  COALESCE(sales.total_billed, 0) AS total_sales_amount,
+  COALESCE(sales.total_paid, 0) AS total_paid_amount,
+  GREATEST(0, COALESCE(sales.total_billed, 0) - COALESCE(sales.total_paid, 0)) AS outstanding_balance,
+  sales.earliest_unpaid_due_date,
+  sales.last_order_date
+FROM customers c
+LEFT JOIN (
+  SELECT
+    se.partner,
+    COUNT(*)::int AS invoice_count,
+    SUM(CASE WHEN se.grand_total > 0 THEN se.grand_total ELSE se.quantity * se.price_per_unit END) AS total_billed,
+    SUM(
+      CASE
+        WHEN se.is_paid = TRUE THEN (CASE WHEN se.grand_total > 0 THEN se.grand_total ELSE se.quantity * se.price_per_unit END)
+        WHEN COALESCE(se.paid_amount, 0) > 0 THEN se.paid_amount
+        WHEN COALESCE(ep.paid_sum, 0) > 0 THEN ep.paid_sum
+        WHEN COALESCE(se.payment_type, 'cash') = 'cash' THEN (CASE WHEN se.grand_total > 0 THEN se.grand_total ELSE se.quantity * se.price_per_unit END)
+        ELSE 0
+      END
+    ) AS total_paid,
+    MIN(CASE WHEN COALESCE(se.is_paid, FALSE) = FALSE AND COALESCE(se.payment_type, 'cash') = 'credit' THEN se.due_date ELSE NULL END) AS earliest_unpaid_due_date,
+    MAX(se.date) AS last_order_date
+  FROM stock_entries se
+  LEFT JOIN (
+    SELECT entry_id, SUM(amount) AS paid_sum
+    FROM entry_payments
+    WHERE method <> 'credit'
+    GROUP BY entry_id
+  ) ep ON ep.entry_id = se.id
+  WHERE se.type = 'out' AND COALESCE(se.sub_type, '') NOT IN ('quotation', 'delivery_note', 'sales-delivery')
+  GROUP BY se.partner
+) sales ON LOWER(TRIM(sales.partner)) = LOWER(TRIM(c.name));
+
+CREATE OR REPLACE VIEW v_ai_supplier_summary AS
+SELECT
+  s.id AS supplier_id,
+  s.name AS supplier_name,
+  s.address,
+  s.phone,
+  s.gst_no,
+  s.email,
+  COALESCE(pur.shipment_count, 0) AS total_shipments,
+  COALESCE(pur.total_purchased, 0) AS total_purchase_amount,
+  pur.last_purchase_date
+FROM suppliers s
+LEFT JOIN (
+  SELECT
+    partner,
+    COUNT(*)::int AS shipment_count,
+    SUM(CASE WHEN grand_total > 0 THEN grand_total ELSE quantity * price_per_unit END) AS total_purchased,
+    MAX(date) AS last_purchase_date
+  FROM stock_entries
+  WHERE type = 'in' AND COALESCE(sub_type, '') NOT IN ('purchase_order')
+  GROUP BY partner
+) pur ON LOWER(TRIM(pur.partner)) = LOWER(TRIM(s.name));
+
 CREATE INDEX IF NOT EXISTS idx_vouchers_type ON vouchers(type);
 
 -- Credit recovery reminders: one row per (customer, kind, channel) attempt; prevents duplicate sends.

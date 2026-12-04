@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import {
-  Warehouse, Sparkles, ChevronRight, Bot, Menu, RefreshCw, Moon, Sun, X, CreditCard, DollarSign, Building, Keyboard, Lock, User, Calculator, Mic, FileText, Receipt, History, Zap, Compass, Database as DbIcon
+  Warehouse, Sparkles, ChevronRight, Menu, RefreshCw, Moon, Sun, X, CreditCard, DollarSign, Building, Keyboard, Lock, User, Calculator, FileText, Receipt, History, Zap, Compass, Database as DbIcon
 } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import type { Godown, Product, Customer, Supplier, InvoiceItem, StockEntry, Voucher, SpoilageRecord } from "./types";
@@ -11,8 +11,6 @@ import {
 } from "./utils/appUtils";
 import PageErrorBoundary from "./components/PageErrorBoundary";
 import InvoiceModal from "./components/InvoiceModal";
-import VoiceBillingAssistant from "./components/VoiceBillingAssistant";
-import AIVoiceInvoiceModal from "./components/AIVoiceInvoiceModal";
 
 import "./utils/storageBootstrap";
 import MasterConsoleView from "./pages/MasterConsoleView";
@@ -82,9 +80,7 @@ export default function App() {
   });
 
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
-  const [isVoiceInvoiceModalOpen, setIsVoiceInvoiceModalOpen] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
-  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
 
   const [page, setPage] = useState("dashboard");
   const pageRef = useRef(page);
@@ -162,8 +158,6 @@ export default function App() {
   const [vouchersOpen, setVouchersOpen] = useState(false);
   const [reportsOpen, setReportsOpen] = useState(false);
 
-  const globalVoiceHandlers = useRef<any>(null);
-
   // Global Auto-Focus on Page Navigation: Auto-focus the first visible input element whenever opening any feature in the side navigation bar
   useEffect(() => {
     const focusFirstInput = () => {
@@ -213,16 +207,8 @@ export default function App() {
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (aiDrawerOpen) {
-          setAiDrawerOpen(false);
-          return;
-        }
         if (isShortcutsModalOpen) {
           setIsShortcutsModalOpen(false);
-          return;
-        }
-        if (isVoiceInvoiceModalOpen) {
-          setIsVoiceInvoiceModalOpen(false);
           return;
         }
         if (isAiHubModalOpen) {
@@ -265,9 +251,7 @@ export default function App() {
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
   }, [
-    aiDrawerOpen,
     isShortcutsModalOpen,
-    isVoiceInvoiceModalOpen,
     isAiHubModalOpen,
     isAiWhatsappModalOpen,
     isAiCfoModalOpen,
@@ -988,7 +972,7 @@ export default function App() {
         if (k === "r") { e.preventDefault(); setPage("credit-recovery"); toast.info("⚡ [Alt + R] Credit Recovery"); return; }
         if (k === "m") { e.preventDefault(); setPage("perishables"); toast.info("⚡ [Alt + M] Perishable Monitor"); return; }
         if (k === "f") { e.preventDefault(); setPage("reports"); toast.info("⚡ [Alt + F] Financial Reports"); return; }
-        if (k === "z") { e.preventDefault(); setPage("ai"); toast.info("⚡ [Alt + Z] AI Operations Insights"); return; }
+        if (k === "z") { e.preventDefault(); setPage("ai"); toast.info("⚡ [Alt + Z] AI Executive"); return; }
         if (k === "v") { e.preventDefault(); setPage("vouchers-all"); toast.info("⚡ [Alt + V] All Vouchers Register"); return; }
         if (k === "o" || codeStr.toLowerCase() === "keyo") { e.preventDefault(); setPage("purchase-order"); toast.info("⚡ [Alt + O] Purchase Order"); return; }
         if (k === "y" || codeStr.toLowerCase() === "keyy") { e.preventDefault(); setPage("purchase-spoilage"); toast.info("⚡ [Alt + Y] Spoilage Entry"); return; }
@@ -2077,13 +2061,7 @@ export default function App() {
 
   const handleApplyClearancePromo = (prod: Product, godown: Godown, rate: number, qty: number) => {
     setPage("sales-billing");
-    toast.success(`Clearance deal applied for ${prod.name} at ₹${rate}`);
-  };
-
-  const handleEnterVoiceBilling = (data: any) => {
-    setIsVoiceInvoiceModalOpen(false);
-    if (data.type === "in") setPage("purchase-billing");
-    else setPage("sales-billing");
+    toast.success(`Clearance deal applied for ${prod.name} at MVR ${rate}`);
   };
 
   const isFeaturePermitted = (featKey: string, action?: 'edit' | 'display' | 'delete') => {
@@ -2366,27 +2344,27 @@ export default function App() {
           return <GodownsPage products={products} analytics={analytics} activeCompanyId={activeCompanyId} />;
         case "sales":
         case "sales-billing":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} voiceHandlersRef={globalVoiceHandlers} transactionType="billing" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="billing" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-quotation":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} voiceHandlersRef={globalVoiceHandlers} transactionType="quotation" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="quotation" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-delivery":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} voiceHandlersRef={globalVoiceHandlers} transactionType="delivery_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="delivery_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-transfer":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} voiceHandlersRef={globalVoiceHandlers} transactionType="stock_transfer" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="stock_transfer" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-credit":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} voiceHandlersRef={globalVoiceHandlers} transactionType="credit_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="credit_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "closing-stock-entry":
           return <ClosingStockPage products={products} entries={entries} activeCompanyId={activeCompanyId} setPage={setPage} onRefresh={loadData} />;
         
         case "purchase":
         case "purchase-billing":
-          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} voiceHandlersRef={globalVoiceHandlers} transactionType="billing" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
+          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="billing" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
         case "purchase-order":
-          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} voiceHandlersRef={globalVoiceHandlers} transactionType="purchase_order" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
+          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="purchase_order" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
         case "purchase-grn":
-          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} voiceHandlersRef={globalVoiceHandlers} transactionType="grn" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
+          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="grn" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
         case "purchase-debit":
-          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} voiceHandlersRef={globalVoiceHandlers} transactionType="debit_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
+          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="debit_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
         case "purchase-spoilage":
           return <PurchaseSpoilagePage key={page} products={products} spoilages={spoilages} onAddSpoilage={handleAddSpoilage} onRefresh={loadData} activeCompanyId={activeCompanyId} viewMode={spoilageViewMode} setViewMode={setSpoilageViewMode} />;
         
@@ -2540,7 +2518,6 @@ export default function App() {
           setPurchasePaymentType={setPurchasePaymentType}
           activeCompanyId={activeCompanyId}
           handleSelectCompany={handleSelectCompany}
-          setIsVoiceInvoiceModalOpen={setIsVoiceInvoiceModalOpen}
           setIsLoginModalOpen={setIsLoginModalOpen}
           currentUser={currentUser}
           darkMode={darkMode}
@@ -2575,72 +2552,6 @@ export default function App() {
           {renderPage()}
         </main>
       </div>
-
-      {/* Floating AI Voice Assistant Drawer */}
-      {page !== "sales" && page !== "purchase" && (
-        <>
-          <div className={`fixed inset-y-0 right-0 z-[100] w-80 bg-background/95 border-l border-border shadow-2xl backdrop-blur-md transform transition-transform duration-300 ${aiDrawerOpen ? "translate-x-0" : "translate-x-full"} no-print`}>
-            <div className="h-full flex flex-col p-4 relative">
-              <button
-                onClick={() => setAiDrawerOpen(false)}
-                className="absolute top-4 right-4 p-1.5 hover:bg-secondary rounded text-muted-foreground hover:text-foreground transition-colors z-[110]"
-              >
-                <X size={16} />
-              </button>
-              
-              <div className="flex-1 overflow-y-auto mt-6">
-                <VoiceBillingAssistant
-                  type={globalVoiceHandlers.current?.type || "out"}
-                  products={products}
-                  partners={globalVoiceHandlers.current?.partners || customers}
-                  customers={customers}
-                  suppliers={suppliers}
-                  cartItems={globalVoiceHandlers.current?.cartItems || []}
-                  setCartItems={globalVoiceHandlers.current?.setCartItems || (() => {})}
-                  setProductId={globalVoiceHandlers.current?.setProductId || (() => {})}
-                  setProductSearch={globalVoiceHandlers.current?.setProductSearch || (() => {})}
-                  setGodown={globalVoiceHandlers.current?.setGodown || (() => {})}
-                  setQuantity={globalVoiceHandlers.current?.setQuantity || (() => {})}
-                  setRate={globalVoiceHandlers.current?.setRate || (() => {})}
-                  setSelectedPartnerId={globalVoiceHandlers.current?.setSelectedPartnerId || (() => {})}
-                  setPartnerSearch={globalVoiceHandlers.current?.setPartnerSearch || (() => {})}
-                  setNote={globalVoiceHandlers.current?.setNote || (() => {})}
-                  setPaymentType={globalVoiceHandlers.current?.setPaymentType || (() => {})}
-                  handleAddItem={globalVoiceHandlers.current?.handleAddItem || (() => {})}
-                  handleGenerateBill={globalVoiceHandlers.current?.handleGenerateBill || (() => {})}
-                  setPage={setPage}
-                  darkMode={darkMode}
-                  setDarkMode={setDarkMode}
-                  onRegisterPartner={globalVoiceHandlers.current?.onRegisterPartner}
-                  isCartActive={!!globalVoiceHandlers.current}
-                  onAddEntry={handleAddEntry}
-                  onRefresh={loadData}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Floating Toggle Button */}
-          <button
-            onClick={() => setAiDrawerOpen(prev => !prev)}
-            className="fixed bottom-6 right-6 z-[90] w-14 h-14 bg-primary text-primary-foreground rounded-full flex items-center justify-center shadow-lg hover:scale-105 transition-all duration-200 group no-print"
-            title="Toggle AI Voice Coordinator (Ctrl + Space)"
-          >
-            <Bot size={24} className="group-hover:animate-pulse" />
-            <span className="absolute -top-1 -right-1 flex h-3 w-3">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
-            </span>
-          </button>
-
-          {aiDrawerOpen && (
-            <div 
-              onClick={() => setAiDrawerOpen(false)}
-              className="fixed inset-0 z-[80] bg-black/20 backdrop-blur-sm lg:hidden no-print"
-            />
-          )}
-        </>
-      )}
 
       {/* Switch Employee Account Modal */}
       {isLoginModalOpen && (
@@ -2716,16 +2627,6 @@ export default function App() {
         isOpen={isShortcutsModalOpen}
         onClose={() => setIsShortcutsModalOpen(false)}
         setPage={setPage}
-      />
-
-      {/* Interactive AI Voice Invoice Dictation Modal */}
-      <AIVoiceInvoiceModal
-        isOpen={isVoiceInvoiceModalOpen}
-        onClose={() => setIsVoiceInvoiceModalOpen(false)}
-        products={products}
-        customers={customers}
-        suppliers={suppliers}
-        onEnterBilling={handleEnterVoiceBilling}
       />
     </div>
   );

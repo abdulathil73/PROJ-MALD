@@ -1,5 +1,5 @@
 import {
-  Building, CreditCard, DollarSign, Lock, Menu, Mic, Moon, Sun, User,
+  Building, CreditCard, DollarSign, Lock, Menu, Moon, Sun, User,
 } from "lucide-react";
 import { toast } from "sonner";
 import { NAV_ITEMS, PRECONFIGURED_COMPANIES, formatDDMMYYYY } from "../../utils/appUtils";
@@ -13,7 +13,6 @@ interface TopHeaderProps {
   setPurchasePaymentType: (t: "cash" | "card" | "transfer" | "credit") => void;
   activeCompanyId: string;
   handleSelectCompany: (id: string) => void;
-  setIsVoiceInvoiceModalOpen: (v: boolean) => void;
   setIsLoginModalOpen: (v: boolean) => void;
   currentUser: any;
   darkMode: boolean;
@@ -30,7 +29,6 @@ export default function TopHeader({
   setPurchasePaymentType,
   activeCompanyId,
   handleSelectCompany,
-  setIsVoiceInvoiceModalOpen,
   setIsLoginModalOpen,
   currentUser,
   darkMode,
@@ -200,17 +198,6 @@ export default function TopHeader({
             {/* Keyboard Shortcuts Helper Button removed (top header) */}
 
             {/* AI Order Slip Scanner Launcher Button removed (top header) */}
-
-            {/* AI Voice Invoice Launcher Button */}
-            <button
-              type="button"
-              onClick={() => setIsVoiceInvoiceModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-all text-xs font-mono font-bold shadow-md cursor-pointer"
-              title="Open Voice AI Invoice Dictation Modal (Ctrl + Shift + V)"
-            >
-              <Mic size={14} />
-              <span>Voice AI Invoice</span>
-            </button>
 
             {/* Active User Account Profile Pill */}
             <button

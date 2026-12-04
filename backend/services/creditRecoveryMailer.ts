@@ -113,7 +113,7 @@ export function buildCreditEmailHTML(opts: {
       : "Overdue Payment Recovery Notice";
   const intro =
     kind === "monthly"
-      ? `This is your <strong>automated monthly credit statement</strong> from <strong>${company}</strong> as of <strong>${new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</strong>. Please review your outstanding and overdue balances listed below.`
+      ? `This is your <strong>automated monthly credit statement</strong> from <strong>${company}</strong> as of <strong>${new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</strong>. Please review your outstanding and overdue balances listed below.`
       : kind === "before_due"
       ? `This is a <strong>friendly reminder</strong> from <strong>${company}</strong> that the invoice(s) below are due for payment soon. Please arrange payment on or before the due date.`
       : `This is a <strong>payment recovery notice</strong> from <strong>${company}</strong>. Our records indicate the following overdue invoices on your account. We kindly request prompt settlement to maintain your credit standing.`;

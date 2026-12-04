@@ -84,7 +84,7 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
 
     parsedAttendance[date] = dayRecord;
     localStorage.setItem(`company_${activeCompanyId}_payroll_attendance`, JSON.stringify(parsedAttendance));
-    toast.success(`Attendance Ledger for ${new Date(date).toLocaleDateString("en-IN", { dateStyle: "long" })} saved successfully!`);
+    toast.success(`Attendance Ledger for ${new Date(date).toLocaleDateString("en-GB", { dateStyle: "long" })} saved successfully!`);
   };
 
   const handleExportCsv = () => {

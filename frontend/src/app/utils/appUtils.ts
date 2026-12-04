@@ -1496,5 +1496,5 @@ export const NAV_ITEMS = [
   { id: "credit-recovery", label: "CREDIT RECOVERY", shortcut: "Alt+R", icon: ShieldAlert },
   { id: "perishables", label: "PERISHABLE MONITOR", shortcut: "Alt+M", icon: Sparkles },
   { id: "reports", label: "FINANCIAL REPORTS", shortcut: "Alt+F", icon: BarChart2 },
-  { id: "ai", label: "AI OPERATIONS INSIGHTS", shortcut: "Alt+Z", icon: Bot }
+  { id: "ai", label: "AI EXECUTIVE", shortcut: "Alt+Z", icon: Bot }
 ];

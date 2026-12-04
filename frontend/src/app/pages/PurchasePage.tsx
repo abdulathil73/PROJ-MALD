@@ -15,12 +15,11 @@ import {
   DDMMYYYYDateInput, Badge
 } from "../components/SharedWidgets";
 import AddPartnerModal from "../components/AddPartnerModal";
-import VoiceBillingAssistant from "../components/VoiceBillingAssistant";
 import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 
 // ─── Purchase Billing Dashboard (Split Screen & Popup Details Flow) ────────────
 
-function PurchasePage({ products = [], suppliers = [], customers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onDeleteEntry, onAddSupplier, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, voiceHandlersRef, transactionType = "billing", activeEditRecord, setActiveEditRecord, onViewInvoice, onUpdateDeliveryStatus, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
+function PurchasePage({ products = [], suppliers = [], customers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onDeleteEntry, onAddSupplier, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", activeEditRecord, setActiveEditRecord, onViewInvoice, onUpdateDeliveryStatus, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
   onDeleteEntry?: (id: string) => Promise<boolean>;
   onUpdateDeliveryStatus?: (id: string, status: "delivered" | "not_delivered" | "", targetGodown?: string, targetProductId?: string, targetItemIndex?: number) => void;
@@ -37,7 +36,6 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   setPage?: (page: string) => void;
   darkMode?: boolean;
   setDarkMode?: (dark: boolean) => void;
-  voiceHandlersRef?: React.MutableRefObject<any>;
   transactionType?: "purchase_order" | "grn" | "billing" | "debit_note";
   activeEditRecord?: any;
   setActiveEditRecord?: (rec: any) => void;
@@ -202,7 +200,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const [usdToMvrRate, setUsdToMvrRate] = useState<number>(15.42);
 
   const currSymbol = purchaseCurrency === "USD" ? "$" : "MVR ";
-  const fmt = (val: number) => `${currSymbol}${(val || 0).toLocaleString(purchaseCurrency === "USD" ? "en-US" : "en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const fmt = (val: number) => `${currSymbol}${(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const [purchasePerson, setPurchasePerson] = useState("");
   const [employeesList, setEmployeesList] = useState<{ id: string; employeeName?: string; username: string; role: string }[]>(() => {
@@ -1553,35 +1551,6 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     }
   }
 
-  // Sync voice assistant handlers globally
-  useEffect(() => {
-    if (voiceHandlersRef) {
-      voiceHandlersRef.current = {
-        type: "in",
-        partners: suppliers,
-        cartItems,
-        setCartItems,
-        setProductId,
-        setProductSearch,
-        setGodown,
-        setQuantity,
-        setRate,
-        setSelectedPartnerId: setSelectedSupplierId,
-        setPartnerSearch: setSupplierSearch,
-        handleAddItem,
-        handleGenerateBill,
-        onRegisterPartner: async (name: string) => {
-          return await onAddSupplier({ name, email: "auto@spiceroute.co", phone: "0000000000", address: "Registered via AI Voice", gstNo: "URP" });
-        }
-      };
-    }
-    return () => {
-      if (voiceHandlersRef) {
-        voiceHandlersRef.current = null;
-      }
-    };
-  }, [cartItems, suppliers, productId, godown, quantity, rate, voiceHandlersRef]);
-
   const isReadOnlyAll = activeCompanyId === "all";
 
   if (viewMode === "history" || isReadOnlyAll) {
@@ -1623,7 +1592,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           <div className="bg-card border border-border p-4 rounded-xl shadow-sm border-l-4 border-l-emerald-500">
             <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest block mb-1 font-bold">Cumulative Purchase Value</span>
             <span className="text-2xl font-bold font-mono text-emerald-600">
-              Rf {totalHistoryAmount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+              Rf {totalHistoryAmount.toLocaleString("en-US", { maximumFractionDigits: 2 })}
             </span>
           </div>
 
@@ -1802,11 +1771,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           <td className="px-4 py-3 text-right font-mono font-bold text-emerald-600">
                             {e.currency === "USD" 
                               ? `$${amt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` 
-                              : `Rf ${amt.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                              : `Rf ${amt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                             }
                             {e.currency === "USD" && (
                               <div className="text-[10px] text-muted-foreground font-normal">
-                                (≈ Rf {(amt * (e.currencyRate || 15.42)).toLocaleString("en-IN", { maximumFractionDigits: 2 })})
+                                (≈ Rf {(amt * (e.currencyRate || 15.42)).toLocaleString("en-US", { maximumFractionDigits: 2 })})
                               </div>
                             )}
                           </td>
@@ -2845,7 +2814,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold truncate">Packing</label>
                 {packingType && activeProduct && (
                   <span className="text-[9px] font-mono text-rose-600 dark:text-rose-400 font-bold">
-                    ₹{getProductRecordedBuyPrice(activeProduct, packingType)}
+                    MVR {getProductRecordedBuyPrice(activeProduct, packingType)}
                   </span>
                 )}
               </div>
@@ -2905,7 +2874,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           <span className="font-bold truncate">{pt}</span>
                           {ptCost > 0 && (
                             <span className="text-[10px] font-mono font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 shrink-0">
-                              ₹{ptCost}
+                              MVR {ptCost}
                             </span>
                           )}
                         </button>
@@ -2960,7 +2929,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                         }
                       }
                     }}
-                    placeholder={activeProduct ? `₹${activeProduct.buyPrice}` : "Rate"}
+                    placeholder={activeProduct ? `MVR ${activeProduct.buyPrice}` : "Rate"}
                     className="w-full px-2 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold"
                   />
                 </div>
@@ -3134,7 +3103,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           )}
                           {transactionType !== "grn" && (
                             <td className="px-2 py-1.5 text-right font-mono font-bold text-foreground">
-                              {item.grandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                              {item.grandTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                             </td>
                           )}
                           <td className="px-2 py-1.5 text-center">
@@ -3181,7 +3150,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   </span>
                   {purchaseCurrency === "USD" && (
                     <span className="text-xs font-mono font-bold text-muted-foreground">
-                      (≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+                      (≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
                     </span>
                   )}
                 </div>
@@ -3212,8 +3181,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           
-          {/* Left Side: Table & inputs - Expanded Big Space */}
-        <div className="xl:col-span-10 space-y-4 min-h-[500px] flex flex-col">
+          {/* Table & inputs - Full Width */}
+        <div className="xl:col-span-12 space-y-4 min-h-[500px] flex flex-col">
           
           {/* Top Row: Invoice Header (left) & Total Panel (right) */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-card border border-border p-4 rounded-xl shadow-sm">
@@ -3641,7 +3610,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               </div>
               {purchaseCurrency === "USD" ? (
                 <div className="text-[10px] font-mono text-green-500 text-right">
-                  ≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (@ {usdToMvrRate})
+                  ≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (@ {usdToMvrRate})
                 </div>
               ) : (
                 <div className="text-[9px] font-mono text-green-600 text-right uppercase">
@@ -3799,7 +3768,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold truncate">Packing</label>
                   {packingType && activeProduct && (
                     <span className="text-[9px] font-mono text-rose-600 dark:text-rose-400 font-bold">
-                      ₹{getProductRecordedBuyPrice(activeProduct, packingType)}
+                      MVR {getProductRecordedBuyPrice(activeProduct, packingType)}
                     </span>
                   )}
                 </div>
@@ -3845,7 +3814,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                             <span className="font-bold truncate">{pt}</span>
                             {ptCost > 0 && (
                               <span className="text-[10px] font-mono font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 shrink-0">
-                                ₹{ptCost}
+                                MVR {ptCost}
                               </span>
                             )}
                           </button>
@@ -4109,7 +4078,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           )}
                           {transactionType !== "grn" && (
                             <td className="px-2 py-1.5 text-right font-mono font-bold text-foreground">
-                              {item.grandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                              {item.grandTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                             </td>
                           )}
                           <td className="px-2 py-1.5 text-center">
@@ -4154,7 +4123,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   </span>
                   {purchaseCurrency === "USD" && (
                     <span className="text-[10px] font-mono font-semibold text-muted-foreground">
-                      (≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+                      (≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
                     </span>
                   )}
                 </div>
@@ -4201,38 +4170,6 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               </span>
             </div>
           </div>
-        </div>
-
-        {/* Right Side: Voice Billing Assistant - Compact Decreased Size */}
-        <div className="xl:col-span-2 no-print">
-          <VoiceBillingAssistant
-            type="in"
-            products={products}
-            partners={suppliers}
-            customers={customers}
-            suppliers={suppliers}
-            cartItems={cartItems}
-            setCartItems={setCartItems}
-            setProductId={setProductId}
-            setProductSearch={setProductSearch}
-            setGodown={setGodown}
-            setQuantity={setQuantity}
-            setRate={setRate}
-            setSelectedPartnerId={setSelectedSupplierId}
-            setPartnerSearch={setSupplierSearch}
-            setNote={setNote}
-            setPaymentType={setPaymentType}
-            handleAddItem={handleAddItem}
-            handleGenerateBill={handleGenerateBill}
-            setPage={setPage}
-            darkMode={darkMode}
-            setDarkMode={setDarkMode}
-            onRegisterPartner={async (name) => {
-              return await onAddSupplier({ name, address: "Registered via AI Voice", phone: "0000000000", gstNo: "URP" });
-            }}
-            isCartActive={true}
-            onAddEntry={onAddEntry}
-          />
         </div>
 
       </div>
