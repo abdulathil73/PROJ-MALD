@@ -13,7 +13,6 @@ import spoilagesRoutes from "./routes/spoilages.routes.js";
 import reportsRoutes from "./routes/reports.routes.js";
 import aiRoutes from "./routes/ai.routes.js";
 import creditRecoveryRoutes from "./routes/creditRecovery.routes.js";
-import voiceRoutes from "./routes/voice.routes.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -38,7 +37,6 @@ app.use("/api/spoilages", spoilagesRoutes);
 app.use("/api", reportsRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/credit-recovery", creditRecoveryRoutes);
-app.use("/api", voiceRoutes);
 
 // Start scheduled background jobs
 startCreditRecoveryCron();

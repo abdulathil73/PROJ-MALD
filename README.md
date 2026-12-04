@@ -1,6 +1,6 @@
 # Spice Route Trading Co. — Trading & Inventory Platform
 
-A full-stack trading, multi-godown inventory, invoicing, and credit management platform powered by **React + Vite**, **Express + PostgreSQL**, **Google Gemini AI**, and **Deepgram Voice-to-Invoice** automation.
+A full-stack trading, multi-godown inventory, invoicing, and credit management platform powered by **React + Vite**, **Express + PostgreSQL**, and **Google Gemini AI**.
 
 ---
 
@@ -14,7 +14,6 @@ A full-stack trading, multi-godown inventory, invoicing, and credit management p
 - [Environment Variables](#environment-variables)
 - [Available Scripts](#available-scripts)
 - [API Overview](#api-overview)
-- [Optional Python CrewAI Voice Service](#optional-python-crewai-voice-service)
 - [Additional Documentation](#additional-documentation)
 
 ---
@@ -26,7 +25,6 @@ A full-stack trading, multi-godown inventory, invoicing, and credit management p
 - **AI Assistant & Document Intelligence**:
   - **RAG Chat Assistant**: Query live inventory, ledger, and knowledge-base data via Google Gemini (with local fallback when no API key is configured).
   - **AI Order Slip Scanner & Invoice Parser**: Extract structured line items from order slips and invoices (`frontend/src/app/components/AIOrderSlipScannerModal.tsx`).
-  - **Voice-to-Invoice**: Record or upload speech, transcribe with Deepgram STT (`Nova-3`), and generate draft invoices (`frontend/src/app/components/AIVoiceInvoiceModal.tsx`).
 - **Automated Credit Recovery**: Send HTML overdue notices and automated monthly credit statements (scheduled via `node-cron` on the 1st of each month at 09:00 AM) using Gmail SMTP.
 
 ---
@@ -38,7 +36,7 @@ A full-stack trading, multi-godown inventory, invoicing, and credit management p
 | **Frontend** | React 18, TypeScript, Vite 6, Tailwind CSS v4, Radix UI, MUI, Recharts, jsPDF, Tesseract.js |
 | **Backend** | Node.js, Express 5, TypeScript (`tsx`), `node-cron`, Nodemailer |
 | **Database** | PostgreSQL (`pg`) with normalized schema (`backend/db/schema.sql`) |
-| **AI & Voice** | Google Gemini (`@google/generative-ai`), Deepgram STT, optional Python FastAPI + CrewAI |
+| **AI** | Google Gemini (`@google/generative-ai`) |
 
 ---
 
@@ -72,11 +70,9 @@ PROJ-MALD/
 │   ├── services/                         # AI service (ai.service.ts) & credit mailer/cron
 │   ├── types/                            # Shared backend domain types
 │   ├── data/kb.json                      # Knowledge base articles for RAG
-│   ├── voice-ai/                         # Optional Python FastAPI + CrewAI service
 │   └── index.ts                          # Express app bootstrap & router mounting
 ├── docs/
 │   ├── ARCHITECTURE.md                   # Multi-developer architecture & conflict-avoidance rules
-│   ├── WEBSITE_INTEGRATION_GUIDE.md      # Voice AI Invoice Agent integration guide
 │   └── ATTRIBUTIONS.md                   # UI & image asset attributions
 ├── .env.example                          # Environment variable template
 ├── package.json                          # Root scripts & shared Node.js dependencies
@@ -89,7 +85,6 @@ PROJ-MALD/
 
 - **Node.js** (v18+ recommended) and **npm**
 - **PostgreSQL** running locally or remotely
-- *(Optional)* **Python 3.14+** and **uv** if running the standalone CrewAI FastAPI microservice
 
 ---
 
@@ -142,7 +137,6 @@ Configure these keys in `.env` (see [`.env.example`](.env.example) for details):
 | `PORT` | No | Express server port (default: `5000`) |
 | `DATABASE_URL` | Yes | PostgreSQL connection string (e.g., `postgresql://user:password@127.0.0.1:5432/rjgoc_db`) |
 | `GEMINI_API_KEY` | Optional | Google Gemini API key for AI chat, invoice parsing, and order slip scanning (falls back to local NLP if omitted) |
-| `DEEPGRAM_API_KEY` | Optional | Deepgram API key for real-time speech-to-text (`Nova-3`) |
 | `GMAIL_USER` | Optional | Gmail address used by Nodemailer for credit recovery emails |
 | `GMAIL_APP_PASSWORD` | Optional | 16-character Google App Password (do not use your regular Gmail password) |
 
@@ -172,7 +166,7 @@ The Express backend ([`backend/index.ts`](backend/index.ts)) mounts domain-isola
 | **Partners** | `GET/POST/PUT/DELETE /api/customers`, `GET/POST/PUT/DELETE /api/suppliers` |
 | **Stock & Invoices** | `GET/POST/PUT/DELETE /api/entries`, `GET/POST /api/vouchers`, `GET/POST /api/spoilages` |
 | **Analytics & Reports** | `GET /api/analytics`, `GET /api/reports/under-cost` |
-| **AI & Voice** | `POST /api/ai/query`, `POST /api/ai/query/stream`, `POST /api/ai/parse-invoice`, `POST /api/ai/scan-order-slip`, `POST /api/transcribe`, `POST /api/process-voice-invoice` |
+| **AI** | `POST /api/ai/query`, `POST /api/ai/query/stream`, `POST /api/ai/parse-invoice`, `POST /api/ai/scan-order-slip` |
 | **Credit Recovery** | `POST /api/credit-recovery/send-mail/:customerId`, `POST /api/credit-recovery/send-monthly-all` |
 | **Maintenance** | `POST /api/clear-history` |
 
@@ -182,31 +176,17 @@ The Express backend ([`backend/index.ts`](backend/index.ts)) mounts domain-isola
 | :--- | :--- |
 | `DashboardPage.tsx`, `GodownsPage.tsx`, `PLPage.tsx` | `reports.routes.ts` (`/api/analytics`), `products.routes.ts`, `entries.routes.ts` |
 | `InventoryPage.tsx`, `MasterConsoleView.tsx` | `products.routes.ts`, `customers.routes.ts`, `suppliers.routes.ts` |
-| `SalesPage.tsx`, `PurchasePage.tsx`, `ClosingStockPage.tsx` | `entries.routes.ts`, `products.routes.ts`, `voice.routes.ts`, `ai.routes.ts` |
+| `SalesPage.tsx`, `PurchasePage.tsx`, `ClosingStockPage.tsx` | `entries.routes.ts`, `products.routes.ts`, `ai.routes.ts` |
 | `VouchersPage.tsx` | `vouchers.routes.ts`, `entries.routes.ts` |
 | `PurchaseSpoilagePage.tsx` | `spoilages.routes.ts` |
 | `ReportsPage.tsx` | `reports.routes.ts`, `entries.routes.ts`, `vouchers.routes.ts`, `spoilages.routes.ts` |
 | `CreditRecoveryPage.tsx` | `creditRecovery.routes.ts` + `services/creditRecoveryMailer.ts` |
 | `AIPage.tsx` | `ai.routes.ts` + `services/ai.service.ts` |
-| Voice Invoice Flow (`AIVoiceInvoiceModal.tsx`) | `voice.routes.ts` + optional `backend/voice-ai/` |
-
----
-
-## Optional Python CrewAI Voice Service
-
-The Express `/api/process-voice-invoice` endpoint automatically forwards requests to `http://localhost:8000/api/process-invoice` if the Python FastAPI CrewAI service (`backend/voice-ai/src/maldives_project/server.py`) is running, and falls back to a built-in JS extraction engine if it is offline.
-
-To run the Python tests:
-
-```bash
-python backend/voice-ai/test_system.py
-```
 
 ---
 
 ## Additional Documentation
 
 - [Project Architecture & Multi-Developer Guide](docs/ARCHITECTURE.md)
-- [Voice AI Invoice Agent — Website Integration Guide](docs/WEBSITE_INTEGRATION_GUIDE.md)
 - [Asset Attributions](docs/ATTRIBUTIONS.md)
 - Original Figma Design Reference: [Trading Company Website](https://www.figma.com/design/K9ttwIk1rpn1KbSrOH3N8N/Trading-Company-Website)

@@ -11,7 +11,7 @@ PROJ-MALD/
 ├── .github/workflows/       # CI/CD verification & VPS deployment
 ├── .vscode/                 # Shared editor formatting & TypeScript settings
 ├── .gitattributes           # Enforces consistent LF line endings across OSes
-├── backend/                 # Express API, PostgreSQL layer, services & Python Voice AI
+├── backend/                 # Express API, PostgreSQL layer & services
 ├── frontend/                # React + Vite SPA, modular pages, components & styles
 ├── docs/                    # Architecture, integration & attribution docs
 ├── .env.example             # Environment variable template
@@ -38,8 +38,7 @@ backend/
 │   └── index.ts             # Clean barrel exporting Database, types & helpers
 ├── routes/                  # Domain-isolated Express routers (1 file per feature)
 ├── services/                # Business logic & external integrations (Gemini AI, SMTP mailer)
-├── data/kb.json             # RAG knowledge base articles
-└── voice-ai/                # Optional Python FastAPI + CrewAI microservice
+└── data/kb.json             # RAG knowledge base articles
 ```
 
 ### Rules for Backend Developers
