@@ -3,6 +3,7 @@ import {
   Search, RefreshCw, Keyboard, Download, Filter, ShieldAlert, MessageSquare, Send, Copy, Zap, Mail
 } from "lucide-react";
 import { toast } from "sonner";
+import CreditAutoRemindersPanel from "../components/CreditAutoRemindersPanel";
 import type { Customer, StockEntry } from "../types";
 import {
   PRECONFIGURED_COMPANIES, fmt, formatDDMMYYYY
@@ -100,13 +101,6 @@ function CreditRecoveryPage({
   }, [activeCompanyId]);
 
   const companyName = currentCompany?.name || "F&B Evening Store Pvt Ltd";
-
-  // Next 1st of month calculation
-  const nextAutoDate = useMemo(() => {
-    const now = new Date();
-    const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-    return next.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-  }, []);
 
   const fmt = money;
   const formatDDMMYYYY = ddmmyyyy;
@@ -263,55 +257,57 @@ function CreditRecoveryPage({
   const overdueCustomersCount = partnerSummaries.filter(p => p.overdueOutstanding > 0).length;
   const highRiskCount = partnerSummaries.filter(p => p.maxOverdueDays > 30).length;
 
-  const handleOpenGmail = (p: typeof partnerSummaries[0]) => {
-    const email = p.customer?.email ? p.customer.email.trim() : "";
-    const subject = `Payment Reminder: Credit Outstanding Balance - ${p.partner}`;
-    const msg = buildReminderMessage("plain", p, companyName, bank);
-
-    if (email) {
-      const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(msg)}`;
-      window.open(gmailUrl, "_blank");
-      toast.success(`Opened Gmail compose window for ${p.partner} (${email})!`);
-    } else {
-      const mailtoUrl = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(msg)}`;
-      window.open(mailtoUrl, "_blank");
-      toast.info(`Email address missing for ${p.partner}. Opened default email composer.`);
-    }
+  // Make sure the server knows this customer (older browser-only customers), so it can email them.
+  const ensureCustomerOnServer = async (c: Customer) => {
+    const init = { headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) };
+    let res = await fetch(`/api/customers/${encodeURIComponent(c.id)}`, { method: "PUT", ...init });
+    if (!res.ok) res = await fetch("/api/customers", { method: "POST", ...init });
+    return res.ok;
   };
 
-  // 1-Click server email (SMTP). Falls back to Gmail compose only when the server could not send.
-  const handleSendMail = async (p: typeof partnerSummaries[0]) => {
-    const customerId = p.customer?.id;
-    const email = (p.customer as any)?.email?.trim();
-
-    if (!email && !customerId) {
-      handleOpenGmail(p);
-      return;
+  // 1-Click email: the server sends it directly (SMTP). Never opens Gmail; errors are shown on screen.
+  const sendServerMail = async (p: typeof partnerSummaries[0]): Promise<boolean> => {
+    const customer = p.customer;
+    const email = (customer as any)?.email?.trim();
+    if (!customer?.id) {
+      toast.error(`"${p.partner}" is not in the customer list. Add the customer with an email address in Master > Customer.`);
+      return false;
+    }
+    if (!email) {
+      toast.error(`No email address on file for ${p.partner}. Please add the email in Master > Customer.`);
+      return false;
     }
 
-    if (!email || !customerId) {
-      toast.error(`No email address on file for ${p.partner}. Please add email in Masters > Customer.`);
-      return;
-    }
-
-    const keyId = customerId;
+    const keyId = customer.id;
     setSendingMail(keyId);
-    toast.loading(`Sending overdue notice to ${email}...`, { id: `mail-${keyId}` });
+    toast.loading(`Sending email to ${email}...`, { id: `mail-${keyId}` });
     try {
-      const res = await fetch(`/api/credit-recovery/send-mail/${customerId}`, { method: "POST" });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.success) {
-        toast.success(`Overdue notice email successfully sent to ${data.email || email}!`, { id: `mail-${keyId}` });
-      } else {
-        toast.error(`Server email failed: ${data?.message || res.statusText || "unknown error"}. Opening Gmail instead.`, { id: `mail-${keyId}` });
-        handleOpenGmail(p);
+      const post = () => fetch(`/api/credit-recovery/send-mail/${encodeURIComponent(keyId)}`, { method: "POST" });
+      let res = await post();
+      let data = await res.json().catch(() => null);
+      // Customer exists only in this browser: save it to the server once, then retry.
+      if (!res.ok && /customer not found/i.test(String(data?.message || ""))) {
+        if (await ensureCustomerOnServer(customer)) {
+          res = await post();
+          data = await res.json().catch(() => null);
+        }
       }
+      if (res.ok && data?.success) {
+        toast.success(data.message || `Email sent to ${data.email || email}!`, { id: `mail-${keyId}` });
+        return true;
+      }
+      toast.error(`Email not sent: ${data?.message || res.statusText || "unknown error"}`, { id: `mail-${keyId}`, duration: 8000 });
+      return false;
     } catch (err: any) {
-      toast.error(`Server unreachable (${err?.message || "network error"}). Opening Gmail instead.`, { id: `mail-${keyId}` });
-      handleOpenGmail(p);
+      toast.error(`Email not sent: server unreachable (${err?.message || "network error"}).`, { id: `mail-${keyId}`, duration: 8000 });
+      return false;
     } finally {
       setSendingMail(null);
     }
+  };
+
+  const handleSendMail = async (p: typeof partnerSummaries[0]) => {
+    await sendServerMail(p);
   };
 
   // One customer, one click: WhatsApp + Viber + Gmail tabs (opened inside the click so browsers allow them).
@@ -334,9 +330,9 @@ function CreditRecoveryPage({
       dispatched.push("Viber");
     }
     if (email) {
-      const subject = `Payment Reminder: Credit Balance - ${p.partner}`;
-      setTimeout(() => window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(buildReminderMessage("plain", p, companyName, bank))}`, "_blank"), 600);
-      dispatched.push(`Gmail (${email})`);
+      // Sent by the server in the background; no Gmail tab is opened.
+      void sendServerMail(p);
+      dispatched.push(`Email (${email})`);
     }
 
     navigator.clipboard?.writeText?.(msg).catch(() => {});
@@ -345,7 +341,7 @@ function CreditRecoveryPage({
     if (!phone) toast.info(`Phone number missing for ${p.partner}. Reminder opened for email (${email}) only.`);
     else if (!email) toast.info(`Email address missing for ${p.partner}. Reminder opened for phone (${phone}) via WhatsApp & Viber.`);
 
-    toast.success(`Reminder windows opened for ${p.partner}: [${dispatched.join(" + ")}]. Check each window and press send.`);
+    toast.success(phone ? `Reminder started for ${p.partner}: [${dispatched.join(" + ")}]. Email is sent automatically; in the WhatsApp/Viber windows press send.` : `Reminder started for ${p.partner}: [${dispatched.join(" + ")}].`);
   };
 
   // Broadcast: send the overdue email through the server for every overdue customer (no popup tabs).
@@ -366,19 +362,25 @@ function CreditRecoveryPage({
     setBroadcasting(true);
     let sent = 0;
     const failed: string[] = [];
+    const stale: string[] = [];
     for (const p of withEmail) {
       try {
         const res = await fetch(`/api/credit-recovery/send-mail/${p.customer!.id}`, { method: "POST" });
         const data = await res.json().catch(() => null);
         if (res.ok && data?.success) sent++;
+        else if (/not found|no credit entries/i.test(String(data?.message || ""))) stale.push(p.partner);
         else failed.push(`${p.partner}: ${data?.message || res.statusText}`);
       } catch (err: any) {
         failed.push(`${p.partner}: ${err?.message || "network error"}`);
       }
     }
     setBroadcasting(false);
-    if (failed.length === 0) toast.success(`Emails sent to ${sent} customer(s).${noEmail ? ` ${noEmail} skipped (no email).` : ""}`);
-    else toast.error(`Sent ${sent}, failed ${failed.length}. First error: ${failed[0]}`);
+    const notes = [
+      noEmail ? `${noEmail} skipped (no email)` : "",
+      stale.length ? `${stale.length} skipped (not on the server - old browser data: ${stale.join(", ")})` : "",
+    ].filter(Boolean).join("; ");
+    if (failed.length === 0) toast.success(`Emails sent to ${sent} customer(s).${notes ? " " + notes + "." : ""}`);
+    else toast.error(`Sent ${sent}, failed ${failed.length}. First error: ${failed[0]}${notes ? " (" + notes + ")" : ""}`);
   };
 
   const copyReminder = (p: typeof partnerSummaries[0], kind: ReminderKind, key: string, label: string) => {
@@ -549,10 +551,6 @@ function CreditRecoveryPage({
           <p className="text-xs text-muted-foreground font-mono mt-1">
             Monitor accounts receivable credit exposure, track overdue days, and send automated 1-click reminders.
           </p>
-          <div className="flex items-center gap-2 mt-2 text-xs font-mono text-emerald-600 bg-emerald-500/10 px-3 py-1.5 rounded-lg border border-emerald-500/20 w-fit">
-            <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Auto Monthly Email Active — Next Dispatch: {nextAutoDate} at 09:00 AM
-          </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <button
@@ -575,6 +573,9 @@ function CreditRecoveryPage({
           </div>
         </div>
       </div>
+
+      {/* Automatic reminders: schedule, channels, send history */}
+      <CreditAutoRemindersPanel />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -686,15 +687,6 @@ function CreditRecoveryPage({
                     title="Viber direct chat [Shortcut: Alt + V]"
                   >
                     <MessageSquare size={14} /> Viber <span className="bg-white/20 px-1 py-0.2 rounded text-[9px] font-mono">[Alt+V]</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleOpenGmail(p)}
-                    className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white font-mono text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors shadow-sm uppercase tracking-wider"
-                    title="Gmail compose"
-                  >
-                    <Mail size={14} /> Gmail
                   </button>
 
                   <button

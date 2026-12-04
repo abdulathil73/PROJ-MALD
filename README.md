@@ -27,7 +27,7 @@ A full-stack trading, multi-godown inventory, invoicing, and credit management p
   - **RAG Chat Assistant**: Query live inventory, ledger, and knowledge-base data via Google Gemini (with local fallback when no API key is configured).
   - **AI PDF Invoice Reader & Auto-Cart Filler**: Upload digital/scanned multi-page PDFs or images (`JPG`/`PNG`), extract structured header & line items via `pdfjs-dist` + `Tesseract.js` OCR + Gemini AI, match against the catalogue, validate GST/totals/duplicates, and auto-fill the Purchase Cart ([`AIPdfInvoiceModal.tsx`](frontend/src/app/components/AIPdfInvoiceModal.tsx)).
   - **Voice-to-Invoice**: Record or upload speech, transcribe with Deepgram STT (`Nova-3`), and generate draft invoices (`frontend/src/app/components/AIVoiceInvoiceModal.tsx`).
-- **Automated Credit Recovery**: Send HTML overdue notices and automated monthly credit statements (scheduled via `node-cron` on the 1st of each month at 09:00 AM) using Gmail SMTP.
+- **Automated Credit Recovery**: Credit-billed sales appear on the Credit Recovery page. Reminders go out automatically by **email (Gmail SMTP)**, **WhatsApp (Meta Cloud API)** and **Viber (Bot API)**: a full statement at the start of each month, reminders before the due date (default 3 days before and on the due date) and overdue notices after it (default 1, 7, 14 and 30 days). Every send is logged to avoid duplicates and shown on the page. A channel is used only when its credentials are set in `.env`.
 
 ---
 
@@ -145,6 +145,13 @@ Configure these keys in `.env` (see [`.env.example`](.env.example) for details):
 | `DEEPGRAM_API_KEY` | Optional | Deepgram API key for real-time speech-to-text (`Nova-3`) |
 | `GMAIL_USER` | Optional | Gmail address used by Nodemailer for credit recovery emails |
 | `GMAIL_APP_PASSWORD` | Optional | 16-character Google App Password (do not use your regular Gmail password) |
+| `COMPANY_NAME`, `CURRENCY_CODE`, `BANK_*` | Optional | Company name, currency and remittance bank details shown in reminders (bank section omitted if `BANK_ACCOUNT_NO` is empty) |
+| `CREDIT_AUTO_REMINDERS` | Optional | `off` disables automatic reminders (default `on`) |
+| `CREDIT_REMIND_BEFORE_DAYS`, `CREDIT_REMIND_OVERDUE_DAYS` | Optional | Comma-separated days before / after the due date to remind (defaults `3,0` and `1,7,14,30`) |
+| `CREDIT_MONTHLY_CRON`, `CREDIT_DAILY_CRON` | Optional | Cron schedules for the monthly statement and the daily due/overdue check |
+| `DEFAULT_COUNTRY_CODE` | Optional | Country code added to short local phone numbers (e.g. `960`) |
+| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_NAME` | Optional | WhatsApp Cloud API. The template needs two body variables: {{1}} customer name, {{2}} reminder summary |
+| `VIBER_AUTH_TOKEN`, `VIBER_SENDER_NAME` | Optional | Viber Bot API. Customers need a Viber ID saved on their profile and must subscribe to the bot |
 
 ---
 
@@ -159,6 +166,7 @@ Configure these keys in `.env` (see [`.env.example`](.env.example) for details):
 | `npm run build` | Build the frontend for production (`vite build`) |
 | `npm run migrate:pg` | Migrate `backend/db/data.json` records into PostgreSQL |
 | `npm run test:invoice-reader` | Run automated tests for AI PDF Invoice Reader scenarios |
+| `npm run test:credit-reminders` | Run automated tests for credit reminder messages, schedule settings and channels |
 
 ---
 
@@ -174,7 +182,7 @@ The Express backend ([`backend/index.ts`](backend/index.ts)) mounts domain-isola
 | **Stock & Invoices** | `GET/POST/PUT/DELETE /api/entries`, `GET/POST /api/vouchers`, `GET/POST /api/spoilages` |
 | **Analytics & Reports** | `GET /api/analytics`, `GET /api/reports/under-cost` |
 | **AI & Voice** | `POST /api/ai/query`, `POST /api/ai/query/stream`, `POST /api/ai/parse-invoice`, `POST /api/ai/scan-order-slip`, `POST /api/ai/invoices/extract`, `POST /api/ai/invoices/validate`, `POST /api/transcribe`, `POST /api/process-voice-invoice` |
-| **Credit Recovery** | `POST /api/credit-recovery/send-mail/:customerId`, `POST /api/credit-recovery/send-monthly-all` |
+| **Credit Recovery** | `GET /api/credit-recovery/settings`, `GET /api/credit-recovery/reminders/status`, `POST /api/credit-recovery/reminders/run` (`{kind, dryRun}` or `{kind, confirm:true}`), `POST /api/credit-recovery/send-mail/:customerId`, `POST /api/credit-recovery/send-monthly-all` |
 | **Maintenance** | `POST /api/clear-history` |
 
 ### Frontend Page ↔ Backend Module Mapping

@@ -1,7 +1,7 @@
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
-import cron from "node-cron";
 import { Database } from "../db/index.js";
+import { scheduleCreditReminders } from "./creditReminders.service.js";
 
 dotenv.config();
 
@@ -17,7 +17,7 @@ const transporter = nodemailer.createTransport({
 export function getCompanyName(): string {
   return (process.env.COMPANY_NAME || "RJ Group of Companies").trim();
 }
-function getCurrencyCode(): string {
+export function getCurrencyCode(): string {
   return (process.env.CURRENCY_CODE || "MVR").trim().toUpperCase();
 }
 export interface BankDetails {
@@ -51,6 +51,15 @@ function localToday(): string {
   return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
+export function isEmailConfigured(): boolean {
+  return Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+}
+
+/** Send one HTML email through the shared Gmail transporter. Throws on failure. */
+export async function sendEmail(to: string, subject: string, html: string): Promise<void> {
+  await transporter.sendMail({ from: mailFrom(), to, subject, html });
+}
+
 function mailFrom(): string {
   return `"${getCompanyName()}" <${process.env.GMAIL_USER}>`;
 }
@@ -64,14 +73,14 @@ transporter.verify((error) => {
   }
 });
 
-const formatDDMMYYYY = (dStr: string) => {
+export const formatDDMMYYYY = (dStr: string) => {
   if (!dStr) return "N/A";
   const parts = dStr.split("-");
   if (parts.length === 3) return `${parts[2]}-${parts[1]}-${parts[0]}`;
   return dStr;
 };
 
-const fmtMoney = (val: number) =>
+export const fmtMoney = (val: number) =>
   `${getCurrencyCode()} ${(val || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
 /** Build a beautiful HTML email for credit recovery */
@@ -90,8 +99,24 @@ export function buildCreditEmailHTML(opts: {
   totalOutstanding: number;
   overdueOutstanding: number;
   isMonthly: boolean;
+  /** Reminder wording: monthly statement, upcoming due date, or overdue. Defaults from isMonthly. */
+  kind?: "monthly" | "before_due" | "overdue";
 }) {
   const { customerName, entries, totalOutstanding, overdueOutstanding, isMonthly } = opts;
+  const kind = opts.kind || (isMonthly ? "monthly" : "overdue");
+  const company = escapeHtml(getCompanyName());
+  const heading =
+    kind === "monthly"
+      ? "Monthly Credit Statement — Automated Notice"
+      : kind === "before_due"
+      ? "Payment Reminder — Due Date Approaching"
+      : "Overdue Payment Recovery Notice";
+  const intro =
+    kind === "monthly"
+      ? `This is your <strong>automated monthly credit statement</strong> from <strong>${company}</strong> as of <strong>${new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</strong>. Please review your outstanding and overdue balances listed below.`
+      : kind === "before_due"
+      ? `This is a <strong>friendly reminder</strong> from <strong>${company}</strong> that the invoice(s) below are due for payment soon. Please arrange payment on or before the due date.`
+      : `This is a <strong>payment recovery notice</strong> from <strong>${company}</strong>. Our records indicate the following overdue invoices on your account. We kindly request prompt settlement to maintain your credit standing.`;
 
   const bank = getBankDetails();
   const bankRow = (label: string, value: string, mono = false) =>
@@ -146,7 +171,7 @@ export function buildCreditEmailHTML(opts: {
           <td style="background:linear-gradient(135deg,#b91c1c 0%,#7f1d1d 100%);padding:28px 32px">
             <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:800;letter-spacing:-0.5px">${escapeHtml(getCompanyName())}</h1>
             <p style="margin:4px 0 0;color:#fca5a5;font-size:12px;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">
-              ${isMonthly ? "Monthly Credit Statement — Automated Notice" : "Overdue Payment Recovery Notice"}
+              ${heading}
             </p>
             <p style="margin:6px 0 0;color:#fecaca;font-size:11px">Date: ${formatDDMMYYYY(new Date().toISOString().split("T")[0])}</p>
           </td>
@@ -157,11 +182,7 @@ export function buildCreditEmailHTML(opts: {
           <td style="padding:28px 32px 0">
             <p style="margin:0;font-size:15px;color:#1e293b">Dear <strong>${escapeHtml(customerName)}</strong>,</p>
             <p style="margin:12px 0 0;font-size:13px;color:#475569;line-height:1.6">
-              ${
-                isMonthly
-                  ? `This is your <strong>automated monthly credit statement</strong> from <strong>${escapeHtml(getCompanyName())}</strong> as of <strong>${new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</strong>. Please review your outstanding and overdue balances listed below.`
-                  : `This is a <strong>payment recovery notice</strong> from <strong>${escapeHtml(getCompanyName())}</strong>. Our records indicate the following overdue invoices on your account. We kindly request prompt settlement to maintain your credit standing.`
-              }
+              ${intro}
             </p>
           </td>
         </tr>
@@ -318,112 +339,48 @@ export async function sendOverdueMailToCustomer(
     };
   }
 
-  // Only overdue entries for 1-click button
+  // Overdue invoices if there are any; otherwise a friendly reminder listing every open invoice,
+  // so the 1-click button always sends something useful instead of failing.
   const overdueEntries = partnerData.entries.filter((e) => e.isOverdue);
-  if (overdueEntries.length === 0) {
-    return {
-      success: false,
-      message: `No overdue invoices found for "${customer.name}". All payments are on schedule.`,
-    };
-  }
+  const hasOverdue = overdueEntries.length > 0;
+  const entriesToSend = hasOverdue ? overdueEntries : partnerData.entries;
 
   const html = buildCreditEmailHTML({
     customerName: customer.name,
-    entries: overdueEntries,
+    entries: entriesToSend,
     totalOutstanding: partnerData.totalOutstanding,
     overdueOutstanding: partnerData.overdueOutstanding,
     isMonthly: false,
+    kind: hasOverdue ? "overdue" : "before_due",
   });
 
-  if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
+  if (!isEmailConfigured()) {
     return {
       success: false,
-      message: "GMAIL_USER / GMAIL_APP_PASSWORD are not set in .env. Falling back to Web Gmail Compose.",
+      message: "Email is not set up: add GMAIL_USER and GMAIL_APP_PASSWORD to the server .env file.",
       email,
     };
   }
 
   try {
-    await transporter.sendMail({
-      from: mailFrom(),
-      to: email,
-      subject: `⚠️ Overdue Payment Notice — ${customer.name} | ${getCompanyName()}`,
-      html,
-    });
+    await sendEmail(
+      email,
+      hasOverdue
+        ? `Overdue Payment Notice - ${customer.name} | ${getCompanyName()}`
+        : `Payment Reminder - ${customer.name} | ${getCompanyName()}`,
+      html
+    );
 
-    console.log(`[MAIL] Overdue notice sent to ${customer.name} <${email}>`);
-    return { success: true, message: `Overdue notice sent to ${email}`, email };
+    const label = hasOverdue ? "Overdue notice" : "Payment reminder";
+    console.log(`[MAIL] ${label} sent to ${customer.name} <${email}>`);
+    return { success: true, message: `${label} sent to ${email}`, email };
   } catch (err: any) {
     console.error(`[MAIL] SMTP Send Error:`, err.message);
-    return {
-      success: false,
-      message: err.message,
-      email,
-    };
+    return { success: false, message: err.message, email };
   }
 }
 
-/** Monthly auto-send: send due + overdue list to ALL customers with email */
-export async function sendMonthlyStatementToAll(): Promise<{
-  sent: number;
-  skipped: number;
-  errors: string[];
-}> {
-  console.log("[CRON] Starting monthly credit statement email broadcast...");
-  const creditData = await computeCreditData();
-  let sent = 0;
-  let skipped = 0;
-  const errors: string[] = [];
-
-  for (const partnerData of creditData) {
-    const email = partnerData.customer
-      ? (partnerData.customer as any).email?.trim()
-      : "";
-
-    if (!email) {
-      console.log(`[CRON] Skipping "${partnerData.partner}" — no email on file.`);
-      skipped++;
-      continue;
-    }
-
-    if (partnerData.entries.length === 0) {
-      skipped++;
-      continue;
-    }
-
-    try {
-      const html = buildCreditEmailHTML({
-        customerName: partnerData.partner,
-        entries: partnerData.entries,
-        totalOutstanding: partnerData.totalOutstanding,
-        overdueOutstanding: partnerData.overdueOutstanding,
-        isMonthly: true,
-      });
-
-      await transporter.sendMail({
-        from: mailFrom(),
-        to: email,
-        subject: `📋 Monthly Credit Statement — ${new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" })} | ${getCompanyName()}`,
-        html,
-      });
-
-      console.log(`[CRON] Monthly statement sent to "${partnerData.partner}" <${email}>`);
-      sent++;
-    } catch (err: any) {
-      console.error(`[CRON] Failed to send to "${partnerData.partner}": ${err.message}`);
-      errors.push(`${partnerData.partner}: ${err.message}`);
-    }
-  }
-
-  console.log(`[CRON] Monthly broadcast complete. Sent: ${sent}, Skipped: ${skipped}, Errors: ${errors.length}`);
-  return { sent, skipped, errors };
-}
-
-/** Start monthly cron scheduler (fires at 09:00 AM on the 1st of every month). */
+/** Start the credit reminder schedulers (monthly statement + daily before-due / overdue reminders). */
 export function startCreditRecoveryCron() {
-  cron.schedule("0 9 1 * *", async () => {
-    console.log(`[CRON] Monthly credit email trigger fired at ${new Date().toISOString()}`);
-    await sendMonthlyStatementToAll();
-  });
-  console.log("[CRON] Monthly credit email scheduler started — will fire on 1st of every month at 09:00 AM.");
+  scheduleCreditReminders();
 }

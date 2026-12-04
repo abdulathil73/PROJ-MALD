@@ -149,3 +149,18 @@ CREATE INDEX IF NOT EXISTS idx_items_entry_id ON invoice_items(entry_id);
 CREATE INDEX IF NOT EXISTS idx_items_prod_godown ON invoice_items(product_id, godown);
 CREATE INDEX IF NOT EXISTS idx_payments_entry_id ON entry_payments(entry_id);
 CREATE INDEX IF NOT EXISTS idx_vouchers_type ON vouchers(type);
+
+-- Credit recovery reminders: one row per (customer, kind, channel) attempt; prevents duplicate sends.
+CREATE TABLE IF NOT EXISTS credit_reminder_log (
+  id SERIAL PRIMARY KEY,
+  customer_name TEXT NOT NULL,
+  kind TEXT NOT NULL,            -- monthly | before_due | overdue
+  channel TEXT NOT NULL,         -- email | whatsapp | viber
+  status TEXT NOT NULL,          -- sent | failed | skipped
+  detail TEXT NOT NULL DEFAULT '',
+  invoice_nos TEXT NOT NULL DEFAULT '',
+  dedupe_key TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS credit_reminder_log_sent_uq ON credit_reminder_log (dedupe_key) WHERE status = 'sent';
+CREATE INDEX IF NOT EXISTS credit_reminder_log_created_idx ON credit_reminder_log (created_at DESC);

@@ -1,10 +1,15 @@
 import { Router } from "express";
 import {
   sendOverdueMailToCustomer,
-  sendMonthlyStatementToAll,
   getBankDetails,
   getCompanyName,
 } from "../services/creditRecoveryMailer.js";
+import {
+  getReminderLog,
+  getReminderSettings,
+  runDailyReminders,
+  runMonthlyReminders,
+} from "../services/creditReminders.service.js";
 
 const router = Router();
 
@@ -37,22 +42,57 @@ router.post("/send-mail/:customerId", async (req, res) => {
 });
 
 /**
- * POST /api/credit-recovery/send-monthly-all
- * Manually trigger the monthly broadcast (useful for testing / admin use).
+ * GET /api/credit-recovery/reminders/status
+ * Auto-reminder schedule, which channels are configured, and the recent send log.
  */
-router.post("/send-monthly-all", async (req, res) => {
-  // This emails every customer, so require an explicit confirmation flag.
-  if (req.body?.confirm !== true) {
+router.get("/reminders/status", async (_req, res) => {
+  try {
+    res.json({ settings: getReminderSettings(), log: await getReminderLog(100) });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+/**
+ * POST /api/credit-recovery/reminders/run
+ * Body: { "kind": "monthly" | "daily", "dryRun"?: boolean, "confirm"?: true }
+ * dryRun lists who would be contacted without sending. A real run needs confirm: true.
+ */
+router.post("/reminders/run", async (req, res) => {
+  const kind = req.body?.kind === "monthly" ? "monthly" : req.body?.kind === "daily" ? "daily" : null;
+  if (!kind) return res.status(400).json({ success: false, message: 'kind must be "monthly" or "daily".' });
+  const dryRun = req.body?.dryRun === true;
+  if (!dryRun && req.body?.confirm !== true) {
     return res.status(400).json({
       success: false,
-      message: 'This emails ALL customers with balances. Send {"confirm": true} to proceed.',
+      message: 'This sends real messages to customers. Send {"confirm": true} (or {"dryRun": true} to preview).',
     });
   }
   try {
-    const result = await sendMonthlyStatementToAll();
+    const result = kind === "monthly" ? await runMonthlyReminders({ dryRun }) : await runDailyReminders({ dryRun });
+    res.json({ success: true, ...result });
+  } catch (error: any) {
+    console.error("[REMINDER] Manual run error:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+/**
+ * POST /api/credit-recovery/send-monthly-all
+ * Kept for compatibility: same as reminders/run with kind "monthly" (requires confirm).
+ */
+router.post("/send-monthly-all", async (req, res) => {
+  if (req.body?.confirm !== true) {
+    return res.status(400).json({
+      success: false,
+      message: 'This contacts ALL customers with balances. Send {"confirm": true} to proceed.',
+    });
+  }
+  try {
+    const result = await runMonthlyReminders();
     res.json({
       success: true,
-      message: `Monthly broadcast complete. Sent: ${result.sent}, Skipped: ${result.skipped}, Errors: ${result.errors.length}`,
+      message: `Monthly broadcast complete. Sent: ${result.sent}, Skipped: ${result.skipped}, Failed: ${result.failed}`,
       ...result,
     });
   } catch (error: any) {
