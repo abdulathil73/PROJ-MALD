@@ -179,8 +179,12 @@ function scoreSingleProduct(
 export function matchProductsAgainstCatalogue(
   items: ExtractedInvoiceProduct[],
   catalogue: Product[],
-  defaultGodown = "CGD"
+  defaultGodown = "CGD",
+  invoiceDate?: string | null
 ): MatchedInvoiceItem[] {
+  // Perishable expiry counts from the invoice date (fallback: today), as addEntry does for purchases.
+  const parsedBase = invoiceDate ? new Date(invoiceDate) : null;
+  const baseMs = parsedBase && !Number.isNaN(parsedBase.getTime()) ? parsedBase.getTime() : Date.now();
   return items.map((item) => {
     const ranked: MatchCandidate[] = [];
 
@@ -220,7 +224,7 @@ export function matchProductsAgainstCatalogue(
     const matchedProduct = isReliable ? catalogue.find((p) => p.id === best.productId) : undefined;
     const expiryDate =
       matchedProduct?.isPerishable && matchedProduct.expiryDays > 0
-        ? new Date(Date.now() + matchedProduct.expiryDays * 86_400_000).toISOString().split("T")[0]
+        ? new Date(baseMs + matchedProduct.expiryDays * 86_400_000).toISOString().split("T")[0]
         : null;
 
     return {

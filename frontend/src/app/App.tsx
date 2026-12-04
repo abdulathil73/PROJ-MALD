@@ -270,6 +270,7 @@ export default function App() {
       let serverEntries: StockEntry[] = [];
       let serverVouchers: Voucher[] = [];
       let serverCust: Customer[] = [];
+      let serverCustLoaded = false;
       let serverSupp: Supplier[] = [];
       let serverSpoil: SpoilageRecord[] = [];
 
@@ -286,7 +287,7 @@ export default function App() {
         if (pRes && pRes.ok) { const raw = await pRes.json(); serverProds = Array.isArray(raw) ? raw.filter((p: any) => !isRemovedProduct(p)) : []; }
         if (eRes && eRes.ok) serverEntries = await eRes.json();
         if (vRes && vRes.ok) serverVouchers = await vRes.json();
-        if (cRes && cRes.ok) serverCust = await cRes.json();
+        if (cRes && cRes.ok) { serverCust = await cRes.json(); serverCustLoaded = true; }
         if (sRes && sRes.ok) serverSupp = await sRes.json();
         if (spRes && spRes.ok) serverSpoil = await spRes.json();
       } catch (err) {
@@ -542,6 +543,16 @@ export default function App() {
       const finalCust = Array.from(custMap.values());
       setCustomers(finalCust);
       if (finalCust.length > 0) localStorage.setItem(keyCust, JSON.stringify(finalCust));
+
+      // Customers created before server sync existed live only in this browser. Back-fill them so
+      // the server (1-click email, automatic reminders) can see their email, phone and Viber ID.
+      if (serverCustLoaded) {
+        const serverIds = new Set(serverCust.map(c => c.id));
+        const serverNames = new Set(serverCust.map(c => (c.name || "").trim().toLowerCase()));
+        finalCust
+          .filter(c => c && c.id && !serverIds.has(c.id) && !serverNames.has((c.name || "").trim().toLowerCase()))
+          .forEach(c => { void pushCustomerToServer(c); });
+      }
 
       const keySupp = `company_${activeCompanyId}_suppliers`;
       const savedSupp = localStorage.getItem(keySupp);
@@ -1213,6 +1224,22 @@ export default function App() {
     return true;
   };
 
+  /**
+   * Keep the server's customer table in step with the browser copy, so server-side jobs
+   * (credit recovery reminders) can see each customer's email, phone and Viber ID.
+   * Best effort: the local copy stays the source of truth if the server is unreachable.
+   */
+  const pushCustomerToServer = async (cust: Customer) => {
+    const init = { headers: { "Content-Type": "application/json" }, body: JSON.stringify(cust) };
+    try {
+      let res = await fetch(`/api/customers/${encodeURIComponent(cust.id)}`, { method: "PUT", ...init });
+      if (!res.ok) res = await fetch("/api/customers", { method: "POST", ...init });
+      if (!res.ok) console.warn("Customer was not saved to the server:", res.status);
+    } catch (err) {
+      console.warn("Customer server sync failed (kept locally):", err);
+    }
+  };
+
   const handleAddCustomer = async (cust: Omit<Customer, "id">) => {
     if (activeCompanyId === "all") {
       toast.error("🔒 Read-Only Mode: Adding customers is not allowed in All Companies combined view. Switch to a specific company branch.");
@@ -1267,6 +1294,7 @@ export default function App() {
     const updated = [newCust, ...customers];
     setCustomers(updated);
     localStorage.setItem(`company_${activeCompanyId}_customers`, JSON.stringify(updated));
+    void pushCustomerToServer(newCust);
     toast.success(`Added Customer "${cust.name}"!`);
     return newCust;
   };
@@ -1324,6 +1352,8 @@ export default function App() {
     const updated = customers.map(c => c.id === targetId ? { ...c, ...patchData, id: targetId } : c);
     setCustomers(updated);
     localStorage.setItem(`company_${activeCompanyId}_customers`, JSON.stringify(updated));
+    const savedCustomer = updated.find(c => c.id === targetId);
+    if (savedCustomer) void pushCustomerToServer(savedCustomer);
     toast.success(`Updated Customer "${merged.name || 'Account'}"`);
     return true;
   };
@@ -1336,6 +1366,7 @@ export default function App() {
     const updated = customers.filter(c => c && c.id !== id);
     setCustomers(updated);
     localStorage.setItem(`company_${activeCompanyId}_customers`, JSON.stringify(updated));
+    fetch(`/api/customers/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
     toast.success("Customer removed.");
     return true;
   };

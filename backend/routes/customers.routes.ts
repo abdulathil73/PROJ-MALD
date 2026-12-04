@@ -14,12 +14,14 @@ router.get("/", async (_req, res) => {
 
 router.post("/", async (req, res) => {
   try {
-    const { name, address, phone, gstNo, email, creditLimitDays, creditLimitAmount } = req.body;
+    const { name, address, phone, gstNo, email, creditLimitDays, creditLimitAmount, viberId, id } = req.body;
     if (!name || !name.trim()) {
       return res.status(400).json({ error: "Customer Name is required." });
     }
 
     const newCustomer = await Database.addCustomer({
+      // Keep the browser's id when given so both sides refer to the same customer.
+      ...(id && String(id).trim() ? { id: String(id).trim() } : {}),
       name: name.trim(),
       address: (address && address.trim()) ? address.trim() : "N/A",
       phone: (phone && phone.trim()) ? phone.trim() : "N/A",
@@ -27,6 +29,7 @@ router.post("/", async (req, res) => {
       email: email || "",
       creditLimitDays: Number(creditLimitDays || 0),
       creditLimitAmount: Number(creditLimitAmount || 0),
+      ...(viberId && String(viberId).trim() ? { viberId: String(viberId).trim() } : {}),
     });
     res.status(201).json(newCustomer);
   } catch (error: any) {

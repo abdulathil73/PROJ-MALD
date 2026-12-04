@@ -1,17 +1,68 @@
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
-import cron from "node-cron";
 import { Database } from "../db/index.js";
+import { scheduleCreditReminders } from "./creditReminders.service.js";
 
 dotenv.config();
 
 const transporter = nodemailer.createTransport({
   service: "gmail",
   auth: {
-    user: process.env.GMAIL_USER || "adhilabdul49@gmail.com",
+    user: process.env.GMAIL_USER,
     pass: process.env.GMAIL_APP_PASSWORD,
   },
 });
+
+/** Company and bank details come from .env so nothing business-specific is hardcoded here. */
+export function getCompanyName(): string {
+  return (process.env.COMPANY_NAME || "RJ Group of Companies").trim();
+}
+export function getCurrencyCode(): string {
+  return (process.env.CURRENCY_CODE || "MVR").trim().toUpperCase();
+}
+export interface BankDetails {
+  bankName: string;
+  branch: string;
+  accountName: string;
+  accountNo: string;
+  ifsc: string;
+}
+/** Returns null unless an account number is configured, so no wrong/placeholder bank data is ever sent. */
+export function getBankDetails(): BankDetails | null {
+  const accountNo = (process.env.BANK_ACCOUNT_NO || "").trim();
+  if (!accountNo) return null;
+  return {
+    bankName: (process.env.BANK_NAME || "").trim(),
+    branch: (process.env.BANK_BRANCH || "").trim(),
+    accountName: (process.env.BANK_ACCOUNT_NAME || getCompanyName()).trim(),
+    accountNo,
+    ifsc: (process.env.BANK_IFSC || "").trim(),
+  };
+}
+
+const escapeHtml = (v: unknown) =>
+  String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
+
+/** Today's date (YYYY-MM-DD) in the server's local timezone, not UTC. */
+function localToday(): string {
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+export function isEmailConfigured(): boolean {
+  return Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+}
+
+/** Send one HTML email through the shared Gmail transporter. Throws on failure. */
+export async function sendEmail(to: string, subject: string, html: string): Promise<void> {
+  await transporter.sendMail({ from: mailFrom(), to, subject, html });
+}
+
+function mailFrom(): string {
+  return `"${getCompanyName()}" <${process.env.GMAIL_USER}>`;
+}
 
 // Verify SMTP connection at startup
 transporter.verify((error) => {
@@ -22,15 +73,15 @@ transporter.verify((error) => {
   }
 });
 
-const formatDDMMYYYY = (dStr: string) => {
+export const formatDDMMYYYY = (dStr: string) => {
   if (!dStr) return "N/A";
   const parts = dStr.split("-");
   if (parts.length === 3) return `${parts[2]}-${parts[1]}-${parts[0]}`;
   return dStr;
 };
 
-const fmtMVR = (val: number) =>
-  `MVR ${(val || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+export const fmtMoney = (val: number) =>
+  `${getCurrencyCode()} ${(val || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
 /** Build a beautiful HTML email for credit recovery */
 export function buildCreditEmailHTML(opts: {
@@ -43,18 +94,56 @@ export function buildCreditEmailHTML(opts: {
     overdueDays: number;
     isOverdue: boolean;
     grandTotal: number;
+    remainingPayable?: number;
   }[];
   totalOutstanding: number;
   overdueOutstanding: number;
   isMonthly: boolean;
+  /** Reminder wording: monthly statement, upcoming due date, or overdue. Defaults from isMonthly. */
+  kind?: "monthly" | "before_due" | "overdue";
 }) {
   const { customerName, entries, totalOutstanding, overdueOutstanding, isMonthly } = opts;
+  const kind = opts.kind || (isMonthly ? "monthly" : "overdue");
+  const company = escapeHtml(getCompanyName());
+  const heading =
+    kind === "monthly"
+      ? "Monthly Credit Statement — Automated Notice"
+      : kind === "before_due"
+      ? "Payment Reminder — Due Date Approaching"
+      : "Overdue Payment Recovery Notice";
+  const intro =
+    kind === "monthly"
+      ? `This is your <strong>automated monthly credit statement</strong> from <strong>${company}</strong> as of <strong>${new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</strong>. Please review your outstanding and overdue balances listed below.`
+      : kind === "before_due"
+      ? `This is a <strong>friendly reminder</strong> from <strong>${company}</strong> that the invoice(s) below are due for payment soon. Please arrange payment on or before the due date.`
+      : `This is a <strong>payment recovery notice</strong> from <strong>${company}</strong>. Our records indicate the following overdue invoices on your account. We kindly request prompt settlement to maintain your credit standing.`;
+
+  const bank = getBankDetails();
+  const bankRow = (label: string, value: string, mono = false) =>
+    value
+      ? `<tr><td style="font-size:12px;color:#15803d;padding:2px 0;width:150px">${label}:</td><td style="font-size:12px;color:#166534;font-weight:${mono ? 700 : 600}${mono ? ";font-family:monospace" : ""}">${escapeHtml(value)}</td></tr>`
+      : "";
+  const bankBlock = bank
+    ? `<tr>
+          <td style="padding:24px 32px">
+            <div style="background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:18px">
+              <h4 style="margin:0 0 10px;color:#166534;font-size:12px;text-transform:uppercase;letter-spacing:1px;font-weight:700">Remittance Bank Details</h4>
+              <table cellpadding="0" cellspacing="0">
+                ${bankRow("Bank Name", [bank.bankName, bank.branch].filter(Boolean).join(" - "))}
+                ${bankRow("Account Name", bank.accountName)}
+                ${bankRow("Account No", bank.accountNo, true)}
+                ${bankRow("IFSC / Code", bank.ifsc, true)}
+              </table>
+            </div>
+          </td>
+        </tr>`
+    : "";
 
   const rows = entries
     .map(
       (e, i) => `
       <tr style="background:${i % 2 === 0 ? "#f8fafc" : "#ffffff"}">
-        <td style="padding:10px 14px;font-family:monospace;font-size:13px;color:#1e293b;border-bottom:1px solid #e2e8f0">${e.invoiceNo || e.id.slice(0, 8)}</td>
+        <td style="padding:10px 14px;font-family:monospace;font-size:13px;color:#1e293b;border-bottom:1px solid #e2e8f0">${escapeHtml(e.invoiceNo || e.id.slice(0, 8))}</td>
         <td style="padding:10px 14px;font-size:12px;color:#64748b;border-bottom:1px solid #e2e8f0">${formatDDMMYYYY(e.date)}</td>
         <td style="padding:10px 14px;font-size:12px;color:#1e293b;font-weight:600;border-bottom:1px solid #e2e8f0">${formatDDMMYYYY(e.due)}</td>
         <td style="padding:10px 14px;text-align:center;border-bottom:1px solid #e2e8f0">
@@ -64,7 +153,7 @@ export function buildCreditEmailHTML(opts: {
               : `<span style="color:#16a34a;font-size:11px;font-weight:600">On Schedule</span>`
           }
         </td>
-        <td style="padding:10px 14px;text-align:right;font-weight:700;font-family:monospace;font-size:13px;color:#1e293b;border-bottom:1px solid #e2e8f0">${fmtMVR(e.grandTotal)}</td>
+        <td style="padding:10px 14px;text-align:right;font-weight:700;font-family:monospace;font-size:13px;color:#1e293b;border-bottom:1px solid #e2e8f0">${fmtMoney(e.remainingPayable ?? e.grandTotal)}</td>
       </tr>`
     )
     .join("");
@@ -80,9 +169,9 @@ export function buildCreditEmailHTML(opts: {
         <!-- Header -->
         <tr>
           <td style="background:linear-gradient(135deg,#b91c1c 0%,#7f1d1d 100%);padding:28px 32px">
-            <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:800;letter-spacing:-0.5px">Spice Route Trading Co.</h1>
+            <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:800;letter-spacing:-0.5px">${escapeHtml(getCompanyName())}</h1>
             <p style="margin:4px 0 0;color:#fca5a5;font-size:12px;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">
-              ${isMonthly ? "Monthly Credit Statement — Automated Notice" : "Overdue Payment Recovery Notice"}
+              ${heading}
             </p>
             <p style="margin:6px 0 0;color:#fecaca;font-size:11px">Date: ${formatDDMMYYYY(new Date().toISOString().split("T")[0])}</p>
           </td>
@@ -91,13 +180,9 @@ export function buildCreditEmailHTML(opts: {
         <!-- Greeting -->
         <tr>
           <td style="padding:28px 32px 0">
-            <p style="margin:0;font-size:15px;color:#1e293b">Dear <strong>${customerName}</strong>,</p>
+            <p style="margin:0;font-size:15px;color:#1e293b">Dear <strong>${escapeHtml(customerName)}</strong>,</p>
             <p style="margin:12px 0 0;font-size:13px;color:#475569;line-height:1.6">
-              ${
-                isMonthly
-                  ? `This is your <strong>automated monthly credit statement</strong> from <strong>Spice Route Trading Co.</strong> as of <strong>${new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</strong>. Please review your outstanding and overdue balances listed below.`
-                  : `This is a <strong>payment recovery notice</strong> from <strong>Spice Route Trading Co.</strong> Our records indicate the following overdue invoices on your account. We kindly request prompt settlement to maintain your credit standing.`
-              }
+              ${intro}
             </p>
           </td>
         </tr>
@@ -109,12 +194,12 @@ export function buildCreditEmailHTML(opts: {
               <tr>
                 <td width="48%" style="background:#fef2f2;border:1px solid #fca5a5;border-radius:10px;padding:16px;text-align:center">
                   <div style="font-size:11px;color:#dc2626;text-transform:uppercase;letter-spacing:1px;font-weight:700">Overdue Amount</div>
-                  <div style="font-size:22px;font-weight:800;color:#b91c1c;font-family:monospace;margin-top:4px">${fmtMVR(overdueOutstanding)}</div>
+                  <div style="font-size:22px;font-weight:800;color:#b91c1c;font-family:monospace;margin-top:4px">${fmtMoney(overdueOutstanding)}</div>
                 </td>
                 <td width="4%"></td>
                 <td width="48%" style="background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:16px;text-align:center">
                   <div style="font-size:11px;color:#ea580c;text-transform:uppercase;letter-spacing:1px;font-weight:700">Total Outstanding</div>
-                  <div style="font-size:22px;font-weight:800;color:#c2410c;font-family:monospace;margin-top:4px">${fmtMVR(totalOutstanding)}</div>
+                  <div style="font-size:22px;font-weight:800;color:#c2410c;font-family:monospace;margin-top:4px">${fmtMoney(totalOutstanding)}</div>
                 </td>
               </tr>
             </table>
@@ -140,27 +225,14 @@ export function buildCreditEmailHTML(opts: {
           </td>
         </tr>
 
-        <!-- Bank Details -->
-        <tr>
-          <td style="padding:24px 32px">
-            <div style="background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:18px">
-              <h4 style="margin:0 0 10px;color:#166534;font-size:12px;text-transform:uppercase;letter-spacing:1px;font-weight:700">Remittance Bank Details</h4>
-              <table cellpadding="0" cellspacing="0">
-                <tr><td style="font-size:12px;color:#15803d;padding:2px 0;width:150px">Bank Name:</td><td style="font-size:12px;color:#166534;font-weight:600">HDFC Bank — Fort Branch, Mumbai</td></tr>
-                <tr><td style="font-size:12px;color:#15803d;padding:2px 0">Account Name:</td><td style="font-size:12px;color:#166534;font-weight:600">Spice Route Trading Co.</td></tr>
-                <tr><td style="font-size:12px;color:#15803d;padding:2px 0">Account No:</td><td style="font-size:12px;color:#166534;font-weight:700;font-family:monospace">50200088991122</td></tr>
-                <tr><td style="font-size:12px;color:#15803d;padding:2px 0">IFSC Code:</td><td style="font-size:12px;color:#166534;font-weight:700;font-family:monospace">HDFC0000240</td></tr>
-              </table>
-            </div>
-          </td>
-        </tr>
+        ${bankBlock}
 
         <!-- Footer -->
         <tr>
           <td style="padding:20px 32px 28px;border-top:1px solid #f1f5f9">
             <p style="margin:0;font-size:12px;color:#94a3b8;text-align:center">
               Kindly process payment at your earliest convenience and reply to this email with your payment reference.<br/>
-              <strong style="color:#64748b">Spice Route Trading Co.</strong> | accounts@spiceroute.in | This is an automated notice.
+              <strong style="color:#64748b">${escapeHtml(getCompanyName())}</strong> | This is an automated notice.
             </p>
           </td>
         </tr>
@@ -178,21 +250,29 @@ export async function computeCreditData() {
     Database.getEntries(),
     Database.getCustomers(),
   ]);
-  const today = new Date().toISOString().split("T")[0];
+  const today = localToday();
 
   const creditEntries = entries
-    .filter((e) => e.type === "out" && e.paymentType === "credit")
+    .filter((e) => {
+      if (e.type !== "out" || e.paymentType !== "credit") return false;
+      // Debit notes are not customer invoices
+      const invNum = String(e.invoiceNo || e.id || "").toUpperCase();
+      if (invNum.startsWith("DN") || invNum.includes("DN-") || (e as any).isDebitNote || (e as any).docType === "DN") return false;
+      return true;
+    })
     .map((e) => {
-      const grandTotal =
-        e.grandTotal ||
-        (e.subTotal || (e.quantity || 0) * (e.pricePerUnit || 0)) * 1.12;
+      // Never invent tax: fall back to subtotal, then quantity x rate.
+      const grandTotal = e.grandTotal || e.subTotal || (e.quantity || 0) * (e.pricePerUnit || 0);
+      const paidAmount = Number((e as any).paidAmount || 0);
+      const remainingPayable = Math.max(0, grandTotal - paidAmount);
       const due = e.dueDate || e.date;
-      const diffMs =
-        new Date(today).getTime() - new Date(due).getTime();
+      const diffMs = new Date(today).getTime() - new Date(due).getTime();
       const overdueDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
       const isOverdue = overdueDays > 0;
-      return { ...e, grandTotal, due, overdueDays: Math.max(0, overdueDays), isOverdue };
-    });
+      return { ...e, grandTotal, paidAmount, remainingPayable, due, overdueDays: Math.max(0, overdueDays), isOverdue };
+    })
+    // Skip invoices that are already settled
+    .filter((e) => e.remainingPayable > 0.01 && !(e as any).isPaid);
 
   const map: Record<
     string,
@@ -221,8 +301,8 @@ export async function computeCreditData() {
         entries: [],
       };
     }
-    map[pName].totalOutstanding += e.grandTotal;
-    if (e.isOverdue) map[pName].overdueOutstanding += e.grandTotal;
+    map[pName].totalOutstanding += e.remainingPayable;
+    if (e.isOverdue) map[pName].overdueOutstanding += e.remainingPayable;
     map[pName].invoicesCount += 1;
     map[pName].entries.push(e);
   });
@@ -259,112 +339,48 @@ export async function sendOverdueMailToCustomer(
     };
   }
 
-  // Only overdue entries for 1-click button
+  // Overdue invoices if there are any; otherwise a friendly reminder listing every open invoice,
+  // so the 1-click button always sends something useful instead of failing.
   const overdueEntries = partnerData.entries.filter((e) => e.isOverdue);
-  if (overdueEntries.length === 0) {
-    return {
-      success: false,
-      message: `No overdue invoices found for "${customer.name}". All payments are on schedule.`,
-    };
-  }
+  const hasOverdue = overdueEntries.length > 0;
+  const entriesToSend = hasOverdue ? overdueEntries : partnerData.entries;
 
   const html = buildCreditEmailHTML({
     customerName: customer.name,
-    entries: overdueEntries,
+    entries: entriesToSend,
     totalOutstanding: partnerData.totalOutstanding,
     overdueOutstanding: partnerData.overdueOutstanding,
     isMonthly: false,
+    kind: hasOverdue ? "overdue" : "before_due",
   });
 
-  if (!process.env.GMAIL_APP_PASSWORD) {
+  if (!isEmailConfigured()) {
     return {
       success: false,
-      message: "SMTP GMAIL_APP_PASSWORD not set in .env. Falling back to Web Gmail Compose.",
+      message: "Email is not set up: add GMAIL_USER and GMAIL_APP_PASSWORD to the server .env file.",
       email,
     };
   }
 
   try {
-    await transporter.sendMail({
-      from: `"Spice Route Trading Co." <${process.env.GMAIL_USER || "adhilabdul49@gmail.com"}>`,
-      to: email,
-      subject: `⚠️ Overdue Payment Notice — ${customer.name} | Spice Route Trading Co.`,
-      html,
-    });
+    await sendEmail(
+      email,
+      hasOverdue
+        ? `Overdue Payment Notice - ${customer.name} | ${getCompanyName()}`
+        : `Payment Reminder - ${customer.name} | ${getCompanyName()}`,
+      html
+    );
 
-    console.log(`[MAIL] Overdue notice sent to ${customer.name} <${email}>`);
-    return { success: true, message: `Overdue notice sent to ${email}`, email };
+    const label = hasOverdue ? "Overdue notice" : "Payment reminder";
+    console.log(`[MAIL] ${label} sent to ${customer.name} <${email}>`);
+    return { success: true, message: `${label} sent to ${email}`, email };
   } catch (err: any) {
     console.error(`[MAIL] SMTP Send Error:`, err.message);
-    return {
-      success: false,
-      message: err.message,
-      email,
-    };
+    return { success: false, message: err.message, email };
   }
 }
 
-/** Monthly auto-send: send due + overdue list to ALL customers with email */
-export async function sendMonthlyStatementToAll(): Promise<{
-  sent: number;
-  skipped: number;
-  errors: string[];
-}> {
-  console.log("[CRON] Starting monthly credit statement email broadcast...");
-  const creditData = await computeCreditData();
-  let sent = 0;
-  let skipped = 0;
-  const errors: string[] = [];
-
-  for (const partnerData of creditData) {
-    const email = partnerData.customer
-      ? (partnerData.customer as any).email?.trim()
-      : "";
-
-    if (!email) {
-      console.log(`[CRON] Skipping "${partnerData.partner}" — no email on file.`);
-      skipped++;
-      continue;
-    }
-
-    if (partnerData.entries.length === 0) {
-      skipped++;
-      continue;
-    }
-
-    try {
-      const html = buildCreditEmailHTML({
-        customerName: partnerData.partner,
-        entries: partnerData.entries,
-        totalOutstanding: partnerData.totalOutstanding,
-        overdueOutstanding: partnerData.overdueOutstanding,
-        isMonthly: true,
-      });
-
-      await transporter.sendMail({
-        from: `"Spice Route Trading Co." <${process.env.GMAIL_USER || "adhilabdul49@gmail.com"}>`,
-        to: email,
-        subject: `📋 Monthly Credit Statement — ${new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" })} | Spice Route Trading Co.`,
-        html,
-      });
-
-      console.log(`[CRON] Monthly statement sent to "${partnerData.partner}" <${email}>`);
-      sent++;
-    } catch (err: any) {
-      console.error(`[CRON] Failed to send to "${partnerData.partner}": ${err.message}`);
-      errors.push(`${partnerData.partner}: ${err.message}`);
-    }
-  }
-
-  console.log(`[CRON] Monthly broadcast complete. Sent: ${sent}, Skipped: ${skipped}, Errors: ${errors.length}`);
-  return { sent, skipped, errors };
-}
-
-/** Start monthly cron scheduler (fires at 09:00 AM on the 1st of every month). */
+/** Start the credit reminder schedulers (monthly statement + daily before-due / overdue reminders). */
 export function startCreditRecoveryCron() {
-  cron.schedule("0 9 1 * *", async () => {
-    console.log(`[CRON] Monthly credit email trigger fired at ${new Date().toISOString()}`);
-    await sendMonthlyStatementToAll();
-  });
-  console.log("[CRON] Monthly credit email scheduler started — will fire on 1st of every month at 09:00 AM.");
+  scheduleCreditReminders();
 }

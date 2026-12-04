@@ -24,6 +24,8 @@ interface Customer {
   name: string;
   email?: string;
   phone?: string;
+  /** Viber user id, used by automatic credit reminders (customer must subscribe to the company Viber bot). */
+  viberId?: string;
   address?: string;
   gstNo?: string;
   creditLimitDays?: number;
@@ -775,7 +777,7 @@ export default function MasterConsoleView({
     } else if (effectiveSubPage === "master-accounts-customer") {
       const found = customers.find(x => x.id === selectedId);
       if (found) {
-        setCustomerForm({ name: found.name, email: found.email || "", phone: found.phone || "", address: found.address || "", gstNo: found.gstNo || "", creditLimitDays: found.creditLimitDays || 0, creditLimitAmount: found.creditLimitAmount || 0 });
+        setCustomerForm({ name: found.name, email: found.email || "", phone: found.phone || "", address: found.address || "", gstNo: found.gstNo || "", viberId: found.viberId || "", creditLimitDays: found.creditLimitDays || 0, creditLimitAmount: found.creditLimitAmount || 0 });
         const parts = (found.address || "").split(",").map(s => s.trim());
         setAddressLine1(parts[0] || "");
         setAddressLine2(parts[1] || "");
@@ -6161,6 +6163,16 @@ export default function MasterConsoleView({
                         value={customerForm.phone}
                         onChange={e => setCustomerForm(prev => ({ ...prev, phone: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Viber ID (optional, for reminders)</label>
+                      <input
+                        type="text"
+                        placeholder="Viber user id from the company bot"
+                        value={customerForm.viberId || ""}
+                        onChange={e => setCustomerForm(prev => ({ ...prev, viberId: e.target.value }))}
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono"
                       />
                     </div>
                     <div>
