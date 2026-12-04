@@ -72,12 +72,12 @@ export function getPackingMultiplier(packingTypeStr?: string, productUnit?: stri
 
 /**
  * Calculates the Standard Purchase Cost (SPC) for a given product and packing type.
- * e.g., if base SPC is ₹100 for KG:
- * - "10KG BAG" -> ₹1,000
- * - "25KG BAG" -> ₹2,500
- * - "500 G" -> ₹50
- * - "10 TIN" -> ₹1,000
- * - "10 PKT" -> ₹1,000
+ * e.g., if base SPC is MVR 100 for KG:
+ * - "10KG BAG" -> MVR 1,000
+ * - "25KG BAG" -> MVR 2,500
+ * - "500 G" -> MVR 50
+ * - "10 TIN" -> MVR 1,000
+ * - "10 PKT" -> MVR 1,000
  */
 export function getProductRecordedBuyPrice(prod: any | null | undefined, packingType?: string): number {
   if (!prod) return 0;

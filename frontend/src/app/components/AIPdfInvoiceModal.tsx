@@ -546,7 +546,7 @@ function AIPdfInvoiceModal({
   if (!isOpen) return null;
 
   const fmtNum = (val: number | null | undefined) =>
-    val === null || val === undefined ? "—" : val.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    val === null || val === undefined ? "—" : val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
     <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
@@ -908,7 +908,7 @@ function AIPdfInvoiceModal({
                     <input
                       type="text"
                       value={header.currency || ""}
-                      placeholder="INR / USD / MVR"
+                      placeholder="MVR / USD / EUR"
                       onChange={(e) => updateHeaderField("currency", e.target.value.toUpperCase() || null)}
                       className="w-full p-2 rounded-lg bg-background border border-border text-xs font-bold"
                     />

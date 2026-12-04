@@ -317,7 +317,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
         <div className="bg-card border border-border p-4 rounded-xl shadow-sm space-y-1">
           <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Total Stock Value in Vaults</span>
           <div className="text-2xl font-extrabold text-primary">
-            ₹{totalsSummary.grandValue.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+            MVR {totalsSummary.grandValue.toLocaleString("en-US", { maximumFractionDigits: 0 })}
           </div>
           <span className="text-[10px] text-muted-foreground">Estimated selling value</span>
         </div>
@@ -448,7 +448,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
 
                         <div className="text-right font-mono">
                           <span className="text-xs font-bold text-primary block">
-                            ₹{totalValue.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                            MVR {totalValue.toLocaleString("en-US", { maximumFractionDigits: 0 })}
                           </span>
                           <span className="text-[10px] text-muted-foreground">
                             {uniqueProductsCount} product{uniqueProductsCount === 1 ? "" : "s"}
@@ -480,7 +480,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
                                   {qty} {p.unit}
                                 </span>
                                 <span className="text-[9px] text-muted-foreground">
-                                  ₹{(qty * (p.sellPrice || 0)).toLocaleString("en-IN")}
+                                  MVR {(qty * (p.sellPrice || 0)).toLocaleString("en-US")}
                                 </span>
                               </div>
                             </div>

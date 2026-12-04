@@ -230,14 +230,14 @@ export function CurrencyPage({
               CONVERTED EQUIVALENT RESULT
             </span>
             <span className="text-xs text-emerald-200 font-mono">
-              {calcAmount} {fromCurr} = {convertedResult.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {toCurr}
+              {calcAmount} {fromCurr} = {convertedResult.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {toCurr}
             </span>
           </div>
 
           <div className="text-right font-mono">
             <div className="text-3xl font-extrabold text-emerald-300">
               {toCurr === "USD" ? "$" : toCurr === "EUR" ? "€" : "MVR "}
-              {convertedResult.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {toCurr}
+              {convertedResult.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {toCurr}
             </div>
           </div>
         </div>

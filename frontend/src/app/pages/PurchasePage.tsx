@@ -202,7 +202,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const [usdToMvrRate, setUsdToMvrRate] = useState<number>(15.42);
 
   const currSymbol = purchaseCurrency === "USD" ? "$" : "MVR ";
-  const fmt = (val: number) => `${currSymbol}${(val || 0).toLocaleString(purchaseCurrency === "USD" ? "en-US" : "en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const fmt = (val: number) => `${currSymbol}${(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const [purchasePerson, setPurchasePerson] = useState("");
   const [employeesList, setEmployeesList] = useState<{ id: string; employeeName?: string; username: string; role: string }[]>(() => {
@@ -1623,7 +1623,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           <div className="bg-card border border-border p-4 rounded-xl shadow-sm border-l-4 border-l-emerald-500">
             <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest block mb-1 font-bold">Cumulative Purchase Value</span>
             <span className="text-2xl font-bold font-mono text-emerald-600">
-              Rf {totalHistoryAmount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+              Rf {totalHistoryAmount.toLocaleString("en-US", { maximumFractionDigits: 2 })}
             </span>
           </div>
 
@@ -1802,11 +1802,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           <td className="px-4 py-3 text-right font-mono font-bold text-emerald-600">
                             {e.currency === "USD" 
                               ? `$${amt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` 
-                              : `Rf ${amt.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                              : `Rf ${amt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                             }
                             {e.currency === "USD" && (
                               <div className="text-[10px] text-muted-foreground font-normal">
-                                (≈ Rf {(amt * (e.currencyRate || 15.42)).toLocaleString("en-IN", { maximumFractionDigits: 2 })})
+                                (≈ Rf {(amt * (e.currencyRate || 15.42)).toLocaleString("en-US", { maximumFractionDigits: 2 })})
                               </div>
                             )}
                           </td>
@@ -2845,7 +2845,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold truncate">Packing</label>
                 {packingType && activeProduct && (
                   <span className="text-[9px] font-mono text-rose-600 dark:text-rose-400 font-bold">
-                    ₹{getProductRecordedBuyPrice(activeProduct, packingType)}
+                    MVR {getProductRecordedBuyPrice(activeProduct, packingType)}
                   </span>
                 )}
               </div>
@@ -2905,7 +2905,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           <span className="font-bold truncate">{pt}</span>
                           {ptCost > 0 && (
                             <span className="text-[10px] font-mono font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 shrink-0">
-                              ₹{ptCost}
+                              MVR {ptCost}
                             </span>
                           )}
                         </button>
@@ -2960,7 +2960,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                         }
                       }
                     }}
-                    placeholder={activeProduct ? `₹${activeProduct.buyPrice}` : "Rate"}
+                    placeholder={activeProduct ? `MVR ${activeProduct.buyPrice}` : "Rate"}
                     className="w-full px-2 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold"
                   />
                 </div>
@@ -3134,7 +3134,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           )}
                           {transactionType !== "grn" && (
                             <td className="px-2 py-1.5 text-right font-mono font-bold text-foreground">
-                              {item.grandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                              {item.grandTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                             </td>
                           )}
                           <td className="px-2 py-1.5 text-center">
@@ -3181,7 +3181,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   </span>
                   {purchaseCurrency === "USD" && (
                     <span className="text-xs font-mono font-bold text-muted-foreground">
-                      (≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+                      (≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
                     </span>
                   )}
                 </div>
@@ -3641,7 +3641,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               </div>
               {purchaseCurrency === "USD" ? (
                 <div className="text-[10px] font-mono text-green-500 text-right">
-                  ≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (@ {usdToMvrRate})
+                  ≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (@ {usdToMvrRate})
                 </div>
               ) : (
                 <div className="text-[9px] font-mono text-green-600 text-right uppercase">
@@ -3799,7 +3799,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold truncate">Packing</label>
                   {packingType && activeProduct && (
                     <span className="text-[9px] font-mono text-rose-600 dark:text-rose-400 font-bold">
-                      ₹{getProductRecordedBuyPrice(activeProduct, packingType)}
+                      MVR {getProductRecordedBuyPrice(activeProduct, packingType)}
                     </span>
                   )}
                 </div>
@@ -3845,7 +3845,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                             <span className="font-bold truncate">{pt}</span>
                             {ptCost > 0 && (
                               <span className="text-[10px] font-mono font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 shrink-0">
-                                ₹{ptCost}
+                                MVR {ptCost}
                               </span>
                             )}
                           </button>
@@ -4109,7 +4109,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           )}
                           {transactionType !== "grn" && (
                             <td className="px-2 py-1.5 text-right font-mono font-bold text-foreground">
-                              {item.grandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                              {item.grandTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                             </td>
                           )}
                           <td className="px-2 py-1.5 text-center">
@@ -4154,7 +4154,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   </span>
                   {purchaseCurrency === "USD" && (
                     <span className="text-[10px] font-mono font-semibold text-muted-foreground">
-                      (≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+                      (≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
                     </span>
                   )}
                 </div>

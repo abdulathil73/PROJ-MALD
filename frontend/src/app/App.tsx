@@ -2046,7 +2046,7 @@ export default function App() {
 
   const handleApplyClearancePromo = (prod: Product, godown: Godown, rate: number, qty: number) => {
     setPage("sales-billing");
-    toast.success(`Clearance deal applied for ${prod.name} at ₹${rate}`);
+    toast.success(`Clearance deal applied for ${prod.name} at MVR ${rate}`);
   };
 
   const handleEnterVoiceBilling = (data: any) => {

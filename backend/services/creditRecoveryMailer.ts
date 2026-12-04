@@ -29,8 +29,8 @@ const formatDDMMYYYY = (dStr: string) => {
   return dStr;
 };
 
-const fmtINR = (val: number) =>
-  `₹${(val || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const fmtMVR = (val: number) =>
+  `MVR ${(val || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
 /** Build a beautiful HTML email for credit recovery */
 export function buildCreditEmailHTML(opts: {
@@ -64,7 +64,7 @@ export function buildCreditEmailHTML(opts: {
               : `<span style="color:#16a34a;font-size:11px;font-weight:600">On Schedule</span>`
           }
         </td>
-        <td style="padding:10px 14px;text-align:right;font-weight:700;font-family:monospace;font-size:13px;color:#1e293b;border-bottom:1px solid #e2e8f0">${fmtINR(e.grandTotal)}</td>
+        <td style="padding:10px 14px;text-align:right;font-weight:700;font-family:monospace;font-size:13px;color:#1e293b;border-bottom:1px solid #e2e8f0">${fmtMVR(e.grandTotal)}</td>
       </tr>`
     )
     .join("");
@@ -95,7 +95,7 @@ export function buildCreditEmailHTML(opts: {
             <p style="margin:12px 0 0;font-size:13px;color:#475569;line-height:1.6">
               ${
                 isMonthly
-                  ? `This is your <strong>automated monthly credit statement</strong> from <strong>Spice Route Trading Co.</strong> as of <strong>${new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</strong>. Please review your outstanding and overdue balances listed below.`
+                  ? `This is your <strong>automated monthly credit statement</strong> from <strong>Spice Route Trading Co.</strong> as of <strong>${new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</strong>. Please review your outstanding and overdue balances listed below.`
                   : `This is a <strong>payment recovery notice</strong> from <strong>Spice Route Trading Co.</strong> Our records indicate the following overdue invoices on your account. We kindly request prompt settlement to maintain your credit standing.`
               }
             </p>
@@ -109,12 +109,12 @@ export function buildCreditEmailHTML(opts: {
               <tr>
                 <td width="48%" style="background:#fef2f2;border:1px solid #fca5a5;border-radius:10px;padding:16px;text-align:center">
                   <div style="font-size:11px;color:#dc2626;text-transform:uppercase;letter-spacing:1px;font-weight:700">Overdue Amount</div>
-                  <div style="font-size:22px;font-weight:800;color:#b91c1c;font-family:monospace;margin-top:4px">${fmtINR(overdueOutstanding)}</div>
+                  <div style="font-size:22px;font-weight:800;color:#b91c1c;font-family:monospace;margin-top:4px">${fmtMVR(overdueOutstanding)}</div>
                 </td>
                 <td width="4%"></td>
                 <td width="48%" style="background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:16px;text-align:center">
                   <div style="font-size:11px;color:#ea580c;text-transform:uppercase;letter-spacing:1px;font-weight:700">Total Outstanding</div>
-                  <div style="font-size:22px;font-weight:800;color:#c2410c;font-family:monospace;margin-top:4px">${fmtINR(totalOutstanding)}</div>
+                  <div style="font-size:22px;font-weight:800;color:#c2410c;font-family:monospace;margin-top:4px">${fmtMVR(totalOutstanding)}</div>
                 </td>
               </tr>
             </table>
@@ -344,7 +344,7 @@ export async function sendMonthlyStatementToAll(): Promise<{
       await transporter.sendMail({
         from: `"Spice Route Trading Co." <${process.env.GMAIL_USER || "adhilabdul49@gmail.com"}>`,
         to: email,
-        subject: `📋 Monthly Credit Statement — ${new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" })} | Spice Route Trading Co.`,
+        subject: `📋 Monthly Credit Statement — ${new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" })} | Spice Route Trading Co.`,
         html,
       });
 

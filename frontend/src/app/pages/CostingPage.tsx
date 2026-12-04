@@ -322,7 +322,7 @@ function CostingPage({
 
     const newId = `fee-${Date.now()}`;
     setFeeRows(prev => [...prev, { id: newId, name: feeName, amountMvr: amt }]);
-    toast.success(`Added "${feeName}" (MVR ${amt.toLocaleString("en-IN")}) to Costing Ledger!`);
+    toast.success(`Added "${feeName}" (MVR ${amt.toLocaleString("en-US")}) to Costing Ledger!`);
     setInputFeeAmountMvr("");
     if (selectedFeeName === "✏️ Custom Fee Entry...") {
       setCustomFeeName("");
@@ -407,7 +407,7 @@ function CostingPage({
       doc.setFont("helvetica", "normal");
       doc.text("Base Purchase Invoice Amount", 18, y + 5);
       doc.text(`${selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}${(parseFloat(purchaseBillUsd) || itemsSubtotalUsd).toFixed(2)}`, 110, y + 5);
-      doc.text(`MVR ${basePurchaseMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 190, y + 5, { align: "right" });
+      doc.text(`MVR ${basePurchaseMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 190, y + 5, { align: "right" });
 
       y += 10;
       doc.setFont("helvetica", "bold");
@@ -422,7 +422,7 @@ function CostingPage({
         }
         doc.setFont("helvetica", "normal");
         doc.text(f.name, 18, y + 3.5);
-        doc.text(`MVR ${(Number(f.amountMvr) || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 190, y + 3.5, { align: "right" });
+        doc.text(`MVR ${(Number(f.amountMvr) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 190, y + 3.5, { align: "right" });
       });
 
       y += 12;
@@ -432,7 +432,7 @@ function CostingPage({
       doc.setFont("helvetica", "bold");
       doc.setFontSize(11);
       doc.text("GRAND TOTAL LANDED INWARD COST:", 18, y + 6.5);
-      doc.text(`MVR ${grandLandedCostMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 190, y + 6.5, { align: "right" });
+      doc.text(`MVR ${grandLandedCostMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 190, y + 6.5, { align: "right" });
 
       doc.save(`inward_landed_cost_${Date.now()}.pdf`);
       toast.success("Inward Landed Cost Sheet PDF generated!");
@@ -818,7 +818,7 @@ function CostingPage({
               {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{(parseFloat(purchaseBillUsd) || itemsSubtotalUsd).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
             <span className="text-[9px] text-muted-foreground font-mono font-semibold block">
-              Converted: MVR {basePurchaseMvr.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+              Converted: MVR {basePurchaseMvr.toLocaleString("en-US", { maximumFractionDigits: 0 })}
             </span>
           </div>
           <div className="w-9 h-9 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold font-mono text-base shrink-0">
@@ -833,7 +833,7 @@ function CostingPage({
               IMPORT OVERHEADS ({feeRows.length} FEES)
             </span>
             <div className="text-lg font-black text-amber-600 dark:text-amber-400 font-mono">
-              MVR {totalFeesMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              MVR {totalFeesMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
             <span className="text-[9px] text-amber-600 dark:text-amber-400 font-mono font-bold block">
               +{landedOverheadPercent.toFixed(1)}% Landed Markup
@@ -851,7 +851,7 @@ function CostingPage({
               GRAND LANDED COST (MVR)
             </span>
             <div className="text-lg font-black text-emerald-200 font-mono">
-              MVR {grandLandedCostMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              MVR {grandLandedCostMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
             <span className="text-[9px] text-emerald-300/80 font-mono font-semibold block">
               (Base MVR + All Import Fees)
@@ -934,7 +934,7 @@ function CostingPage({
                   <option value="">-- Manual {selectedCurrency} Invoice Entry --</option>
                   {purchaseBills.map(b => (
                     <option key={b.id} value={b.id}>
-                      #{b.invoiceNo || b.id.slice(0, 6)} | {b.partner} | ₹{(b.grandTotal || 0).toFixed(0)}
+                      #{b.invoiceNo || b.id.slice(0, 6)} | {b.partner} | MVR {(b.grandTotal || 0).toFixed(0)}
                     </option>
                   ))}
                 </select>
@@ -999,7 +999,7 @@ function CostingPage({
                 <div className="flex justify-between items-center pt-1 font-mono">
                   <span className="text-xs text-muted-foreground">Converted MVR Base:</span>
                   <span className="text-sm font-extrabold text-emerald-600">
-                    MVR {basePurchaseMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    MVR {basePurchaseMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
               </div>
@@ -1378,13 +1378,13 @@ function CostingPage({
                               />
                             </td>
                             <td className="p-2.5 text-right font-bold text-emerald-600 dark:text-emerald-400">
-                              MVR {convertedItemMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              MVR {convertedItemMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </td>
                             <td className="p-2.5 text-right font-semibold text-amber-600 dark:text-amber-400">
-                              MVR {itemAllocatedFeeMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              MVR {itemAllocatedFeeMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </td>
                             <td className="p-2.5 text-right font-black text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
-                              MVR {itemUnitLandedMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              MVR {itemUnitLandedMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </td>
                             <td className="p-2.5 text-center">
                               <button
@@ -1411,13 +1411,13 @@ function CostingPage({
                           {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{itemsSubtotalUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
                         <td className="p-3 text-right font-black text-emerald-600">
-                          MVR {basePurchaseMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          MVR {basePurchaseMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
                         <td className="p-3 text-right font-black text-amber-600">
-                          MVR {totalFeesMvr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          MVR {totalFeesMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
                         <td className="p-3 text-right font-black text-emerald-700 bg-emerald-500/20">
-                          MVR {(grandLandedCostMvr / Math.max(1, parsedItems.reduce((acc, i) => acc + i.quantity, 0))).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / unit
+                          MVR {(grandLandedCostMvr / Math.max(1, parsedItems.reduce((acc, i) => acc + i.quantity, 0))).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / unit
                         </td>
                         <td className="p-3 text-center">-</td>
                       </tr>

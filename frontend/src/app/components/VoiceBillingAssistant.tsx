@@ -199,9 +199,9 @@ function VoiceBillingAssistant({
         const res = await onAddEntry(payload);
         if (res) {
           const tot = generatedItems.reduce((s, i) => s + i.grandTotal, 0);
-          const logText = `AI POS Bill #${res.invoiceNo} posted for ${partnerName} (₹${tot.toFixed(0)})!`;
+          const logText = `AI POS Bill #${res.invoiceNo} posted for ${partnerName} (MVR ${tot.toFixed(0)})!`;
           setLogs(prev => [{ text: logText, success: true }, ...prev].slice(0, 10));
-          speakFeedback(`Instant Sales Invoice posted for ${partnerName} totaling ₹${tot.toFixed(0)}.`);
+          speakFeedback(`Instant Sales Invoice posted for ${partnerName} totaling MVR ${tot.toFixed(0)}.`);
           if (onRefresh) onRefresh();
           return;
         }
@@ -216,14 +216,14 @@ function VoiceBillingAssistant({
       const suppPart = purMatch[3].trim();
 
       let rateVal = 0;
-      const rateMatch = suppPart.match(/\b(?:at|@)\s*₹?\s*([\d,.]+)/i);
+      const rateMatch = suppPart.match(/\b(?:at|@)\s*(?:MVR|Rf|₹)?\s*([\d,.]+)/i);
       if (rateMatch) rateVal = parseFloat(rateMatch[1].replace(/,/g, ""));
 
       let gdn: Godown = "A";
       const gdnMatch = suppPart.match(/\b(?:into|in|to)\s+(?:godown|warehouse)\s+([a-r])\b/i);
       if (gdnMatch) gdn = gdnMatch[1].toUpperCase() as Godown;
 
-      const suppNameClean = suppPart.replace(/\b(?:at|@)\s*₹?\s*[\d,.]+.*$/i, "").replace(/\b(?:into|in|to)\s+(?:godown|warehouse)\s+[a-r].*$/i, "").trim();
+      const suppNameClean = suppPart.replace(/\b(?:at|@)\s*(?:MVR|Rf|₹)?\s*[\d,.]+.*$/i, "").replace(/\b(?:into|in|to)\s+(?:godown|warehouse)\s+[a-r].*$/i, "").trim();
 
       const prod = products.find(p => p.name.toLowerCase().includes(restProd.toLowerCase()) || restProd.toLowerCase().includes(p.name.toLowerCase()));
       if (prod && onAddEntry) {
@@ -260,8 +260,8 @@ function VoiceBillingAssistant({
       }
     }
 
-    // 3.1 Expense Payment Voucher ("Paid ₹15,000 for Shop Rent from HDFC Bank")
-    const paidMatch = text.match(/^(?:paid|pay)\s+₹?\s*([\d,.]+)\s+for\s+(.+?)\s+(?:from|via|through)\s+(.+)/i);
+    // 3.1 Expense Payment Voucher ("Paid MVR 15,000 for Shop Rent from Bank")
+    const paidMatch = text.match(/^(?:paid|pay)\s+(?:MVR|Rf|₹)?\s*([\d,.]+)\s+for\s+(.+?)\s+(?:from|via|through)\s+(.+)/i);
     if (paidMatch) {
       const amt = parseFloat(paidMatch[1].replace(/,/g, ""));
       const expenseFor = paidMatch[2].trim();
@@ -289,17 +289,17 @@ function VoiceBillingAssistant({
         });
         if (res.ok) {
           const created = await res.json();
-          const logText = `Payment Voucher ${created.voucherNo} posted (₹${amt})!`;
+          const logText = `Payment Voucher ${created.voucherNo} posted (MVR ${amt})!`;
           setLogs(prev => [{ text: logText, success: true }, ...prev].slice(0, 10));
-          speakFeedback(`Payment Voucher of ₹${amt} for ${expenseFor} posted.`);
+          speakFeedback(`Payment Voucher of MVR ${amt} for ${expenseFor} posted.`);
           if (onRefresh) onRefresh();
           return;
         }
       } catch (e) {}
     }
 
-    // 3.2 Customer Payment Receipt Voucher ("Received ₹35,000 from Customer Metro Trade into Petty Cash")
-    const recMatch = text.match(/^(?:received|receive)\s+₹?\s*([\d,.]+)\s+from\s+(?:customer\s+)?(.+?)\s+(?:into|to)\s+(.+)/i);
+    // 3.2 Customer Payment Receipt Voucher ("Received MVR 35,000 from Customer Metro Trade into Petty Cash")
+    const recMatch = text.match(/^(?:received|receive)\s+(?:MVR|Rf|₹)?\s*([\d,.]+)\s+from\s+(?:customer\s+)?(.+?)\s+(?:into|to)\s+(.+)/i);
     if (recMatch) {
       const amt = parseFloat(recMatch[1].replace(/,/g, ""));
       const custFrom = recMatch[2].trim();
@@ -325,9 +325,9 @@ function VoiceBillingAssistant({
         });
         if (res.ok) {
           const created = await res.json();
-          const logText = `Receipt Voucher ${created.voucherNo} posted (₹${amt})!`;
+          const logText = `Receipt Voucher ${created.voucherNo} posted (MVR ${amt})!`;
           setLogs(prev => [{ text: logText, success: true }, ...prev].slice(0, 10));
-          speakFeedback(`Receipt Voucher of ₹${amt} from ${custFrom} posted.`);
+          speakFeedback(`Receipt Voucher of MVR ${amt} from ${custFrom} posted.`);
           if (onRefresh) onRefresh();
           return;
         }
@@ -510,8 +510,8 @@ function VoiceBillingAssistant({
       return;
     }
 
-    // 8. Master Product Price Updates ("Set selling price of Sunflower Oil 1L to ₹165")
-    const priceMatch = text.match(/^(?:set|update)\s+(?:selling\s+price|purchase\s+price|buy\s+price|price)\s+of\s+(.+?)\s+to\s+₹?\s*([\d,.]+)/i);
+    // 8. Master Product Price Updates ("Set selling price of Sunflower Oil 1L to MVR 165")
+    const priceMatch = text.match(/^(?:set|update)\s+(?:selling\s+price|purchase\s+price|buy\s+price|price)\s+of\s+(.+?)\s+to\s+(?:MVR|Rf|₹)?\s*([\d,.]+)/i);
     if (priceMatch) {
       const prodNameQuery = priceMatch[1].trim();
       const newPrice = parseFloat(priceMatch[2].replace(/,/g, ""));
@@ -530,9 +530,9 @@ function VoiceBillingAssistant({
             body: JSON.stringify(updatedProd),
           });
           if (res.ok) {
-            const logText = `Updated ${isBuyPrice ? "Buy" : "Selling"} Price of ${prod.name} to ₹${newPrice}.`;
+            const logText = `Updated ${isBuyPrice ? "Buy" : "Selling"} Price of ${prod.name} to MVR ${newPrice}.`;
             setLogs(prev => [{ text: logText, success: true }, ...prev].slice(0, 10));
-            speakFeedback(`Updated price of ${prod.name} to ₹${newPrice}.`);
+            speakFeedback(`Updated price of ${prod.name} to MVR ${newPrice}.`);
             if (onRefresh) onRefresh();
             return;
           }
@@ -801,7 +801,7 @@ function VoiceBillingAssistant({
     
     const recognition = new SpeechRecognition();
     recognition.continuous = false;
-    recognition.lang = "en-IN";
+    recognition.lang = "en-US";
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
     
@@ -843,7 +843,7 @@ function VoiceBillingAssistant({
               <h3 className="text-xs font-bold text-foreground font-mono uppercase tracking-wider">AI Assistant</h3>
               <div className="flex items-center gap-1.5 text-[9px] text-muted-foreground font-mono">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
-                <span className="text-emerald-500 font-semibold">Active</span> · EN-IN
+                <span className="text-emerald-500 font-semibold">Active</span> · EN
               </div>
             </div>
           </div>

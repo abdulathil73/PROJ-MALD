@@ -326,7 +326,7 @@ function PurchaseSpoilagePage({
     }
   };
 
-  const fmt = (val: number) => `₹${(val || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const fmt = (val: number) => `MVR ${(val || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
   // Filtered History
   const filteredHistory = useMemo(() => {
@@ -375,7 +375,7 @@ function PurchaseSpoilagePage({
       doc.text(`Incident Date: ${v.date}`, 14, 40);
       doc.text(`Primary Reason: ${v.reason}`, 14, 46);
       doc.text(`Inspector: ${v.loggedBy || "Warehouse Inspector"}`, 140, 34);
-      doc.text(`Total Cost Loss: ₹${(v.totalLoss || 0).toLocaleString("en-IN")}`, 140, 40);
+      doc.text(`Total Cost Loss: MVR ${(v.totalLoss || 0).toLocaleString("en-US")}`, 140, 40);
 
       let y = 56;
       doc.setFillColor(241, 245, 249);
@@ -415,8 +415,8 @@ function PurchaseSpoilagePage({
         doc.text(row.productName.slice(0, 32), 30, y + 3.5);
         doc.text(`Godown ${row.godown}`, 100, y + 3.5);
         doc.text(`${row.quantity} ${row.unit}`, 130, y + 3.5);
-        doc.text(`₹${(row.unitCost || 0).toLocaleString("en-IN")}`, 155, y + 3.5);
-        doc.text(`₹${(row.totalLoss || 0).toLocaleString("en-IN")}`, 190, y + 3.5, { align: "right" });
+        doc.text(`MVR ${(row.unitCost || 0).toLocaleString("en-US")}`, 155, y + 3.5);
+        doc.text(`MVR ${(row.totalLoss || 0).toLocaleString("en-US")}`, 190, y + 3.5, { align: "right" });
       });
 
       if (v.notes) {
@@ -808,7 +808,7 @@ function PurchaseSpoilagePage({
                             <span className={`text-xs font-bold block ${gStock > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-500"}`}>
                               Godown {godown}: {gStock} {p.unit}
                             </span>
-                            <span className="text-[10px] text-muted-foreground">Buy: ₹{p.buyPrice}</span>
+                            <span className="text-[10px] text-muted-foreground">Buy: MVR {p.buyPrice}</span>
                           </div>
                         </div>
                       );
@@ -848,7 +848,7 @@ function PurchaseSpoilagePage({
               {/* Unit Cost Buy Rate (2 cols) */}
               <div className="md:col-span-2">
                 <label className="block text-[10px] text-muted-foreground mb-1 uppercase font-bold">
-                  Step 4: Buy Rate (₹)
+                  Step 4: Buy Rate (MVR)
                 </label>
                 <input
                   type="number"
@@ -900,7 +900,7 @@ function PurchaseSpoilagePage({
                   <span className="text-emerald-600 dark:text-emerald-400 font-bold">
                     Godown {godown} Stock: <strong>{currentStockInGodown} {activeProduct.unit}</strong>
                   </span>
-                  <span>Buy Price: <strong>₹{activeProduct.buyPrice}</strong></span>
+                  <span>Buy Price: <strong>MVR {activeProduct.buyPrice}</strong></span>
                 </div>
               </div>
             )}
@@ -939,7 +939,7 @@ function PurchaseSpoilagePage({
                       <th className="p-3">Godown Hub</th>
                       <th className="p-3 text-right">Spoiled Qty</th>
                       <th className="p-3 text-right">Unit Buy Rate</th>
-                      <th className="p-3 text-right">Total Cost Loss (INR)</th>
+                      <th className="p-3 text-right">Total Cost Loss (MVR)</th>
                       <th className="p-3 w-12 text-center">Action</th>
                     </tr>
                   </thead>
@@ -1071,7 +1071,7 @@ function PurchaseSpoilagePage({
                   <th className="p-3">Products Logged</th>
                   <th className="p-3 text-center">Godown Hub</th>
                   <th className="p-3 text-right">Total Qty Spoiled</th>
-                  <th className="p-3 text-right">Total Cost Loss (INR)</th>
+                  <th className="p-3 text-right">Total Cost Loss (MVR)</th>
                   <th className="p-3">Primary Cause</th>
                   <th className="p-3 text-center">Action</th>
                 </tr>
