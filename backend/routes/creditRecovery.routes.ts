@@ -2,9 +2,20 @@ import { Router } from "express";
 import {
   sendOverdueMailToCustomer,
   sendMonthlyStatementToAll,
+  getBankDetails,
+  getCompanyName,
 } from "../services/creditRecoveryMailer.js";
 
 const router = Router();
+
+/**
+ * GET /api/credit-recovery/settings
+ * Company name and remittance bank details for reminder messages (configured in .env).
+ * `bank` is null when BANK_ACCOUNT_NO is not set, so the UI omits the section.
+ */
+router.get("/settings", (_req, res) => {
+  res.json({ companyName: getCompanyName(), bank: getBankDetails() });
+});
 
 /**
  * POST /api/credit-recovery/send-mail/:customerId
@@ -29,7 +40,14 @@ router.post("/send-mail/:customerId", async (req, res) => {
  * POST /api/credit-recovery/send-monthly-all
  * Manually trigger the monthly broadcast (useful for testing / admin use).
  */
-router.post("/send-monthly-all", async (_req, res) => {
+router.post("/send-monthly-all", async (req, res) => {
+  // This emails every customer, so require an explicit confirmation flag.
+  if (req.body?.confirm !== true) {
+    return res.status(400).json({
+      success: false,
+      message: 'This emails ALL customers with balances. Send {"confirm": true} to proceed.',
+    });
+  }
   try {
     const result = await sendMonthlyStatementToAll();
     res.json({

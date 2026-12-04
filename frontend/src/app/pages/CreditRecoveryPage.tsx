@@ -10,6 +10,51 @@ import {
 
 // ─── Credit Recovery & Reminders Cockpit ─────────────────────────────────────
 
+interface BankDetails { bankName: string; branch: string; accountName: string; accountNo: string; ifsc: string }
+interface RecoverySettings { companyName?: string; bank: BankDetails | null }
+
+/** Today's date (YYYY-MM-DD) in the user's local timezone, not UTC. */
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+const money = (val: number) => `MVR ${(val || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+const ddmmyyyy = (dStr: string) => {
+  if (!dStr) return "N/A";
+  const parts = dStr.split("-");
+  return parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : dStr;
+};
+
+/** Remittance lines from server settings. Empty when no bank account is configured (nothing is invented). */
+function bankLines(bank: BankDetails | null | undefined, companyName: string): string[] {
+  if (!bank || !bank.accountNo) return [];
+  return [
+    `Account Name: ${bank.accountName || companyName}`,
+    bank.bankName ? `Bank: ${[bank.bankName, bank.branch].filter(Boolean).join(", ")}` : "",
+    `A/C No: ${bank.accountNo}${bank.ifsc ? ` | IFSC: ${bank.ifsc}` : ""}`,
+  ].filter(Boolean);
+}
+
+type ReminderKind = "plain" | "whatsapp" | "viber";
+
+/** Single source for every reminder text (Gmail, WhatsApp, Viber, clipboard). Uses the REMAINING balance. */
+function buildReminderMessage(
+  kind: ReminderKind,
+  p: { partner: string; totalOutstanding: number; invoicesCount: number; entries: { invoiceNo?: string; id: string; due: string; remainingPayable: number }[] },
+  companyName: string,
+  bank: BankDetails | null | undefined
+): string {
+  const invList = p.entries
+    .map(e => `• Inv #${e.invoiceNo || e.id.slice(0, 6)}: ${money(e.remainingPayable)} (Due: ${ddmmyyyy(e.due)})`)
+    .join("\n");
+  const bold = (t: string) => (kind === "plain" ? t : `*${t}*`);
+  const bank_ = bankLines(bank, companyName);
+  const bankBlock = bank_.length ? `\n\n${bold("Bank Details for Remittance:")}\n${bank_.join("\n")}` : "";
+  const title = kind === "viber" ? `📱 ${bold("CREDIT RECOVERY NOTICE")}\n\n${bold(companyName)}\n` : kind === "whatsapp" ? `${bold(`${companyName} - Credit Payment Notice`)}\n\n` : "";
+  return `${title}Dear ${bold(p.partner)},\n\nThis is a payment statement reminder${kind === "plain" ? ` from ${companyName}` : ""} regarding your outstanding credit balance of ${bold(money(p.totalOutstanding))} across ${p.invoicesCount} active invoice(s):\n\n${invList}${bankBlock}\n\nKindly process payment at your earliest convenience. If you have already paid, please share the payment reference and ignore this reminder.\n\nThank you${kind === "plain" ? `,\n${companyName}` : "!"}`;
+}
+
 function CreditRecoveryPage({
   entries = [],
   customers = [],
@@ -27,6 +72,18 @@ function CreditRecoveryPage({
   const [copiedPartner, setCopiedPartner] = useState<string | null>(null);
   const [sendingMail, setSendingMail] = useState<string | null>(null);
   const [paymentAmounts, setPaymentAmounts] = useState<Record<string, string>>({});
+  const [settings, setSettings] = useState<RecoverySettings | null>(null);
+  const [broadcasting, setBroadcasting] = useState(false);
+  const [recordingId, setRecordingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/credit-recovery/settings")
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (!cancelled && d) setSettings(d); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   const currentCompany = useMemo(() => {
     const cId = activeCompanyId || localStorage.getItem("active_company_id") || "fb_evening";
@@ -51,17 +108,13 @@ function CreditRecoveryPage({
     return next.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
   }, []);
 
-  const fmt = (val: number) => `MVR ${(val || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
-  const formatDDMMYYYY = (dStr: string) => {
-    if (!dStr) return "N/A";
-    const parts = dStr.split("-");
-    if (parts.length === 3) return `${parts[2]}-${parts[1]}-${parts[0]}`;
-    return dStr;
-  };
+  const fmt = money;
+  const formatDDMMYYYY = ddmmyyyy;
+  const bank = settings?.bank ?? null;
 
   // Filter credit entries that are sales (type === "out"), paymentType === "credit", and ONLY Invoice Bills (No Debit Notes)
   const creditEntries = useMemo(() => {
-    const today = new Date().toISOString().split("T")[0];
+    const today = localToday();
     return entries
       .filter(e => {
         if (e.type !== "out" || e.paymentType !== "credit") return false;
@@ -70,7 +123,7 @@ function CreditRecoveryPage({
         if (invNum.startsWith("DN") || invNum.includes("DN-") || (e as any).isDebitNote || (e as any).docType === "DN") {
           return false;
         }
-        const grandTotal = e.grandTotal || (e.subTotal || ((e.quantity || 0) * (e.pricePerUnit || 0))) * 1.12;
+        const grandTotal = e.grandTotal || e.subTotal || (e.quantity || 0) * (e.pricePerUnit || 0);
         const paidAmount = (e as any).paidAmount || 0;
         const remainingPayable = Math.max(0, grandTotal - paidAmount);
         if (remainingPayable <= 0.01 || (e as any).isPaid) {
@@ -79,7 +132,7 @@ function CreditRecoveryPage({
         return true;
       })
       .map(e => {
-        const grandTotal = e.grandTotal || (e.subTotal || ((e.quantity || 0) * (e.pricePerUnit || 0))) * 1.12;
+        const grandTotal = e.grandTotal || e.subTotal || (e.quantity || 0) * (e.pricePerUnit || 0);
         const paidAmount = (e as any).paidAmount || 0;
         const remainingPayable = Math.max(0, grandTotal - paidAmount);
         const due = e.dueDate || e.date;
@@ -149,13 +202,48 @@ function CreditRecoveryPage({
     return Object.values(map).sort((a, b) => b.overdueOutstanding - a.overdueOutstanding);
   }, [creditEntries, customers]);
 
-  const handleRecordPayment = (entry: typeof creditEntries[0], isFull = false) => {
+  const handleRecordPayment = async (entry: typeof creditEntries[0], isFull = false) => {
+    if (activeCompanyId === "all") {
+      toast.error("🔒 Read-Only Mode: Credit payments are disabled in All Companies combined view.");
+      return;
+    }
     const rawVal = isFull ? entry.remainingPayable : parseFloat(paymentAmounts[entry.id] || "0");
     if (!rawVal || isNaN(rawVal) || rawVal <= 0) {
       toast.error("Please enter a valid payment amount greater than 0.");
       return;
     }
     const payAmt = Math.min(rawVal, entry.remainingPayable);
+    const ref = entry.invoiceNo || entry.id;
+
+    // Save on the server first (receipt voucher + invoice paidAmount) so the ledger and reminder emails stay correct.
+    setRecordingId(entry.id);
+    try {
+      const res = await fetch("/api/vouchers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "receipt",
+          date: localToday(),
+          debitAccount: "Petty Cash Account",
+          creditAccount: entry.partner,
+          amount: payAmt,
+          mode: "cash",
+          referenceNo: ref,
+          narration: `Credit recovery receipt against Invoice ${ref}`,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        toast.error(`Payment was NOT saved: ${err?.error || res.statusText || "server error"}`);
+        return;
+      }
+    } catch (err: any) {
+      toast.error(`Payment was NOT saved (server unreachable): ${err?.message || "network error"}`);
+      return;
+    } finally {
+      setRecordingId(null);
+    }
+
     if (onCreditPayment) {
       onCreditPayment(entry.id, payAmt);
     }
@@ -164,7 +252,7 @@ function CreditRecoveryPage({
     if (newRemaining <= 0.01) {
       toast.success(`🎉 Invoice #${entry.invoiceNo || entry.id.slice(0, 8)} fully paid & settled!`);
     } else {
-      toast.success(`✅ Recorded payment of MVR ${payAmt.toLocaleString("en-US", { maximumFractionDigits: 2 })} for Invoice #${entry.invoiceNo || entry.id.slice(0, 8)}. Remaining payable: MVR ${newRemaining.toLocaleString("en-US", { maximumFractionDigits: 2 })}`);
+      toast.success(`✅ Recorded payment of ${money(payAmt)} for Invoice #${entry.invoiceNo || entry.id.slice(0, 8)}. Remaining payable: ${money(newRemaining)}`);
     }
   };
 
@@ -177,9 +265,8 @@ function CreditRecoveryPage({
 
   const handleOpenGmail = (p: typeof partnerSummaries[0]) => {
     const email = p.customer?.email ? p.customer.email.trim() : "";
-    const invList = p.entries.map(e => `• Inv #${e.invoiceNo || e.id.slice(0,6)}: MVR ${e.grandTotal.toFixed(0)} (Due: ${formatDDMMYYYY(e.due)})`).join("\n");
     const subject = `Payment Reminder: Credit Outstanding Balance - ${p.partner}`;
-    const msg = `Dear ${p.partner},\n\nThis is a payment statement reminder from ${companyName} regarding your outstanding credit balance of MVR ${p.totalOutstanding.toLocaleString("en-US", { maximumFractionDigits: 2 })} across ${p.invoicesCount} active billing invoices:\n\n${invList}\n\nBank Remittance Account:\nAccount Name: ${companyName}\nBank: HDFC Bank (Fort Branch, Mumbai)\nA/C No: 50200088991122 | IFSC: HDFC0000240\n\nKindly process payment at your earliest convenience.\n\nThank you,\n${companyName}`;
+    const msg = buildReminderMessage("plain", p, companyName, bank);
 
     if (email) {
       const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(msg)}`;
@@ -192,7 +279,7 @@ function CreditRecoveryPage({
     }
   };
 
-  // 1-Click Multi-Channel (WhatsApp + Viber + Gmail) Automated Reminder Sender
+  // 1-Click server email (SMTP). Falls back to Gmail compose only when the server could not send.
   const handleSendMail = async (p: typeof partnerSummaries[0]) => {
     const customerId = p.customer?.id;
     const email = (p.customer as any)?.email?.trim();
@@ -202,31 +289,32 @@ function CreditRecoveryPage({
       return;
     }
 
-    if (!email) {
+    if (!email || !customerId) {
       toast.error(`No email address on file for ${p.partner}. Please add email in Masters > Customer.`);
       return;
     }
 
-    const keyId = customerId || p.partner;
+    const keyId = customerId;
     setSendingMail(keyId);
-    toast.loading(`Processing email notice for ${email}...`, { id: `mail-${keyId}` });
+    toast.loading(`Sending overdue notice to ${email}...`, { id: `mail-${keyId}` });
     try {
       const res = await fetch(`/api/credit-recovery/send-mail/${customerId}`, { method: "POST" });
-      const data = await safeJsonParse(res);
+      const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         toast.success(`Overdue notice email successfully sent to ${data.email || email}!`, { id: `mail-${keyId}` });
       } else {
+        toast.error(`Server email failed: ${data?.message || res.statusText || "unknown error"}. Opening Gmail instead.`, { id: `mail-${keyId}` });
         handleOpenGmail(p);
-        toast.success(`Opened Gmail Web Compose for ${p.partner} (${email})!`, { id: `mail-${keyId}` });
       }
     } catch (err: any) {
+      toast.error(`Server unreachable (${err?.message || "network error"}). Opening Gmail instead.`, { id: `mail-${keyId}` });
       handleOpenGmail(p);
-      toast.success(`Opened Gmail Web Compose for ${p.partner} (${email})!`, { id: `mail-${keyId}` });
     } finally {
       setSendingMail(null);
     }
   };
 
+  // One customer, one click: WhatsApp + Viber + Gmail tabs (opened inside the click so browsers allow them).
   const handleSendAllReminders = (p: typeof partnerSummaries[0]) => {
     const phone = p.customer?.phone ? p.customer.phone.replace(/[^0-9+]/g, "") : "";
     const email = p.customer?.email ? p.customer.email.trim() : "";
@@ -236,89 +324,80 @@ function CreditRecoveryPage({
       return;
     }
 
-    const invList = p.entries.map(e => `• Inv #${e.invoiceNo || e.id.slice(0,6)}: MVR ${e.grandTotal.toFixed(0)} (Due: ${formatDDMMYYYY(e.due)})`).join("\n");
-    const msg = `*${companyName} - Credit Payment Reminder Notice*\n\nDear *${p.partner}*,\n\nThis is an automated 1-click ledger statement regarding your outstanding credit balance of *${fmt(p.totalOutstanding)}* across ${p.invoicesCount} active billing invoices:\n\n${invList}\n\n*Bank Details for Remittance:*\nAccount Name: ${companyName}\nBank: HDFC Bank (Fort Branch)\nA/C No: 50200088991122 | IFSC: HDFC0000240\n\nKindly acknowledge and process payment at your earliest convenience. Thank you!`;
-
+    const msg = buildReminderMessage("whatsapp", p, companyName, bank);
     const dispatched: string[] = [];
 
-    // 1. WhatsApp Dispatch (if phone is available)
     if (phone) {
-      const waPhone = phone.replace(/[^0-9]/g, "");
-      const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
-      window.open(waUrl, "_blank");
+      window.open(`https://wa.me/${phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(msg)}`, "_blank");
       dispatched.push("WhatsApp");
-    }
-
-    // 2. Viber Dispatch (if phone is available)
-    if (phone) {
-      setTimeout(() => {
-        const viberUrl = `viber://chat?number=${encodeURIComponent(phone)}`;
-        window.open(viberUrl, "_blank");
-      }, 300);
+      setTimeout(() => window.open(`viber://chat?number=${encodeURIComponent(phone)}`, "_blank"), 300);
       dispatched.push("Viber");
     }
-
-    // 3. Gmail / Email Dispatch (if email is available)
     if (email) {
-      setTimeout(() => {
-        const subject = `Payment Reminder: Credit Balance - ${p.partner}`;
-        const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(msg)}`;
-        window.open(gmailUrl, "_blank");
-      }, 600);
+      const subject = `Payment Reminder: Credit Balance - ${p.partner}`;
+      setTimeout(() => window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(buildReminderMessage("plain", p, companyName, bank))}`, "_blank"), 600);
       dispatched.push(`Gmail (${email})`);
     }
 
-    // Copy to clipboard fallback
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(msg);
-    }
+    navigator.clipboard?.writeText?.(msg).catch(() => {});
     setCopiedPartner(p.partner + "_all");
 
-    if (!phone) {
-      toast.info(`Phone number missing for ${p.partner}. Reminder sent directly to available email (${email}).`);
-    } else if (!email) {
-      toast.info(`Email address missing for ${p.partner}. Reminder sent directly to phone (${phone}) via WhatsApp & Viber.`);
-    }
+    if (!phone) toast.info(`Phone number missing for ${p.partner}. Reminder opened for email (${email}) only.`);
+    else if (!email) toast.info(`Email address missing for ${p.partner}. Reminder opened for phone (${phone}) via WhatsApp & Viber.`);
 
-    toast.success(`🚀 1-Click Multi-Channel Reminder delivered to ${p.partner} via [${dispatched.join(" + ")}]!`);
+    toast.success(`Reminder windows opened for ${p.partner}: [${dispatched.join(" + ")}]. Check each window and press send.`);
   };
 
-  const handleCopyWhatsApp = (p: typeof partnerSummaries[0]) => {
-    const invList = p.entries.map(e => `• Inv #${e.invoiceNo || e.id.slice(0,6)}: MVR ${e.grandTotal.toFixed(0)} (Due: ${formatDDMMYYYY(e.due)})`).join("\n");
-    const msg = `*${companyName} - Credit Payment Notice*\n\nDear *${p.partner}*,\n\nThis is a gentle statement reminder regarding your outstanding credit ledger balance of *${fmt(p.totalOutstanding)}* across ${p.invoicesCount} active billing invoices:\n\n${invList}\n\n*Bank Account Details for Remittance:*\nAccount Name: ${companyName}\nBank: HDFC Bank (Fort Branch, Mumbai)\nA/C No: 50200088991122\nIFSC: HDFC0000240\n\nKindly acknowledge and process payment at your earliest convenience. Thank you for your continued trade partnership!`;
+  // Broadcast: send the overdue email through the server for every overdue customer (no popup tabs).
+  const handleBroadcast = async () => {
+    const targets = partnerSummaries.filter(p => p.overdueOutstanding > 0);
+    if (targets.length === 0) {
+      toast.info("No overdue customer accounts found to remind.");
+      return;
+    }
+    const withEmail = targets.filter(p => p.customer?.id && (p.customer as any)?.email?.trim());
+    const noEmail = targets.length - withEmail.length;
+    if (withEmail.length === 0) {
+      toast.error("None of the overdue customers has an email address on file.");
+      return;
+    }
+    if (!window.confirm(`Send overdue payment emails to ${withEmail.length} customer(s)?${noEmail ? `\n${noEmail} overdue customer(s) have no email and will be skipped.` : ""}`)) return;
 
-    navigator.clipboard.writeText(msg);
-    setCopiedPartner(p.partner + "_wa");
-    toast.success(`Personalized AI WhatsApp Reminder copied for ${p.partner}!`);
+    setBroadcasting(true);
+    let sent = 0;
+    const failed: string[] = [];
+    for (const p of withEmail) {
+      try {
+        const res = await fetch(`/api/credit-recovery/send-mail/${p.customer!.id}`, { method: "POST" });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.success) sent++;
+        else failed.push(`${p.partner}: ${data?.message || res.statusText}`);
+      } catch (err: any) {
+        failed.push(`${p.partner}: ${err?.message || "network error"}`);
+      }
+    }
+    setBroadcasting(false);
+    if (failed.length === 0) toast.success(`Emails sent to ${sent} customer(s).${noEmail ? ` ${noEmail} skipped (no email).` : ""}`);
+    else toast.error(`Sent ${sent}, failed ${failed.length}. First error: ${failed[0]}`);
+  };
+
+  const copyReminder = (p: typeof partnerSummaries[0], kind: ReminderKind, key: string, label: string) => {
+    navigator.clipboard?.writeText?.(buildReminderMessage(kind, p, companyName, bank)).catch(() => {});
+    setCopiedPartner(p.partner + key);
+    toast.success(`${label} reminder copied for ${p.partner}!`);
     setTimeout(() => setCopiedPartner(null), 3000);
   };
 
   const handleOpenWhatsApp = (p: typeof partnerSummaries[0]) => {
     const phone = p.customer?.phone ? p.customer.phone.replace(/[^0-9]/g, "") : "";
-    const invList = p.entries.map(e => `• Inv #${e.invoiceNo || e.id.slice(0,6)}: MVR ${e.grandTotal.toFixed(0)} (Due: ${formatDDMMYYYY(e.due)})`).join("\n");
-    const msg = `*${companyName} - Credit Payment Notice*\n\nDear *${p.partner}*,\n\nThis is a gentle statement reminder regarding your outstanding credit ledger balance of *${fmt(p.totalOutstanding)}* across ${p.invoicesCount} active billing invoices:\n\n${invList}\n\n*Bank Details:*\nHDFC A/C: 50200088991122 | IFSC: HDFC0000240\n\nKindly process payment at your earliest convenience. Thank you!`;
-    
-    const url = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-    window.open(url, "_blank");
-  };
-
-  const handleCopyViber = (p: typeof partnerSummaries[0]) => {
-    const invList = p.entries.map(e => `• Inv #${e.invoiceNo || e.id.slice(0,6)}: MVR ${e.grandTotal.toFixed(0)} (Due: ${formatDDMMYYYY(e.due)})`).join("\n");
-    const msg = `📱 *VIBER CREDIT RECOVERY NOTICE*\n\n*${companyName}*\nDear *${p.partner}*,\n\nYour account reflects an active credit ledger balance of *${fmt(p.totalOutstanding)}* across ${p.invoicesCount} invoices:\n\n${invList}\n\n*Payment Remittance Account:*\nBank: HDFC Bank (Fort Branch)\nA/C: 50200088991122 | IFSC: HDFC0000240\n\nPlease reply or confirm payment receipt. Thank you!`;
-
-    navigator.clipboard.writeText(msg);
-    setCopiedPartner(p.partner + "_viber");
-    toast.success(`Personalized Viber Recovery Notice copied for ${p.partner}!`);
-    setTimeout(() => setCopiedPartner(null), 3000);
+    const msg = buildReminderMessage("whatsapp", p, companyName, bank);
+    window.open(phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank");
   };
 
   const handleOpenViber = (p: typeof partnerSummaries[0]) => {
     const phone = p.customer?.phone ? p.customer.phone.replace(/[^0-9+]/g, "") : "";
-    const invList = p.entries.map(e => `• Inv #${e.invoiceNo || e.id.slice(0,6)}: MVR ${e.grandTotal.toFixed(0)} (Due: ${formatDDMMYYYY(e.due)})`).join("\n");
-    const msg = `📱 *VIBER CREDIT RECOVERY NOTICE*\n\n*${companyName}*\nDear *${p.partner}*,\n\nYour account reflects an active credit ledger balance of *${fmt(p.totalOutstanding)}* across ${p.invoicesCount} invoices:\n\n${invList}\n\n*Bank Details:*\nHDFC A/C: 50200088991122 | IFSC: HDFC0000240\n\nKindly process payment at your earliest convenience. Thank you!`;
-    
-    const viberUrl = phone ? `viber://chat?number=${encodeURIComponent(phone)}` : `viber://forward?text=${encodeURIComponent(msg)}`;
-    window.open(viberUrl, "_blank");
+    const msg = buildReminderMessage("viber", p, companyName, bank);
+    window.open(phone ? `viber://chat?number=${encodeURIComponent(phone)}` : `viber://forward?text=${encodeURIComponent(msg)}`, "_blank");
     toast.success(`Opening Viber Reminder for ${p.partner}!`);
   };
 
@@ -342,7 +421,7 @@ function CreditRecoveryPage({
       doc.text("OFFICIAL CREDIT RECOVERY & PAYMENT DEMAND NOTICE", 14, 17);
 
       doc.setFontSize(7.5);
-      doc.text(`Date: ${formatDDMMYYYY(new Date().toISOString().split("T")[0])}`, 196, 11, { align: "right" });
+      doc.text(`Date: ${formatDDMMYYYY(localToday())}`, 196, 11, { align: "right" });
 
       // Customer info
       let y = 34;
@@ -365,7 +444,7 @@ function CreditRecoveryPage({
       doc.setFontSize(8);
       doc.setFont("helvetica", "normal");
       const textLines = doc.splitTextToSize(
-        `This is a formal statement notice from ${companyName} regarding your account ledger. As of ${formatDDMMYYYY(new Date().toISOString().split("T")[0])}, your account reflects an outstanding credit balance of MVR ${p.totalOutstanding.toLocaleString("en-US", { maximumFractionDigits: 2 })}, of which MVR ${p.overdueOutstanding.toLocaleString("en-US", { maximumFractionDigits: 2 })} is past due.`,
+        `This is a formal statement notice from ${companyName} regarding your account ledger. As of ${formatDDMMYYYY(localToday())}, your account reflects an outstanding credit balance of MVR ${p.totalOutstanding.toLocaleString("en-US", { maximumFractionDigits: 2 })}, of which MVR ${p.overdueOutstanding.toLocaleString("en-US", { maximumFractionDigits: 2 })} is past due.`,
         182
       );
       doc.text(textLines, 14, y);
@@ -382,7 +461,7 @@ function CreditRecoveryPage({
       doc.text("Billing Date", 50, y + 4.5);
       doc.text("Due Date", 85, y + 4.5);
       doc.text("Overdue Days", 125, y + 4.5);
-      doc.text("Amount (MVR)", 193, y + 4.5, { align: "right" });
+      doc.text("Amount Due (MVR)", 193, y + 4.5, { align: "right" });
 
       y += 7;
       doc.setTextColor(30, 41, 59);
@@ -398,7 +477,7 @@ function CreditRecoveryPage({
         doc.text(formatDDMMYYYY(e.due), 85, y + 4);
         doc.text(`${e.overdueDays} Days`, 125, y + 4);
         doc.setFont("helvetica", "bold");
-        doc.text(`MVR ${e.grandTotal.toLocaleString("en-US", { maximumFractionDigits: 2 })}`, 193, y + 4, { align: "right" });
+        doc.text(`MVR ${e.remainingPayable.toLocaleString("en-US", { maximumFractionDigits: 2 })}`, 193, y + 4, { align: "right" });
         doc.setFont("helvetica", "normal");
         y += 6;
       });
@@ -407,14 +486,15 @@ function CreditRecoveryPage({
       doc.setFont("helvetica", "bold");
       doc.text(`TOTAL AMOUNT REMITTABLE: MVR ${p.totalOutstanding.toLocaleString("en-US", { maximumFractionDigits: 2 })}`, 193, y, { align: "right" });
 
-      y += 12;
-      doc.setFontSize(8);
-      doc.setFont("helvetica", "bold");
-      doc.text("REMITTANCE INSTRUCTIONS:", 14, y);
-      doc.setFont("helvetica", "normal");
-      doc.text("Bank Name: HDFC Bank | Branch: Fort, Mumbai", 14, y + 5);
-      doc.text(`Account Name: ${companyName} | Account No: 50200088991122`, 14, y + 9);
-      doc.text("IFSC Code: HDFC0000240", 14, y + 13);
+      const pdfBank = bankLines(bank, companyName);
+      if (pdfBank.length > 0) {
+        y += 12;
+        doc.setFontSize(8);
+        doc.setFont("helvetica", "bold");
+        doc.text("REMITTANCE INSTRUCTIONS:", 14, y);
+        doc.setFont("helvetica", "normal");
+        pdfBank.forEach((line, i) => doc.text(line, 14, y + 5 + i * 4));
+      }
 
       doc.save(`demand_notice_${p.partner.replace(/\s+/g, "_")}.pdf`);
       toast.success(`Formal AI Settlement Notice PDF created for ${p.partner}!`);
@@ -477,20 +557,11 @@ function CreditRecoveryPage({
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
-            onClick={() => {
-              const overdueCount = partnerSummaries.filter(p => p.overdueOutstanding > 0).length;
-              if (overdueCount === 0) {
-                toast.info("No overdue customer accounts found to remind.");
-                return;
-              }
-              partnerSummaries.filter(p => p.overdueOutstanding > 0).forEach((p, idx) => {
-                setTimeout(() => handleSendAllReminders(p), idx * 1000);
-              });
-              toast.success(`🚀 Triggered 1-Click Multi-Channel Reminders for ${overdueCount} overdue accounts!`);
-            }}
-            className="px-4 py-2 bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-700 hover:to-indigo-700 text-white font-mono text-xs font-black rounded-xl flex items-center gap-2 transition-all shadow-md uppercase tracking-wider"
+            onClick={handleBroadcast}
+            disabled={broadcasting}
+            className="px-4 py-2 disabled:opacity-60 disabled:cursor-not-allowed bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-700 hover:to-indigo-700 text-white font-mono text-xs font-black rounded-xl flex items-center gap-2 transition-all shadow-md uppercase tracking-wider"
           >
-            <Zap size={15} /> 🚀 1-Click Multi-Channel Broadcast ({overdueCustomersCount})
+            <Zap size={15} /> {broadcasting ? "Sending emails…" : `📧 Email All Overdue (${overdueCustomersCount})`}
           </button>
           <div className="relative">
             <input
@@ -573,11 +644,11 @@ function CreditRecoveryPage({
                     type="button"
                     id={`send-mail-btn-${p.customer?.id || idx}`}
                     onClick={() => handleSendMail(p)}
-                    disabled={sendingMail === p.customer?.id}
+                    disabled={sendingMail !== null && sendingMail === p.customer?.id}
                     className="px-4 py-2 bg-gradient-to-r from-red-600 via-rose-600 to-pink-600 hover:from-red-700 hover:to-pink-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-mono text-xs font-black rounded-xl shadow-lg flex items-center gap-2 uppercase tracking-wider transition-all transform hover:scale-[1.02]"
                     title={`Send overdue invoice email directly to ${(p.customer as any)?.email || "customer"} [Shortcut: Alt+M]`}
                   >
-                    {sendingMail === p.customer?.id ? (
+                    {sendingMail !== null && sendingMail === p.customer?.id ? (
                       <>
                         <RefreshCw size={14} className="animate-spin" /> Sending…
                       </>
@@ -692,7 +763,8 @@ function CreditRecoveryPage({
                             <button
                               type="button"
                               onClick={() => handleRecordPayment(e)}
-                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-mono text-[10px] font-bold rounded shadow-xs transition-all uppercase tracking-wider"
+                              disabled={recordingId === e.id}
+                              className="disabled:opacity-60 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-mono text-[10px] font-bold rounded shadow-xs transition-all uppercase tracking-wider"
                               title="Deduct payment from invoice payable"
                             >
                               Pay
@@ -700,7 +772,8 @@ function CreditRecoveryPage({
                             <button
                               type="button"
                               onClick={() => handleRecordPayment(e, true)}
-                              className="px-2 py-1 bg-secondary hover:bg-secondary/80 text-foreground font-mono text-[10px] font-bold rounded border border-border transition-all uppercase"
+                              disabled={recordingId === e.id}
+                              className="disabled:opacity-60 px-2 py-1 bg-secondary hover:bg-secondary/80 text-foreground font-mono text-[10px] font-bold rounded border border-border transition-all uppercase"
                               title="Pay full remaining balance"
                             >
                               Full
@@ -710,7 +783,7 @@ function CreditRecoveryPage({
                         <td className="px-3 py-2 text-center">
                           <button
                             type="button"
-                            onClick={() => onViewInvoice(e)}
+                            onClick={() => onViewInvoice?.(e)}
                             className="px-2 py-1 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded text-[10px] font-semibold"
                           >
                             View
