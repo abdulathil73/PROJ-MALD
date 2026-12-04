@@ -42,7 +42,7 @@ export function normalizeRole(rawRole?: string): AccessRole {
   const upper = String(rawRole || process.env.AI_DEFAULT_ROLE || "CEO")
     .trim()
     .toUpperCase();
-  if (upper === "CEO" || upper === "MD" || upper === "MANAGER" || upper === "STAFF") {
+  if (upper === "CEO" || upper === "MD") {
     return upper;
   }
   return "CEO";

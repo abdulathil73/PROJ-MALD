@@ -55,48 +55,6 @@
         "emit_ui_directive"
       ],
       "maskedFields": []
-    },
-    "MANAGER": {
-      "allowedTools": [
-        "query_stock_and_godowns",
-        "query_customers_and_credit",
-        "query_suppliers_and_purchases",
-        "query_employees_and_staff",
-        "search_company_knowledge",
-        "emit_ui_directive"
-      ],
-      "maskedFields": [
-        "salary",
-        "salary_band",
-        "base_salary",
-        "compensation",
-        "bank_account"
-      ]
-    },
-    "STAFF": {
-      "allowedTools": [
-        "query_stock_and_godowns",
-        "search_company_knowledge"
-      ],
-      "maskedFields": [
-        "buy_price",
-        "buyPrice",
-        "unit_margin",
-        "unitMargin",
-        "unit_cost",
-        "unitCost",
-        "total_spoilage_loss",
-        "totalLoss",
-        "salary",
-        "salary_band",
-        "compensation",
-        "credit_limit_amount",
-        "creditLimitAmount",
-        "phone",
-        "partner_phone",
-        "gst_no",
-        "partner_gst"
-      ]
     }
   }
 }

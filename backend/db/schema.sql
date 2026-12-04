@@ -166,7 +166,7 @@ CREATE TABLE IF NOT EXISTS company_documents (
   doc_type TEXT NOT NULL DEFAULT 'kb',
   title TEXT NOT NULL,
   department TEXT NOT NULL DEFAULT 'operations',
-  access_role TEXT NOT NULL DEFAULT 'STAFF',
+  access_role TEXT NOT NULL DEFAULT 'MD',
   tags JSONB NOT NULL DEFAULT '[]'::jsonb,
   content TEXT NOT NULL,
   content_hash TEXT NOT NULL,
@@ -176,6 +176,9 @@ CREATE TABLE IF NOT EXISTS company_documents (
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE company_documents ALTER COLUMN access_role SET DEFAULT 'MD';
+UPDATE company_documents SET access_role = 'MD' WHERE access_role IN ('STAFF', 'MANAGER');
 
 DO $$
 BEGIN

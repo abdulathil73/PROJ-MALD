@@ -1,7 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import { Database } from "./db/index.js";
+import { Database, pool } from "./db/index.js";
 import { ensureKnowledgeBaseSynced } from "./services/ai.service.js";
 import { startCreditRecoveryCron } from "./services/creditRecoveryMailer.js";
 import healthRoutes from "./routes/health.routes.js";
@@ -52,9 +52,16 @@ Database.init()
         )
       )
       .catch((err) => console.warn("[RAG] Non-fatal KB startup sync warning:", err?.message || err));
-    app.listen(PORT, () => {
+    const server = app.listen(PORT, () => {
       console.log(`Backend server running on http://localhost:${PORT}`);
     });
+    const shutdown = async () => {
+      server.close();
+      await pool.end().catch(() => {});
+      process.exit(0);
+    };
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
   })
   .catch((err) => {
     console.error("[DB] Failed to initialize PostgreSQL:", err);

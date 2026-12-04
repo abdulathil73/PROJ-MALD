@@ -321,7 +321,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
   ]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [callerRole, setCallerRole] = useState<"CEO" | "MD" | "MANAGER" | "STAFF">("CEO");
+  const [callerRole, setCallerRole] = useState<"CEO" | "MD">("CEO");
   const [telemetry, setTelemetry] = useState<any>(null);
   const [sidebarTab, setSidebarTab] = useState<"insights" | "telemetry">("insights");
 
@@ -413,7 +413,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
         </div>
         <div className="flex items-center gap-2 bg-card border border-border rounded-lg px-3 py-1.5 shadow-sm">
           <span className="text-[10px] font-mono uppercase text-muted-foreground font-bold">Role:</span>
-          {(["CEO", "MD", "MANAGER", "STAFF"] as const).map(r => (
+          {(["CEO", "MD"] as const).map(r => (
             <button
               key={r}
               type="button"

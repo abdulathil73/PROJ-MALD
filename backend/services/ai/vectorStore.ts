@@ -9,14 +9,16 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const KB_FILE = path.join(__dirname, "..", "..", "data", "kb.json");
 
-export type AccessRole = "STAFF" | "MANAGER" | "MD" | "CEO";
+export type AccessRole = "MD" | "CEO";
 
 const ROLE_CLEARANCE: Record<AccessRole, number> = {
-  STAFF: 1,
-  MANAGER: 2,
-  MD: 3,
-  CEO: 4,
+  MD: 1,
+  CEO: 2,
 };
+
+function normalizeDocAccessRole(rawRole?: string): AccessRole {
+  return String(rawRole || "").trim().toUpperCase() === "CEO" ? "CEO" : "MD";
+}
 
 export interface CompanyDocumentInput {
   id: string;
@@ -122,7 +124,7 @@ function computeContentHash(doc: CompanyDocumentInput, model: string, dim: numbe
         content: doc.content,
         tags: doc.tags || [],
         docType: doc.docType || "kb",
-        accessRole: doc.accessRole || "STAFF",
+        accessRole: normalizeDocAccessRole(doc.accessRole),
         model,
         dim,
       })
@@ -198,7 +200,7 @@ export async function upsertCompanyDocuments(
           doc.docType || "kb",
           doc.title,
           doc.department || "operations",
-          doc.accessRole || "STAFF",
+          normalizeDocAccessRole(doc.accessRole),
           JSON.stringify(doc.tags || []),
           doc.content,
           hash,
@@ -233,7 +235,7 @@ export async function upsertCompanyDocuments(
           doc.docType || "kb",
           doc.title,
           doc.department || "operations",
-          doc.accessRole || "STAFF",
+          normalizeDocAccessRole(doc.accessRole),
           JSON.stringify(doc.tags || []),
           doc.content,
           hash,
@@ -276,7 +278,7 @@ export async function ensureKnowledgeBaseSynced(
       docType: "kb",
       title: item.title,
       department: item.department || "warehouse_ops",
-      accessRole: item.accessRole || "STAFF",
+      accessRole: normalizeDocAccessRole(item.accessRole),
       tags: item.tags || [],
       content: item.content,
     }));
