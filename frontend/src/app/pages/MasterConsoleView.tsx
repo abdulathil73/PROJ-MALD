@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Sparkles, AlertTriangle, Eye, Edit, Trash2, Plus, PlusCircle, Tag, Lock, User, Globe, ShieldCheck, Heart, DollarSign, Calendar, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { getPackingMultiplier, getProductRecordedBuyPrice } from "../packingUtils";
@@ -24,6 +24,8 @@ interface Customer {
   name: string;
   email?: string;
   phone?: string;
+  /** Viber user id, used by automatic credit reminders (customer must subscribe to the company Viber bot). */
+  viberId?: string;
   address?: string;
   gstNo?: string;
   creditLimitDays?: number;
@@ -170,20 +172,10 @@ export const ALL_WEBSITE_FEATURES: FeaturePermissionOption[] = [
 
 const initialGroups: GroupItem[] = [];
 const initialLedgers: LedgerItem[] = [];
-const initialCategories: CategoryItem[] = [
-  { id: "cat-1", name: "Spices", hsnCode: "0910", gstRate: 0, description: "Whole and ground spices" },
-  { id: "cat-2", name: "Vegetables", hsnCode: "0701", gstRate: 0, description: "Fresh and farm vegetables" },
-  { id: "cat-3", name: "Fruits", hsnCode: "0803", gstRate: 0, description: "Fresh tropical and imported fruits" },
-  { id: "cat-4", name: "Perishables", hsnCode: "0407", gstRate: 0, description: "Daily fresh eggs and perishable goods" },
-  { id: "cat-5", name: "Food Stuff", hsnCode: "2106", gstRate: 0, description: "Essential groceries and dry food items" },
-  { id: "cat-6", name: "Dairy Products", hsnCode: "0401", gstRate: 0, description: "Milk, butter, cheese and dairy goods" },
-  { id: "cat-7", name: "Frozen Foods", hsnCode: "0207", gstRate: 0, description: "Poultry, meat, and frozen sausages" },
-  { id: "cat-8", name: "Cooking Oil", hsnCode: "1509", gstRate: 0, description: "Edible and cooking oils" },
-  { id: "cat-9", name: "Dry Fruits", hsnCode: "0801", gstRate: 0, description: "Cashews, almonds, pistachios and nuts" },
-  { id: "cat-10", name: "Masala", hsnCode: "0907", gstRate: 0, description: "Seasonings, powders and spice mixes" },
-  { id: "cat-11", name: "Packing Material", hsnCode: "4819", gstRate: 0, description: "Boxes, cartons, containers and bags" },
-  { id: "cat-12", name: "Beverages", hsnCode: "2202", gstRate: 0, description: "Juices, drinks, and syrups" }
-];
+const initialCategories: CategoryItem[] = [];
+const SEEDED_DEFAULT_CATEGORY_ID = /^cat-(?:[1-9]|1[0-2])$/;
+const stripSeededDefaultCategories = (list: CategoryItem[]): CategoryItem[] =>
+  Array.isArray(list) ? list.filter((c) => !SEEDED_DEFAULT_CATEGORY_ID.test(c?.id || "")) : [];
 const initialUnits: UnitItem[] = [
   { id: "u1", shortName: "kg", fullName: "Kilogram", decimalPlaces: 2 },
   { id: "u2", shortName: "g", fullName: "Gram", decimalPlaces: 0 }
@@ -344,7 +336,7 @@ export default function MasterConsoleView({
       const seenKeys = new Set<string>();
       companyIds.forEach(cId => {
         const scopedKey = `company_${cId}_${key}`;
-        const data = localStorage.getItem(scopedKey) || localStorage.getItem(key);
+        const data = localStorage.getItem(scopedKey);
         if (data) {
           try {
             const parsed = JSON.parse(data);
@@ -363,7 +355,7 @@ export default function MasterConsoleView({
       return allList.length > 0 ? allList : initial;
     }
     const scopedKey = `company_${activeCompanyId}_${key}`;
-    const data = localStorage.getItem(scopedKey) || localStorage.getItem(key);
+    const data = localStorage.getItem(scopedKey);
     return data ? JSON.parse(data) : initial;
   };
 
@@ -374,7 +366,7 @@ export default function MasterConsoleView({
 
   const [groups, setGroups] = useState<GroupItem[]>(() => getStoredScoped("master_groups", initialGroups));
   const [ledgers, setLedgers] = useState<LedgerItem[]>(() => getStoredScoped("master_ledgers", initialLedgers));
-  const [categories, setCategories] = useState<CategoryItem[]>(() => getStoredScoped("master_categories", initialCategories));
+  const [categories, setCategories] = useState<CategoryItem[]>(() => stripSeededDefaultCategories(getStoredScoped("master_categories", initialCategories)));
   const [units, setUnits] = useState<UnitItem[]>(() => getStoredScoped("master_units", initialUnits));
   const [packings, setPackings] = useState<PackingItem[]>(() => getStoredScoped("master_packings", initialPackings));
   const [godowns, setGodowns] = useState<GodownMasterItem[]>(() => {
@@ -402,30 +394,30 @@ export default function MasterConsoleView({
   };
   const [itemSearchQuery, setItemSearchQuery] = useState("");
 
-  useEffect(() => {
-    localStorage.setItem("master_ui_mode", "standard");
-    localStorage.setItem("master_items_ui_mode", "standard");
-    setGroups(getStoredScoped("master_groups", initialGroups));
-    setLedgers(getStoredScoped("master_ledgers", initialLedgers));
-    setCategories(getStoredScoped("master_categories", initialCategories));
-    setUnits(getStoredScoped("master_units", initialUnits));
-    setPackings(getStoredScoped("master_packings", initialPackings));
-    const storedG = getStoredScoped("master_godowns", initialGodowns);
-    if (Array.isArray(storedG) && storedG.length > 0) {
-      const legacyCodes = new Set("ABCDEFGHIJKLMNOPQR".split(""));
-      const filtered = storedG.filter((x: any) => !legacyCodes.has((x.code || "").toUpperCase()));
-      setGodowns(filtered.length > 0 ? filtered : initialGodowns);
-    } else {
-      setGodowns(initialGodowns);
-    }
-  }, [activeCompanyId]);
+  const loadedCompanyRef = useRef<string>(activeCompanyId);
 
-  useEffect(() => { setStoredScoped("master_groups", groups); }, [groups, activeCompanyId]);
-  useEffect(() => { setStoredScoped("master_ledgers", ledgers); }, [ledgers, activeCompanyId]);
-  useEffect(() => { setStoredScoped("master_categories", categories); }, [categories, activeCompanyId]);
-  useEffect(() => { setStoredScoped("master_units", units); }, [units, activeCompanyId]);
-  useEffect(() => { setStoredScoped("master_packings", packings); }, [packings, activeCompanyId]);
   useEffect(() => {
+    if (loadedCompanyRef.current !== activeCompanyId) return;
+    setStoredScoped("master_groups", groups);
+  }, [groups]);
+  useEffect(() => {
+    if (loadedCompanyRef.current !== activeCompanyId) return;
+    setStoredScoped("master_ledgers", ledgers);
+  }, [ledgers]);
+  useEffect(() => {
+    if (loadedCompanyRef.current !== activeCompanyId) return;
+    setStoredScoped("master_categories", categories);
+  }, [categories]);
+  useEffect(() => {
+    if (loadedCompanyRef.current !== activeCompanyId) return;
+    setStoredScoped("master_units", units);
+  }, [units]);
+  useEffect(() => {
+    if (loadedCompanyRef.current !== activeCompanyId) return;
+    setStoredScoped("master_packings", packings);
+  }, [packings]);
+  useEffect(() => {
+    if (loadedCompanyRef.current !== activeCompanyId) return;
     setStoredScoped("master_godowns", godowns);
     if (godowns && Array.isArray(godowns)) {
       const codeList = godowns.map(g => (g.code || g.name || g.id).trim().toUpperCase()).filter(Boolean);
@@ -463,7 +455,27 @@ export default function MasterConsoleView({
       localStorage.setItem(metaKey, JSON.stringify(existingMeta));
       window.dispatchEvent(new Event("godowns_updated"));
     }
-  }, [godowns, activeCompanyId]);
+  }, [godowns]);
+
+  useEffect(() => {
+    localStorage.setItem("master_ui_mode", "standard");
+    localStorage.setItem("master_items_ui_mode", "standard");
+    localStorage.removeItem("master_categories");
+    loadedCompanyRef.current = activeCompanyId;
+    setGroups(getStoredScoped("master_groups", initialGroups));
+    setLedgers(getStoredScoped("master_ledgers", initialLedgers));
+    setCategories(stripSeededDefaultCategories(getStoredScoped("master_categories", initialCategories)));
+    setUnits(getStoredScoped("master_units", initialUnits));
+    setPackings(getStoredScoped("master_packings", initialPackings));
+    const storedG = getStoredScoped("master_godowns", initialGodowns);
+    if (Array.isArray(storedG) && storedG.length > 0) {
+      const legacyCodes = new Set("ABCDEFGHIJKLMNOPQR".split(""));
+      const filtered = storedG.filter((x: any) => !legacyCodes.has((x.code || "").toUpperCase()));
+      setGodowns(filtered.length > 0 ? filtered : initialGodowns);
+    } else {
+      setGodowns(initialGodowns);
+    }
+  }, [activeCompanyId]);
   useEffect(() => { setStored("master_users", users); }, [users]);
 
   // Tab controller state inside parent pages
@@ -776,7 +788,7 @@ export default function MasterConsoleView({
     } else if (effectiveSubPage === "master-accounts-customer") {
       const found = customers.find(x => x.id === selectedId);
       if (found) {
-        setCustomerForm({ name: found.name, email: found.email || "", phone: found.phone || "", address: found.address || "", gstNo: found.gstNo || "", creditLimitDays: found.creditLimitDays || 0, creditLimitAmount: found.creditLimitAmount || 0 });
+        setCustomerForm({ name: found.name, email: found.email || "", phone: found.phone || "", address: found.address || "", gstNo: found.gstNo || "", viberId: found.viberId || "", creditLimitDays: found.creditLimitDays || 0, creditLimitAmount: found.creditLimitAmount || 0 });
         const parts = (found.address || "").split(",").map(s => s.trim());
         setAddressLine1(parts[0] || "");
         setAddressLine2(parts[1] || "");
@@ -6162,6 +6174,16 @@ export default function MasterConsoleView({
                         value={customerForm.phone}
                         onChange={e => setCustomerForm(prev => ({ ...prev, phone: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Viber ID (optional, for reminders)</label>
+                      <input
+                        type="text"
+                        placeholder="Viber user id from the company bot"
+                        value={customerForm.viberId || ""}
+                        onChange={e => setCustomerForm(prev => ({ ...prev, viberId: e.target.value }))}
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono"
                       />
                     </div>
                     <div>

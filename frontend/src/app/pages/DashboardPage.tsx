@@ -1,9 +1,9 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend
 } from "recharts";
 import {
-  TrendingUp, Calendar, Coins, ArrowUpRight, ArrowDownLeft, BarChart3, PieChart as PieChartIcon, Truck
+  TrendingUp, Calendar, Coins, ArrowUpRight, ArrowDownLeft, BarChart3, PieChart as PieChartIcon, Maximize2, X, Truck
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Product, StockEntry, Analytics } from "../types";
@@ -42,6 +42,17 @@ function DashboardPage({
   }, [activeCompanyId]);
 
   const kpiP = useMemo(() => getCompanyKpiPalette(activeCompany, activeCompanyId), [activeCompany, activeCompanyId]);
+
+  const [expandedChart, setExpandedChart] = useState<"category" | "godown" | null>(null);
+
+  useEffect(() => {
+    if (!expandedChart) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExpandedChart(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [expandedChart]);
 
   type DashboardPeriod = "today" | "one_week" | "this_month" | "last_30" | "all_time";
   const [selectedPeriod, setSelectedPeriod] = useState<DashboardPeriod>(
@@ -429,15 +440,8 @@ function DashboardPage({
       };
     });
 
-    // 3. User requirement:
-    // Once stock is inwarded, show only the categories that currently have stock in warehouse!
-    // If no stock is inwarded yet (all categories 0), show all categories so portfolio is visible.
-    const withStock = allMapped.filter(c => c.realStock > 0);
-    if (withStock.length > 0) {
-      return withStock;
-    }
-
-    return allMapped.map(c => ({ ...c, value: 1 }));
+    // Show only categories that currently have stock in the warehouse (empty when no stock).
+    return allMapped.filter(c => c.realStock > 0);
   }, [products, activeCompanyId, DYNAMIC_CATEGORY_COLORS]);
 
   return (
@@ -609,46 +613,65 @@ function DashboardPage({
                       STOCK BY CATEGORY
                     </h3>
                   </div>
-                  <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20 whitespace-nowrap">
-                    RATIO
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20 whitespace-nowrap">
+                      RATIO
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedChart("category")}
+                      title="Expand Stock by Category chart"
+                      aria-label="Expand Stock by Category chart"
+                      className="p-1 rounded-md border border-border/70 bg-background/60 hover:bg-blue-500/10 hover:border-blue-500/40 text-muted-foreground hover:text-blue-600 transition-colors cursor-pointer"
+                    >
+                      <Maximize2 size={12} />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="w-full flex-1 min-h-0 pt-0.5 pb-0.5">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart margin={{ top: 2, bottom: 2, left: 2, right: 2 }}>
-                      <Pie
-                        data={categoryData}
-                        cx="50%"
-                        cy="36%"
-                        innerRadius={26}
-                        outerRadius={46}
-                        paddingAngle={0}
-                        dataKey="value"
-                        stroke="none"
-                      >
-                        {categoryData.map((entry, index) => (
-                          <Cell key={index} fill={entry.color} stroke="none" />
-                        ))}
-                      </Pie>
-                      <Legend
-                        verticalAlign="bottom"
-                        align="center"
-                        iconSize={8}
-                        wrapperStyle={{ paddingTop: "4px", fontSize: "8.5px", maxHeight: "55px", overflowY: "auto" }}
-                        formatter={(val) => <span className="text-[8.5px] font-mono text-foreground font-semibold">{val}</span>}
-                      />
-                      <Tooltip
-                        contentStyle={{ backgroundColor: "var(--card)", fontFamily: "Outfit", fontSize: 10, borderRadius: 6, border: "1px solid var(--border)", color: "var(--foreground)" }}
-                        formatter={(val: any, name: any, item: any) => [
-                          item?.payload?.realStock !== undefined
-                            ? (item.payload.realStock > 0 ? `${item.payload.realStock.toLocaleString()} units` : "0 units (Empty)")
-                            : `${val} units`,
-                          name
-                        ]}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
+                  {categoryData.length === 0 ? (
+                    <div className="w-full h-full flex flex-col items-center justify-center text-center px-3">
+                      <PieChartIcon className="text-muted-foreground/30 mb-1.5" size={28} />
+                      <p className="text-[11px] font-semibold text-muted-foreground">No Stock by Category</p>
+                      <p className="text-[10px] text-muted-foreground/70 mt-0.5">Categories will appear once stock is inwarded.</p>
+                    </div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart margin={{ top: 2, bottom: 2, left: 2, right: 2 }}>
+                        <Pie
+                          data={categoryData}
+                          cx="50%"
+                          cy="36%"
+                          innerRadius={26}
+                          outerRadius={46}
+                          paddingAngle={0}
+                          dataKey="value"
+                          stroke="none"
+                        >
+                          {categoryData.map((entry, index) => (
+                            <Cell key={index} fill={entry.color} stroke="none" />
+                          ))}
+                        </Pie>
+                        <Legend
+                          verticalAlign="bottom"
+                          align="center"
+                          iconSize={8}
+                          wrapperStyle={{ paddingTop: "4px", fontSize: "8.5px", maxHeight: "55px", overflowY: "auto" }}
+                          formatter={(val) => <span className="text-[8.5px] font-mono text-foreground font-semibold">{val}</span>}
+                        />
+                        <Tooltip
+                          contentStyle={{ backgroundColor: "var(--card)", fontFamily: "Outfit", fontSize: 10, borderRadius: 6, border: "1px solid var(--border)", color: "var(--foreground)" }}
+                          formatter={(val: any, name: any, item: any) => [
+                            item?.payload?.realStock !== undefined
+                              ? (item.payload.realStock > 0 ? `${item.payload.realStock.toLocaleString()} units` : "0 units (Empty)")
+                              : `${val} units`,
+                            name
+                          ]}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  )}
                 </div>
               </div>
 
@@ -661,9 +684,20 @@ function DashboardPage({
                       WAREHOUSE STOCK MOVEMENTS (IN vs OUT BY GODOWN)
                     </h3>
                   </div>
-                  <span className="text-[10px] font-mono font-bold text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                    TELEMETRY BAR GRAPH
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-mono font-bold text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                      TELEMETRY BAR GRAPH
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedChart("godown")}
+                      title="Expand Warehouse Stock Movements chart"
+                      aria-label="Expand Warehouse Stock Movements chart"
+                      className="p-1 rounded-md border border-border/70 bg-background/60 hover:bg-emerald-500/10 hover:border-emerald-500/40 text-muted-foreground hover:text-emerald-600 transition-colors cursor-pointer"
+                    >
+                      <Maximize2 size={12} />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="w-full flex-1 min-h-0">
@@ -722,6 +756,170 @@ function DashboardPage({
 
           </div>
       </div>
+
+      {/* Expanded Chart Pop-up Modal */}
+      {expandedChart && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
+          onClick={() => setExpandedChart(null)}
+        >
+          <div
+            className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-muted/30 shrink-0">
+              <div className="flex items-center gap-2.5">
+                {expandedChart === "category" ? (
+                  <>
+                    <PieChartIcon className="text-blue-500" size={20} />
+                    <div>
+                      <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-foreground">
+                        STOCK BY CATEGORY
+                      </h2>
+                      <p className="text-[11px] text-muted-foreground">
+                        {activeCompany.name} — Inventory distribution by category
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <BarChart3 className="text-emerald-500" size={20} />
+                    <div>
+                      <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-foreground">
+                        WAREHOUSE STOCK MOVEMENTS (IN vs OUT BY GODOWN)
+                      </h2>
+                      <p className="text-[11px] text-muted-foreground">
+                        {activeCompany.name} — Inbound vs outbound stock quantity across godowns
+                      </p>
+                    </div>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setExpandedChart(null)}
+                title="Close (Esc)"
+                aria-label="Close expanded chart"
+                className="p-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Modal Chart Body */}
+            <div className="p-5 flex-1 overflow-y-auto">
+              {expandedChart === "category" ? (
+                categoryData.length === 0 ? (
+                  <div className="h-[420px] flex flex-col items-center justify-center text-center">
+                    <PieChartIcon className="text-muted-foreground/30 mb-2" size={44} />
+                    <p className="text-sm font-semibold text-muted-foreground">No Stock by Category</p>
+                    <p className="text-xs text-muted-foreground/70 mt-1">
+                      Categories will appear here once stock is inwarded.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="w-full h-[380px] sm:h-[440px]">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart margin={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                          <Pie
+                            data={categoryData}
+                            cx="50%"
+                            cy="45%"
+                            innerRadius={80}
+                            outerRadius={150}
+                            paddingAngle={categoryData.length > 1 ? 2 : 0}
+                            dataKey="value"
+                            stroke="none"
+                            label={({ name, percent }) => `${name} (${(percent * 100).toFixed(1)}%)`}
+                          >
+                            {categoryData.map((entry, index) => (
+                              <Cell key={index} fill={entry.color} stroke="none" />
+                            ))}
+                          </Pie>
+                          <Legend
+                            verticalAlign="bottom"
+                            align="center"
+                            iconSize={11}
+                            wrapperStyle={{ paddingTop: "12px", fontSize: "12px" }}
+                            formatter={(val) => <span className="text-xs font-mono text-foreground font-semibold">{val}</span>}
+                          />
+                          <Tooltip
+                            contentStyle={{ backgroundColor: "var(--card)", fontFamily: "Outfit", fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", color: "var(--foreground)" }}
+                            formatter={(val: any, name: any, item: any) => [
+                              item?.payload?.realStock !== undefined
+                                ? `${item.payload.realStock.toLocaleString()} units`
+                                : `${val} units`,
+                              name
+                            ]}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 pt-2 border-t border-border/60">
+                      {(() => {
+                        const totalUnits = categoryData.reduce((s, c) => s + (c.realStock || 0), 0) || 1;
+                        return categoryData.map((c, idx) => (
+                          <div key={idx} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-muted/40 border border-border/60">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
+                              <span className="text-xs font-semibold text-foreground truncate">{c.name}</span>
+                            </div>
+                            <span className="text-xs font-mono text-muted-foreground shrink-0">
+                              {c.realStock.toLocaleString()} ({((c.realStock / totalUnits) * 100).toFixed(0)}%)
+                            </span>
+                          </div>
+                        ));
+                      })()}
+                    </div>
+                  </div>
+                )
+              ) : (
+                <div className="space-y-4">
+                  <div className="w-full h-[380px] sm:h-[460px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={godownData} barGap={8} margin={{ top: 15, right: 20, left: 0, bottom: 15 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.4} />
+                        <XAxis dataKey="godown" tick={{ fontSize: 12, fontFamily: "Outfit", fill: "currentColor" }} />
+                        <YAxis tick={{ fontSize: 12, fontFamily: "Outfit", fill: "currentColor" }} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: "var(--card)",
+                            fontFamily: "Outfit",
+                            fontSize: 12,
+                            borderRadius: 8,
+                            border: "1px solid var(--border)",
+                            color: "var(--foreground)"
+                          }}
+                        />
+                        <Legend
+                          verticalAlign="top"
+                          align="right"
+                          wrapperStyle={{ paddingBottom: "12px", fontSize: "12px" }}
+                        />
+                        <Bar dataKey="in" name="Inbound Stock (Qty)" fill="#10b981" radius={[5, 5, 0, 0]} maxBarSize={56} />
+                        <Bar dataKey="out" name="Outbound Sales (Qty)" fill="#f59e0b" radius={[5, 5, 0, 0]} maxBarSize={56} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 pt-2 border-t border-border/60">
+                    {godownData.map((g, idx) => (
+                      <div key={idx} className="px-3 py-2 rounded-lg bg-muted/40 border border-border/60">
+                        <div className="text-[11px] font-mono font-bold text-foreground truncate">{g.godown}</div>
+                        <div className="flex items-center justify-between text-xs mt-1">
+                          <span className="text-emerald-600 font-semibold">IN: {Number(g.in || 0).toLocaleString()}</span>
+                          <span className="text-amber-600 font-semibold">OUT: {Number(g.out || 0).toLocaleString()}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

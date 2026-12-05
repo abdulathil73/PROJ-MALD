@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { ensureSchema, pool, withTransaction } from "./pg.js";
+import { ALL_COMPANY_IDS, ensureSchema, initCompanyPools, pool, runWithCompany, withTransaction } from "./pg.js";
 import { findDuplicateSupplierInvoice } from "../services/invoiceReader/invoiceValidator.service.js";
 import {
   INITIAL_PRODUCTS,
@@ -144,47 +144,20 @@ async function insertEntryRow(client: pg.PoolClient, entry: StockEntry): Promise
 
 export class Database {
   static async init(): Promise<void> {
-    await ensureSchema();
-    const { rows } = await pool.query(`
-      SELECT
-        (SELECT COUNT(*)::int FROM products) AS p_cnt,
-        (SELECT COUNT(*)::int FROM deleted_products) AS d_cnt,
-        (SELECT COUNT(*)::int FROM stock_entries) AS e_cnt
-    `);
-    const counts = rows[0];
-    if (counts.p_cnt === 0 && counts.d_cnt === 0 && counts.e_cnt === 0) {
-      await withTransaction(async (client) => {
-        for (const p of INITIAL_PRODUCTS) {
-          await this.upsertProductWithClient(client, p);
-        }
-        for (const c of INITIAL_CUSTOMERS) {
-          await client.query(
-            `INSERT INTO customers (id, name, address, phone, gst_no) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING`,
-            [c.id, c.name, c.address, c.phone, c.gstNo]
-          );
-        }
-        for (const s of INITIAL_SUPPLIERS) {
-          await client.query(
-            `INSERT INTO suppliers (id, name, address, phone, gst_no) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING`,
-            [s.id, s.name, s.address, s.phone, s.gstNo]
-          );
-        }
-        for (const e of INITIAL_ENTRIES) {
-          await insertEntryRow(client, e);
-        }
-        for (const v of INITIAL_VOUCHERS) {
-          await client.query(
-            `INSERT INTO vouchers (id, voucher_no, type, date, debit_account, credit_account, amount, mode, reference_no, narration)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (id) DO NOTHING`,
-            [v.id, v.voucherNo, v.type, v.date, v.debitAccount, v.creditAccount, v.amount, v.mode, v.referenceNo || "", v.narration]
-          );
-        }
+    await initCompanyPools();
+    for (const companyId of ALL_COMPANY_IDS) {
+      await runWithCompany(companyId, async () => {
+        await ensureSchema();
       });
     }
   }
 
   static async healthCheck(): Promise<boolean> {
-    await pool.query("SELECT 1");
+    await Promise.all(
+      ALL_COMPANY_IDS.map((companyId) =>
+        runWithCompany(companyId, () => pool.query("SELECT 1"))
+      )
+    );
     return true;
   }
 
@@ -843,6 +816,11 @@ export class Database {
 
       return newVoucher;
     });
+  }
+
+  static async deleteVoucher(id: string): Promise<boolean> {
+    const res = await pool.query(`DELETE FROM vouchers WHERE id = $1`, [id]);
+    return (res.rowCount ?? 0) > 0;
   }
 
   // SPOILAGE RECORDS

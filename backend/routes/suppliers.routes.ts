@@ -20,6 +20,7 @@ router.post("/", async (req, res) => {
     }
 
     const newSupplier = await Database.addSupplier({
+      ...req.body,
       name: name.trim(),
       address: (address && address.trim()) ? address.trim() : "N/A",
       phone: (phone && phone.trim()) ? phone.trim() : "N/A",

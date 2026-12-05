@@ -10,7 +10,8 @@
     "dev:server": "tsx watch backend/index.ts",
     "server": "tsx watch backend/index.ts",
     "migrate:pg": "tsx backend/db/migrate-json.ts",
-    "test:invoice-reader": "tsx --test backend/tests/invoiceReader.test.ts"
+    "test:invoice-reader": "tsx --test backend/tests/invoiceReader.test.ts",
+    "test:credit-reminders": "tsx --test backend/tests/creditReminders.test.ts"
   },
   "dependencies": {
     "@emotion/react": "11.14.0",

@@ -8,6 +8,31 @@ import type {
 
 const TOLERANCE = 1.0;
 
+/** Currency the purchase cart is booked in. Invoices in any other currency raise a warning. */
+const getBaseCurrency = () => (process.env.BASE_CURRENCY || "MVR").trim().toUpperCase();
+
+/** Allowed difference for totals: at least 1.0, or 0.1% of the amount for large invoices. */
+function toleranceFor(amount: number | null | undefined): number {
+  return Math.max(TOLERANCE, Math.abs(Number(amount) || 0) * 0.001);
+}
+
+const COMPANY_SUFFIX_RE = /\b(pvt|private|ltd|limited|llp|llc|inc|co|company|corp|corporation)\b/g;
+
+/** Lowercase, drop punctuation and legal suffixes so "ABC Traders Pvt. Ltd" equals "abc traders". */
+function normalizePartyName(value?: string | null): string {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(COMPANY_SUFFIX_RE, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Keep letters and digits only so "INV-001", "INV 001" and "inv001" compare equal. */
+function normalizeInvoiceRef(value?: string | null): string {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
@@ -21,17 +46,17 @@ export function findDuplicateSupplierInvoice(
   supplierName: string | null,
   entries: StockEntry[]
 ): StockEntry | undefined {
-  const invClean = (invoiceNumber || "").trim().toLowerCase();
-  const suppClean = (supplierName || "").trim().toLowerCase();
+  const invClean = normalizeInvoiceRef(invoiceNumber);
+  const suppClean = normalizePartyName(supplierName);
   if (!invClean || !suppClean) return undefined;
 
   return entries.find((e) => {
     if (!e || e.type !== "in") return false;
-    const entryPartner = (e.partner || "").trim().toLowerCase();
+    const entryPartner = normalizePartyName(e.partner);
     if (!entryPartner || entryPartner !== suppClean) return false;
 
-    const existingSuppInv = String((e as any).supplierInvoiceNo || "").trim().toLowerCase();
-    const existingInvNo = String(e.invoiceNo || "").trim().toLowerCase();
+    const existingSuppInv = normalizeInvoiceRef((e as any).supplierInvoiceNo);
+    const existingInvNo = normalizeInvoiceRef(e.invoiceNo);
     if (existingSuppInv && existingSuppInv === invClean) return true;
     if (existingInvNo && existingInvNo === invClean) return true;
     return false;
@@ -103,7 +128,7 @@ export function validateExtractedInvoice(opts: {
 
     if (item.gstPercent !== null && item.gstAmount !== null) {
       const expectedGst = round2((baseAmount * item.gstPercent) / 100);
-      if (Math.abs(expectedGst - item.gstAmount) > TOLERANCE) {
+      if (Math.abs(expectedGst - item.gstAmount) > toleranceFor(expectedGst)) {
         warnings.push({
           code: "LINE_GST_MISMATCH",
           severity: "warning",
@@ -115,8 +140,8 @@ export function validateExtractedInvoice(opts: {
     }
 
     if (item.lineTotal !== null) {
-      const matchesWithTax = Math.abs(item.lineTotal - computedLineWithTax) <= TOLERANCE;
-      const matchesPreTax = Math.abs(item.lineTotal - round2(baseAmount)) <= TOLERANCE;
+      const matchesWithTax = Math.abs(item.lineTotal - computedLineWithTax) <= toleranceFor(computedLineWithTax);
+      const matchesPreTax = Math.abs(item.lineTotal - round2(baseAmount)) <= toleranceFor(baseAmount);
       if (!matchesWithTax && !matchesPreTax) {
         warnings.push({
           code: "LINE_TOTAL_MISMATCH",
@@ -138,7 +163,7 @@ export function validateExtractedInvoice(opts: {
   linesTotalSum = round2(linesTotalSum);
 
   // Subtotal check
-  if (header.subtotal !== null && Math.abs(header.subtotal - linesTaxableSum) > TOLERANCE) {
+  if (header.subtotal !== null && Math.abs(header.subtotal - linesTaxableSum) > toleranceFor(linesTaxableSum)) {
     warnings.push({
       code: "SUBTOTAL_MISMATCH",
       severity: "warning",
@@ -198,7 +223,7 @@ export function validateExtractedInvoice(opts: {
     }
   }
 
-  if (headerTaxSum > 0 && linesGstSum > 0 && Math.abs(headerTaxSum - linesGstSum) > TOLERANCE) {
+  if (headerTaxSum > 0 && linesGstSum > 0 && Math.abs(headerTaxSum - linesGstSum) > toleranceFor(linesGstSum)) {
     warnings.push({
       code: "TAX_TOTAL_MISMATCH",
       severity: "warning",
@@ -217,12 +242,23 @@ export function validateExtractedInvoice(opts: {
       (header.discount ?? 0)
   );
 
-  if (header.grandTotal !== null && Math.abs(header.grandTotal - computedGrandTotal) > TOLERANCE) {
+  if (header.grandTotal !== null && Math.abs(header.grandTotal - computedGrandTotal) > toleranceFor(computedGrandTotal)) {
     warnings.push({
       code: "GRAND_TOTAL_MISMATCH",
       severity: "warning",
       field: "grandTotal",
       message: `Extracted grand total (${header.grandTotal}) differs from computed total (${computedGrandTotal}).`,
+    });
+  }
+
+  // Currency check: the cart is booked in BASE_CURRENCY and no conversion is applied here.
+  const invoiceCurrency = (header.currency || "").trim().toUpperCase();
+  if (invoiceCurrency && invoiceCurrency !== getBaseCurrency()) {
+    warnings.push({
+      code: "CURRENCY_MISMATCH",
+      severity: "warning",
+      field: "currency",
+      message: `Invoice currency is ${invoiceCurrency} but purchases are booked in ${getBaseCurrency()}. Prices are NOT converted - convert unit prices before adding to the cart.`,
     });
   }
 

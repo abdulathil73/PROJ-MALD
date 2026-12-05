@@ -35,24 +35,14 @@ function runSingleUpload(req: any, res: any): Promise<void> {
   });
 }
 
-function mergeById(dbList: any[], clientList: any[]): any[] {
-  const byId = new Map<string, any>();
-  for (const item of dbList) {
-    if (item && item.id) byId.set(item.id, item);
-  }
-  for (const item of clientList) {
-    if (item && item.id && !byId.has(item.id)) {
-      byId.set(item.id, item);
-    }
-  }
-  return Array.from(byId.values());
-}
+class DatabaseUnavailableError extends Error {}
 
-async function safeLoadDbContext(fallback: {
-  products?: any[];
-  suppliers?: any[];
-  entries?: any[];
-}) {
+/**
+ * Load catalogue, suppliers and purchase history from PostgreSQL only.
+ * Browser-supplied lists are never trusted: if the database is down we fail instead of
+ * silently validating against empty data (which would hide duplicate invoices).
+ */
+async function loadDbContext() {
   try {
     const [dbProducts, suppliers, entries] = await Promise.all([
       Database.getProducts(),
@@ -61,13 +51,38 @@ async function safeLoadDbContext(fallback: {
     ]);
     return { dbProducts, suppliers, entries };
   } catch (err: any) {
-    console.warn("[InvoiceReader] PostgreSQL unavailable, using request context:", err?.message || err);
-    return {
-      dbProducts: fallback.products || [],
-      suppliers: fallback.suppliers || [],
-      entries: fallback.entries || [],
-    };
+    console.error("[InvoiceReader] PostgreSQL unavailable:", err?.message || err);
+    throw new DatabaseUnavailableError(
+      "Database is unavailable, so the invoice cannot be validated safely. Please try again shortly."
+    );
   }
+}
+
+// Simple in-memory rate limit for the expensive extract endpoint (OCR + Gemini).
+const EXTRACT_WINDOW_MS = 60_000;
+const EXTRACT_MAX_PER_WINDOW = 10;
+const extractHits = new Map<string, number[]>();
+
+function extractRateLimit(req: any, res: any, next: any) {
+  const key = String(req.ip || req.socket?.remoteAddress || "unknown");
+  const now = Date.now();
+  const recent = (extractHits.get(key) || []).filter((t) => now - t < EXTRACT_WINDOW_MS);
+  if (recent.length >= EXTRACT_MAX_PER_WINDOW) {
+    const retryAfter = Math.ceil((EXTRACT_WINDOW_MS - (now - recent[0])) / 1000);
+    res.set("Retry-After", String(retryAfter));
+    return res.status(429).json({
+      error: `Too many invoice uploads. Please wait ${retryAfter}s and try again.`,
+      code: "RATE_LIMITED",
+    });
+  }
+  recent.push(now);
+  extractHits.set(key, recent);
+  if (extractHits.size > 1000) {
+    for (const [k, v] of extractHits) {
+      if (v.every((t) => now - t >= EXTRACT_WINDOW_MS)) extractHits.delete(k);
+    }
+  }
+  next();
 }
 
 /**
@@ -76,7 +91,7 @@ async function safeLoadDbContext(fallback: {
  * parse structured JSON via Gemini AI, match against catalogue, validate totals & duplicates,
  * and return a prepared Purchase Cart payload.
  */
-router.post("/extract", async (req, res) => {
+router.post("/extract", extractRateLimit, async (req, res) => {
   let tempFilePath: string | undefined;
   try {
     await runSingleUpload(req, res);
@@ -100,36 +115,6 @@ router.post("/extract", async (req, res) => {
         clientPageImages = decodeBase64Images(JSON.parse(req.body.pageImages));
       } catch {
         clientPageImages = [];
-      }
-    }
-
-    let clientProducts: any[] = [];
-    if (typeof req.body?.catalogueProducts === "string" && req.body.catalogueProducts.trim()) {
-      try {
-        const parsed = JSON.parse(req.body.catalogueProducts);
-        if (Array.isArray(parsed)) clientProducts = parsed;
-      } catch {
-        clientProducts = [];
-      }
-    }
-
-    let clientSuppliers: any[] = [];
-    if (typeof req.body?.suppliersContext === "string" && req.body.suppliersContext.trim()) {
-      try {
-        const parsed = JSON.parse(req.body.suppliersContext);
-        if (Array.isArray(parsed)) clientSuppliers = parsed;
-      } catch {
-        clientSuppliers = [];
-      }
-    }
-
-    let clientEntries: any[] = [];
-    if (typeof req.body?.entriesContext === "string" && req.body.entriesContext.trim()) {
-      try {
-        const parsed = JSON.parse(req.body.entriesContext);
-        if (Array.isArray(parsed)) clientEntries = parsed;
-      } catch {
-        clientEntries = [];
       }
     }
 
@@ -179,21 +164,13 @@ router.post("/extract", async (req, res) => {
       extraImages,
     });
 
-    const { dbProducts, suppliers, entries } = await safeLoadDbContext({
-      products: clientProducts,
-      suppliers: clientSuppliers,
-      entries: clientEntries,
-    });
-
-    const catalogue = mergeById(dbProducts, clientProducts);
-    const mergedSuppliers = mergeById(suppliers, clientSuppliers);
-    const mergedEntries = mergeById(entries, clientEntries);
+    const { dbProducts: catalogue, suppliers: mergedSuppliers, entries: mergedEntries } = await loadDbContext();
     const matchedSupplier = matchSupplierAgainstRegistry(
       extracted.header.supplierName,
       extracted.header.supplierGstin,
       mergedSuppliers
     );
-    const matchedItems = matchProductsAgainstCatalogue(extracted.items, catalogue, defaultGodown);
+    const matchedItems = matchProductsAgainstCatalogue(extracted.items, catalogue, defaultGodown, extracted.header.invoiceDate);
     const validation = validateExtractedInvoice({
       header: extracted.header,
       matchedItems,
@@ -230,6 +207,9 @@ router.post("/extract", async (req, res) => {
     if (err?.code === "LIMIT_FILE_SIZE") {
       return res.status(413).json({ error: "Invoice file is too large. Maximum allowed size is 15 MB." });
     }
+    if (err instanceof DatabaseUnavailableError) {
+      return res.status(503).json({ error: err.message, code: "DATABASE_UNAVAILABLE" });
+    }
     if (err instanceof InvoiceAiExtractionError) {
       return res.status(err.statusCode).json({ error: err.message, code: err.code });
     }
@@ -247,18 +227,12 @@ router.post("/extract", async (req, res) => {
  */
 router.post("/validate", async (req, res) => {
   try {
-    const { header, matchedItems, supplierId, defaultGodown, sourceFileName, suppliersContext, entriesContext } = req.body || {};
+    const { header, matchedItems, supplierId, defaultGodown, sourceFileName } = req.body || {};
     if (!header || !Array.isArray(matchedItems)) {
       return res.status(400).json({ error: "Missing header or matchedItems payload for validation." });
     }
 
-    const { suppliers, entries } = await safeLoadDbContext({
-      suppliers: Array.isArray(suppliersContext) ? suppliersContext : [],
-      entries: Array.isArray(entriesContext) ? entriesContext : [],
-    });
-
-    const mergedSuppliers = mergeById(suppliers, Array.isArray(suppliersContext) ? suppliersContext : []);
-    const mergedEntries = mergeById(entries, Array.isArray(entriesContext) ? entriesContext : []);
+    const { suppliers: mergedSuppliers, entries: mergedEntries } = await loadDbContext();
 
     let matchedSupplier = matchSupplierAgainstRegistry(
       header.supplierName || null,
@@ -299,6 +273,9 @@ router.post("/validate", async (req, res) => {
       preparedCart,
     });
   } catch (err: any) {
+    if (err instanceof DatabaseUnavailableError) {
+      return res.status(503).json({ error: err.message, code: "DATABASE_UNAVAILABLE" });
+    }
     console.error("[InvoiceReader] Validate error:", err);
     return res.status(500).json({ error: err?.message || "Invoice validation failed." });
   }
