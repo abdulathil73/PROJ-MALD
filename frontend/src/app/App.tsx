@@ -1264,6 +1264,17 @@ export default function App() {
     return true;
   };
 
+  const pushSupplierToServer = async (supp: Supplier) => {
+    const init = { headers: { "Content-Type": "application/json" }, body: JSON.stringify(supp) };
+    try {
+      let res = await fetch(`/api/suppliers/${encodeURIComponent(supp.id)}`, { method: "PUT", ...init });
+      if (!res.ok) res = await fetch("/api/suppliers", { method: "POST", ...init });
+      if (!res.ok) console.warn("Supplier was not saved to the server:", res.status);
+    } catch (err) {
+      console.warn("Supplier server sync failed (kept locally):", err);
+    }
+  };
+
   const handleAddSupplier = async (supp: Omit<Supplier, "id">) => {
     if (activeCompanyId === "all") {
       toast.error("🔒 Read-Only Mode: Adding suppliers is not allowed in All Companies combined view. Switch to a specific company branch.");
@@ -1318,6 +1329,7 @@ export default function App() {
     const updated = [newSupp, ...suppliers];
     setSuppliers(updated);
     localStorage.setItem(`company_${activeCompanyId}_suppliers`, JSON.stringify(updated));
+    await pushSupplierToServer(newSupp);
     toast.success(`Added Supplier "${supp.name}"!`);
     return newSupp;
   };
@@ -1372,9 +1384,11 @@ export default function App() {
       return false;
     }
 
-    const updated = suppliers.map(s => s.id === targetId ? { ...s, ...patchData, id: targetId } : s);
+    const updatedSupp: Supplier = { ...current, ...patchData, id: targetId } as Supplier;
+    const updated = suppliers.map(s => s.id === targetId ? updatedSupp : s);
     setSuppliers(updated);
     localStorage.setItem(`company_${activeCompanyId}_suppliers`, JSON.stringify(updated));
+    await pushSupplierToServer(updatedSupp);
     toast.success(`Updated Supplier "${merged.name || 'Account'}"`);
     return true;
   };
@@ -1387,6 +1401,7 @@ export default function App() {
     const updated = suppliers.filter(s => s && s.id !== id);
     setSuppliers(updated);
     localStorage.setItem(`company_${activeCompanyId}_suppliers`, JSON.stringify(updated));
+    fetch(`/api/suppliers/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
     toast.success("Supplier removed.");
     return true;
   };
