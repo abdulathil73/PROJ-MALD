@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
+import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItemsTable";
 import {
   Bar
 } from "recharts";
@@ -18,10 +19,11 @@ import AddPartnerModal from "../components/AddPartnerModal";
 import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import AIOrderSlipScannerModal from "../components/AIOrderSlipScannerModal";
 
-function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onDeleteEntry, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
+function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onDeleteEntry, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
   onDeleteEntry?: (id: string) => Promise<boolean>;
   onUpdateDeliveryStatus?: (id: string, status: "delivered" | "not_delivered" | "", targetGodown?: string, targetProductId?: string, targetItemIndex?: number) => void;
+  onUpdateDeliveryPhoto?: (id: string, itemIndex: number, url: string) => void;
   products?: Product[];
   customers?: Customer[];
   suppliers?: Supplier[];
@@ -1931,7 +1933,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               handleSelectEntryForEdit();
                             }
                           }}
-                          className={isReadOnlyAll ? "hover:bg-slate-500/10 transition-colors cursor-pointer" : "hover:bg-blue-500/10 dark:hover:bg-blue-950/30 transition-colors cursor-pointer group"}
+                          className={`${isReadOnlyAll ? "hover:bg-slate-500/10 transition-colors cursor-pointer" : "hover:bg-blue-500/10 dark:hover:bg-blue-950/30 transition-colors cursor-pointer group"} ${transactionType === "delivery_note" ? deliveryRowTint(e) : ""}`}
                           title={transactionType === "delivery_note" ? "Click invoice to toggle product delivery status dropdown" : isReadOnlyAll ? "Click to view and print invoice details" : "Click to re-open invoice in Editable Sales Console"}
                         >
                         <td className="px-4 py-3 font-mono font-bold">
@@ -2136,131 +2138,18 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         const totalCount = eItems.length;
 
                         return (
-                          <tr key={`${e.id}_expanded`} className="bg-primary/5 border-b border-primary/20 font-mono">
-                            <td colSpan={7} className="p-3">
-                              <div className="bg-card border border-border/80 p-3.5 rounded-xl shadow-md space-y-3">
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-2.5">
-                                  <div>
-                                    <div className="text-xs font-bold text-foreground flex items-center gap-2">
-                                      <Package size={15} className="text-primary" />
-                                      <span>Product-Wise Delivery Status (#{dnFormattedNo})</span>
-                                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-primary/10 text-primary">
-                                        {deliveredCount} of {totalCount} Delivered
-                                      </span>
-                                    </div>
-                                    <p className="text-[11px] text-muted-foreground font-sans mt-0.5">
-                                      Set delivery status individually for each product in this invoice. Stock will update automatically.
-                                    </p>
-                                  </div>
-                                  {!isReadOnlyAll && totalCount > 1 && (
-                                    <div className="flex items-center gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={(ev) => {
-                                          ev.stopPropagation();
-                                          if (onUpdateDeliveryStatus) onUpdateDeliveryStatus(e.id, "delivered");
-                                        }}
-                                        className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs cursor-pointer transition-all"
-                                        title="Mark all items delivered"
-                                      >
-                                        ✓ Mark All Delivered
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={(ev) => {
-                                          ev.stopPropagation();
-                                          if (onUpdateDeliveryStatus) onUpdateDeliveryStatus(e.id, "not_delivered");
-                                        }}
-                                        className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-red-600 hover:bg-red-700 text-white shadow-xs cursor-pointer transition-all"
-                                        title="Mark all items not delivered"
-                                      >
-                                        ✕ Mark All Not Delivered
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                                  {eItems.map((item, idx) => {
-                                    const prodObj = products.find(p => p && p.id === item.productId);
-                                    const prodName = item.productName || prodObj?.name || "Product";
-                                    const itemGdn = item.godown || e.godown || "A";
-                                    const itemSt = item.deliveryStatus || e.productDeliveryStatus?.[`${idx}`] || e.productDeliveryStatus?.[`${item.productId}_${idx}`] || e.productDeliveryStatus?.[item.productId] || e.godownDeliveryStatus?.[itemGdn] || e.deliveryStatus || "not_delivered";
-                                    const isDelivered = itemSt === "delivered";
-
-                                    return (
-                                      <div 
-                                        key={`${item.productId}_${idx}`} 
-                                        className={`p-3 rounded-lg border transition-all ${
-                                          isDelivered 
-                                            ? "bg-emerald-500/5 border-emerald-500/30" 
-                                            : "bg-secondary/40 border-border"
-                                        }`}
-                                      >
-                                        <div className="flex items-start justify-between gap-2 mb-2">
-                                          <div className="min-w-0">
-                                            <div className="font-bold text-xs text-foreground truncate" title={prodName}>
-                                              {prodName}
-                                            </div>
-                                            <div className="text-[10px] text-muted-foreground flex items-center gap-1.5 mt-0.5">
-                                              <span className="font-bold text-foreground">
-                                                Qty: {item.quantity} {item.packingType || prodObj?.unit || "units"}
-                                              </span>
-                                              <span>•</span>
-                                              <span className="px-1.5 py-0.2 bg-secondary rounded border border-border font-mono text-[9px]">
-                                                Godown: {itemGdn}
-                                              </span>
-                                            </div>
-                                          </div>
-                                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
-                                            isDelivered 
-                                              ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40" 
-                                              : "bg-red-500/20 text-red-700 dark:text-red-300 border border-red-500/40"
-                                          }`}>
-                                            {isDelivered ? "✓ Delivered" : "✕ Not Delivered"}
-                                          </span>
-                                        </div>
-
-                                        {!isReadOnlyAll && (
-                                          <div className="flex items-center gap-2 pt-2 border-t border-border/40">
-                                            <button
-                                              type="button"
-                                              onClick={(ev) => {
-                                                ev.stopPropagation();
-                                                if (onUpdateDeliveryStatus) {
-                                                  onUpdateDeliveryStatus(e.id, "delivered", itemGdn, item.productId, idx);
-                                                }
-                                              }}
-                                              className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer shadow-xs ${
-                                                isDelivered
-                                                  ? "bg-emerald-600 text-white ring-2 ring-emerald-500/50"
-                                                  : "bg-secondary hover:bg-emerald-600/20 text-foreground border border-border hover:border-emerald-500/40"
-                                              }`}
-                                            >
-                                              ✓ Delivered
-                                            </button>
-                                            <button
-                                              type="button"
-                                              onClick={(ev) => {
-                                                ev.stopPropagation();
-                                                if (onUpdateDeliveryStatus) {
-                                                  onUpdateDeliveryStatus(e.id, "not_delivered", itemGdn, item.productId, idx);
-                                                }
-                                              }}
-                                              className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer shadow-xs ${
-                                                !isDelivered
-                                                  ? "bg-red-600 text-white ring-2 ring-red-500/50"
-                                                  : "bg-secondary hover:bg-red-600/20 text-foreground border border-border hover:border-red-500/40"
-                                              }`}
-                                            >
-                                              ✕ Not Delivered
-                                            </button>
-                                          </div>
-                                        )}
-                                      </div>
-                                    );
-                                  })}
-                                </div>
+                          <tr key={`${e.id}_expanded`} className="border-b border-primary/20 font-mono">
+                            <td colSpan={7} className="p-0">
+                              <div>
+                                <DeliveryItemsTable
+                                  entry={e}
+                                  items={eItems}
+                                  products={products}
+                                  readOnly={isReadOnlyAll}
+                                  verb="Delivered"
+                                  onUpdateStatus={onUpdateDeliveryStatus}
+                                  onUpdatePhoto={onUpdateDeliveryPhoto}
+                                />
                               </div>
                             </td>
                           </tr>

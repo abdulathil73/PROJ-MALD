@@ -153,6 +153,8 @@ export interface InvoiceItem {
   hsnCode?: string | null;
   buyPrice?: number;
   deliveryStatus?: "delivered" | "not_delivered" | "";
+  /** Server URL of the photo taken when this product was received / delivered. */
+  deliveryPhoto?: string;
 }
 
 export interface StockEntry {
