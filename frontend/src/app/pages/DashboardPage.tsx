@@ -3,7 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend
 } from "recharts";
 import {
-  TrendingUp, Calendar, Coins, ArrowUpRight, ArrowDownLeft, Building2, BarChart3, PieChart as PieChartIcon
+  TrendingUp, Calendar, Coins, ArrowUpRight, ArrowDownLeft, Building2, BarChart3, PieChart as PieChartIcon, Truck
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Product, StockEntry, Analytics } from "../types";
@@ -704,10 +704,19 @@ function DashboardPage({
                     </h3>
                   </div>
                 </div>
+                {setPage && (
+                  <button
+                    type="button"
+                    onClick={() => setPage("logistics")}
+                    className="px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30 flex items-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <Truck size={13} /> Open Logistics Console →
+                  </button>
+                )}
               </div>
 
               <div className="flex-1 overflow-y-auto custom-scrollbar pr-1">
-                <LogisticsVisualizer products={products} entries={entries} />
+                <LogisticsVisualizer products={products} entries={entries} setPage={setPage} />
               </div>
             </div>
 

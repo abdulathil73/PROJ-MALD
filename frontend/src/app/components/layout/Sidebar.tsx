@@ -76,6 +76,7 @@ export default function Sidebar({
             if (item.id === "dashboard" && !isFeaturePermitted("dashboard")) return null;
             if (item.id === "closing-stock-entry" && !isFeaturePermitted("inventory")) return null;
             if (item.id === "inventory" && !isFeaturePermitted("inventory")) return null;
+            if (item.id === "logistics" && !isFeaturePermitted("logistics")) return null;
             if (item.id === "godowns" && !isFeaturePermitted("godowns")) return null;
             if (item.id === "costing" && !isFeaturePermitted("costing")) return null;
             if (item.id === "currency-convert" && !isFeaturePermitted("currency-convert")) return null;

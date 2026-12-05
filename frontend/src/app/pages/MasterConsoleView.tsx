@@ -128,6 +128,7 @@ export const ALL_WEBSITE_FEATURES: FeaturePermissionOption[] = [
 
   // ── 📦 STOCK INVENTORY ────────────────────
   { id: "inventory-items", name: "Inventory Catalog & Prices", category: "STOCK INVENTORY", icon: "📋", description: "Item rates, buying/selling price lists" },
+  { id: "logistics", name: "Logistics & Upcoming Deliveries", category: "STOCK INVENTORY", icon: "🚚", description: "Track upcoming purchase deliveries & expected shipment dates" },
   { id: "inventory-godowns", name: "Godown & Warehouse Tracker", category: "STOCK INVENTORY", icon: "🏬", description: "Track stocks across Godowns A through R" },
   { id: "inventory-spoilage", name: "Spoilage & Wastage Entry", category: "STOCK INVENTORY", icon: "⚠️", description: "Log damaged goods & inventory adjustments" },
 

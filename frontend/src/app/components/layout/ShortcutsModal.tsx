@@ -91,6 +91,7 @@ export default function ShortcutsModal({ isOpen, onClose, setPage }: ShortcutsMo
                     {[
                       { key: "Alt + D", desc: "Dashboard Overview", page: "dashboard" },
                       { key: "Alt + I", desc: "Stock Inventory Console", page: "inventory" },
+                      { key: "Alt + Shift + L", desc: "Logistics (Upcoming Deliveries)", page: "logistics" },
                       { key: "Alt + C", desc: "Costing & Margins Calculator", page: "costing" },
                       { key: "Alt + X", desc: "Multi-Currency Converter", page: "currency-convert" },
                       { key: "Alt + E", desc: "Expiry & Shelf Life Tracker", page: "expiry" },
