@@ -429,15 +429,8 @@ function DashboardPage({
       };
     });
 
-    // 3. User requirement:
-    // Once stock is inwarded, show only the categories that currently have stock in warehouse!
-    // If no stock is inwarded yet (all categories 0), show all categories so portfolio is visible.
-    const withStock = allMapped.filter(c => c.realStock > 0);
-    if (withStock.length > 0) {
-      return withStock;
-    }
-
-    return allMapped.map(c => ({ ...c, value: 1 }));
+    // Show only categories that currently have stock in the warehouse (empty when no stock).
+    return allMapped.filter(c => c.realStock > 0);
   }, [products, activeCompanyId, DYNAMIC_CATEGORY_COLORS]);
 
   return (
@@ -615,40 +608,48 @@ function DashboardPage({
                 </div>
 
                 <div className="w-full flex-1 min-h-0 pt-0.5 pb-0.5">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart margin={{ top: 2, bottom: 2, left: 2, right: 2 }}>
-                      <Pie
-                        data={categoryData}
-                        cx="50%"
-                        cy="36%"
-                        innerRadius={26}
-                        outerRadius={46}
-                        paddingAngle={0}
-                        dataKey="value"
-                        stroke="none"
-                      >
-                        {categoryData.map((entry, index) => (
-                          <Cell key={index} fill={entry.color} stroke="none" />
-                        ))}
-                      </Pie>
-                      <Legend
-                        verticalAlign="bottom"
-                        align="center"
-                        iconSize={8}
-                        wrapperStyle={{ paddingTop: "4px", fontSize: "8.5px", maxHeight: "55px", overflowY: "auto" }}
-                        formatter={(val) => <span className="text-[8.5px] font-mono text-foreground font-semibold">{val}</span>}
-                      />
-                      <Tooltip
-                        contentStyle={{ backgroundColor: "var(--card)", fontFamily: "Outfit", fontSize: 10, borderRadius: 6, border: "1px solid var(--border)", color: "var(--foreground)" }}
-                        formatter={(val: any, name: any, item: any) => [
-                          item?.payload?.realStock !== undefined
-                            ? (item.payload.realStock > 0 ? `${item.payload.realStock.toLocaleString()} units` : "0 units (Empty)")
-                            : `${val} units`,
-                          name
-                        ]}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
+                  {categoryData.length === 0 ? (
+                    <div className="w-full h-full flex flex-col items-center justify-center text-center px-3">
+                      <PieChartIcon className="text-muted-foreground/30 mb-1.5" size={28} />
+                      <p className="text-[11px] font-semibold text-muted-foreground">No Stock by Category</p>
+                      <p className="text-[10px] text-muted-foreground/70 mt-0.5">Categories will appear once stock is inwarded.</p>
+                    </div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart margin={{ top: 2, bottom: 2, left: 2, right: 2 }}>
+                        <Pie
+                          data={categoryData}
+                          cx="50%"
+                          cy="36%"
+                          innerRadius={26}
+                          outerRadius={46}
+                          paddingAngle={0}
+                          dataKey="value"
+                          stroke="none"
+                        >
+                          {categoryData.map((entry, index) => (
+                            <Cell key={index} fill={entry.color} stroke="none" />
+                          ))}
+                        </Pie>
+                        <Legend
+                          verticalAlign="bottom"
+                          align="center"
+                          iconSize={8}
+                          wrapperStyle={{ paddingTop: "4px", fontSize: "8.5px", maxHeight: "55px", overflowY: "auto" }}
+                          formatter={(val) => <span className="text-[8.5px] font-mono text-foreground font-semibold">{val}</span>}
+                        />
+                        <Tooltip
+                          contentStyle={{ backgroundColor: "var(--card)", fontFamily: "Outfit", fontSize: 10, borderRadius: 6, border: "1px solid var(--border)", color: "var(--foreground)" }}
+                          formatter={(val: any, name: any, item: any) => [
+                            item?.payload?.realStock !== undefined
+                              ? (item.payload.realStock > 0 ? `${item.payload.realStock.toLocaleString()} units` : "0 units (Empty)")
+                              : `${val} units`,
+                            name
+                          ]}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  )}
                 </div>
               </div>
 
