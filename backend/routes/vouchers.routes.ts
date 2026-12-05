@@ -57,4 +57,16 @@ router.post("/", async (req, res) => {
   }
 });
 
+router.delete("/:id", async (req, res) => {
+  try {
+    const deleted = await Database.deleteVoucher(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ error: "Voucher not found." });
+    }
+    res.json({ success: true });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 export default router;

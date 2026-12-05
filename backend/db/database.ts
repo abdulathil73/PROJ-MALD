@@ -845,6 +845,11 @@ export class Database {
     });
   }
 
+  static async deleteVoucher(id: string): Promise<boolean> {
+    const res = await pool.query(`DELETE FROM vouchers WHERE id = $1`, [id]);
+    return (res.rowCount ?? 0) > 0;
+  }
+
   // SPOILAGE RECORDS
   static async getSpoilages(): Promise<SpoilageRecord[]> {
     const { rows } = await pool.query(`SELECT * FROM spoilages ORDER BY seq_order ASC`);

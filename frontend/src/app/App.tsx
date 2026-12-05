@@ -266,13 +266,12 @@ export default function App() {
     setLoading(true);
     try {
       // 1. Fetch live database state from server API
-      let serverProds: Product[] = [];
-      let serverEntries: StockEntry[] = [];
-      let serverVouchers: Voucher[] = [];
-      let serverCust: Customer[] = [];
-      let serverCustLoaded = false;
-      let serverSupp: Supplier[] = [];
-      let serverSpoil: SpoilageRecord[] = [];
+      let serverProds: Product[] | null = null;
+      let serverEntries: StockEntry[] | null = null;
+      let serverVouchers: Voucher[] | null = null;
+      let serverCust: Customer[] | null = null;
+      let serverSupp: Supplier[] | null = null;
+      let serverSpoil: SpoilageRecord[] | null = null;
 
       try {
         const [pRes, eRes, vRes, cRes, sRes, spRes] = await Promise.all([
@@ -285,11 +284,11 @@ export default function App() {
         ]);
 
         if (pRes && pRes.ok) { const raw = await pRes.json(); serverProds = Array.isArray(raw) ? raw.filter((p: any) => !isRemovedProduct(p)) : []; }
-        if (eRes && eRes.ok) serverEntries = await eRes.json();
-        if (vRes && vRes.ok) serverVouchers = await vRes.json();
-        if (cRes && cRes.ok) { serverCust = await cRes.json(); serverCustLoaded = true; }
-        if (sRes && sRes.ok) serverSupp = await sRes.json();
-        if (spRes && spRes.ok) serverSpoil = await spRes.json();
+        if (eRes && eRes.ok) { const raw = await eRes.json(); serverEntries = Array.isArray(raw) ? raw : []; }
+        if (vRes && vRes.ok) { const raw = await vRes.json(); serverVouchers = Array.isArray(raw) ? raw : []; }
+        if (cRes && cRes.ok) { const raw = await cRes.json(); serverCust = Array.isArray(raw) ? raw : []; }
+        if (sRes && sRes.ok) { const raw = await sRes.json(); serverSupp = Array.isArray(raw) ? raw : []; }
+        if (spRes && spRes.ok) { const raw = await spRes.json(); serverSpoil = Array.isArray(raw) ? raw : []; }
       } catch (err) {
         console.warn("Backend server API fetch error, using local storage fallback", err);
       }
@@ -346,247 +345,101 @@ export default function App() {
       };
 
       if (activeCompanyId === "all") {
-        const companyIds = ["fb_evening", "fb_fihara", "annlee", "city_sales"];
-        let allEntries: StockEntry[] = [];
-        let allVouchers: Voucher[] = [];
-        let allCustomers: Customer[] = [];
-        let allSuppliers: Supplier[] = [];
-        const prodMap = new Map<string, Product>();
-
-        companyIds.forEach(cId => {
-          // Products
-          const keyP = `company_${cId}_products`;
-          const sP = localStorage.getItem(keyP);
-          let pList: Product[] = [];
-          if (sP) {
-            try { pList = JSON.parse(sP); } catch(e){}
-          } else if (cId === "fb_evening") {
-            const fb = localStorage.getItem("trading_app_products");
-            if (fb) try { pList = JSON.parse(fb); } catch(e){}
-          }
-
-          pList.forEach(p => {
-            if (!p || !p.name || isRemovedProduct(p)) return;
-            if (!prodMap.has(p.id)) {
-              prodMap.set(p.id, { ...p, godownStocks: { ...(p.godownStocks || {}) } });
-            } else {
-              const existing = prodMap.get(p.id)!;
-              const mergedStocks: Record<string, number> = { ...(existing.godownStocks || {}) };
-              if (p.godownStocks) {
-                Object.entries(p.godownStocks).forEach(([gK, gV]) => {
-                  mergedStocks[gK] = (mergedStocks[gK] || 0) + gV;
-                });
-              }
-              const totalStock = Object.values(mergedStocks).reduce((s, v) => s + v, 0);
-              prodMap.set(p.id, {
-                ...existing,
-                stock: totalStock > 0 ? totalStock : existing.stock + p.stock,
-                godownStocks: mergedStocks
-              });
-            }
-          });
-
-          // Stock Entries
-          const keyE = `company_${cId}_stock_entries`;
-          const sE = localStorage.getItem(keyE);
-          let eList: StockEntry[] = [];
-          if (sE) {
-            try { eList = JSON.parse(sE); } catch(e){}
-          } else if (cId === "fb_evening") {
-            const fb = localStorage.getItem("trading_app_stock_entries");
-            if (fb) try { eList = JSON.parse(fb); } catch(e){}
-          }
-          const isMockGRN = (e: StockEntry) => {
-            if (!e) return true;
-            const inv = e.invoiceNo || "";
-            const id = e.id || "";
-            return inv.startsWith("GRN-2026-") || id.startsWith("e_user_") || ["e1", "e2", "e3", "e4"].includes(id);
-          };
-
-          allEntries.push(...eList.filter(e => !isMockGRN(e)));
-
-          // Vouchers
-          const keyV = `company_${cId}_vouchers`;
-          const sV = localStorage.getItem(keyV);
-          if (sV) {
-            try { allVouchers.push(...JSON.parse(sV)); } catch(e){}
-          }
-
-          // Customers
-          const keyC = `company_${cId}_customers`;
-          const sC = localStorage.getItem(keyC);
-          let cList: Customer[] = [];
-          if (sC) {
-            try { cList = JSON.parse(sC); } catch(e){}
-          } else if (cId === "fb_evening") {
-            const fb = localStorage.getItem("trading_app_customers");
-            if (fb) try { cList = JSON.parse(fb); } catch(e){}
-          }
-          cList.forEach(c => {
-            if (!allCustomers.some(x => x.id === c.id)) allCustomers.push(c);
-          });
-
-          // Suppliers
-          const keySupp = `company_${cId}_suppliers`;
-          const sSupp = localStorage.getItem(keySupp);
-          let suppList: Supplier[] = [];
-          if (sSupp) {
-            try { suppList = JSON.parse(sSupp); } catch(e){}
-          } else if (cId === "fb_evening") {
-            const fb = localStorage.getItem("trading_app_suppliers");
-            if (fb) try { suppList = JSON.parse(fb); } catch(e){}
-          }
-          suppList.forEach(s => {
-            if (!allSuppliers.some(x => x.id === s.id)) allSuppliers.push(s);
-          });
-        });
-
-        const normalizedAllProds = Array.from(prodMap.values())
-          .filter(p => p && p.name)
+        const finalProds = (serverProds || [])
+          .filter(p => p && p.name && !isRemovedProduct(p))
           .map(p => normalizeProductGodowns(p));
-        setProducts(normalizedAllProds);
-        setEntries(allEntries);
-        setVouchers(allVouchers);
-        setCustomers(allCustomers);
-        setSuppliers(allSuppliers);
+        const finalEntries = (serverEntries || [])
+          .filter(e => e && (e.id || e.invoiceNo))
+          .map(e => normalizeEntryGodowns(e));
+        setProducts(finalProds);
+        setEntries(finalEntries);
+        setVouchers(serverVouchers || []);
+        setCustomers(serverCust || []);
+        setSuppliers(serverSupp || []);
+        if (serverSpoil !== null) setSpoilages(serverSpoil);
         return;
       }
 
+      // PostgreSQL is the authoritative source of truth. Only fall back to localStorage if the API is unreachable.
       const keyProd = `company_${activeCompanyId}_products`;
-      const savedProd = localStorage.getItem(keyProd);
-      let localProds: Product[] = savedProd ? JSON.parse(savedProd) : [];
-      if (!savedProd && activeCompanyId === "fb_evening") {
-        const fallbackProd = localStorage.getItem("trading_app_products");
-        if (fallbackProd) localProds = JSON.parse(fallbackProd);
-      }
-
-      // Merge local products (holding user edits) and server products
-      const prodMap = new Map<string, Product>();
-      (localProds || [])
+      const rawProds: Product[] =
+        serverProds !== null
+          ? serverProds
+          : (() => {
+              const saved = localStorage.getItem(keyProd);
+              return saved ? JSON.parse(saved) : [];
+            })();
+      const finalProds = (rawProds || [])
         .filter(p => p && p.name && !isRemovedProduct(p))
-        .forEach(p => { if (p && p.id && !prodMap.has(p.id)) prodMap.set(p.id, p); });
-
-      (serverProds || [])
-        .filter(p => p && p.name && !isRemovedProduct(p))
-        .forEach(p => {
-          if (!p || !p.id) return;
-          if (!prodMap.has(p.id)) {
-            prodMap.set(p.id, p);
-          } else {
-            // Keep user edits from localProds, while backfilling any missing fields from server
-            const local = prodMap.get(p.id)!;
-            prodMap.set(p.id, {
-              ...p,
-              ...local
-            });
-          }
-        });
-
-      const finalProds = Array.from(prodMap.values()).map(p => normalizeProductGodowns(p));
+        .map(p => normalizeProductGodowns(p));
       setProducts(finalProds);
-      if (finalProds.length > 0) localStorage.setItem(keyProd, JSON.stringify(finalProds));
+      localStorage.setItem(keyProd, JSON.stringify(finalProds));
+      if (serverProds !== null && finalProds.length === 0) {
+        localStorage.removeItem("trading_app_products");
+      }
 
       const keyEntries = `company_${activeCompanyId}_stock_entries`;
-      const savedEntries = localStorage.getItem(keyEntries);
-      let localEntries: StockEntry[] = savedEntries ? JSON.parse(savedEntries) : [];
-
-      const entryMap = new Map<string, StockEntry>();
-      [...serverEntries, ...localEntries].forEach(e => {
-        if (e && (e.id || e.invoiceNo)) {
-          const key = e.id || e.invoiceNo;
-          if (!entryMap.has(key)) {
-            entryMap.set(key, normalizeEntryGodowns(e));
-          } else {
-            const existing = entryMap.get(key)!;
-            const merged = {
-              ...existing,
-              ...e,
-              deliveryStatus: e.deliveryStatus || existing.deliveryStatus,
-              godownDeliveryStatus: { ...(existing.godownDeliveryStatus || {}), ...(e.godownDeliveryStatus || {}) },
-              productDeliveryStatus: { ...(existing.productDeliveryStatus || {}), ...(e.productDeliveryStatus || {}) },
-              items: (e.items && e.items.length > 0) ? e.items.map((it, idx) => {
-                const exIt = existing.items?.[idx];
-                return {
-                  ...it,
-                  deliveryStatus: it.deliveryStatus || exIt?.deliveryStatus || ""
-                };
-              }) : existing.items
-            };
-            entryMap.set(key, normalizeEntryGodowns(merged));
-          }
-        }
-      });
-      const finalEntries = Array.from(entryMap.values());
+      const rawEntries: StockEntry[] =
+        serverEntries !== null
+          ? serverEntries
+          : (() => {
+              const saved = localStorage.getItem(keyEntries);
+              return saved ? JSON.parse(saved) : [];
+            })();
+      const finalEntries = (rawEntries || [])
+        .filter(e => e && (e.id || e.invoiceNo))
+        .map(e => normalizeEntryGodowns(e));
       setEntries(finalEntries);
-      if (finalEntries.length > 0) localStorage.setItem(keyEntries, JSON.stringify(finalEntries));
-
-      const keyVouchers = `company_${activeCompanyId}_vouchers`;
-      const savedVouchers = localStorage.getItem(keyVouchers);
-      let localVouchers: Voucher[] = savedVouchers ? JSON.parse(savedVouchers) : [];
-
-      const voucherMap = new Map<string, Voucher>();
-      [...serverVouchers, ...localVouchers].forEach(v => { if (v && v.id && !voucherMap.has(v.id)) voucherMap.set(v.id, v); });
-      const finalVouchers = Array.from(voucherMap.values());
-      setVouchers(finalVouchers);
-      if (finalVouchers.length > 0) localStorage.setItem(keyVouchers, JSON.stringify(finalVouchers));
-
-      const keyCust = `company_${activeCompanyId}_customers`;
-      const savedCust = localStorage.getItem(keyCust);
-      let localCust: Customer[] = savedCust ? JSON.parse(savedCust) : [];
-      if (!savedCust && activeCompanyId === "fb_evening") {
-        const fallbackCust = localStorage.getItem("trading_app_customers");
-        if (fallbackCust) localCust = JSON.parse(fallbackCust);
+      localStorage.setItem(keyEntries, JSON.stringify(finalEntries));
+      if (serverEntries !== null && finalEntries.length === 0) {
+        localStorage.removeItem("trading_app_stock_entries");
       }
 
-      const custMap = new Map<string, Customer>();
-      [...serverCust, ...localCust].forEach(c => { if (c && c.id && !custMap.has(c.id)) custMap.set(c.id, c); });
-      const finalCust = Array.from(custMap.values());
-      setCustomers(finalCust);
-      if (finalCust.length > 0) localStorage.setItem(keyCust, JSON.stringify(finalCust));
+      const keyVouchers = `company_${activeCompanyId}_vouchers`;
+      const finalVouchers: Voucher[] =
+        serverVouchers !== null
+          ? serverVouchers
+          : (() => {
+              const saved = localStorage.getItem(keyVouchers);
+              return saved ? JSON.parse(saved) : [];
+            })();
+      setVouchers(finalVouchers);
+      localStorage.setItem(keyVouchers, JSON.stringify(finalVouchers));
+      if (serverVouchers !== null && finalVouchers.length === 0) {
+        localStorage.removeItem("trading_app_vouchers");
+      }
 
-      // Customers created before server sync existed live only in this browser. Back-fill them so
-      // the server (1-click email, automatic reminders) can see their email, phone and Viber ID.
-      if (serverCustLoaded) {
-        const serverIds = new Set(serverCust.map(c => c.id));
-        const serverNames = new Set(serverCust.map(c => (c.name || "").trim().toLowerCase()));
-        finalCust
-          .filter(c => c && c.id && !serverIds.has(c.id) && !serverNames.has((c.name || "").trim().toLowerCase()))
-          .forEach(c => { void pushCustomerToServer(c); });
+      const keyCust = `company_${activeCompanyId}_customers`;
+      const finalCust: Customer[] =
+        serverCust !== null
+          ? serverCust
+          : (() => {
+              const saved = localStorage.getItem(keyCust);
+              return saved ? JSON.parse(saved) : [];
+            })();
+      setCustomers(finalCust);
+      localStorage.setItem(keyCust, JSON.stringify(finalCust));
+      if (serverCust !== null && finalCust.length === 0) {
+        localStorage.removeItem("trading_app_customers");
       }
 
       const keySupp = `company_${activeCompanyId}_suppliers`;
-      const savedSupp = localStorage.getItem(keySupp);
-      let localSupp: Supplier[] = savedSupp ? JSON.parse(savedSupp) : [];
-      if (!savedSupp && activeCompanyId === "fb_evening") {
-        const fallbackSupp = localStorage.getItem("trading_app_suppliers");
-        if (fallbackSupp) localSupp = JSON.parse(fallbackSupp);
+      const finalSupp: Supplier[] =
+        serverSupp !== null
+          ? serverSupp
+          : (() => {
+              const saved = localStorage.getItem(keySupp);
+              return saved ? JSON.parse(saved) : [];
+            })();
+      setSuppliers(finalSupp);
+      localStorage.setItem(keySupp, JSON.stringify(finalSupp));
+      if (serverSupp !== null && finalSupp.length === 0) {
+        localStorage.removeItem("trading_app_suppliers");
       }
 
-      const suppMap = new Map<string, Supplier>();
-      [...serverSupp, ...localSupp].forEach(s => { if (s && s.id && !suppMap.has(s.id)) suppMap.set(s.id, s); });
-      const finalSupp = Array.from(suppMap.values());
-      setSuppliers(finalSupp);
-      if (finalSupp.length > 0) localStorage.setItem(keySupp, JSON.stringify(finalSupp));
-
-      // Ensure yesterday's closing stock (09/10/2026) is recorded in daily_closing_stocks
-      try {
-        const rawDaily = localStorage.getItem("daily_closing_stocks");
-        let dailyList: any[] = rawDaily ? JSON.parse(rawDaily) : [];
-        if (!Array.isArray(dailyList)) dailyList = [];
-        const filtered = dailyList.filter(r => r && r.date !== "2026-10-09" && r.date !== "09/10/2026");
-        filtered.push({
-          date: "2026-10-09",
-          companyId: "all",
-          notes: "Closing Stock for 09/10/2026 (45kg Banana @ 22, 125kg Cabbage @ 15, 250kg Onion @ 22, 125kg Potato @ 18)",
-          items: [
-            { productId: "p_user_18", name: "BANANA", physicalClosing: 45, expectedClosing: 45, pricePerUnit: 22, unit: "kg", consumption: 0, consumptionVal: 0, variance: 0, category: "Vegetables" },
-            { productId: "p_user_21", name: "CABBAGE", physicalClosing: 125, expectedClosing: 125, pricePerUnit: 15, unit: "kg", consumption: 0, consumptionVal: 0, variance: 0, category: "Vegetables" },
-            { productId: "p_user_22", name: "POTATO", physicalClosing: 125, expectedClosing: 125, pricePerUnit: 18, unit: "kg", consumption: 0, consumptionVal: 0, variance: 0, category: "Vegetables" },
-            { productId: "p_user_23", name: "ONION", physicalClosing: 250, expectedClosing: 250, pricePerUnit: 22, unit: "kg", consumption: 0, consumptionVal: 0, variance: 0, category: "Vegetables" }
-          ]
-        });
-        localStorage.setItem("daily_closing_stocks", JSON.stringify(filtered));
-      } catch(err) {}
+      if (serverSpoil !== null) {
+        setSpoilages(serverSpoil);
+      }
     } catch (e) {
       console.error(e);
     } finally {
