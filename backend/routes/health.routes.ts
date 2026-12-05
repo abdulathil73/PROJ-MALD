@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { Database } from "../db/index.js";
+import { COMPANY_DB_MAP, Database, getCompanyIsolationMode } from "../db/index.js";
 
 const router = Router();
 const PORT = process.env.PORT || 5000;
@@ -38,7 +38,13 @@ router.get("/", (_req, res) => {
 router.get("/health", async (_req, res) => {
   try {
     await Database.healthCheck();
-    res.json({ status: "ok", database: "postgresql", timestamp: new Date().toISOString() });
+    res.json({
+      status: "ok",
+      database: "postgresql",
+      companies: COMPANY_DB_MAP,
+      isolation: getCompanyIsolationMode(),
+      timestamp: new Date().toISOString(),
+    });
   } catch (error: any) {
     res.status(503).json({ status: "error", database: "disconnected", error: error.message });
   }

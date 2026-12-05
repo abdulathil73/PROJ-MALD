@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Sparkles, AlertTriangle, Eye, Edit, Trash2, Plus, PlusCircle, Tag, Lock, User, Globe, ShieldCheck, Heart, DollarSign, Calendar, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { getPackingMultiplier, getProductRecordedBuyPrice } from "../packingUtils";
@@ -336,7 +336,7 @@ export default function MasterConsoleView({
       const seenKeys = new Set<string>();
       companyIds.forEach(cId => {
         const scopedKey = `company_${cId}_${key}`;
-        const data = localStorage.getItem(scopedKey) || localStorage.getItem(key);
+        const data = localStorage.getItem(scopedKey);
         if (data) {
           try {
             const parsed = JSON.parse(data);
@@ -355,7 +355,7 @@ export default function MasterConsoleView({
       return allList.length > 0 ? allList : initial;
     }
     const scopedKey = `company_${activeCompanyId}_${key}`;
-    const data = localStorage.getItem(scopedKey) || localStorage.getItem(key);
+    const data = localStorage.getItem(scopedKey);
     return data ? JSON.parse(data) : initial;
   };
 
@@ -394,30 +394,30 @@ export default function MasterConsoleView({
   };
   const [itemSearchQuery, setItemSearchQuery] = useState("");
 
-  useEffect(() => {
-    localStorage.setItem("master_ui_mode", "standard");
-    localStorage.setItem("master_items_ui_mode", "standard");
-    setGroups(getStoredScoped("master_groups", initialGroups));
-    setLedgers(getStoredScoped("master_ledgers", initialLedgers));
-    setCategories(stripSeededDefaultCategories(getStoredScoped("master_categories", initialCategories)));
-    setUnits(getStoredScoped("master_units", initialUnits));
-    setPackings(getStoredScoped("master_packings", initialPackings));
-    const storedG = getStoredScoped("master_godowns", initialGodowns);
-    if (Array.isArray(storedG) && storedG.length > 0) {
-      const legacyCodes = new Set("ABCDEFGHIJKLMNOPQR".split(""));
-      const filtered = storedG.filter((x: any) => !legacyCodes.has((x.code || "").toUpperCase()));
-      setGodowns(filtered.length > 0 ? filtered : initialGodowns);
-    } else {
-      setGodowns(initialGodowns);
-    }
-  }, [activeCompanyId]);
+  const loadedCompanyRef = useRef<string>(activeCompanyId);
 
-  useEffect(() => { setStoredScoped("master_groups", groups); }, [groups, activeCompanyId]);
-  useEffect(() => { setStoredScoped("master_ledgers", ledgers); }, [ledgers, activeCompanyId]);
-  useEffect(() => { setStoredScoped("master_categories", categories); }, [categories, activeCompanyId]);
-  useEffect(() => { setStoredScoped("master_units", units); }, [units, activeCompanyId]);
-  useEffect(() => { setStoredScoped("master_packings", packings); }, [packings, activeCompanyId]);
   useEffect(() => {
+    if (loadedCompanyRef.current !== activeCompanyId) return;
+    setStoredScoped("master_groups", groups);
+  }, [groups]);
+  useEffect(() => {
+    if (loadedCompanyRef.current !== activeCompanyId) return;
+    setStoredScoped("master_ledgers", ledgers);
+  }, [ledgers]);
+  useEffect(() => {
+    if (loadedCompanyRef.current !== activeCompanyId) return;
+    setStoredScoped("master_categories", categories);
+  }, [categories]);
+  useEffect(() => {
+    if (loadedCompanyRef.current !== activeCompanyId) return;
+    setStoredScoped("master_units", units);
+  }, [units]);
+  useEffect(() => {
+    if (loadedCompanyRef.current !== activeCompanyId) return;
+    setStoredScoped("master_packings", packings);
+  }, [packings]);
+  useEffect(() => {
+    if (loadedCompanyRef.current !== activeCompanyId) return;
     setStoredScoped("master_godowns", godowns);
     if (godowns && Array.isArray(godowns)) {
       const codeList = godowns.map(g => (g.code || g.name || g.id).trim().toUpperCase()).filter(Boolean);
@@ -455,7 +455,27 @@ export default function MasterConsoleView({
       localStorage.setItem(metaKey, JSON.stringify(existingMeta));
       window.dispatchEvent(new Event("godowns_updated"));
     }
-  }, [godowns, activeCompanyId]);
+  }, [godowns]);
+
+  useEffect(() => {
+    localStorage.setItem("master_ui_mode", "standard");
+    localStorage.setItem("master_items_ui_mode", "standard");
+    localStorage.removeItem("master_categories");
+    loadedCompanyRef.current = activeCompanyId;
+    setGroups(getStoredScoped("master_groups", initialGroups));
+    setLedgers(getStoredScoped("master_ledgers", initialLedgers));
+    setCategories(stripSeededDefaultCategories(getStoredScoped("master_categories", initialCategories)));
+    setUnits(getStoredScoped("master_units", initialUnits));
+    setPackings(getStoredScoped("master_packings", initialPackings));
+    const storedG = getStoredScoped("master_godowns", initialGodowns);
+    if (Array.isArray(storedG) && storedG.length > 0) {
+      const legacyCodes = new Set("ABCDEFGHIJKLMNOPQR".split(""));
+      const filtered = storedG.filter((x: any) => !legacyCodes.has((x.code || "").toUpperCase()));
+      setGodowns(filtered.length > 0 ? filtered : initialGodowns);
+    } else {
+      setGodowns(initialGodowns);
+    }
+  }, [activeCompanyId]);
   useEffect(() => { setStored("master_users", users); }, [users]);
 
   // Tab controller state inside parent pages

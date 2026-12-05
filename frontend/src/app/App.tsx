@@ -278,24 +278,27 @@ export default function App() {
       let serverSupp: Supplier[] | null = null;
       let serverSpoil: SpoilageRecord[] | null = null;
 
-      try {
-        const [pRes, eRes, vRes, cRes, sRes, spRes] = await Promise.all([
-          fetch("/api/products").catch(() => null),
-          fetch("/api/entries").catch(() => null),
-          fetch("/api/vouchers").catch(() => null),
-          fetch("/api/customers").catch(() => null),
-          fetch("/api/suppliers").catch(() => null),
-          fetch("/api/spoilages").catch(() => null),
-        ]);
+      if (activeCompanyId !== "all") {
+        try {
+          const headers = { "X-Company-Id": activeCompanyId };
+          const [pRes, eRes, vRes, cRes, sRes, spRes] = await Promise.all([
+            fetch("/api/products", { headers }).catch(() => null),
+            fetch("/api/entries", { headers }).catch(() => null),
+            fetch("/api/vouchers", { headers }).catch(() => null),
+            fetch("/api/customers", { headers }).catch(() => null),
+            fetch("/api/suppliers", { headers }).catch(() => null),
+            fetch("/api/spoilages", { headers }).catch(() => null),
+          ]);
 
-        if (pRes && pRes.ok) { const raw = await pRes.json(); serverProds = Array.isArray(raw) ? raw.filter((p: any) => !isRemovedProduct(p)) : []; }
-        if (eRes && eRes.ok) { const raw = await eRes.json(); serverEntries = Array.isArray(raw) ? raw : []; }
-        if (vRes && vRes.ok) { const raw = await vRes.json(); serverVouchers = Array.isArray(raw) ? raw : []; }
-        if (cRes && cRes.ok) { const raw = await cRes.json(); serverCust = Array.isArray(raw) ? raw : []; }
-        if (sRes && sRes.ok) { const raw = await sRes.json(); serverSupp = Array.isArray(raw) ? raw : []; }
-        if (spRes && spRes.ok) { const raw = await spRes.json(); serverSpoil = Array.isArray(raw) ? raw : []; }
-      } catch (err) {
-        console.warn("Backend server API fetch error, using local storage fallback", err);
+          if (pRes && pRes.ok) { const raw = await pRes.json(); serverProds = Array.isArray(raw) ? raw.filter((p: any) => !isRemovedProduct(p)) : []; }
+          if (eRes && eRes.ok) { const raw = await eRes.json(); serverEntries = Array.isArray(raw) ? raw : []; }
+          if (vRes && vRes.ok) { const raw = await vRes.json(); serverVouchers = Array.isArray(raw) ? raw : []; }
+          if (cRes && cRes.ok) { const raw = await cRes.json(); serverCust = Array.isArray(raw) ? raw : []; }
+          if (sRes && sRes.ok) { const raw = await sRes.json(); serverSupp = Array.isArray(raw) ? raw : []; }
+          if (spRes && spRes.ok) { const raw = await spRes.json(); serverSpoil = Array.isArray(raw) ? raw : []; }
+        } catch (err) {
+          console.warn("Backend server API fetch error, using local storage fallback", err);
+        }
       }
 
       const normalizeEntryGodowns = (e: StockEntry): StockEntry => {
@@ -359,18 +362,79 @@ export default function App() {
       };
 
       if (activeCompanyId === "all") {
-        const finalProds = (serverProds || [])
-          .filter(p => p && p.name && !isRemovedProduct(p))
-          .map(p => normalizeProductGodowns(p));
-        const finalEntries = (serverEntries || [])
-          .filter(e => e && (e.id || e.invoiceNo))
-          .map(e => normalizeEntryGodowns(e));
-        setProducts(finalProds);
-        setEntries(finalEntries);
-        setVouchers(serverVouchers || []);
-        setCustomers(serverCust || []);
-        setSuppliers(serverSupp || []);
-        if (serverSpoil !== null) setSpoilages(serverSpoil);
+        const companyIds = ["city_sales", "fb_evening", "fb_fihara", "annlee"];
+        let allEntries: StockEntry[] = [];
+        let allVouchers: Voucher[] = [];
+        let allCustomers: Customer[] = [];
+        let allSuppliers: Supplier[] = [];
+        let allSpoilages: SpoilageRecord[] = [];
+        const prodMap = new Map<string, Product>();
+
+        await Promise.all(
+          companyIds.map(async (cId) => {
+            const headers = { "X-Company-Id": cId };
+            const [pRes, eRes, vRes, cRes, sRes, spRes] = await Promise.all([
+              fetch("/api/products", { headers }).catch(() => null),
+              fetch("/api/entries", { headers }).catch(() => null),
+              fetch("/api/vouchers", { headers }).catch(() => null),
+              fetch("/api/customers", { headers }).catch(() => null),
+              fetch("/api/suppliers", { headers }).catch(() => null),
+              fetch("/api/spoilages", { headers }).catch(() => null),
+            ]);
+            const pList: Product[] = pRes && pRes.ok ? await pRes.json().catch(() => []) : [];
+            const eList: StockEntry[] = eRes && eRes.ok ? await eRes.json().catch(() => []) : [];
+            const vList: Voucher[] = vRes && vRes.ok ? await vRes.json().catch(() => []) : [];
+            const cList: Customer[] = cRes && cRes.ok ? await cRes.json().catch(() => []) : [];
+            const suppList: Supplier[] = sRes && sRes.ok ? await sRes.json().catch(() => []) : [];
+            const spList: SpoilageRecord[] = spRes && spRes.ok ? await spRes.json().catch(() => []) : [];
+
+            (Array.isArray(pList) ? pList : []).forEach((p) => {
+              if (!p || !p.name || isRemovedProduct(p)) return;
+              if (!prodMap.has(p.id)) {
+                prodMap.set(p.id, { ...p, godownStocks: { ...(p.godownStocks || {}) } });
+              } else {
+                const existing = prodMap.get(p.id)!;
+                const mergedStocks: Record<string, number> = { ...(existing.godownStocks || {}) };
+                if (p.godownStocks) {
+                  Object.entries(p.godownStocks).forEach(([gK, gV]) => {
+                    mergedStocks[gK] = (mergedStocks[gK] || 0) + Number(gV || 0);
+                  });
+                }
+                const totalStock = Object.values(mergedStocks).reduce((s, v) => s + v, 0);
+                prodMap.set(p.id, {
+                  ...existing,
+                  stock: totalStock > 0 ? totalStock : existing.stock + p.stock,
+                  godownStocks: mergedStocks,
+                });
+              }
+            });
+            (Array.isArray(eList) ? eList : []).forEach((e) => {
+              if (e) allEntries.push({ ...normalizeEntryGodowns(e), companyId: cId } as any);
+            });
+            (Array.isArray(vList) ? vList : []).forEach((v) => {
+              if (v) allVouchers.push({ ...v, companyId: cId } as any);
+            });
+            (Array.isArray(cList) ? cList : []).forEach((c) => {
+              if (c && !allCustomers.some((x) => x.id === c.id)) allCustomers.push(c);
+            });
+            (Array.isArray(suppList) ? suppList : []).forEach((s) => {
+              if (s && !allSuppliers.some((x) => x.id === s.id)) allSuppliers.push(s);
+            });
+            (Array.isArray(spList) ? spList : []).forEach((sp) => {
+              if (sp) allSpoilages.push(sp);
+            });
+          })
+        );
+
+        const normalizedAllProds = Array.from(prodMap.values())
+          .filter((p) => p && p.name)
+          .map((p) => normalizeProductGodowns(p));
+        setProducts(normalizedAllProds);
+        setEntries(allEntries);
+        setVouchers(allVouchers);
+        setCustomers(allCustomers);
+        setSuppliers(allSuppliers);
+        setSpoilages(allSpoilages);
         return;
       }
 
@@ -945,26 +1009,7 @@ export default function App() {
     const updated = [newProduct, ...products.filter(p => p.id !== newProduct.id)];
     setProducts(updated);
 
-    const prodStorageKeys = [
-      `company_${activeCompanyId}_products`,
-      "company_fb_evening_products",
-      "company_fb_fihara_products",
-      "company_annlee_products",
-      "company_city_sales_products",
-      "company_all_products",
-      "trading_app_products",
-      "custom_products_v2",
-      "master_catalog_products"
-    ];
-    prodStorageKeys.forEach(k => {
-      try {
-        const raw = localStorage.getItem(k);
-        let list: Product[] = raw ? JSON.parse(raw) : [];
-        if (!Array.isArray(list)) list = [];
-        list = [newProduct, ...list.filter(p => p && p.id !== newProduct.id)];
-        localStorage.setItem(k, JSON.stringify(list));
-      } catch (e) {}
-    });
+    localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(updated));
 
     try {
       await fetch("/api/products", {
@@ -1004,33 +1049,8 @@ export default function App() {
     }
     setProducts(updated);
 
-    // 1. Persist across all company and global localStorage keys so refresh never loses the edit
-    const prodStorageKeys = [
-      `company_${activeCompanyId}_products`,
-      "company_fb_evening_products",
-      "company_fb_fihara_products",
-      "company_annlee_products",
-      "company_city_sales_products",
-      "company_all_products",
-      "trading_app_products",
-      "custom_products_v2",
-      "master_catalog_products"
-    ];
-
-    prodStorageKeys.forEach(k => {
-      try {
-        const raw = localStorage.getItem(k);
-        let list: Product[] = raw ? JSON.parse(raw) : [];
-        if (!Array.isArray(list)) list = [];
-        const idx = list.findIndex(p => p && (p.id === targetId || (existingProd && p.id === existingProd.id) || (p.name && mergedProduct.name && p.name.toLowerCase().trim() === mergedProduct.name.toLowerCase().trim())));
-        if (idx !== -1) {
-          list[idx] = { ...list[idx], ...mergedProduct };
-        } else {
-          list.push(mergedProduct);
-        }
-        localStorage.setItem(k, JSON.stringify(list));
-      } catch (e) {}
-    });
+    // 1. Persist only to the active company's localStorage key (never spread to other companies)
+    localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(updated));
 
     // 2. Persist to server backend API permanently so server data.json retains the edit
     try {
@@ -2214,6 +2234,7 @@ export default function App() {
       if (page.startsWith("master-")) {
         return (
           <MasterConsoleView
+            key={activeCompanyId}
             activeCompanyId={activeCompanyId}
             page={page}
             products={products}

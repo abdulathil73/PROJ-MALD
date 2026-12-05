@@ -612,7 +612,7 @@ export function getAvailableMasterCategories(products: Product[] = []): string[]
   try {
     const activeCompanyId = localStorage.getItem("active_company_id") || "city_sales";
     const scopedKey = `company_${activeCompanyId}_master_categories`;
-    const stored = localStorage.getItem(scopedKey) || localStorage.getItem("master_categories");
+    const stored = localStorage.getItem(scopedKey);
     if (stored) {
       const parsed = JSON.parse(stored);
       if (Array.isArray(parsed)) {
