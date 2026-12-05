@@ -597,12 +597,7 @@ export function getAvailableMasterUnits(products: Product[] = []): { shortName: 
 
 export function getAvailableMasterCategories(products: Product[] = []): string[] {
   const map = new Map<string, string>();
-
-  const defaultMasterCats = [
-    "Spices", "Vegetables", "Fruits", "Perishables", "Food Stuff",
-    "Dairy Products", "Frozen Foods", "Cooking Oil", "Dry Fruits",
-    "Masala", "Packing Material", "Beverages"
-  ];
+  const seededDefaultCatId = /^cat-(?:[1-9]|1[0-2])$/;
 
   const formatTitleCase = (str: string): string => {
     if (!str) return "";
@@ -613,13 +608,6 @@ export function getAvailableMasterCategories(products: Product[] = []): string[]
       .join(" ");
   };
 
-  defaultMasterCats.forEach(c => {
-    const key = c.toLowerCase().trim();
-    if (!map.has(key)) {
-      map.set(key, formatTitleCase(c));
-    }
-  });
-
   try {
     const activeCompanyId = localStorage.getItem("active_company_id") || "city_sales";
     const scopedKey = `company_${activeCompanyId}_master_categories`;
@@ -628,6 +616,7 @@ export function getAvailableMasterCategories(products: Product[] = []): string[]
       const parsed = JSON.parse(stored);
       if (Array.isArray(parsed)) {
         parsed.forEach((c: any) => {
+          if (c && typeof c === "object" && seededDefaultCatId.test(String(c.id || ""))) return;
           const raw = typeof c === "string" ? c : c?.name;
           if (raw && String(raw).trim()) {
             const str = String(raw).trim();

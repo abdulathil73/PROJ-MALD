@@ -171,20 +171,10 @@ export const ALL_WEBSITE_FEATURES: FeaturePermissionOption[] = [
 
 const initialGroups: GroupItem[] = [];
 const initialLedgers: LedgerItem[] = [];
-const initialCategories: CategoryItem[] = [
-  { id: "cat-1", name: "Spices", hsnCode: "0910", gstRate: 0, description: "Whole and ground spices" },
-  { id: "cat-2", name: "Vegetables", hsnCode: "0701", gstRate: 0, description: "Fresh and farm vegetables" },
-  { id: "cat-3", name: "Fruits", hsnCode: "0803", gstRate: 0, description: "Fresh tropical and imported fruits" },
-  { id: "cat-4", name: "Perishables", hsnCode: "0407", gstRate: 0, description: "Daily fresh eggs and perishable goods" },
-  { id: "cat-5", name: "Food Stuff", hsnCode: "2106", gstRate: 0, description: "Essential groceries and dry food items" },
-  { id: "cat-6", name: "Dairy Products", hsnCode: "0401", gstRate: 0, description: "Milk, butter, cheese and dairy goods" },
-  { id: "cat-7", name: "Frozen Foods", hsnCode: "0207", gstRate: 0, description: "Poultry, meat, and frozen sausages" },
-  { id: "cat-8", name: "Cooking Oil", hsnCode: "1509", gstRate: 0, description: "Edible and cooking oils" },
-  { id: "cat-9", name: "Dry Fruits", hsnCode: "0801", gstRate: 0, description: "Cashews, almonds, pistachios and nuts" },
-  { id: "cat-10", name: "Masala", hsnCode: "0907", gstRate: 0, description: "Seasonings, powders and spice mixes" },
-  { id: "cat-11", name: "Packing Material", hsnCode: "4819", gstRate: 0, description: "Boxes, cartons, containers and bags" },
-  { id: "cat-12", name: "Beverages", hsnCode: "2202", gstRate: 0, description: "Juices, drinks, and syrups" }
-];
+const initialCategories: CategoryItem[] = [];
+const SEEDED_DEFAULT_CATEGORY_ID = /^cat-(?:[1-9]|1[0-2])$/;
+const stripSeededDefaultCategories = (list: CategoryItem[]): CategoryItem[] =>
+  Array.isArray(list) ? list.filter((c) => !SEEDED_DEFAULT_CATEGORY_ID.test(c?.id || "")) : [];
 const initialUnits: UnitItem[] = [
   { id: "u1", shortName: "kg", fullName: "Kilogram", decimalPlaces: 2 },
   { id: "u2", shortName: "g", fullName: "Gram", decimalPlaces: 0 }
@@ -375,7 +365,7 @@ export default function MasterConsoleView({
 
   const [groups, setGroups] = useState<GroupItem[]>(() => getStoredScoped("master_groups", initialGroups));
   const [ledgers, setLedgers] = useState<LedgerItem[]>(() => getStoredScoped("master_ledgers", initialLedgers));
-  const [categories, setCategories] = useState<CategoryItem[]>(() => getStoredScoped("master_categories", initialCategories));
+  const [categories, setCategories] = useState<CategoryItem[]>(() => stripSeededDefaultCategories(getStoredScoped("master_categories", initialCategories)));
   const [units, setUnits] = useState<UnitItem[]>(() => getStoredScoped("master_units", initialUnits));
   const [packings, setPackings] = useState<PackingItem[]>(() => getStoredScoped("master_packings", initialPackings));
   const [godowns, setGodowns] = useState<GodownMasterItem[]>(() => {
@@ -408,7 +398,7 @@ export default function MasterConsoleView({
     localStorage.setItem("master_items_ui_mode", "standard");
     setGroups(getStoredScoped("master_groups", initialGroups));
     setLedgers(getStoredScoped("master_ledgers", initialLedgers));
-    setCategories(getStoredScoped("master_categories", initialCategories));
+    setCategories(stripSeededDefaultCategories(getStoredScoped("master_categories", initialCategories)));
     setUnits(getStoredScoped("master_units", initialUnits));
     setPackings(getStoredScoped("master_packings", initialPackings));
     const storedG = getStoredScoped("master_godowns", initialGodowns);
