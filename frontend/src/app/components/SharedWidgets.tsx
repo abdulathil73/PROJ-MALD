@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
-  Warehouse, Sparkles, Truck, Calendar, AlertTriangle, User, CheckCircle2, ShoppingCart, Clock, CalendarClock
+  Warehouse, Sparkles, Truck, Calendar, AlertTriangle, User, CheckCircle2, ShoppingCart
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Product, StockEntry } from "../types";
 import {
-  CATEGORY_COLORS, formatDDMMYYYY, parseCustomDateString, getStockEntryGrandTotal, getDaysRemainingFromExpiry, normalizeToISODate
+  CATEGORY_COLORS, formatDDMMYYYY, parseCustomDateString, getDaysRemainingFromExpiry, normalizeToISODate
 } from "../utils/appUtils";
 
 export function DDMMYYYYDateInput({
@@ -313,10 +313,10 @@ export function ShipmentLedBoardCard({ ship, products, idx, onOpenLogistics }: {
         </div>
       </div>
 
-      {/* 3. Footer: Stock Status & Grand Total */}
+      {/* 3. Footer: Logistics Delivery Status & Grand Total */}
       <div className="pt-2 border-t border-border/50 flex items-center justify-between text-xs font-mono">
         <div className="flex items-center gap-2 text-[11px] font-semibold text-muted-foreground">
-          <span>{isLogisticsShip ? (isLogisticsDelivered ? "Delivered" : "Expected Purchase") : isImport ? "Received" : "Dispatched"}</span>
+          <span>{isLogisticsDelivered ? "Delivered" : "Upcoming Delivery"}</span>
           <span>•</span>
           <span className="text-foreground font-bold">{totalQty} {mainUnit}</span>
         </div>
@@ -335,13 +335,14 @@ export function LogisticsVisualizer({ entries, products, setPage }: { entries: S
 }
 
 export function ShipmentLedgerBoard({ products, entries, setPage }: { products: Product[]; entries: StockEntry[]; setPage?: (page: string) => void }) {
-  const { logisticsQuickInsights, upcomingLogisticsShipments } = useMemo(() => {
+  const upcomingLogisticsShipments = useMemo(() => {
     const seen = new Set<string>();
     const logList: StockEntry[] = [];
     for (const e of entries || []) {
       if (!e || e.type !== "in") continue;
       const isLog = e.subType === "logistics" || (!!e.invoiceNo && e.invoiceNo.toUpperCase().startsWith("LOG"));
       if (!isLog) continue;
+      if (e.deliveryStatus === "delivered") continue;
       const key = (e.invoiceNo || e.id || "").toLowerCase().trim();
       if (!seen.has(key)) {
         seen.add(key);
@@ -354,206 +355,44 @@ export function ShipmentLedgerBoard({ products, entries, setPage }: { products: 
       return raw ? normalizeToISODate(raw) : "";
     };
 
-    const getMvrAmt = (e: StockEntry) => {
-      const amt = getStockEntryGrandTotal(e);
-      return e.currency === "USD" ? amt * (e.currencyRate || 15.42) : amt;
-    };
-
-    const upcoming = logList.filter(e => e.deliveryStatus !== "delivered");
-    const delivered = logList.filter(e => e.deliveryStatus === "delivered");
-
-    let arrivingSoonCount = 0;
-    let arrivingTodayCount = 0;
-    let overdueCount = 0;
-    let nextArrival: { eta: string; partner: string; days?: number } | null = null;
-
-    const upcomingSortedByEta = [...upcoming].sort((a, b) => {
+    return logList.sort((a, b) => {
       const etaA = getEtaIso(a) || "9999-12-31";
       const etaB = getEtaIso(b) || "9999-12-31";
       return etaA.localeCompare(etaB);
     });
-
-    upcomingSortedByEta.forEach(e => {
-      const eta = getEtaIso(e);
-      if (!eta) return;
-      const days = getDaysRemainingFromExpiry(eta);
-      if (days === undefined) return;
-      if (days < 0) {
-        overdueCount++;
-      } else {
-        if (days === 0) arrivingTodayCount++;
-        if (days <= 3) arrivingSoonCount++;
-        if (!nextArrival) {
-          nextArrival = { eta, partner: e.partner || "Supplier", days };
-        }
-      }
-    });
-
-    if (!nextArrival && upcomingSortedByEta.length > 0) {
-      const firstEta = getEtaIso(upcomingSortedByEta[0]);
-      if (firstEta) {
-        nextArrival = {
-          eta: firstEta,
-          partner: upcomingSortedByEta[0].partner || "Supplier",
-          days: getDaysRemainingFromExpiry(firstEta),
-        };
-      }
-    }
-
-    const upcomingValueMvr = upcoming.reduce((sum, e) => sum + getMvrAmt(e), 0);
-    const totalLogisticsValueMvr = logList.reduce((sum, e) => sum + getMvrAmt(e), 0);
-
-    return {
-      upcomingLogisticsShipments: upcomingSortedByEta,
-      logisticsQuickInsights: {
-        totalCount: logList.length,
-        upcomingCount: upcoming.length,
-        deliveredCount: delivered.length,
-        arrivingSoonCount,
-        arrivingTodayCount,
-        overdueCount,
-        upcomingValueMvr,
-        totalLogisticsValueMvr,
-        nextArrival: nextArrival as { eta: string; partner: string; days?: number } | null,
-      },
-    };
   }, [entries]);
 
-  return (
-    <div className="space-y-3">
-      {/* Quick Insights of Logistics Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 font-sans">
-        <div
-          onClick={() => setPage?.("logistics")}
-          className="bg-cyan-500/10 hover:bg-cyan-500/15 border border-cyan-500/30 rounded-xl p-2.5 flex items-center justify-between transition-all cursor-pointer group"
-          title="Click to open Logistics Upcoming Deliveries"
-        >
-          <div className="min-w-0">
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-cyan-700 dark:text-cyan-300 flex items-center gap-1">
-              <Truck size={12} /> UPCOMING DELIVERIES
-            </span>
-            <div className="text-base font-extrabold font-mono text-foreground mt-0.5 group-hover:text-cyan-600 dark:group-hover:text-cyan-300 transition-colors">
-              {logisticsQuickInsights.upcomingCount} Pending
-            </div>
-            <div className="text-[10px] font-mono text-muted-foreground truncate">
-              MVR {logisticsQuickInsights.upcomingValueMvr.toLocaleString("en-US", { maximumFractionDigits: 0 })} incoming value
-            </div>
-          </div>
-          <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-800 dark:text-cyan-200 border border-cyan-500/30 shrink-0">
-            IN TRANSIT
-          </span>
-        </div>
-
-        <div
-          onClick={() => setPage?.("logistics")}
-          className="bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/30 rounded-xl p-2.5 flex items-center justify-between transition-all cursor-pointer group"
-          title="Next scheduled purchase delivery date"
-        >
-          <div className="min-w-0">
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 flex items-center gap-1">
-              <CalendarClock size={12} /> NEXT EXPECTED ETA
-            </span>
-            <div className="text-base font-extrabold font-mono text-foreground mt-0.5 truncate">
-              {logisticsQuickInsights.nextArrival
-                ? formatDDMMYYYY(logisticsQuickInsights.nextArrival.eta)
-                : "No Pending ETA"}
-            </div>
-            <div className="text-[10px] font-mono text-muted-foreground truncate">
-              {logisticsQuickInsights.nextArrival
-                ? `${logisticsQuickInsights.nextArrival.partner} (${logisticsQuickInsights.arrivingSoonCount} due ≤3d)`
-                : `${logisticsQuickInsights.arrivingSoonCount} arriving within 3 days`}
-            </div>
-          </div>
-          <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-500/30 shrink-0">
-            {logisticsQuickInsights.arrivingTodayCount > 0 ? "DUE TODAY" : "SCHEDULE"}
-          </span>
-        </div>
-
-        <div
-          onClick={() => setPage?.("logistics")}
-          className={`${
-            logisticsQuickInsights.overdueCount > 0
-              ? "bg-red-500/10 hover:bg-red-500/15 border-red-500/35"
-              : "bg-secondary/40 hover:bg-secondary/60 border-border"
-          } border rounded-xl p-2.5 flex items-center justify-between transition-all cursor-pointer`}
-          title="Shipments past their expected delivery date"
-        >
-          <div className="min-w-0">
-            <span className={`text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1 ${
-              logisticsQuickInsights.overdueCount > 0 ? "text-red-600 dark:text-red-400" : "text-muted-foreground"
-            }`}>
-              <Clock size={12} /> OVERDUE SHIPMENTS
-            </span>
-            <div className={`text-base font-extrabold font-mono mt-0.5 ${
-              logisticsQuickInsights.overdueCount > 0 ? "text-red-600 dark:text-red-400" : "text-foreground"
-            }`}>
-              {logisticsQuickInsights.overdueCount} Overdue
-            </div>
-            <div className="text-[10px] font-mono text-muted-foreground truncate">
-              {logisticsQuickInsights.overdueCount > 0 ? "Action required on delayed ETA" : "All deliveries on schedule"}
-            </div>
-          </div>
-          <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0 ${
-            logisticsQuickInsights.overdueCount > 0
-              ? "bg-red-500/20 text-red-700 dark:text-red-300 border-red-500/30"
-              : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-          }`}>
-            {logisticsQuickInsights.overdueCount > 0 ? "DELAYED" : "ON TIME"}
-          </span>
-        </div>
-
-        <div
-          onClick={() => setPage?.("logistics")}
-          className="bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/30 rounded-xl p-2.5 flex items-center justify-between transition-all cursor-pointer"
-          title="Completed logistics deliveries & total tracked value"
-        >
-          <div className="min-w-0">
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
-              <CheckCircle2 size={12} /> LOGISTICS COMPLETED
-            </span>
-            <div className="text-base font-extrabold font-mono text-foreground mt-0.5">
-              {logisticsQuickInsights.deliveredCount} / {logisticsQuickInsights.totalCount} Delivered
-            </div>
-            <div className="text-[10px] font-mono text-muted-foreground truncate">
-              Total Tracked: MVR {logisticsQuickInsights.totalLogisticsValueMvr.toLocaleString("en-US", { maximumFractionDigits: 0 })}
-            </div>
-          </div>
-          <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 shrink-0">
-            RECEIVED
-          </span>
-        </div>
+  if (upcomingLogisticsShipments.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-border p-5 text-center space-y-1.5 font-mono text-xs bg-secondary/10">
+        <Truck size={24} className="mx-auto text-cyan-500/70 mb-1" />
+        <p className="font-bold text-foreground">No Upcoming Logistics Shipments Scheduled</p>
+        <p className="text-muted-foreground text-[11px]">
+          Add upcoming shipments & expected delivery dates in{" "}
+          <button
+            type="button"
+            onClick={() => setPage?.("logistics")}
+            className="text-cyan-600 dark:text-cyan-400 font-bold underline cursor-pointer"
+          >
+            Logistics
+          </button>{" "}
+          to track them here.
+        </p>
       </div>
+    );
+  }
 
-      {/* Upcoming Logistics Shipments Cards Only (Connected to Logistics Feature) */}
-      {upcomingLogisticsShipments.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border p-4 text-center space-y-1.5 font-mono text-xs bg-secondary/10">
-          <Truck size={22} className="mx-auto text-cyan-500/70 mb-1" />
-          <p className="font-bold text-foreground">No Upcoming Logistics Shipments Scheduled</p>
-          <p className="text-muted-foreground text-[11px]">
-            Add upcoming purchases & expected delivery dates in{" "}
-            <button
-              type="button"
-              onClick={() => setPage?.("logistics")}
-              className="text-cyan-600 dark:text-cyan-400 font-bold underline cursor-pointer"
-            >
-              Logistics
-            </button>{" "}
-            to track them here.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
-          {upcomingLogisticsShipments.map((ship, idx) => (
-            <ShipmentLedBoardCard
-              key={ship?.id || idx}
-              ship={ship}
-              products={products}
-              idx={idx}
-              onOpenLogistics={setPage ? () => setPage("logistics") : undefined}
-            />
-          ))}
-        </div>
-      )}
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
+      {upcomingLogisticsShipments.map((ship, idx) => (
+        <ShipmentLedBoardCard
+          key={ship?.id || idx}
+          ship={ship}
+          products={products}
+          idx={idx}
+          onOpenLogistics={setPage ? () => setPage("logistics") : undefined}
+        />
+      ))}
     </div>
   );
 }
