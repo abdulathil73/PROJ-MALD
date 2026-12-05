@@ -21,7 +21,8 @@ function InvoiceModal({
   onConvertDeliveryNoteToBill,
   onConvertGrnToPurchaseBill,
   onConvertPoToPurchaseBill,
-  onConvertPoToGrn
+  onConvertPoToGrn,
+  onConvertLogisticsToPurchaseBill
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -33,6 +34,7 @@ function InvoiceModal({
   onConvertGrnToPurchaseBill?: (invoice: StockEntry) => void;
   onConvertPoToPurchaseBill?: (invoice: StockEntry) => void;
   onConvertPoToGrn?: (invoice: StockEntry) => void;
+  onConvertLogisticsToPurchaseBill?: (invoice: StockEntry) => void;
 }) {
   const nextButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -64,6 +66,8 @@ function InvoiceModal({
   const isDeliveryNoteDoc = invoice.subType === "delivery_note" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("DN"));
   const isGrnDoc = invoice.subType === "grn" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("GRN"));
   const isPoDoc = invoice.subType === "purchase_order" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("PO"));
+  const isLogisticsDoc = invoice.subType === "logistics" || (invoice.invoiceNo && invoice.invoiceNo.toUpperCase().startsWith("LOG"));
+  const expectedEtaStr = formatDDMMYYYY(invoice.expectedDeliveryDate || invoice.items?.find(i => i.expectedDeliveryDate)?.expectedDeliveryDate);
 
   // Posted Company Name Resolution
   const postedCompanyId = (invoice as any)?.companyId || (invoice as any)?.branchId || (activeCompanyId && activeCompanyId !== "all" ? activeCompanyId : "fb_evening");
@@ -105,7 +109,7 @@ function InvoiceModal({
       doc.setFontSize(10);
       doc.text((isSale ? "CUSTOMER: " + (invoice.partner || "N/A") : "SUPPLIER: " + (invoice.partner || "N/A")).toUpperCase(), 14, 22);
 
-      const docTypeTitle = isDeliveryNoteDoc ? "DELIVERY NOTE" : isSale ? "TAX INVOICE" : "PURCHASE INVOICE";
+      const docTypeTitle = isDeliveryNoteDoc ? "DELIVERY NOTE" : isLogisticsDoc ? "LOGISTICS SHIPMENT" : isSale ? "TAX INVOICE" : "PURCHASE INVOICE";
       doc.setFont("helvetica", "bold");
       doc.setFontSize(11);
       doc.text(docTypeTitle, 196, 17, { align: "right" });
@@ -113,8 +117,13 @@ function InvoiceModal({
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8);
       doc.text(`Bill #: ${invoice.invoiceNo || invoice.id.slice(0, 8)}`, 196, 22, { align: "right" });
-      doc.text(`Date: ${formatDDMMYYYY(invoice.date)}`, 196, isUsd ? 26 : 27, { align: "right" });
-      if (isUsd) {
+      doc.text(`Date: ${formatDDMMYYYY(invoice.date)}`, 196, (isUsd || expectedEtaStr) ? 26 : 27, { align: "right" });
+      if (expectedEtaStr) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(7.5);
+        doc.text(`Expected Delivery: ${expectedEtaStr}`, 196, 30, { align: "right" });
+        doc.setFont("helvetica", "normal");
+      } else if (isUsd) {
         doc.setFont("helvetica", "bold");
         doc.setFontSize(7.5);
         doc.text(`USD ($) | 1 USD = ${invRate} MVR`, 196, 30, { align: "right" });
@@ -327,6 +336,17 @@ function InvoiceModal({
                 <Sparkles size={12} /> Convert to Purchase Bill
               </button>
             )}
+            {isLogisticsDoc && onConvertLogisticsToPurchaseBill && (
+              <button
+                onClick={() => {
+                  onClose();
+                  onConvertLogisticsToPurchaseBill(invoice);
+                }}
+                className="px-2.5 py-1 bg-cyan-600 hover:bg-cyan-700 text-white rounded text-xs font-mono font-bold flex items-center gap-1 shadow-sm transition-all"
+              >
+                <Sparkles size={12} /> Convert to Purchase Bill
+              </button>
+            )}
             {isPoDoc && (
               <>
                 <button
@@ -402,9 +422,9 @@ function InvoiceModal({
             <div className="text-right font-mono text-[10px]">
               <div className="flex items-center justify-end gap-1 mb-0.5">
                 <span className={`inline-block px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
-                  isDeliveryNoteDoc ? "bg-blue-100 text-blue-900" : isSale ? "bg-emerald-100 text-emerald-900" : "bg-purple-100 text-purple-900"
+                  isDeliveryNoteDoc ? "bg-blue-100 text-blue-900" : isLogisticsDoc ? "bg-cyan-100 text-cyan-900" : isSale ? "bg-emerald-100 text-emerald-900" : "bg-purple-100 text-purple-900"
                 }`}>
-                  {isDeliveryNoteDoc ? "Delivery Note" : isSale ? "Sales Invoice" : "Purchase Invoice"}
+                  {isDeliveryNoteDoc ? "Delivery Note" : isLogisticsDoc ? "Logistics Shipment" : isSale ? "Sales Invoice" : "Purchase Invoice"}
                 </span>
                 {isUsd && (
                   <span className="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
@@ -414,6 +434,9 @@ function InvoiceModal({
               </div>
               <div className="text-slate-600">Bill #: <span className="font-bold text-slate-900">{invoice.invoiceNo || invoice.id.slice(0, 8)}</span></div>
               <div className="text-slate-600">Date: {formatDDMMYYYY(invoice.date)}</div>
+              {expectedEtaStr && (
+                <div className="text-cyan-800 font-bold">Expected Delivery: {expectedEtaStr}</div>
+              )}
               {isUsd && (
                 <div className="text-[9px] text-emerald-700 font-bold">1 USD = {invRate} MVR</div>
               )}

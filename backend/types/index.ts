@@ -39,6 +39,7 @@ export interface InvoiceItem {
   subTotal: number;
   grandTotal: number;
   expiryDate?: string; // Calculated for perishable imports
+  expectedDeliveryDate?: string;
   buyPrice?: number; // Buying rate / acquisition cost at time of sale
   deliveryStatus?: "delivered" | "not_delivered" | "";
 }
@@ -53,6 +54,7 @@ export interface StockEntry {
   date: string; // YYYY-MM-DD
   dueDate?: string; // Credit payment due date
   expiryDate?: string; // Calculated for perishable imports
+  expectedDeliveryDate?: string; // Expected delivery date for logistics purchases
   partner: string; // Supplier (in) or Customer (out)
   note: string;
   subType?: string; // quotation | billing | delivery_note | credit_note | purchase_order | grn | debit_note

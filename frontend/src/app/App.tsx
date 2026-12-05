@@ -28,6 +28,7 @@ import PurchaseSpoilagePage from "./pages/PurchaseSpoilagePage";
 import ReportsPage from "./pages/ReportsPage";
 import PLPage from "./pages/PLPage";
 import GodownsPage from "./pages/GodownsPage";
+import LogisticsPage from "./pages/LogisticsPage";
 import AIPage from "./pages/AIPage";
 import IntroSplashScreen from "./pages/IntroSplashScreen";
 import LoginPage from "./pages/LoginPage";
@@ -86,9 +87,10 @@ export default function App() {
   const pageRef = useRef(page);
   pageRef.current = page;
 
-  // Centralized viewMode states for Sales, Purchase, and Spoilage features
+  // Centralized viewMode states for Sales, Purchase, Logistics, and Spoilage features
   const [salesViewMode, setSalesViewMode] = useState<"history" | "new">("new");
   const [purchaseViewMode, setPurchaseViewMode] = useState<"history" | "new">("new");
+  const [logisticsViewMode, setLogisticsViewMode] = useState<"history" | "new">("new");
   const [spoilageViewMode, setSpoilageViewMode] = useState<"new" | "history">("new");
   const skipViewModeResetRef = useRef(false);
 
@@ -96,6 +98,7 @@ export default function App() {
     if (activeCompanyId === "all") {
       setSalesViewMode("history");
       setPurchaseViewMode("history");
+      setLogisticsViewMode("history");
       setSpoilageViewMode("history");
     }
   }, [activeCompanyId]);
@@ -108,6 +111,7 @@ export default function App() {
     if (activeCompanyId !== "all") {
       setSalesViewMode("new");
       setPurchaseViewMode("new");
+      setLogisticsViewMode("new");
       setSpoilageViewMode("new");
     }
   }, [page]);
@@ -137,6 +141,7 @@ export default function App() {
 
   const [salesPaymentType, setSalesPaymentType] = useState<"cash" | "card" | "transfer" | "credit">("cash");
   const [purchasePaymentType, setPurchasePaymentType] = useState<"cash" | "card" | "transfer" | "credit">("cash");
+  const [logisticsPaymentType, setLogisticsPaymentType] = useState<"cash" | "card" | "transfer" | "credit">("cash");
 
   const [activeInvoice, setActiveInvoice] = useState<any>(null);
   const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
@@ -294,6 +299,15 @@ export default function App() {
       }
 
       const normalizeEntryGodowns = (e: StockEntry): StockEntry => {
+        if (e.subType === "logistics" || (e.invoiceNo && e.invoiceNo.toUpperCase().startsWith("LOG"))) {
+          return {
+            ...e,
+            godown: "",
+            items: e.items ? e.items.map(it => ({ ...it, godown: "", packingType: undefined })) : undefined,
+            subTotal: getStockEntrySubTotal(e),
+            grandTotal: getStockEntryGrandTotal(e)
+          };
+        }
         const defaultG = getCompanyGodowns(activeCompanyId)[0] || "";
         const normalizedGodown = (!e.godown || e.godown === "1" || e.godown === "Godown 1") ? defaultG : e.godown;
         const normalizedItems = e.items ? e.items.map(it => ({
@@ -504,6 +518,7 @@ export default function App() {
       const activePg = page;
       const isSales = Boolean(activePg && (activePg === "sales" || activePg.startsWith("sales") || activePg === "billing"));
       const isPurchase = Boolean(activePg && (activePg === "purchase" || activePg.startsWith("purchase")));
+      const isLogistics = activePg === "logistics";
       const targetTag = (e.target as HTMLElement)?.tagName?.toLowerCase();
       const isInputFocused = targetTag === "input" || targetTag === "textarea" || targetTag === "select";
       const keyLower = (e.key || "").toLowerCase();
@@ -683,6 +698,12 @@ export default function App() {
             toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [F12]`);
             return next;
           });
+        } else if (isLogistics) {
+          setLogisticsPaymentType(prev => {
+            const next = prev === "cash" ? "credit" : "cash";
+            toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [F12]`);
+            return next;
+          });
         } else {
           toast.info("⚡ [F12] Toggle Cash/Credit (Open Sales or Purchase feature page to use)");
         }
@@ -692,6 +713,7 @@ export default function App() {
       if (e.altKey && e.shiftKey) {
         const k = keyLower;
         if (k === "t") { e.preventDefault(); setPage("sales-transfer"); toast.info("⚡ [Alt + Shift + T] Stock Transfer Console"); return; }
+        if (k === "l") { e.preventDefault(); setPage("logistics"); toast.info("⚡ [Alt + Shift + L] Logistics Console"); return; }
         if (k === "c") { e.preventDefault(); setPage("master-inventory-categories"); toast.info("⚡ [Alt + Shift + C] Categories Master"); return; }
         if (k === "s") { e.preventDefault(); setPage("reports-sales-person"); toast.info("⚡ [Alt + Shift + S] Sales Person Report"); return; }
         if (k === "p") { e.preventDefault(); setPage("reports-purchase-person"); toast.info("⚡ [Alt + Shift + P] Purchase Person Report"); return; }
@@ -708,11 +730,17 @@ export default function App() {
       const isV = keyLower === "v" || codeStr.toLowerCase() === "keyv";
       const isI = keyLower === "i" || codeStr.toLowerCase() === "keyi";
 
-      // Ctrl + V or Alt + I -> Switch to History View across all Sales and Purchase features
-      if (((e.ctrlKey || e.metaKey) && !e.altKey && isV) || (e.altKey && !e.ctrlKey && isI && (isSales || isPurchase))) {
+      // Ctrl + V or Alt + I -> Switch to History View across all Sales, Purchase, and Logistics features
+      if (((e.ctrlKey || e.metaKey) && !e.altKey && isV) || (e.altKey && !e.ctrlKey && isI && (isSales || isPurchase || isLogistics))) {
         try { (e as any).stopImmediatePropagation(); } catch (err) {}
         e.preventDefault();
         window.dispatchEvent(new CustomEvent("open-history"));
+
+        if (isLogistics) {
+          setLogisticsViewMode("history");
+          toast.info("Switched to Logistics History View [Ctrl + V]");
+          return;
+        }
 
         if (isSales) {
           setSalesViewMode("history");
@@ -746,8 +774,8 @@ export default function App() {
         return;
       }
 
-      // Alt + K or (Ctrl + K while in History) -> Open New Entry / Bill Console across all Sales and Purchase features
-      if (((e.altKey && !e.ctrlKey) || ((e.ctrlKey || e.metaKey) && (salesViewMode === "history" || purchaseViewMode === "history" || spoilageViewMode === "history"))) && isK) {
+      // Alt + K or (Ctrl + K while in History) -> Open New Entry / Bill Console across all Sales, Purchase, and Logistics features
+      if (((e.altKey && !e.ctrlKey) || ((e.ctrlKey || e.metaKey) && (salesViewMode === "history" || purchaseViewMode === "history" || logisticsViewMode === "history" || spoilageViewMode === "history"))) && isK) {
         try { (e as any).stopImmediatePropagation(); } catch (err) {}
         e.preventDefault();
         if (activeCompanyId === "all") {
@@ -755,6 +783,12 @@ export default function App() {
           return;
         }
         window.dispatchEvent(new CustomEvent("open-new-entry"));
+
+        if (isLogistics) {
+          setLogisticsViewMode("new");
+          toast.success("Opened New Logistics Console [Alt + K]");
+          return;
+        }
 
         if (isSales) {
           setSalesViewMode("new");
@@ -809,6 +843,12 @@ export default function App() {
             });
           } else if (page && page.startsWith("purchase")) {
             setPurchasePaymentType(prev => {
+              const next = prev === "cash" ? "credit" : "cash";
+              toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [Alt + C]`);
+              return next;
+            });
+          } else if (page === "logistics") {
+            setLogisticsPaymentType(prev => {
               const next = prev === "cash" ? "credit" : "cash";
               toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [Alt + C]`);
               return next;
@@ -886,7 +926,7 @@ export default function App() {
 
     window.addEventListener("keydown", handleGlobalShortcuts, { capture: true });
     return () => window.removeEventListener("keydown", handleGlobalShortcuts, { capture: true });
-  }, [page, salesViewMode, purchaseViewMode, spoilageViewMode, salesPaymentType, purchasePaymentType, isShortcutsModalOpen, isInvoiceOpen, isLoginModalOpen, activeCompanyId]);
+  }, [page, salesViewMode, purchaseViewMode, logisticsViewMode, spoilageViewMode, salesPaymentType, purchasePaymentType, logisticsPaymentType, isShortcutsModalOpen, isInvoiceOpen, isLoginModalOpen, activeCompanyId]);
 
   const handleAddProduct = async (prod: any) => {
     if (activeCompanyId === "all") {
@@ -1357,6 +1397,7 @@ export default function App() {
       return null;
     }
     const invNo = ePayload.invoiceNo || (
+      ePayload.subType === "logistics" ? `LOG-${Date.now().toString().slice(-6)}` :
       ePayload.subType === "purchase_order" ? `PO-${Date.now().toString().slice(-6)}` :
       (ePayload.subType === "grn" || ePayload.subType === "purchase-grn") ? `GRN-${Date.now().toString().slice(-6)}` :
       (ePayload.subType === "debit_note" || ePayload.subType === "purchase_return") ? `DRN-${Date.now().toString().slice(-6)}` :
@@ -1399,7 +1440,7 @@ export default function App() {
 
     const shouldUpdateStock = (() => {
       if (!newEntry.items || newEntry.items.length === 0) return false;
-      if (newEntry.subType === "quotation" || newEntry.subType === "purchase_order") return false;
+      if (newEntry.subType === "quotation" || newEntry.subType === "purchase_order" || newEntry.subType === "logistics") return false;
       if (newEntry.subType === "stock_transfer") return true;
       if (newEntry.subType === "credit_note" || newEntry.subType === "debit_note") return true;
 
@@ -1786,46 +1827,49 @@ export default function App() {
       else nextOverallStatus = "not_delivered";
     }
 
-    // Stock updates per item
+    // Stock updates per item (skip stock adjustments for Logistics tracking entries since they have no godown)
     const prodClone = [...products];
     const isSales = sourceEntry.type === "out";
-    const isPurchase = sourceEntry.type === "in";
+    const isLogisticsEntry = sourceEntry.subType === "logistics" || (!!sourceEntry.invoiceNo && sourceEntry.invoiceNo.toUpperCase().startsWith("LOG"));
+    const isPurchase = sourceEntry.type === "in" && !isLogisticsEntry;
 
-    rawItemsList.forEach((item, idx) => {
-      const prevStatus = getItemPrevStatus(item, idx);
-      const nextStatus = nextItems[idx].deliveryStatus;
+    if (!isLogisticsEntry) {
+      rawItemsList.forEach((item, idx) => {
+        const prevStatus = getItemPrevStatus(item, idx);
+        const nextStatus = nextItems[idx].deliveryStatus;
 
-      const willBecomeDelivered = prevStatus !== "delivered" && nextStatus === "delivered";
-      const willRevertDelivery = prevStatus === "delivered" && nextStatus !== "delivered";
+        const willBecomeDelivered = prevStatus !== "delivered" && nextStatus === "delivered";
+        const willRevertDelivery = prevStatus === "delivered" && nextStatus !== "delivered";
 
-      if (!willBecomeDelivered && !willRevertDelivery) return;
+        if (!willBecomeDelivered && !willRevertDelivery) return;
 
-      let itemGodown = item.godown || "A";
-      if (itemGodown === "1" || itemGodown === "Godown 1") itemGodown = "A";
+        let itemGodown = item.godown || "A";
+        if (itemGodown === "1" || itemGodown === "Godown 1") itemGodown = "A";
 
-      const pIdx = prodClone.findIndex(p => p.id === item.productId);
-      if (pIdx === -1) return;
-      const p = { ...prodClone[pIdx] };
-      const gStocks = { ...(p.godownStocks || {}) };
-      const multiplier = getPackingMultiplier(item.packingType, p.unit);
-      const effectiveQty = (item.quantity || 0) * multiplier;
+        const pIdx = prodClone.findIndex(p => p.id === item.productId);
+        if (pIdx === -1) return;
+        const p = { ...prodClone[pIdx] };
+        const gStocks = { ...(p.godownStocks || {}) };
+        const multiplier = getPackingMultiplier(item.packingType, p.unit);
+        const effectiveQty = (item.quantity || 0) * multiplier;
 
-      let delta = 0;
-      if (isSales) {
-        delta = willBecomeDelivered ? -effectiveQty : effectiveQty;
-      } else if (isPurchase) {
-        delta = willBecomeDelivered ? effectiveQty : -effectiveQty;
-      }
+        let delta = 0;
+        if (isSales) {
+          delta = willBecomeDelivered ? -effectiveQty : effectiveQty;
+        } else if (isPurchase) {
+          delta = willBecomeDelivered ? effectiveQty : -effectiveQty;
+        }
 
-      const currentGodownStock = Number(gStocks[itemGodown]) || 0;
-      gStocks[itemGodown] = Math.max(0, currentGodownStock + delta);
-      p.godownStocks = gStocks;
-      p.stock = Object.values(gStocks).reduce((a: number, b: any) => a + (Number(b) || 0), 0);
-      prodClone[pIdx] = p;
-    });
+        const currentGodownStock = Number(gStocks[itemGodown]) || 0;
+        gStocks[itemGodown] = Math.max(0, currentGodownStock + delta);
+        p.godownStocks = gStocks;
+        p.stock = Object.values(gStocks).reduce((a: number, b: any) => a + (Number(b) || 0), 0);
+        prodClone[pIdx] = p;
+      });
 
-    setProducts(prodClone);
-    localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(prodClone));
+      setProducts(prodClone);
+      localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(prodClone));
+    }
 
     const updatedEntries = entries.map(e => {
       const isTarget = e.id === id || 
@@ -1869,18 +1913,26 @@ export default function App() {
     }
 
     // Sync products stock to server database
-    rawItemsList.forEach(item => {
-      const p = prodClone.find(x => x.id === item.productId);
-      if (p) {
-        fetch(`/api/products/${encodeURIComponent(p.id)}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(p),
-        }).catch(() => {});
-      }
-    });
+    if (!isLogisticsEntry) {
+      rawItemsList.forEach(item => {
+        const p = prodClone.find(x => x.id === item.productId);
+        if (p) {
+          fetch(`/api/products/${encodeURIComponent(p.id)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(p),
+          }).catch(() => {});
+        }
+      });
+    }
 
-    if (targetItemIndex !== undefined && rawItemsList[targetItemIndex]) {
+    if (isLogisticsEntry) {
+      if (status === "delivered") {
+        toast.success(`✓ Logistics purchase #${targetEntry.invoiceNo || targetEntry.id.slice(0, 6)} marked as DELIVERED!`);
+      } else {
+        toast.info(`⏳ Logistics purchase #${targetEntry.invoiceNo || targetEntry.id.slice(0, 6)} marked as UPCOMING.`);
+      }
+    } else if (targetItemIndex !== undefined && rawItemsList[targetItemIndex]) {
       const it = rawItemsList[targetItemIndex];
       const pName = it.productName || products.find(p => p.id === it.productId)?.name || "Item";
       if (status === "delivered") {
@@ -1905,9 +1957,28 @@ export default function App() {
     }
   };
 
+  const handleUpdateLogisticsEntry = (entryId: string, updates: Partial<StockEntry>) => {
+    if (activeCompanyId === "all") return;
+    const updatedEntries = entries.map(e => {
+      if (e.id === entryId || e.invoiceNo === entryId) {
+        const merged = { ...e, ...updates };
+        fetch(`/api/entries/${encodeURIComponent(e.id)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(updates),
+        }).catch(() => {});
+        return merged;
+      }
+      return e;
+    });
+    setEntries(updatedEntries);
+    localStorage.setItem(`company_${activeCompanyId}_stock_entries`, JSON.stringify(updatedEntries));
+  };
+
   const handleEditEntryFromHistory = (entry: StockEntry) => {
     setActiveEditRecord(entry);
     if (entry.type === "out") setPage("sales-billing");
+    else if (entry.subType === "logistics" || (entry.invoiceNo && entry.invoiceNo.toUpperCase().startsWith("LOG"))) setPage("logistics");
     else setPage("purchase-billing");
     toast.info(`Re-opened record #${entry.invoiceNo} for editing.`);
   };
@@ -1940,6 +2011,9 @@ export default function App() {
     let matchedKey: string | null = null;
     if (featKey === "godowns" || featKey === "godown-hub" || featKey === "inventory-godowns") {
       const keys = ["godowns", "godown-hub", "inventory-godowns", "master-godowns"];
+      matchedKey = keys.find(k => (featurePerms && featurePerms[k]) || allowed.includes(k)) || null;
+    } else if (featKey === "logistics") {
+      const keys = ["logistics", "inventory", "inventory-items", "inventory-godowns", "godowns", "purchase", "purchase-billing", "purchase-bill"];
       matchedKey = keys.find(k => (featurePerms && featurePerms[k]) || allowed.includes(k)) || null;
     } else if (featKey === "purchase" || featKey === "purchase-billing" || featKey === "purchase-bill") {
       const keys = ["purchase", "purchase-billing", "purchase-bill", "purchase-order", "purchase-grn", "purchase-debit", "inventory-spoilage"];
@@ -2189,8 +2263,10 @@ export default function App() {
       }
 
       switch (page) {
-        case "dashboard": return <DashboardPage products={products} entries={entries} analytics={analytics} onRefresh={loadData} activeCompanyId={activeCompanyId} onSelectCompany={handleSelectCompany} />;
+        case "dashboard": return <DashboardPage products={products} entries={entries} analytics={analytics} onRefresh={loadData} activeCompanyId={activeCompanyId} onSelectCompany={handleSelectCompany} setPage={setPage} />;
         case "inventory": return <InventoryPage products={products} entries={entries} onAddProduct={handleAddProduct} activeCompanyId={activeCompanyId} setPage={setPage} />;
+        case "logistics":
+          return <LogisticsPage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateLogisticsEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={logisticsPaymentType} setPaymentType={setLogisticsPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={logisticsViewMode} setViewMode={setLogisticsViewMode} />;
         case "godowns":
         case "godown-hub":
         case "inventory-godowns":
@@ -2294,7 +2370,7 @@ export default function App() {
         case "salary-sheet":
         case "salary":
           return <SalarySheetPage onRefresh={loadData} activeCompanyId={activeCompanyId} />;
-        default: return <DashboardPage products={products} entries={entries} analytics={analytics} onRefresh={loadData} activeCompanyId={activeCompanyId} onSelectCompany={handleSelectCompany} />;
+        default: return <DashboardPage products={products} entries={entries} analytics={analytics} onRefresh={loadData} activeCompanyId={activeCompanyId} onSelectCompany={handleSelectCompany} setPage={setPage} />;
       }
     };
     return (
@@ -2472,6 +2548,11 @@ export default function App() {
           setActiveEditRecord(po);
           setPage("purchase-grn");
           toast.success(`Navigated to Goods Receive Note (GRN) for PO #${po.invoiceNo || po.id.slice(0, 6)}`);
+        }}
+        onConvertLogisticsToPurchaseBill={(logInv) => {
+          setActiveEditRecord({ ...logInv, subType: "billing" });
+          setPage("purchase-billing");
+          toast.success(`Loaded Logistics #${logInv.invoiceNo || logInv.id.slice(0, 6)} into Purchase Billing!`);
         }}
       />
 

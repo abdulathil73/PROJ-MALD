@@ -1,5 +1,5 @@
 import {
-  TrendingUp, TrendingDown, Warehouse, Sparkles, Search, Check, LayoutDashboard, BoxIcon, BarChart2, Bot, X, Coins, Calculator, Tag, Clock, ShieldAlert, Receipt, Boxes
+  TrendingUp, TrendingDown, Warehouse, Sparkles, Search, Check, LayoutDashboard, BoxIcon, BarChart2, Bot, X, Coins, Calculator, Tag, Clock, ShieldAlert, Receipt, Boxes, Truck
 } from "lucide-react";
 import * as pdfjsLib from "pdfjs-dist";
 import type { Godown, Category, CompanyBranch, Product, InvoiceItem, StockEntry, GodownBatchOption, ProductSuggestionItem } from "../types";
@@ -230,8 +230,8 @@ export const getStockEntryGrandTotal = (e: Partial<StockEntry> | null | undefine
 export const isFinancialEntry = (e: Partial<StockEntry> | null | undefined): boolean => {
   if (!e) return false;
   const sub = (e.subType || "").toLowerCase();
-  // Exclude non-financial documents: POs, Quotations, GRNs, Delivery Notes, Transfers & Audit Adjustments
-  if (sub === "quotation" || sub === "sales-quotation" || sub === "purchase_order" || sub === "po") return false;
+  // Exclude non-financial documents: POs, Quotations, GRNs, Delivery Notes, Logistics, Transfers & Audit Adjustments
+  if (sub === "quotation" || sub === "sales-quotation" || sub === "purchase_order" || sub === "po" || sub === "logistics") return false;
   if (sub === "grn" || sub === "purchase-grn" || sub === "purchase_grn" || sub === "delivery_note" || sub === "sales-delivery" || sub === "dn") return false;
   if (sub === "stock_transfer" || sub === "transfer" || sub === "physical_stock" || sub === "physical_adjustment") return false;
   if (e.invoiceNo && (
@@ -239,7 +239,8 @@ export const isFinancialEntry = (e: Partial<StockEntry> | null | undefined): boo
     e.invoiceNo.toUpperCase().startsWith("PO") || 
     e.invoiceNo.toUpperCase().startsWith("GRN") || 
     e.invoiceNo.toUpperCase().startsWith("DN") || 
-    e.invoiceNo.toUpperCase().startsWith("DLN")
+    e.invoiceNo.toUpperCase().startsWith("DLN") ||
+    e.invoiceNo.toUpperCase().startsWith("LOG")
   )) return false;
   const note = (e.note || "").toLowerCase();
   if (note.includes("auto-generated delivery note") || note.includes("auto-generated goods receipt note")) return false;
@@ -1476,6 +1477,7 @@ export const NAV_ITEMS = [
   { id: "closing-stock-entry", label: "PHYSICAL STOCK ENTRY", shortcut: "Alt+9", icon: Boxes },
   { id: "purchase", label: "PURCHASE MANAGEMENT", shortcut: "F9", icon: TrendingDown },
   { id: "inventory", label: "STOCK INVENTORY", shortcut: "Alt+I", icon: BoxIcon },
+  { id: "logistics", label: "LOGISTICS", shortcut: "Alt+Shift+L", icon: Truck },
   { id: "godowns", label: "GODOWN HUB", shortcut: "Ctrl+Alt+F7", icon: Warehouse },
   { id: "costing", label: "COSTING & MARGINS", shortcut: "Alt+C", icon: Calculator },
   { id: "currency-convert", label: "CURRENCY CONVERTER", shortcut: "Alt+X", icon: Coins },

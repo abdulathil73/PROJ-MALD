@@ -281,7 +281,7 @@ export function rowToSpoilage(r: any): SpoilageRecord {
 export function computeStockFromEntries(entries: StockEntry[], productId: string, godown?: Godown): number {
   let total = 0;
   for (const e of entries) {
-    if (e.subType === "quotation" || e.subType === "purchase_order") continue;
+    if (e.subType === "quotation" || e.subType === "purchase_order" || e.subType === "logistics") continue;
     const isGRN = e.subType === "grn" || e.subType === "purchase-grn" || e.subType === "purchase_grn";
     const isDN = e.subType === "delivery_note" || e.subType === "sales-delivery";
     const coeff = e.type === "in" ? 1 : -1;
