@@ -31,3 +31,6 @@ __pycache__/
 .venv/
 .pglite-data/
 
+
+# User-uploaded delivery photos
+backend/uploads/
