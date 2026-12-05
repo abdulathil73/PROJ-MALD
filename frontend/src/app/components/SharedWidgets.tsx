@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
-  Warehouse, Sparkles, Truck, RefreshCw, Calendar, AlertTriangle, User, CheckCircle2, ShoppingCart, Clock, CalendarClock
+  Warehouse, Sparkles, Truck, Calendar, AlertTriangle, User, CheckCircle2, ShoppingCart, Clock, CalendarClock
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Product, StockEntry } from "../types";
@@ -288,26 +288,13 @@ export function ShipmentLedBoardCard({ ship, products, idx, onOpenLogistics }: {
           )}
         </div>
 
-        <div className="flex items-center justify-between text-[11px] font-mono text-muted-foreground">
+        <div className="flex items-center justify-between gap-1.5 text-[10.5px] font-mono text-muted-foreground">
           <div className="truncate">
-            #{ship.invoiceNo || `BILL-${ship.id.slice(0, 6)}`} • {formatDDMMYYYY(ship.date)}
+            #{ship.invoiceNo || `LOG-${ship.id.slice(0, 6)}`} • {formatDDMMYYYY(ship.date)}
           </div>
-          {isLogisticsShip ? (
-            <span className="font-bold text-cyan-700 dark:text-cyan-300 bg-cyan-500/10 px-1.5 py-0.5 rounded text-[10px] border border-cyan-500/30 shrink-0">
-              📅 ETA: {expectedEtaIso ? formatDDMMYYYY(expectedEtaIso) : "Pending"}
-            </span>
-          ) : (() => {
-            // Resolve actual godown: prefer items[0].godown over ship.godown; skip old legacy "1" id
-            const rawGdn = (ship.items && ship.items.length > 0 ? ship.items[0].godown : null) || ship.godown;
-            const legacyIds = new Set(["1","2","3","4","5","6","7","8","9","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R"]);
-            const isLegacy = !rawGdn || legacyIds.has(String(rawGdn).toUpperCase());
-            const godownLabel = isLegacy ? "—" : String(rawGdn);
-            return (
-              <span className="font-bold text-foreground bg-secondary px-1.5 py-0.5 rounded text-[10px] border border-border shrink-0">
-                {isLegacy ? "Godown N/A" : `Godown ${godownLabel}`}
-              </span>
-            );
-          })()}
+          <span className="font-bold text-cyan-700 dark:text-cyan-300 bg-cyan-500/10 px-1.5 py-0.5 rounded text-[10px] border border-cyan-500/30 shrink-0 whitespace-nowrap">
+            📅 ETA: {expectedEtaIso ? formatDDMMYYYY(expectedEtaIso) : "Pending"}
+          </span>
         </div>
       </div>
 
@@ -348,9 +335,7 @@ export function LogisticsVisualizer({ entries, products, setPage }: { entries: S
 }
 
 export function ShipmentLedgerBoard({ products, entries, setPage }: { products: Product[]; entries: StockEntry[]; setPage?: (page: string) => void }) {
-  const [feedFilter, setFeedFilter] = useState<"all" | "upcoming" | "delivered">("all");
-
-  const logisticsQuickInsights = useMemo(() => {
+  const { logisticsQuickInsights, upcomingLogisticsShipments } = useMemo(() => {
     const seen = new Set<string>();
     const logList: StockEntry[] = [];
     for (const e of entries || []) {
@@ -419,62 +404,20 @@ export function ShipmentLedgerBoard({ products, entries, setPage }: { products: 
     const totalLogisticsValueMvr = logList.reduce((sum, e) => sum + getMvrAmt(e), 0);
 
     return {
-      totalCount: logList.length,
-      upcomingCount: upcoming.length,
-      deliveredCount: delivered.length,
-      arrivingSoonCount,
-      arrivingTodayCount,
-      overdueCount,
-      upcomingValueMvr,
-      totalLogisticsValueMvr,
-      nextArrival: nextArrival as { eta: string; partner: string; days?: number } | null,
+      upcomingLogisticsShipments: upcomingSortedByEta,
+      logisticsQuickInsights: {
+        totalCount: logList.length,
+        upcomingCount: upcoming.length,
+        deliveredCount: delivered.length,
+        arrivingSoonCount,
+        arrivingTodayCount,
+        overdueCount,
+        upcomingValueMvr,
+        totalLogisticsValueMvr,
+        nextArrival: nextArrival as { eta: string; partner: string; days?: number } | null,
+      },
     };
   }, [entries]);
-
-  const lastShipments = useMemo(() => {
-    const filtered = (entries || []).filter(e => {
-      if (!e) return false;
-      const sub = (e.subType || "").toLowerCase();
-      const invNo = (e.invoiceNo || "").toUpperCase();
-      const noteStr = (e.note || "").toLowerCase();
-      const isLog = sub === "logistics" || invNo.startsWith("LOG");
-
-      if (feedFilter === "upcoming") {
-        return isLog && e.deliveryStatus !== "delivered";
-      }
-      if (feedFilter === "delivered") {
-        return isLog && e.deliveryStatus === "delivered";
-      }
-
-      // Always include Logistics shipments in "all" view
-      if (isLog) return true;
-
-      // Exclude GRNs, Delivery Notes, POs, Quotations so only primary Sales, Purchase Bills & Logistics show
-      if (sub === "grn" || sub === "purchase-grn" || sub === "purchase_grn") return false;
-      if (sub === "delivery_note" || sub === "sales-delivery" || sub === "dn") return false;
-      if (sub === "purchase_order" || sub === "po" || sub === "quotation" || sub === "sales-quotation") return false;
-
-      if (invNo.startsWith("GRN") || invNo.startsWith("DN") || invNo.startsWith("DLN") || invNo.startsWith("PO") || invNo.startsWith("QTN")) return false;
-      if (noteStr.includes("auto-generated goods receipt note") || noteStr.includes("auto-generated delivery note")) return false;
-
-      return true;
-    });
-
-    // Prioritize upcoming undelivered Logistics entries by soonest ETA first, then newest transactions
-    const sorted = filtered.slice().sort((a, b) => {
-      const aLogUpcoming = (a.subType === "logistics" || a.invoiceNo?.toUpperCase().startsWith("LOG")) && a.deliveryStatus !== "delivered";
-      const bLogUpcoming = (b.subType === "logistics" || b.invoiceNo?.toUpperCase().startsWith("LOG")) && b.deliveryStatus !== "delivered";
-      if (aLogUpcoming && !bLogUpcoming) return -1;
-      if (!aLogUpcoming && bLogUpcoming) return 1;
-      if (aLogUpcoming && bLogUpcoming) {
-        const etaA = normalizeToISODate(a.expectedDeliveryDate || a.items?.[0]?.expectedDeliveryDate || "") || "9999-12-31";
-        const etaB = normalizeToISODate(b.expectedDeliveryDate || b.items?.[0]?.expectedDeliveryDate || "") || "9999-12-31";
-        return etaA.localeCompare(etaB);
-      }
-      return (b?.date || "").localeCompare(a?.date || "");
-    });
-    return sorted.slice(0, 12);
-  }, [entries, feedFilter]);
 
   return (
     <div className="space-y-3">
@@ -581,75 +524,36 @@ export function ShipmentLedgerBoard({ products, entries, setPage }: { products: 
         </div>
       </div>
 
-      {/* Live Shipment & Cargo Cards Feed */}
-      <div className="bg-card rounded-xl border border-border p-3.5 space-y-3 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between border-b border-border pb-2.5 gap-2">
-          <h3 className="text-xs sm:text-sm font-mono font-black uppercase tracking-wider text-foreground flex items-center gap-2">
-            <Truck size={16} className="text-emerald-500" /> Live Shipments & Cargo Logistics Status
-          </h3>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: "all", label: "All Live & Logistics" },
-                { id: "upcoming", label: `Upcoming (${logisticsQuickInsights.upcomingCount})` },
-                { id: "delivered", label: `Delivered (${logisticsQuickInsights.deliveredCount})` },
-              ] as const
-            ).map(tab => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFeedFilter(tab.id)}
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold border transition-all cursor-pointer ${
-                  feedFilter === tab.id
-                    ? "bg-primary text-primary-foreground border-primary shadow-xs"
-                    : "bg-secondary/50 text-muted-foreground border-border hover:text-foreground"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-            <div className="flex items-center gap-1.5 text-[11px] text-primary font-mono bg-primary/10 px-2 py-1 rounded-lg border border-primary/20 font-bold">
-              <RefreshCw size={12} className="animate-spin text-primary" /> Live Sync
-            </div>
-          </div>
+      {/* Upcoming Logistics Shipments Cards Only (Connected to Logistics Feature) */}
+      {upcomingLogisticsShipments.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border p-4 text-center space-y-1.5 font-mono text-xs bg-secondary/10">
+          <Truck size={22} className="mx-auto text-cyan-500/70 mb-1" />
+          <p className="font-bold text-foreground">No Upcoming Logistics Shipments Scheduled</p>
+          <p className="text-muted-foreground text-[11px]">
+            Add upcoming purchases & expected delivery dates in{" "}
+            <button
+              type="button"
+              onClick={() => setPage?.("logistics")}
+              className="text-cyan-600 dark:text-cyan-400 font-bold underline cursor-pointer"
+            >
+              Logistics
+            </button>{" "}
+            to track them here.
+          </p>
         </div>
-
-        {!lastShipments || lastShipments.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border p-5 text-center space-y-1.5 font-mono text-xs">
-            <Truck size={24} className="mx-auto text-muted-foreground/60 mb-1" />
-            <p className="font-bold text-foreground">
-              {feedFilter === "upcoming"
-                ? "No Upcoming Logistics Deliveries Scheduled"
-                : feedFilter === "delivered"
-                ? "No Completed Logistics Deliveries Yet"
-                : "No Live Shipments or Upcoming Logistics Recorded"}
-            </p>
-            <p className="text-muted-foreground text-[11px]">
-              Record upcoming purchases & expected delivery dates in the{" "}
-              <button
-                type="button"
-                onClick={() => setPage?.("logistics")}
-                className="text-cyan-600 dark:text-cyan-400 font-bold underline cursor-pointer"
-              >
-                Logistics
-              </button>{" "}
-              section to monitor real-time arrival insights here.
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-3.5">
-            {lastShipments.map((ship, idx) => (
-              <ShipmentLedBoardCard
-                key={ship?.id || idx}
-                ship={ship}
-                products={products}
-                idx={idx}
-                onOpenLogistics={setPage ? () => setPage("logistics") : undefined}
-              />
-            ))}
-          </div>
-        )}
-      </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
+          {upcomingLogisticsShipments.map((ship, idx) => (
+            <ShipmentLedBoardCard
+              key={ship?.id || idx}
+              ship={ship}
+              products={products}
+              idx={idx}
+              onOpenLogistics={setPage ? () => setPage("logistics") : undefined}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

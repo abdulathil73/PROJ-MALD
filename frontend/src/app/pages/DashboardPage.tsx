@@ -3,7 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend
 } from "recharts";
 import {
-  TrendingUp, Calendar, Coins, ArrowUpRight, ArrowDownLeft, Building2, BarChart3, PieChart as PieChartIcon, Truck
+  TrendingUp, Calendar, Coins, ArrowUpRight, ArrowDownLeft, BarChart3, PieChart as PieChartIcon, Truck
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Product, StockEntry, Analytics } from "../types";
@@ -690,16 +690,16 @@ function DashboardPage({
               </div>
             </div>
 
-            {/* Bottom Section: EXPANDED FULL-WIDTH LIVE SHIPMENT & WAREHOUSE LOGISTICS HUB */}
+            {/* Bottom Section: UPCOMING SHIPMENTS & LOGISTICS STATUS */}
             <div className="bg-card border border-border rounded-xl p-3 shadow-sm flex-1 min-h-0 flex flex-col overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2 shrink-0 border-b border-border/50 pb-2">
                 <div className="flex items-center gap-2">
-                  <Building2 className="text-amber-500" size={18} />
+                  <Truck className="text-cyan-500" size={18} />
                   <div>
                     <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                      🏬 LIVE SHIPMENT & WAREHOUSE LOGISTICS STATUS
-                      <span className="text-[9px] font-mono bg-amber-500/15 text-amber-600 px-1.5 py-0.5 rounded font-bold border border-amber-500/30">
-                        REAL-TIME MONITOR
+                      UPCOMING SHIPMENTS & LOGISTICS STATUS
+                      <span className="text-[9px] font-mono bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 px-1.5 py-0.5 rounded font-bold border border-cyan-500/30">
+                        LOGISTICS INSIGHTS
                       </span>
                     </h3>
                   </div>
