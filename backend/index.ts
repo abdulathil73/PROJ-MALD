@@ -1,7 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import { Database, pool } from "./db/index.js";
+import { Database, pool, normalizeCompanyId, runWithCompany } from "./db/index.js";
 import { ensureKnowledgeBaseSynced } from "./services/ai.service.js";
 import { startCreditRecoveryCron } from "./services/creditRecoveryMailer.js";
 import healthRoutes from "./routes/health.routes.js";
@@ -23,10 +23,23 @@ const PORT = process.env.PORT || 5000;
 app.use(cors());
 app.use(express.json({ limit: "25mb" }));
 
-// Logger middleware
+// 4-company isolated database routing + request logger middleware
+// Supports explicit per-company routes (/api/company/:companyId/...) as well as X-Company-Id header and ?companyId=...
 app.use((req, _res, next) => {
-  console.log(`[${new Date().toISOString()}] ${req.method} ${req.path}`);
-  next();
+  let rawCompany: string | undefined;
+  const companyRouteMatch = req.url.match(/^\/api\/company\/([^/?]+)(\/.*)?$/);
+  if (companyRouteMatch) {
+    rawCompany = decodeURIComponent(companyRouteMatch[1]);
+    const rest = companyRouteMatch[2] || "/";
+    req.url = `/api${rest.startsWith("/") ? rest : `/${rest}`}`;
+  } else {
+    rawCompany =
+      (req.headers["x-company-id"] as string | undefined) ||
+      (typeof req.query.companyId === "string" ? req.query.companyId : undefined);
+  }
+  const companyId = normalizeCompanyId(rawCompany);
+  console.log(`[${new Date().toISOString()}] ${req.method} ${req.path} [${companyId}]`);
+  runWithCompany(companyId, () => next());
 });
 
 // Mount domain routers

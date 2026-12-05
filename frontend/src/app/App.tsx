@@ -28,6 +28,7 @@ import PurchaseSpoilagePage from "./pages/PurchaseSpoilagePage";
 import ReportsPage from "./pages/ReportsPage";
 import PLPage from "./pages/PLPage";
 import GodownsPage from "./pages/GodownsPage";
+import LogisticsPage from "./pages/LogisticsPage";
 import AIPage from "./pages/AIPage";
 import IntroSplashScreen from "./pages/IntroSplashScreen";
 import LoginPage from "./pages/LoginPage";
@@ -86,9 +87,10 @@ export default function App() {
   const pageRef = useRef(page);
   pageRef.current = page;
 
-  // Centralized viewMode states for Sales, Purchase, and Spoilage features
+  // Centralized viewMode states for Sales, Purchase, Logistics, and Spoilage features
   const [salesViewMode, setSalesViewMode] = useState<"history" | "new">("new");
   const [purchaseViewMode, setPurchaseViewMode] = useState<"history" | "new">("new");
+  const [logisticsViewMode, setLogisticsViewMode] = useState<"history" | "new">("new");
   const [spoilageViewMode, setSpoilageViewMode] = useState<"new" | "history">("new");
   const skipViewModeResetRef = useRef(false);
 
@@ -96,6 +98,7 @@ export default function App() {
     if (activeCompanyId === "all") {
       setSalesViewMode("history");
       setPurchaseViewMode("history");
+      setLogisticsViewMode("history");
       setSpoilageViewMode("history");
     }
   }, [activeCompanyId]);
@@ -108,6 +111,7 @@ export default function App() {
     if (activeCompanyId !== "all") {
       setSalesViewMode("new");
       setPurchaseViewMode("new");
+      setLogisticsViewMode("new");
       setSpoilageViewMode("new");
     }
   }, [page]);
@@ -137,6 +141,7 @@ export default function App() {
 
   const [salesPaymentType, setSalesPaymentType] = useState<"cash" | "card" | "transfer" | "credit">("cash");
   const [purchasePaymentType, setPurchasePaymentType] = useState<"cash" | "card" | "transfer" | "credit">("cash");
+  const [logisticsPaymentType, setLogisticsPaymentType] = useState<"cash" | "card" | "transfer" | "credit">("cash");
 
   const [activeInvoice, setActiveInvoice] = useState<any>(null);
   const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
@@ -273,27 +278,39 @@ export default function App() {
       let serverSupp: Supplier[] | null = null;
       let serverSpoil: SpoilageRecord[] | null = null;
 
-      try {
-        const [pRes, eRes, vRes, cRes, sRes, spRes] = await Promise.all([
-          fetch("/api/products").catch(() => null),
-          fetch("/api/entries").catch(() => null),
-          fetch("/api/vouchers").catch(() => null),
-          fetch("/api/customers").catch(() => null),
-          fetch("/api/suppliers").catch(() => null),
-          fetch("/api/spoilages").catch(() => null),
-        ]);
+      if (activeCompanyId !== "all") {
+        try {
+          const headers = { "X-Company-Id": activeCompanyId };
+          const [pRes, eRes, vRes, cRes, sRes, spRes] = await Promise.all([
+            fetch("/api/products", { headers }).catch(() => null),
+            fetch("/api/entries", { headers }).catch(() => null),
+            fetch("/api/vouchers", { headers }).catch(() => null),
+            fetch("/api/customers", { headers }).catch(() => null),
+            fetch("/api/suppliers", { headers }).catch(() => null),
+            fetch("/api/spoilages", { headers }).catch(() => null),
+          ]);
 
-        if (pRes && pRes.ok) { const raw = await pRes.json(); serverProds = Array.isArray(raw) ? raw.filter((p: any) => !isRemovedProduct(p)) : []; }
-        if (eRes && eRes.ok) { const raw = await eRes.json(); serverEntries = Array.isArray(raw) ? raw : []; }
-        if (vRes && vRes.ok) { const raw = await vRes.json(); serverVouchers = Array.isArray(raw) ? raw : []; }
-        if (cRes && cRes.ok) { const raw = await cRes.json(); serverCust = Array.isArray(raw) ? raw : []; }
-        if (sRes && sRes.ok) { const raw = await sRes.json(); serverSupp = Array.isArray(raw) ? raw : []; }
-        if (spRes && spRes.ok) { const raw = await spRes.json(); serverSpoil = Array.isArray(raw) ? raw : []; }
-      } catch (err) {
-        console.warn("Backend server API fetch error, using local storage fallback", err);
+          if (pRes && pRes.ok) { const raw = await pRes.json(); serverProds = Array.isArray(raw) ? raw.filter((p: any) => !isRemovedProduct(p)) : []; }
+          if (eRes && eRes.ok) { const raw = await eRes.json(); serverEntries = Array.isArray(raw) ? raw : []; }
+          if (vRes && vRes.ok) { const raw = await vRes.json(); serverVouchers = Array.isArray(raw) ? raw : []; }
+          if (cRes && cRes.ok) { const raw = await cRes.json(); serverCust = Array.isArray(raw) ? raw : []; }
+          if (sRes && sRes.ok) { const raw = await sRes.json(); serverSupp = Array.isArray(raw) ? raw : []; }
+          if (spRes && spRes.ok) { const raw = await spRes.json(); serverSpoil = Array.isArray(raw) ? raw : []; }
+        } catch (err) {
+          console.warn("Backend server API fetch error, using local storage fallback", err);
+        }
       }
 
       const normalizeEntryGodowns = (e: StockEntry): StockEntry => {
+        if (e.subType === "logistics" || (e.invoiceNo && e.invoiceNo.toUpperCase().startsWith("LOG"))) {
+          return {
+            ...e,
+            godown: "",
+            items: e.items ? e.items.map(it => ({ ...it, godown: "", packingType: undefined })) : undefined,
+            subTotal: getStockEntrySubTotal(e),
+            grandTotal: getStockEntryGrandTotal(e)
+          };
+        }
         const defaultG = getCompanyGodowns(activeCompanyId)[0] || "";
         const normalizedGodown = (!e.godown || e.godown === "1" || e.godown === "Godown 1") ? defaultG : e.godown;
         const normalizedItems = e.items ? e.items.map(it => ({
@@ -345,18 +362,79 @@ export default function App() {
       };
 
       if (activeCompanyId === "all") {
-        const finalProds = (serverProds || [])
-          .filter(p => p && p.name && !isRemovedProduct(p))
-          .map(p => normalizeProductGodowns(p));
-        const finalEntries = (serverEntries || [])
-          .filter(e => e && (e.id || e.invoiceNo))
-          .map(e => normalizeEntryGodowns(e));
-        setProducts(finalProds);
-        setEntries(finalEntries);
-        setVouchers(serverVouchers || []);
-        setCustomers(serverCust || []);
-        setSuppliers(serverSupp || []);
-        if (serverSpoil !== null) setSpoilages(serverSpoil);
+        const companyIds = ["city_sales", "fb_evening", "fb_fihara", "annlee"];
+        let allEntries: StockEntry[] = [];
+        let allVouchers: Voucher[] = [];
+        let allCustomers: Customer[] = [];
+        let allSuppliers: Supplier[] = [];
+        let allSpoilages: SpoilageRecord[] = [];
+        const prodMap = new Map<string, Product>();
+
+        await Promise.all(
+          companyIds.map(async (cId) => {
+            const headers = { "X-Company-Id": cId };
+            const [pRes, eRes, vRes, cRes, sRes, spRes] = await Promise.all([
+              fetch("/api/products", { headers }).catch(() => null),
+              fetch("/api/entries", { headers }).catch(() => null),
+              fetch("/api/vouchers", { headers }).catch(() => null),
+              fetch("/api/customers", { headers }).catch(() => null),
+              fetch("/api/suppliers", { headers }).catch(() => null),
+              fetch("/api/spoilages", { headers }).catch(() => null),
+            ]);
+            const pList: Product[] = pRes && pRes.ok ? await pRes.json().catch(() => []) : [];
+            const eList: StockEntry[] = eRes && eRes.ok ? await eRes.json().catch(() => []) : [];
+            const vList: Voucher[] = vRes && vRes.ok ? await vRes.json().catch(() => []) : [];
+            const cList: Customer[] = cRes && cRes.ok ? await cRes.json().catch(() => []) : [];
+            const suppList: Supplier[] = sRes && sRes.ok ? await sRes.json().catch(() => []) : [];
+            const spList: SpoilageRecord[] = spRes && spRes.ok ? await spRes.json().catch(() => []) : [];
+
+            (Array.isArray(pList) ? pList : []).forEach((p) => {
+              if (!p || !p.name || isRemovedProduct(p)) return;
+              if (!prodMap.has(p.id)) {
+                prodMap.set(p.id, { ...p, godownStocks: { ...(p.godownStocks || {}) } });
+              } else {
+                const existing = prodMap.get(p.id)!;
+                const mergedStocks: Record<string, number> = { ...(existing.godownStocks || {}) };
+                if (p.godownStocks) {
+                  Object.entries(p.godownStocks).forEach(([gK, gV]) => {
+                    mergedStocks[gK] = (mergedStocks[gK] || 0) + Number(gV || 0);
+                  });
+                }
+                const totalStock = Object.values(mergedStocks).reduce((s, v) => s + v, 0);
+                prodMap.set(p.id, {
+                  ...existing,
+                  stock: totalStock > 0 ? totalStock : existing.stock + p.stock,
+                  godownStocks: mergedStocks,
+                });
+              }
+            });
+            (Array.isArray(eList) ? eList : []).forEach((e) => {
+              if (e) allEntries.push({ ...normalizeEntryGodowns(e), companyId: cId } as any);
+            });
+            (Array.isArray(vList) ? vList : []).forEach((v) => {
+              if (v) allVouchers.push({ ...v, companyId: cId } as any);
+            });
+            (Array.isArray(cList) ? cList : []).forEach((c) => {
+              if (c && !allCustomers.some((x) => x.id === c.id)) allCustomers.push(c);
+            });
+            (Array.isArray(suppList) ? suppList : []).forEach((s) => {
+              if (s && !allSuppliers.some((x) => x.id === s.id)) allSuppliers.push(s);
+            });
+            (Array.isArray(spList) ? spList : []).forEach((sp) => {
+              if (sp) allSpoilages.push(sp);
+            });
+          })
+        );
+
+        const normalizedAllProds = Array.from(prodMap.values())
+          .filter((p) => p && p.name)
+          .map((p) => normalizeProductGodowns(p));
+        setProducts(normalizedAllProds);
+        setEntries(allEntries);
+        setVouchers(allVouchers);
+        setCustomers(allCustomers);
+        setSuppliers(allSuppliers);
+        setSpoilages(allSpoilages);
         return;
       }
 
@@ -504,6 +582,7 @@ export default function App() {
       const activePg = page;
       const isSales = Boolean(activePg && (activePg === "sales" || activePg.startsWith("sales") || activePg === "billing"));
       const isPurchase = Boolean(activePg && (activePg === "purchase" || activePg.startsWith("purchase")));
+      const isLogistics = activePg === "logistics";
       const targetTag = (e.target as HTMLElement)?.tagName?.toLowerCase();
       const isInputFocused = targetTag === "input" || targetTag === "textarea" || targetTag === "select";
       const keyLower = (e.key || "").toLowerCase();
@@ -683,6 +762,12 @@ export default function App() {
             toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [F12]`);
             return next;
           });
+        } else if (isLogistics) {
+          setLogisticsPaymentType(prev => {
+            const next = prev === "cash" ? "credit" : "cash";
+            toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [F12]`);
+            return next;
+          });
         } else {
           toast.info("⚡ [F12] Toggle Cash/Credit (Open Sales or Purchase feature page to use)");
         }
@@ -692,6 +777,7 @@ export default function App() {
       if (e.altKey && e.shiftKey) {
         const k = keyLower;
         if (k === "t") { e.preventDefault(); setPage("sales-transfer"); toast.info("⚡ [Alt + Shift + T] Stock Transfer Console"); return; }
+        if (k === "l") { e.preventDefault(); setPage("logistics"); toast.info("⚡ [Alt + Shift + L] Logistics Console"); return; }
         if (k === "c") { e.preventDefault(); setPage("master-inventory-categories"); toast.info("⚡ [Alt + Shift + C] Categories Master"); return; }
         if (k === "s") { e.preventDefault(); setPage("reports-sales-person"); toast.info("⚡ [Alt + Shift + S] Sales Person Report"); return; }
         if (k === "p") { e.preventDefault(); setPage("reports-purchase-person"); toast.info("⚡ [Alt + Shift + P] Purchase Person Report"); return; }
@@ -708,11 +794,17 @@ export default function App() {
       const isV = keyLower === "v" || codeStr.toLowerCase() === "keyv";
       const isI = keyLower === "i" || codeStr.toLowerCase() === "keyi";
 
-      // Ctrl + V or Alt + I -> Switch to History View across all Sales and Purchase features
-      if (((e.ctrlKey || e.metaKey) && !e.altKey && isV) || (e.altKey && !e.ctrlKey && isI && (isSales || isPurchase))) {
+      // Ctrl + V or Alt + I -> Switch to History View across all Sales, Purchase, and Logistics features
+      if (((e.ctrlKey || e.metaKey) && !e.altKey && isV) || (e.altKey && !e.ctrlKey && isI && (isSales || isPurchase || isLogistics))) {
         try { (e as any).stopImmediatePropagation(); } catch (err) {}
         e.preventDefault();
         window.dispatchEvent(new CustomEvent("open-history"));
+
+        if (isLogistics) {
+          setLogisticsViewMode("history");
+          toast.info("Switched to Logistics History View [Ctrl + V]");
+          return;
+        }
 
         if (isSales) {
           setSalesViewMode("history");
@@ -746,8 +838,8 @@ export default function App() {
         return;
       }
 
-      // Alt + K or (Ctrl + K while in History) -> Open New Entry / Bill Console across all Sales and Purchase features
-      if (((e.altKey && !e.ctrlKey) || ((e.ctrlKey || e.metaKey) && (salesViewMode === "history" || purchaseViewMode === "history" || spoilageViewMode === "history"))) && isK) {
+      // Alt + K or (Ctrl + K while in History) -> Open New Entry / Bill Console across all Sales, Purchase, and Logistics features
+      if (((e.altKey && !e.ctrlKey) || ((e.ctrlKey || e.metaKey) && (salesViewMode === "history" || purchaseViewMode === "history" || logisticsViewMode === "history" || spoilageViewMode === "history"))) && isK) {
         try { (e as any).stopImmediatePropagation(); } catch (err) {}
         e.preventDefault();
         if (activeCompanyId === "all") {
@@ -755,6 +847,12 @@ export default function App() {
           return;
         }
         window.dispatchEvent(new CustomEvent("open-new-entry"));
+
+        if (isLogistics) {
+          setLogisticsViewMode("new");
+          toast.success("Opened New Logistics Console [Alt + K]");
+          return;
+        }
 
         if (isSales) {
           setSalesViewMode("new");
@@ -809,6 +907,12 @@ export default function App() {
             });
           } else if (page && page.startsWith("purchase")) {
             setPurchasePaymentType(prev => {
+              const next = prev === "cash" ? "credit" : "cash";
+              toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [Alt + C]`);
+              return next;
+            });
+          } else if (page === "logistics") {
+            setLogisticsPaymentType(prev => {
               const next = prev === "cash" ? "credit" : "cash";
               toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [Alt + C]`);
               return next;
@@ -886,7 +990,7 @@ export default function App() {
 
     window.addEventListener("keydown", handleGlobalShortcuts, { capture: true });
     return () => window.removeEventListener("keydown", handleGlobalShortcuts, { capture: true });
-  }, [page, salesViewMode, purchaseViewMode, spoilageViewMode, salesPaymentType, purchasePaymentType, isShortcutsModalOpen, isInvoiceOpen, isLoginModalOpen, activeCompanyId]);
+  }, [page, salesViewMode, purchaseViewMode, logisticsViewMode, spoilageViewMode, salesPaymentType, purchasePaymentType, logisticsPaymentType, isShortcutsModalOpen, isInvoiceOpen, isLoginModalOpen, activeCompanyId]);
 
   const handleAddProduct = async (prod: any) => {
     if (activeCompanyId === "all") {
@@ -905,26 +1009,7 @@ export default function App() {
     const updated = [newProduct, ...products.filter(p => p.id !== newProduct.id)];
     setProducts(updated);
 
-    const prodStorageKeys = [
-      `company_${activeCompanyId}_products`,
-      "company_fb_evening_products",
-      "company_fb_fihara_products",
-      "company_annlee_products",
-      "company_city_sales_products",
-      "company_all_products",
-      "trading_app_products",
-      "custom_products_v2",
-      "master_catalog_products"
-    ];
-    prodStorageKeys.forEach(k => {
-      try {
-        const raw = localStorage.getItem(k);
-        let list: Product[] = raw ? JSON.parse(raw) : [];
-        if (!Array.isArray(list)) list = [];
-        list = [newProduct, ...list.filter(p => p && p.id !== newProduct.id)];
-        localStorage.setItem(k, JSON.stringify(list));
-      } catch (e) {}
-    });
+    localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(updated));
 
     try {
       await fetch("/api/products", {
@@ -964,33 +1049,8 @@ export default function App() {
     }
     setProducts(updated);
 
-    // 1. Persist across all company and global localStorage keys so refresh never loses the edit
-    const prodStorageKeys = [
-      `company_${activeCompanyId}_products`,
-      "company_fb_evening_products",
-      "company_fb_fihara_products",
-      "company_annlee_products",
-      "company_city_sales_products",
-      "company_all_products",
-      "trading_app_products",
-      "custom_products_v2",
-      "master_catalog_products"
-    ];
-
-    prodStorageKeys.forEach(k => {
-      try {
-        const raw = localStorage.getItem(k);
-        let list: Product[] = raw ? JSON.parse(raw) : [];
-        if (!Array.isArray(list)) list = [];
-        const idx = list.findIndex(p => p && (p.id === targetId || (existingProd && p.id === existingProd.id) || (p.name && mergedProduct.name && p.name.toLowerCase().trim() === mergedProduct.name.toLowerCase().trim())));
-        if (idx !== -1) {
-          list[idx] = { ...list[idx], ...mergedProduct };
-        } else {
-          list.push(mergedProduct);
-        }
-        localStorage.setItem(k, JSON.stringify(list));
-      } catch (e) {}
-    });
+    // 1. Persist only to the active company's localStorage key (never spread to other companies)
+    localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(updated));
 
     // 2. Persist to server backend API permanently so server data.json retains the edit
     try {
@@ -1224,6 +1284,17 @@ export default function App() {
     return true;
   };
 
+  const pushSupplierToServer = async (supp: Supplier) => {
+    const init = { headers: { "Content-Type": "application/json" }, body: JSON.stringify(supp) };
+    try {
+      let res = await fetch(`/api/suppliers/${encodeURIComponent(supp.id)}`, { method: "PUT", ...init });
+      if (!res.ok) res = await fetch("/api/suppliers", { method: "POST", ...init });
+      if (!res.ok) console.warn("Supplier was not saved to the server:", res.status);
+    } catch (err) {
+      console.warn("Supplier server sync failed (kept locally):", err);
+    }
+  };
+
   const handleAddSupplier = async (supp: Omit<Supplier, "id">) => {
     if (activeCompanyId === "all") {
       toast.error("🔒 Read-Only Mode: Adding suppliers is not allowed in All Companies combined view. Switch to a specific company branch.");
@@ -1278,6 +1349,7 @@ export default function App() {
     const updated = [newSupp, ...suppliers];
     setSuppliers(updated);
     localStorage.setItem(`company_${activeCompanyId}_suppliers`, JSON.stringify(updated));
+    await pushSupplierToServer(newSupp);
     toast.success(`Added Supplier "${supp.name}"!`);
     return newSupp;
   };
@@ -1332,9 +1404,11 @@ export default function App() {
       return false;
     }
 
-    const updated = suppliers.map(s => s.id === targetId ? { ...s, ...patchData, id: targetId } : s);
+    const updatedSupp: Supplier = { ...current, ...patchData, id: targetId } as Supplier;
+    const updated = suppliers.map(s => s.id === targetId ? updatedSupp : s);
     setSuppliers(updated);
     localStorage.setItem(`company_${activeCompanyId}_suppliers`, JSON.stringify(updated));
+    await pushSupplierToServer(updatedSupp);
     toast.success(`Updated Supplier "${merged.name || 'Account'}"`);
     return true;
   };
@@ -1347,6 +1421,7 @@ export default function App() {
     const updated = suppliers.filter(s => s && s.id !== id);
     setSuppliers(updated);
     localStorage.setItem(`company_${activeCompanyId}_suppliers`, JSON.stringify(updated));
+    fetch(`/api/suppliers/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
     toast.success("Supplier removed.");
     return true;
   };
@@ -1357,6 +1432,7 @@ export default function App() {
       return null;
     }
     const invNo = ePayload.invoiceNo || (
+      ePayload.subType === "logistics" ? `LOG-${Date.now().toString().slice(-6)}` :
       ePayload.subType === "purchase_order" ? `PO-${Date.now().toString().slice(-6)}` :
       (ePayload.subType === "grn" || ePayload.subType === "purchase-grn") ? `GRN-${Date.now().toString().slice(-6)}` :
       (ePayload.subType === "debit_note" || ePayload.subType === "purchase_return") ? `DRN-${Date.now().toString().slice(-6)}` :
@@ -1399,7 +1475,7 @@ export default function App() {
 
     const shouldUpdateStock = (() => {
       if (!newEntry.items || newEntry.items.length === 0) return false;
-      if (newEntry.subType === "quotation" || newEntry.subType === "purchase_order") return false;
+      if (newEntry.subType === "quotation" || newEntry.subType === "purchase_order" || newEntry.subType === "logistics") return false;
       if (newEntry.subType === "stock_transfer") return true;
       if (newEntry.subType === "credit_note" || newEntry.subType === "debit_note") return true;
 
@@ -1846,46 +1922,49 @@ export default function App() {
       else nextOverallStatus = "not_delivered";
     }
 
-    // Stock updates per item
+    // Stock updates per item (skip stock adjustments for Logistics tracking entries since they have no godown)
     const prodClone = [...products];
     const isSales = sourceEntry.type === "out";
-    const isPurchase = sourceEntry.type === "in";
+    const isLogisticsEntry = sourceEntry.subType === "logistics" || (!!sourceEntry.invoiceNo && sourceEntry.invoiceNo.toUpperCase().startsWith("LOG"));
+    const isPurchase = sourceEntry.type === "in" && !isLogisticsEntry;
 
-    rawItemsList.forEach((item, idx) => {
-      const prevStatus = getItemPrevStatus(item, idx);
-      const nextStatus = nextItems[idx].deliveryStatus;
+    if (!isLogisticsEntry) {
+      rawItemsList.forEach((item, idx) => {
+        const prevStatus = getItemPrevStatus(item, idx);
+        const nextStatus = nextItems[idx].deliveryStatus;
 
-      const willBecomeDelivered = prevStatus !== "delivered" && nextStatus === "delivered";
-      const willRevertDelivery = prevStatus === "delivered" && nextStatus !== "delivered";
+        const willBecomeDelivered = prevStatus !== "delivered" && nextStatus === "delivered";
+        const willRevertDelivery = prevStatus === "delivered" && nextStatus !== "delivered";
 
-      if (!willBecomeDelivered && !willRevertDelivery) return;
+        if (!willBecomeDelivered && !willRevertDelivery) return;
 
-      let itemGodown = item.godown || "A";
-      if (itemGodown === "1" || itemGodown === "Godown 1") itemGodown = "A";
+        let itemGodown = item.godown || "A";
+        if (itemGodown === "1" || itemGodown === "Godown 1") itemGodown = "A";
 
-      const pIdx = prodClone.findIndex(p => p.id === item.productId);
-      if (pIdx === -1) return;
-      const p = { ...prodClone[pIdx] };
-      const gStocks = { ...(p.godownStocks || {}) };
-      const multiplier = getPackingMultiplier(item.packingType, p.unit);
-      const effectiveQty = (item.quantity || 0) * multiplier;
+        const pIdx = prodClone.findIndex(p => p.id === item.productId);
+        if (pIdx === -1) return;
+        const p = { ...prodClone[pIdx] };
+        const gStocks = { ...(p.godownStocks || {}) };
+        const multiplier = getPackingMultiplier(item.packingType, p.unit);
+        const effectiveQty = (item.quantity || 0) * multiplier;
 
-      let delta = 0;
-      if (isSales) {
-        delta = willBecomeDelivered ? -effectiveQty : effectiveQty;
-      } else if (isPurchase) {
-        delta = willBecomeDelivered ? effectiveQty : -effectiveQty;
-      }
+        let delta = 0;
+        if (isSales) {
+          delta = willBecomeDelivered ? -effectiveQty : effectiveQty;
+        } else if (isPurchase) {
+          delta = willBecomeDelivered ? effectiveQty : -effectiveQty;
+        }
 
-      const currentGodownStock = Number(gStocks[itemGodown]) || 0;
-      gStocks[itemGodown] = Math.max(0, currentGodownStock + delta);
-      p.godownStocks = gStocks;
-      p.stock = Object.values(gStocks).reduce((a: number, b: any) => a + (Number(b) || 0), 0);
-      prodClone[pIdx] = p;
-    });
+        const currentGodownStock = Number(gStocks[itemGodown]) || 0;
+        gStocks[itemGodown] = Math.max(0, currentGodownStock + delta);
+        p.godownStocks = gStocks;
+        p.stock = Object.values(gStocks).reduce((a: number, b: any) => a + (Number(b) || 0), 0);
+        prodClone[pIdx] = p;
+      });
 
-    setProducts(prodClone);
-    localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(prodClone));
+      setProducts(prodClone);
+      localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(prodClone));
+    }
 
     const updatedEntries = entries.map(e => {
       const isTarget = e.id === id || 
@@ -1929,18 +2008,26 @@ export default function App() {
     }
 
     // Sync products stock to server database
-    rawItemsList.forEach(item => {
-      const p = prodClone.find(x => x.id === item.productId);
-      if (p) {
-        fetch(`/api/products/${encodeURIComponent(p.id)}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(p),
-        }).catch(() => {});
-      }
-    });
+    if (!isLogisticsEntry) {
+      rawItemsList.forEach(item => {
+        const p = prodClone.find(x => x.id === item.productId);
+        if (p) {
+          fetch(`/api/products/${encodeURIComponent(p.id)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(p),
+          }).catch(() => {});
+        }
+      });
+    }
 
-    if (targetItemIndex !== undefined && rawItemsList[targetItemIndex]) {
+    if (isLogisticsEntry) {
+      if (status === "delivered") {
+        toast.success(`✓ Logistics purchase #${targetEntry.invoiceNo || targetEntry.id.slice(0, 6)} marked as DELIVERED!`);
+      } else {
+        toast.info(`⏳ Logistics purchase #${targetEntry.invoiceNo || targetEntry.id.slice(0, 6)} marked as UPCOMING.`);
+      }
+    } else if (targetItemIndex !== undefined && rawItemsList[targetItemIndex]) {
       const it = rawItemsList[targetItemIndex];
       const pName = it.productName || products.find(p => p.id === it.productId)?.name || "Item";
       if (status === "delivered") {
@@ -1965,9 +2052,28 @@ export default function App() {
     }
   };
 
+  const handleUpdateLogisticsEntry = (entryId: string, updates: Partial<StockEntry>) => {
+    if (activeCompanyId === "all") return;
+    const updatedEntries = entries.map(e => {
+      if (e.id === entryId || e.invoiceNo === entryId) {
+        const merged = { ...e, ...updates };
+        fetch(`/api/entries/${encodeURIComponent(e.id)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(updates),
+        }).catch(() => {});
+        return merged;
+      }
+      return e;
+    });
+    setEntries(updatedEntries);
+    localStorage.setItem(`company_${activeCompanyId}_stock_entries`, JSON.stringify(updatedEntries));
+  };
+
   const handleEditEntryFromHistory = (entry: StockEntry) => {
     setActiveEditRecord(entry);
     if (entry.type === "out") setPage("sales-billing");
+    else if (entry.subType === "logistics" || (entry.invoiceNo && entry.invoiceNo.toUpperCase().startsWith("LOG"))) setPage("logistics");
     else setPage("purchase-billing");
     toast.info(`Re-opened record #${entry.invoiceNo} for editing.`);
   };
@@ -2000,6 +2106,9 @@ export default function App() {
     let matchedKey: string | null = null;
     if (featKey === "godowns" || featKey === "godown-hub" || featKey === "inventory-godowns") {
       const keys = ["godowns", "godown-hub", "inventory-godowns", "master-godowns"];
+      matchedKey = keys.find(k => (featurePerms && featurePerms[k]) || allowed.includes(k)) || null;
+    } else if (featKey === "logistics") {
+      const keys = ["logistics", "inventory", "inventory-items", "inventory-godowns", "godowns", "purchase", "purchase-billing", "purchase-bill"];
       matchedKey = keys.find(k => (featurePerms && featurePerms[k]) || allowed.includes(k)) || null;
     } else if (featKey === "purchase" || featKey === "purchase-billing" || featKey === "purchase-bill") {
       const keys = ["purchase", "purchase-billing", "purchase-bill", "purchase-order", "purchase-grn", "purchase-debit", "inventory-spoilage"];
@@ -2185,6 +2294,7 @@ export default function App() {
       if (page.startsWith("master-")) {
         return (
           <MasterConsoleView
+            key={activeCompanyId}
             activeCompanyId={activeCompanyId}
             page={page}
             products={products}
@@ -2249,8 +2359,10 @@ export default function App() {
       }
 
       switch (page) {
-        case "dashboard": return <DashboardPage products={products} entries={entries} analytics={analytics} onRefresh={loadData} activeCompanyId={activeCompanyId} onSelectCompany={handleSelectCompany} />;
+        case "dashboard": return <DashboardPage products={products} entries={entries} analytics={analytics} onRefresh={loadData} activeCompanyId={activeCompanyId} onSelectCompany={handleSelectCompany} setPage={setPage} />;
         case "inventory": return <InventoryPage products={products} entries={entries} onAddProduct={handleAddProduct} activeCompanyId={activeCompanyId} setPage={setPage} />;
+        case "logistics":
+          return <LogisticsPage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateLogisticsEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={logisticsPaymentType} setPaymentType={setLogisticsPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={logisticsViewMode} setViewMode={setLogisticsViewMode} />;
         case "godowns":
         case "godown-hub":
         case "inventory-godowns":
@@ -2354,7 +2466,7 @@ export default function App() {
         case "salary-sheet":
         case "salary":
           return <SalarySheetPage onRefresh={loadData} activeCompanyId={activeCompanyId} />;
-        default: return <DashboardPage products={products} entries={entries} analytics={analytics} onRefresh={loadData} activeCompanyId={activeCompanyId} onSelectCompany={handleSelectCompany} />;
+        default: return <DashboardPage products={products} entries={entries} analytics={analytics} onRefresh={loadData} activeCompanyId={activeCompanyId} onSelectCompany={handleSelectCompany} setPage={setPage} />;
       }
     };
     return (
@@ -2532,6 +2644,11 @@ export default function App() {
           setActiveEditRecord(po);
           setPage("purchase-grn");
           toast.success(`Navigated to Goods Receive Note (GRN) for PO #${po.invoiceNo || po.id.slice(0, 6)}`);
+        }}
+        onConvertLogisticsToPurchaseBill={(logInv) => {
+          setActiveEditRecord({ ...logInv, subType: "billing" });
+          setPage("purchase-billing");
+          toast.success(`Loaded Logistics #${logInv.invoiceNo || logInv.id.slice(0, 6)} into Purchase Billing!`);
         }}
       />
 

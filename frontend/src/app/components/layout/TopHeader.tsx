@@ -62,6 +62,7 @@ export default function TopHeader({
                   page === "purchase-grn" ? "GRN (Goods Receive Note)" :
                   page === "purchase-debit" ? "Debit Note" :
                   page === "purchase-spoilage" ? "Spoilage Entry" :
+                  page === "logistics" ? "Logistics" :
                   page === "costing-inward" || page === "costing" ? "Costing & Margins" :
                   page === "costing-outward" ? "Costing Outward" :
                   page === "currency" || page === "currency-convert" ? "Currency Converter" :

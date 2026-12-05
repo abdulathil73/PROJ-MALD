@@ -117,8 +117,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
         // Strictly REQUIRE e.type === "in" (ONLY Purchase Bills!)
         if (e.type !== "in") return false;
 
-        // Reject Purchase Orders
+        // Reject Purchase Orders & Logistics tracking records
         if (e.subType === "purchase_order" || (e.invoiceNo && e.invoiceNo.startsWith("PO"))) return false;
+        if (e.subType === "logistics" || (e.invoiceNo && e.invoiceNo.toUpperCase().startsWith("LOG"))) return false;
 
         // Reject Goods Receive Notes (GRNs)
         if (e.subType === "grn" || e.subType === "purchase-grn" || e.subType === "purchase_grn" || (e.invoiceNo && e.invoiceNo.startsWith("GRN"))) return false;

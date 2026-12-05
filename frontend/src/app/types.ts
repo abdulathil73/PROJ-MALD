@@ -146,6 +146,7 @@ export interface InvoiceItem {
   subTotal: number;
   grandTotal: number;
   expiryDate?: string;
+  expectedDeliveryDate?: string;
   packingType?: string;
   unit?: string;
   sku?: string | null;
@@ -166,6 +167,7 @@ export interface StockEntry {
   date: string;
   dueDate?: string;
   expiryDate?: string;
+  expectedDeliveryDate?: string;
   partner: string;
   note: string;
   

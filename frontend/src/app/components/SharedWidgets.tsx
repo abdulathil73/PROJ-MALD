@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
-  Warehouse, Sparkles, Truck, RefreshCw, Calendar, AlertTriangle, User, CheckCircle2, ShoppingCart
+  Warehouse, Sparkles, Truck, Calendar, AlertTriangle, User, CheckCircle2, ShoppingCart
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Product, StockEntry } from "../types";
 import {
-  CATEGORY_COLORS, formatDDMMYYYY, parseCustomDateString
+  CATEGORY_COLORS, formatDDMMYYYY, parseCustomDateString, getDaysRemainingFromExpiry, normalizeToISODate
 } from "../utils/appUtils";
 
 export function DDMMYYYYDateInput({
@@ -185,8 +185,14 @@ export function Badge({ label, color }: { label: string; color: string }) {
 
 // ─── Live Shipments Status Monitor (Theme LED Ticker Display) ────────────────
 
-export function ShipmentLedBoardCard({ ship, products, idx }: { ship: StockEntry; products: Product[]; idx: number }) {
+export function ShipmentLedBoardCard({ ship, products, idx, onOpenLogistics }: { ship: StockEntry; products: Product[]; idx: number; onOpenLogistics?: () => void }) {
   if (!ship) return null;
+  const isLogisticsShip = ship.subType === "logistics" || (!!ship.invoiceNo && ship.invoiceNo.toUpperCase().startsWith("LOG"));
+  const expectedEtaRaw = ship.expectedDeliveryDate || ship.items?.find(i => i.expectedDeliveryDate)?.expectedDeliveryDate || "";
+  const expectedEtaIso = expectedEtaRaw ? normalizeToISODate(expectedEtaRaw) : "";
+  const etaDaysRemaining = expectedEtaIso ? getDaysRemainingFromExpiry(expectedEtaIso) : undefined;
+  const isLogisticsDelivered = ship.deliveryStatus === "delivered";
+
   // Normalize all products in this bill/shipment
   const itemsList = useMemo(() => {
     if (ship.items && ship.items.length > 0) {
@@ -201,8 +207,8 @@ export function ShipmentLedBoardCard({ ship, products, idx }: { ship: StockEntry
       });
     }
 
-    const matchedProd = products.find(p => p && p.id === ship.productId) || products.find(p => p.name && ship.productName && p.name.toLowerCase() === ship.productName.toLowerCase());
-    const name = matchedProd?.name || ship.productName || "Product Item";
+    const matchedProd = products.find(p => p && p.id === ship.productId) || products.find(p => p.name && (ship as any).productName && p.name.toLowerCase() === (ship as any).productName.toLowerCase());
+    const name = matchedProd?.name || (ship as any).productName || "Product Item";
     const qty = Number(ship.quantity) || 0;
     const unit = matchedProd?.unit || "kg";
     const rate = Number(ship.pricePerUnit) || Number(matchedProd?.sellPrice) || 0;
@@ -214,6 +220,7 @@ export function ShipmentLedBoardCard({ ship, products, idx }: { ship: StockEntry
   const totalQty = itemsList.reduce((s, i) => s + i.qty, 0);
   const mainUnit = itemsList[0]?.unit || "kg";
   const totalBillValue = ship.grandTotal || ship.subTotal || itemsList.reduce((sum, i) => sum + (i.total || i.qty * i.rate), 0);
+  const currencyPrefix = ship.currency === "USD" ? "$" : "MVR ";
 
   // Repeat products list to ensure smooth continuous marquee loop
   const tickerItems = useMemo(() => {
@@ -221,41 +228,73 @@ export function ShipmentLedBoardCard({ ship, products, idx }: { ship: StockEntry
   }, [itemsList]);
 
   return (
-    <div className="p-3.5 bg-card hover:bg-secondary/20 rounded-xl border border-border flex flex-col justify-between shadow-sm hover:shadow-md transition-all duration-200 group font-sans overflow-hidden">
-      {/* 1. Header: Partner, Invoice, Date, Badges & Godown */}
+    <div
+      onClick={isLogisticsShip && onOpenLogistics ? onOpenLogistics : undefined}
+      className={`p-3.5 bg-card hover:bg-secondary/20 rounded-xl border flex flex-col justify-between shadow-sm hover:shadow-md transition-all duration-200 group font-sans overflow-hidden ${
+        isLogisticsShip
+          ? isLogisticsDelivered
+            ? "border-emerald-500/40"
+            : etaDaysRemaining !== undefined && etaDaysRemaining < 0
+            ? "border-red-500/50 cursor-pointer"
+            : "border-cyan-500/40 cursor-pointer"
+          : "border-border"
+      }`}
+    >
+      {/* 1. Header: Partner, Invoice, Date, Badges & Expected Delivery / Godown */}
       <div className="space-y-1.5 pb-2 border-b border-border/60">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className={`w-2 h-2 rounded-full shrink-0 ${idx === 0 ? "bg-emerald-500 animate-ping" : "bg-emerald-500"}`} />
+            <span className={`w-2 h-2 rounded-full shrink-0 ${
+              isLogisticsShip && !isLogisticsDelivered
+                ? etaDaysRemaining !== undefined && etaDaysRemaining < 0
+                  ? "bg-red-500 animate-ping"
+                  : "bg-cyan-500 animate-ping"
+                : idx === 0
+                ? "bg-emerald-500 animate-ping"
+                : "bg-emerald-500"
+            }`} />
             <span className="text-sm font-extrabold text-foreground truncate group-hover:text-primary transition-colors">
               {ship.partner || "Direct Trade"}
             </span>
           </div>
-          <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-extrabold uppercase tracking-wide shrink-0 ${
-            isImport 
-              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20" 
-              : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-          }`}>
-            {isImport ? "INWARD" : "OUTWARD"}
-          </span>
+          {isLogisticsShip ? (
+            <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-extrabold uppercase tracking-wide shrink-0 ${
+              isLogisticsDelivered
+                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                : etaDaysRemaining !== undefined && etaDaysRemaining < 0
+                ? "bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30"
+                : etaDaysRemaining === 0
+                ? "bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40"
+                : "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30"
+            }`}>
+              {isLogisticsDelivered
+                ? "🚚 DELIVERED"
+                : etaDaysRemaining !== undefined && etaDaysRemaining < 0
+                ? `⚠️ OVERDUE (${Math.abs(etaDaysRemaining)}D)`
+                : etaDaysRemaining === 0
+                ? "🚚 DUE TODAY"
+                : etaDaysRemaining !== undefined
+                ? `🚚 UPCOMING (${etaDaysRemaining}D)`
+                : "🚚 UPCOMING"}
+            </span>
+          ) : (
+            <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-extrabold uppercase tracking-wide shrink-0 ${
+              isImport 
+                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20" 
+                : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+            }`}>
+              {isImport ? "INWARD" : "OUTWARD"}
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center justify-between text-[11px] font-mono text-muted-foreground">
+        <div className="flex items-center justify-between gap-1.5 text-[10.5px] font-mono text-muted-foreground">
           <div className="truncate">
-            #{ship.invoiceNo || `BILL-${ship.id.slice(0, 6)}`} • {formatDDMMYYYY(ship.date)}
+            #{ship.invoiceNo || `LOG-${ship.id.slice(0, 6)}`} • {formatDDMMYYYY(ship.date)}
           </div>
-          {(() => {
-            // Resolve actual godown: prefer items[0].godown over ship.godown; skip old legacy "1" id
-            const rawGdn = (ship.items && ship.items.length > 0 ? ship.items[0].godown : null) || ship.godown;
-            const legacyIds = new Set(["1","2","3","4","5","6","7","8","9","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R"]);
-            const isLegacy = !rawGdn || legacyIds.has(String(rawGdn).toUpperCase());
-            const godownLabel = isLegacy ? "—" : String(rawGdn);
-            return (
-              <span className="font-bold text-foreground bg-secondary px-1.5 py-0.5 rounded text-[10px] border border-border shrink-0">
-                {isLegacy ? "Godown N/A" : `Godown ${godownLabel}`}
-              </span>
-            );
-          })()}
+          <span className="font-bold text-cyan-700 dark:text-cyan-300 bg-cyan-500/10 px-1.5 py-0.5 rounded text-[10px] border border-cyan-500/30 shrink-0 whitespace-nowrap">
+            📅 ETA: {expectedEtaIso ? formatDDMMYYYY(expectedEtaIso) : "Pending"}
+          </span>
         </div>
       </div>
 
@@ -267,85 +306,93 @@ export function ShipmentLedBoardCard({ ship, products, idx }: { ship: StockEntry
               <div key={i} className="inline-flex items-center gap-2 mr-6 text-[11px] bg-background/80 px-2.5 py-1 rounded-md border border-border/60 shadow-xs shrink-0">
                 <span className="text-primary font-bold">▸ {item.name}</span>
                 <span className="text-muted-foreground font-semibold">({item.qty} {item.unit})</span>
-                <span className="text-foreground font-extrabold">MVR {item.total.toLocaleString("en-US")}</span>
+                <span className="text-foreground font-extrabold">{currencyPrefix}{item.total.toLocaleString("en-US")}</span>
               </div>
             ))}
           </div>
         </div>
       </div>
 
-      {/* 3. Footer: Stock Status & Grand Total */}
+      {/* 3. Footer: Logistics Delivery Status & Grand Total */}
       <div className="pt-2 border-t border-border/50 flex items-center justify-between text-xs font-mono">
         <div className="flex items-center gap-2 text-[11px] font-semibold text-muted-foreground">
-          <span>{isImport ? "Received" : "Dispatched"}</span>
+          <span>{isLogisticsDelivered ? "Delivered" : "Upcoming Delivery"}</span>
           <span>•</span>
           <span className="text-foreground font-bold">{totalQty} {mainUnit}</span>
         </div>
         <div className="text-sm font-extrabold font-mono text-primary">
-          MVR {totalBillValue.toLocaleString("en-US")}
+          {currencyPrefix}{totalBillValue.toLocaleString("en-US")}
         </div>
       </div>
     </div>
   );
 }
 
-export function LogisticsVisualizer({ entries, products }: { entries: StockEntry[]; products: Product[] }) {
+export function LogisticsVisualizer({ entries, products, setPage }: { entries: StockEntry[]; products: Product[]; setPage?: (page: string) => void }) {
   return (
-    <ShipmentLedgerBoard products={products} entries={entries} />
+    <ShipmentLedgerBoard products={products} entries={entries} setPage={setPage} />
   );
 }
 
-export function ShipmentLedgerBoard({ products, entries }: { products: Product[]; entries: StockEntry[] }) {
-  const lastShipments = useMemo(() => {
-    const filtered = (entries || []).filter(e => {
-      if (!e) return false;
-      const sub = (e.subType || "").toLowerCase();
-      const invNo = (e.invoiceNo || "").toUpperCase();
-      const noteStr = (e.note || "").toLowerCase();
+export function ShipmentLedgerBoard({ products, entries, setPage }: { products: Product[]; entries: StockEntry[]; setPage?: (page: string) => void }) {
+  const upcomingLogisticsShipments = useMemo(() => {
+    const seen = new Set<string>();
+    const logList: StockEntry[] = [];
+    for (const e of entries || []) {
+      if (!e || e.type !== "in") continue;
+      const isLog = e.subType === "logistics" || (!!e.invoiceNo && e.invoiceNo.toUpperCase().startsWith("LOG"));
+      if (!isLog) continue;
+      if (e.deliveryStatus === "delivered") continue;
+      const key = (e.invoiceNo || e.id || "").toLowerCase().trim();
+      if (!seen.has(key)) {
+        seen.add(key);
+        logList.push(e);
+      }
+    }
 
-      // Exclude GRNs, Delivery Notes, POs, Quotations so only primary Sales & Purchase Bills show once
-      if (sub === "grn" || sub === "purchase-grn" || sub === "purchase_grn") return false;
-      if (sub === "delivery_note" || sub === "sales-delivery" || sub === "dn") return false;
-      if (sub === "purchase_order" || sub === "po" || sub === "quotation" || sub === "sales-quotation") return false;
+    const getEtaIso = (e: StockEntry) => {
+      const raw = e.expectedDeliveryDate || e.items?.find(i => i.expectedDeliveryDate)?.expectedDeliveryDate || "";
+      return raw ? normalizeToISODate(raw) : "";
+    };
 
-      if (invNo.startsWith("GRN") || invNo.startsWith("DN") || invNo.startsWith("DLN") || invNo.startsWith("PO") || invNo.startsWith("QTN")) return false;
-      if (noteStr.includes("auto-generated goods receipt note") || noteStr.includes("auto-generated delivery note")) return false;
-
-      return true;
+    return logList.sort((a, b) => {
+      const etaA = getEtaIso(a) || "9999-12-31";
+      const etaB = getEtaIso(b) || "9999-12-31";
+      return etaA.localeCompare(etaB);
     });
-
-    const sorted = filtered.slice().sort((a, b) => (b?.date || "").localeCompare(a?.date || ""));
-    return sorted.slice(0, 9);
   }, [entries]);
 
-  if (!lastShipments || lastShipments.length === 0) {
+  if (upcomingLogisticsShipments.length === 0) {
     return (
-      <div className="bg-card rounded-xl border border-border p-6 text-center space-y-2 shadow-sm font-mono text-xs">
-        <Truck size={28} className="mx-auto text-muted-foreground/60 animate-bounce mb-1" />
-        <p className="font-bold text-foreground">No Live Shipments or Stock Movements Recorded</p>
-        <p className="text-muted-foreground text-[11px]">When you record purchase bills, GRN, or sales invoices, real-time cargo cards will appear here.</p>
+      <div className="rounded-xl border border-dashed border-border p-5 text-center space-y-1.5 font-mono text-xs bg-secondary/10">
+        <Truck size={24} className="mx-auto text-cyan-500/70 mb-1" />
+        <p className="font-bold text-foreground">No Upcoming Logistics Shipments Scheduled</p>
+        <p className="text-muted-foreground text-[11px]">
+          Add upcoming shipments & expected delivery dates in{" "}
+          <button
+            type="button"
+            onClick={() => setPage?.("logistics")}
+            className="text-cyan-600 dark:text-cyan-400 font-bold underline cursor-pointer"
+          >
+            Logistics
+          </button>{" "}
+          to track them here.
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="bg-card rounded-xl border border-border p-4 space-y-3.5 shadow-sm">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-border pb-3 gap-2">
-        <h3 className="text-sm font-mono font-black uppercase tracking-wider text-foreground flex items-center gap-2">
-          <Truck size={18} className="text-emerald-500" /> Live Shipments & Cargo Logistics Status
-        </h3>
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 text-xs text-primary font-mono bg-primary/10 px-2.5 py-1 rounded-lg border border-primary/20 font-bold">
-            <RefreshCw size={13} className="animate-spin text-primary" /> Live Sync Active
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
-        {lastShipments.map((ship, idx) => (
-          <ShipmentLedBoardCard key={ship?.id || idx} ship={ship} products={products} idx={idx} />
-        ))}
-      </div>
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
+      {upcomingLogisticsShipments.map((ship, idx) => (
+        <ShipmentLedBoardCard
+          key={ship?.id || idx}
+          ship={ship}
+          products={products}
+          idx={idx}
+          onOpenLogistics={setPage ? () => setPage("logistics") : undefined}
+        />
+      ))}
     </div>
   );
 }
