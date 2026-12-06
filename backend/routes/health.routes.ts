@@ -35,7 +35,7 @@ router.get("/", (_req, res) => {
   `);
 });
 
-router.get("/health", async (_req, res) => {
+const handleHealth = async (_req: any, res: any) => {
   try {
     await Database.healthCheck();
     res.json({
@@ -48,6 +48,9 @@ router.get("/health", async (_req, res) => {
   } catch (error: any) {
     res.status(503).json({ status: "error", database: "disconnected", error: error.message });
   }
-});
+};
+
+router.get("/health", handleHealth);
+router.get("/api/health", handleHealth);
 
 export default router;

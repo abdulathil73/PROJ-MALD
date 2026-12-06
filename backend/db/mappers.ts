@@ -1,4 +1,4 @@
-import type { Product, Customer, Supplier, InvoiceItem, StockEntry, Voucher, SpoilageRecord, Godown } from "../types/index.js";
+import type { Product, Customer, Supplier, InvoiceItem, StockEntry, Voucher, SpoilageRecord, Godown, EmployeeUser } from "../types/index.js";
 
 export const ALL_GODOWNS: string[] = ["CGD", "CGP", "CGU", "CSD", "CSU"];
 
@@ -123,6 +123,20 @@ export const SPOILAGE_KNOWN_KEYS = new Set([
   "reason",
   "loggedBy",
   "notes",
+]);
+
+export const USER_KNOWN_KEYS = new Set([
+  "id",
+  "employeeId",
+  "employeeName",
+  "username",
+  "password",
+  "role",
+  "responsibility",
+  "basicSalary",
+  "allowances",
+  "overtime",
+  "totalSalary",
 ]);
 
 export function pickExtra(obj: Record<string, any>, known: Set<string>): Record<string, any> {
@@ -275,6 +289,27 @@ export function rowToSpoilage(r: any): SpoilageRecord {
     reason: r.reason,
     ...(r.logged_by ? { loggedBy: r.logged_by } : {}),
     ...(r.notes ? { notes: r.notes } : {}),
+  };
+}
+
+export function rowToUser(r: any): EmployeeUser & Record<string, any> {
+  const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
+  const basicSalary = Number(r.basic_salary || 0);
+  const allowances = Number(r.allowances || 0);
+  const overtime = Number(r.overtime || 0);
+  return {
+    ...extra,
+    id: r.id,
+    employeeId: r.employee_id || "",
+    employeeName: r.employee_name || "",
+    username: r.username || "",
+    password: r.password || "123",
+    role: r.role || "Staff",
+    responsibility: r.responsibility || "",
+    basicSalary,
+    allowances,
+    overtime,
+    totalSalary: Number(r.total_salary || basicSalary + allowances + overtime),
   };
 }
 

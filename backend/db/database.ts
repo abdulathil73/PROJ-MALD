@@ -17,15 +17,16 @@ import {
   ITEM_KNOWN_KEYS,
   VOUCHER_KNOWN_KEYS,
   SPOILAGE_KNOWN_KEYS,
+  USER_KNOWN_KEYS,
   pickExtra,
   rowToProduct,
   rowToItem,
   rowToCustomer,
   rowToSupplier,
-  rowToItem,
   rowToEntry,
   rowToVoucher,
   rowToSpoilage,
+  rowToUser,
   computeStockFromEntries,
 } from "./mappers.js";
 import type {
@@ -38,6 +39,7 @@ import type {
   StockEntry,
   Voucher,
   SpoilageRecord,
+  EmployeeUser,
 } from "../types/index.js";
 
 type QueryRunner = pg.Pool | pg.PoolClient;
@@ -254,14 +256,28 @@ export class Database {
       this.getProducts(),
       this.getEntries(),
     ]);
-    return products.map((p) => {
-      const godownStocks: Record<string, number> = {};
-      for (const g of ALL_GODOWNS) {
-        godownStocks[g] = computeStockFromEntries(entries, p.id, g);
+    const entryGodowns = new Set<string>(ALL_GODOWNS);
+    for (const e of entries) {
+      if (e.godown) entryGodowns.add(e.godown);
+      for (const it of e.items || []) {
+        if (it.godown) entryGodowns.add(it.godown);
       }
+    }
+    return products.map((p) => {
+      const existingG = (p as any).godownStocks && typeof (p as any).godownStocks === "object" ? (p as any).godownStocks : {};
+      const keys = new Set<string>([...entryGodowns, ...Object.keys(existingG)]);
+      const godownStocks: Record<string, number> = {};
+      for (const g of keys) {
+        const computed = computeStockFromEntries(entries, p.id, g);
+        godownStocks[g] = computed !== 0 ? computed : Number(existingG[g] || 0);
+      }
+      const computedTotal = computeStockFromEntries(entries, p.id);
+      const totalStock = entries.length > 0 && computedTotal !== 0
+        ? computedTotal
+        : Object.values(godownStocks).reduce((s, v) => s + Number(v || 0), 0);
       return {
         ...p,
-        stock: computeStockFromEntries(entries, p.id),
+        stock: totalStock,
         godownStocks,
       };
     });
@@ -886,6 +902,117 @@ export class Database {
 
       return newRecord;
     });
+  }
+
+  // USERS / EMPLOYEES
+  static async getUsers(): Promise<EmployeeUser[]> {
+    const { rows } = await pool.query(`SELECT * FROM users ORDER BY seq_order ASC`);
+    return rows.map(rowToUser);
+  }
+
+  static async addUser(userData: Partial<EmployeeUser> & Record<string, any>): Promise<EmployeeUser> {
+    const name = String(userData.employeeName || "").trim();
+    if (!name) throw new Error("Employee Name is required.");
+
+    const existingCountRes = await pool.query(`SELECT COUNT(*)::int AS cnt FROM users`);
+    const nextIdx = (existingCountRes.rows[0]?.cnt || 0) + 1;
+    const basicSalary = Number(userData.basicSalary || 0);
+    const allowances = Number(userData.allowances || 0);
+    const overtime = Number(userData.overtime || 0);
+    const totalSalary = basicSalary + allowances + overtime;
+
+    const newUser: any = {
+      ...userData,
+      id: userData.id && String(userData.id).trim() ? String(userData.id).trim() : "usr_" + Date.now() + "_" + Math.random().toString(36).substring(2, 6),
+      employeeId: String(userData.employeeId || "").trim() || `EMP-${String(nextIdx).padStart(3, "0")}`,
+      employeeName: name,
+      username: String(userData.username || "").trim().toLowerCase() || name.toLowerCase().replace(/\s+/g, ""),
+      password: String(userData.password || "").trim() || "123",
+      role: String(userData.role || "Staff").trim() || "Staff",
+      responsibility: String(userData.responsibility || "").trim(),
+      basicSalary,
+      allowances,
+      overtime,
+      totalSalary,
+    };
+
+    await pool.query(
+      `INSERT INTO users (
+        id, employee_id, employee_name, username, password, role, responsibility,
+        basic_salary, allowances, overtime, total_salary, extra
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+      ON CONFLICT (id) DO UPDATE SET
+        employee_id = EXCLUDED.employee_id,
+        employee_name = EXCLUDED.employee_name,
+        username = EXCLUDED.username,
+        password = EXCLUDED.password,
+        role = EXCLUDED.role,
+        responsibility = EXCLUDED.responsibility,
+        basic_salary = EXCLUDED.basic_salary,
+        allowances = EXCLUDED.allowances,
+        overtime = EXCLUDED.overtime,
+        total_salary = EXCLUDED.total_salary,
+        extra = EXCLUDED.extra`,
+      [
+        newUser.id,
+        newUser.employeeId,
+        newUser.employeeName,
+        newUser.username,
+        newUser.password,
+        newUser.role,
+        newUser.responsibility,
+        basicSalary,
+        allowances,
+        overtime,
+        totalSalary,
+        JSON.stringify(pickExtra(newUser, USER_KNOWN_KEYS)),
+      ]
+    );
+    return newUser;
+  }
+
+  static async updateUser(id: string, userData: Partial<EmployeeUser> & Record<string, any>): Promise<EmployeeUser> {
+    const { rows } = await pool.query(`SELECT * FROM users WHERE id = $1`, [id]);
+    if (rows.length === 0) {
+      return this.addUser({ ...userData, id });
+    }
+    const current = rowToUser(rows[0]);
+    const merged: any = { ...current, ...userData, id: current.id };
+    const basicSalary = Number(merged.basicSalary || 0);
+    const allowances = Number(merged.allowances || 0);
+    const overtime = Number(merged.overtime || 0);
+    merged.basicSalary = basicSalary;
+    merged.allowances = allowances;
+    merged.overtime = overtime;
+    merged.totalSalary = basicSalary + allowances + overtime;
+
+    await pool.query(
+      `UPDATE users SET
+        employee_id = $2, employee_name = $3, username = $4, password = $5,
+        role = $6, responsibility = $7, basic_salary = $8, allowances = $9,
+        overtime = $10, total_salary = $11, extra = $12
+       WHERE id = $1`,
+      [
+        current.id,
+        merged.employeeId || "",
+        merged.employeeName || current.employeeName,
+        merged.username || "",
+        merged.password || "123",
+        merged.role || "Staff",
+        merged.responsibility || "",
+        basicSalary,
+        allowances,
+        overtime,
+        merged.totalSalary,
+        JSON.stringify(pickExtra(merged, USER_KNOWN_KEYS)),
+      ]
+    );
+    return merged;
+  }
+
+  static async deleteUser(id: string): Promise<boolean> {
+    await pool.query(`DELETE FROM users WHERE id = $1`, [id]);
+    return true;
   }
 
   static async clearHistory(): Promise<void> {

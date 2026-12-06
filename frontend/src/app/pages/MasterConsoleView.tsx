@@ -273,10 +273,14 @@ export default function MasterConsoleView({
   products,
   customers,
   suppliers = [],
-  activeCompanyId = "fb_evening",
+  serverUsers,
+  activeCompanyId = "city_sales",
   onAddProduct,
   onAddCustomer,
   onAddSupplier,
+  onAddUser,
+  onUpdateUser,
+  onDeleteUser,
   onDeleteProduct,
   onDeleteCustomer,
   onDeleteSupplier,
@@ -288,10 +292,14 @@ export default function MasterConsoleView({
   products: Product[];
   customers: Customer[];
   suppliers?: Supplier[];
+  serverUsers?: UserItem[];
   activeCompanyId?: string;
   onAddProduct: (p: Omit<Product, "id" | "godownStocks">) => Promise<boolean>;
-  onAddCustomer: (c: Omit<Customer, "id">) => Promise<boolean>;
+  onAddCustomer: (c: Omit<Customer, "id">) => Promise<any>;
   onAddSupplier?: (s: Omit<Supplier, "id">) => Promise<any>;
+  onAddUser?: (u: Record<string, any>) => Promise<any>;
+  onUpdateUser?: (id: string, u: Record<string, any>) => Promise<boolean>;
+  onDeleteUser?: (id: string) => Promise<boolean>;
   onDeleteProduct?: (id: string) => Promise<boolean>;
   onDeleteCustomer?: (id: string) => Promise<boolean>;
   onDeleteSupplier?: (id: string) => Promise<boolean>;
@@ -382,12 +390,24 @@ export default function MasterConsoleView({
     return initialGodowns;
   });
   const [users, setUsers] = useState<UserItem[]>(() => {
+    if (Array.isArray(serverUsers) && serverUsers.length > 0) {
+      const hasAdmin = serverUsers.some((u: any) => u.username === "admin" || u.employeeId === "EMP-001");
+      return hasAdmin ? serverUsers : [initialUsers[0], ...serverUsers];
+    }
     const stored = getStored("master_users", initialUsers);
     if (!stored || !Array.isArray(stored) || stored.length === 0) return initialUsers;
     const hasAdmin = stored.some((u: any) => u.username === "admin" || u.employeeId === "EMP-001");
     if (!hasAdmin) return [initialUsers[0], ...stored];
     return stored;
   });
+
+  useEffect(() => {
+    if (!Array.isArray(serverUsers) || serverUsers.length === 0) return;
+    setUsers(() => {
+      const hasAdmin = serverUsers.some((u: any) => u.username === "admin" || u.employeeId === "EMP-001");
+      return hasAdmin ? serverUsers : [initialUsers[0], ...serverUsers];
+    });
+  }, [serverUsers]);
   const [isEmployeeCreationOpen, setIsEmployeeCreationOpen] = useState(false);
   const [formUploadModalType, setFormUploadModalType] = useState<MasterFormType | null>(null);
   const activeCompanyBranch = useMemo(
@@ -509,8 +529,11 @@ export default function MasterConsoleView({
 
   const effectiveSubPage = useMemo(() => {
     if (page === "master-accounts") return `master-accounts-${activeSubTab || "groups"}`;
+    if (page.startsWith("master-accounts-") && activeSubTab) return `master-accounts-${activeSubTab}`;
     if (page === "master-inventory") return `master-inventory-${activeSubTab || "items"}`;
+    if (page.startsWith("master-inventory-") && activeSubTab) return `master-inventory-${activeSubTab}`;
     if (page === "master-users") return `master-users-${activeSubTab || "status"}`;
+    if (page.startsWith("master-users-") && activeSubTab) return `master-users-${activeSubTab}`;
     if (page === "master-godowns") return `master-inventory-godowns`;
     return page;
   }, [page, activeSubTab]);
@@ -966,12 +989,12 @@ export default function MasterConsoleView({
       }
 
       if (!selectedId) {
-        // CREATE NEW EMPLOYEE
+        // CREATE NEW EMPLOYEE (Persisted to PostgreSQL via /api/users)
         const autoEmpId = userForm.employeeId.trim() || `EMP-${String(users.length + 1).padStart(3, '0')}`;
         const autoUsername = userForm.username.trim().toLowerCase() || name.toLowerCase().replace(/\s+/g, "");
         const autoPassword = userForm.password ? userForm.password.trim() : "123";
 
-        const newUser: UserItem = {
+        const newUserPayload: any = {
           ...userForm,
           id: "usr_" + Date.now(),
           employeeId: autoEmpId,
@@ -983,13 +1006,22 @@ export default function MasterConsoleView({
           allowedFeatures: Array.isArray(userForm.allowedFeatures) ? userForm.allowedFeatures : []
         };
 
-        setUsers(prev => {
-          const nextList = [...prev, newUser];
-          localStorage.setItem("master_users", JSON.stringify(nextList));
-          return nextList;
-        });
-
-        toast.success(`Employee "${name}" registered! User ID: "${autoUsername}" | Password: "${autoPassword}"`);
+        if (onAddUser) {
+          const saved = await onAddUser(newUserPayload);
+          if (!saved) return;
+          setUsers(prev => {
+            const nextList = [...prev.filter(x => x.id !== saved.id), saved];
+            localStorage.setItem("master_users", JSON.stringify(nextList));
+            return nextList;
+          });
+        } else {
+          setUsers(prev => {
+            const nextList = [...prev, newUserPayload];
+            localStorage.setItem("master_users", JSON.stringify(nextList));
+            return nextList;
+          });
+          toast.success(`Employee "${name}" registered! User ID: "${autoUsername}" | Password: "${autoPassword}"`);
+        }
 
         setUserForm({
           employeeId: "", employeeName: "", passportNumber: "", passportIssue: "", passportExpiry: "", workPermitNumber: "",
@@ -1003,12 +1035,23 @@ export default function MasterConsoleView({
         return;
       } else {
         // UPDATE EXISTING EMPLOYEE
+        const patchPayload: any = {
+          ...userForm,
+          employeeName: name,
+          username: userForm.username ? userForm.username.trim().toLowerCase() : undefined,
+          password: userForm.password ? userForm.password.trim() : undefined,
+          totalSalary: (userForm.basicSalary || 0) + (userForm.allowances || 0) + (userForm.overtime || 0),
+        };
+        if (onUpdateUser) {
+          const ok = await onUpdateUser(selectedId, patchPayload);
+          if (!ok) return;
+        }
         setUsers(prev => {
           const nextList = prev.map(x => x.id === selectedId ? {
             ...x,
             ...userForm,
             employeeName: name,
-            username: userForm.username ? userForm.username.trim().toLowerCase() : x.username,
+            username: userForm.username ? userForm.username.trim().toLowerCase() : (x as any).username,
             password: userForm.password ? userForm.password.trim() : (x.password || "123"),
             totalSalary: (userForm.basicSalary || 0) + (userForm.allowances || 0) + (userForm.overtime || 0),
             allowedFeatures: Array.isArray(userForm.allowedFeatures) ? userForm.allowedFeatures : (x.allowedFeatures || [])
@@ -1377,6 +1420,9 @@ export default function MasterConsoleView({
       }
       toast.success("Godown removed from Masters registry and Godown Hub.");
     } else if (effectiveSubPage.startsWith("master-users")) {
+      if (onDeleteUser) {
+        await onDeleteUser(selectedId);
+      }
       setUsers(prev => prev.filter(x => x.id !== selectedId));
       toast.success("Employee record deleted.");
     } else {
@@ -1408,10 +1454,7 @@ export default function MasterConsoleView({
         creditLimitDays: isCredit ? Number(data.creditLimitDays) || 0 : 0,
         creditLimitAmount: isCredit ? Number(data.creditLimitAmount) || 0 : 0,
       });
-      if (ok) {
-        toast.success(`Customer "${String(data.name || "").trim()}" created from digital form!`);
-      }
-      return ok;
+      return Boolean(ok);
     }
 
     if (formType === "supplier") {
@@ -1429,13 +1472,10 @@ export default function MasterConsoleView({
         creditLimitDays: Number(data.creditLimitDays) || 0,
         creditLimitAmount: Number(data.creditLimitAmount) || 0,
       });
-      if (ok) {
-        toast.success(`Supplier "${String(data.name || "").trim()}" created from digital form!`);
-      }
       return Boolean(ok);
     }
 
-    // Employee / User creation
+    // Employee / User creation (persisted to PostgreSQL via /api/users)
     const empName = String(data.employeeName || data.name || "").trim();
     if (!empName) {
       toast.error("Employee Name is required.");
@@ -1482,6 +1522,17 @@ export default function MasterConsoleView({
       totalSalary: basicSalary + allowances + overtime,
       allowedFeatures: [],
     };
+
+    if (onAddUser) {
+      const saved = await onAddUser(newUser);
+      if (!saved) return false;
+      setUsers((prev) => {
+        const nextList = [...prev.filter((u) => u.id !== saved.id), saved];
+        localStorage.setItem("master_users", JSON.stringify(nextList));
+        return nextList;
+      });
+      return true;
+    }
 
     setUsers((prev) => {
       const nextList = [...prev, newUser];
@@ -6354,10 +6405,9 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Email *</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Email (Optional)</label>
                       <input
                         type="email"
-                        required
                         placeholder="email@address.com"
                         value={customerForm.email}
                         onChange={e => setCustomerForm(prev => ({ ...prev, email: e.target.value }))}
@@ -6365,11 +6415,10 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Contact Phone *</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Contact Phone</label>
                       <input
                         type="text"
-                        required
-                        placeholder="+91-XXXXX-XXXXX"
+                        placeholder="+960-XXX-XXXX"
                         value={customerForm.phone}
                         onChange={e => setCustomerForm(prev => ({ ...prev, phone: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
@@ -6386,11 +6435,10 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Tax GST Identification (GSTIN) *</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Tax GST Identification (GSTIN — Optional)</label>
                       <input
                         type="text"
-                        required
-                        placeholder="15-digit GSTIN"
+                        placeholder="GSTIN / TIN (optional)"
                         value={customerForm.gstNo}
                         onChange={e => setCustomerForm(prev => ({ ...prev, gstNo: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
@@ -6505,10 +6553,9 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Email *</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Email (Optional)</label>
                       <input
                         type="email"
-                        required
                         placeholder="supplier@company.com"
                         value={supplierForm.email}
                         onChange={e => setSupplierForm(prev => ({ ...prev, email: e.target.value }))}
@@ -6516,22 +6563,20 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Contact Phone *</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Contact Phone</label>
                       <input
                         type="text"
-                        required
-                        placeholder="+91-XXXXX-XXXXX"
+                        placeholder="+960-XXX-XXXX"
                         value={supplierForm.phone}
                         onChange={e => setSupplierForm(prev => ({ ...prev, phone: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">GST / Tax Registration (GSTIN) *</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">GST / Tax Registration (GSTIN — Optional)</label>
                       <input
                         type="text"
-                        required
-                        placeholder="15-digit GSTIN"
+                        placeholder="GSTIN / TIN (optional)"
                         value={supplierForm.gstNo}
                         onChange={e => setSupplierForm(prev => ({ ...prev, gstNo: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
