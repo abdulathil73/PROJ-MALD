@@ -18,6 +18,8 @@ import invoiceReaderRoutes from "./routes/invoiceReader.routes.js";
 import masterFormRoutes from "./routes/masterForm.routes.js";
 import creditRecoveryRoutes from "./routes/creditRecovery.routes.js";
 import uploadsRoutes from "./routes/uploads.routes.js";
+import voiceBillingRoutes from "./routes/voiceBilling.routes.js";
+import { attachVoiceBillingWebSocket } from "./ws/voiceBillingSocket.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -59,6 +61,7 @@ app.use("/api/ai/master-form", masterFormRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/credit-recovery", creditRecoveryRoutes);
 app.use("/api/uploads", uploadsRoutes);
+app.use("/api/voice-billing", voiceBillingRoutes);
 
 // Start scheduled background jobs
 startCreditRecoveryCron();
@@ -67,6 +70,7 @@ const startServer = () => {
   const server = app.listen(PORT, () => {
     console.log(`Backend server running on http://localhost:${PORT}`);
   });
+  attachVoiceBillingWebSocket(server);
   const shutdown = async () => {
     server.close();
     await pool.end().catch(() => {});

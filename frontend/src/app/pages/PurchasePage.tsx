@@ -17,6 +17,7 @@ import {
 } from "../components/SharedWidgets";
 import AddPartnerModal from "../components/AddPartnerModal";
 import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
+import FloatingVoiceBillingWidget from "../components/FloatingVoiceBillingWidget";
 
 // ─── Purchase Billing Dashboard (Split Screen & Popup Details Flow) ────────────
 
@@ -4110,6 +4111,50 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           }
           setIsPdfModalOpen(false);
           toast.success(`AI PDF Reader auto-filled ${items.length} item(s) into Purchase Cart. Review and confirm when ready.`);
+        }}
+      />
+      <FloatingVoiceBillingWidget
+        mode="purchase"
+        transactionType={transactionType}
+        screenTitle={pageTitle}
+        activeCompanyId={activeCompanyId}
+        products={products}
+        suppliers={suppliers}
+        godowns={companyGodownsList}
+        onApplyToCart={({
+          partyId,
+          partyName,
+          paymentType: voicePayType,
+          supplierInvoiceNo: voiceSuppInv,
+          currency: voiceCurrency,
+          notes,
+          items,
+        }) => {
+          setViewMode("new");
+          if (partyId) {
+            setSelectedSupplierId(partyId);
+            const sObj = suppliers.find((s) => s && s.id === partyId);
+            if (sObj) setSupplierSearch(sObj.name);
+          } else if (partyName) {
+            setSelectedSupplierId("");
+            setSupplierSearch(partyName);
+          }
+          if (voiceSuppInv) {
+            setSupplierInvoiceNo(voiceSuppInv);
+          }
+          if (voicePayType) {
+            setPaymentType(voicePayType);
+          }
+          if (voiceCurrency === "USD" || voiceCurrency === "MVR") {
+            setPurchaseCurrency(voiceCurrency);
+          }
+          if (notes) {
+            setNote((prev) => (prev ? `${prev} | ${notes}` : notes));
+          }
+          if (items && items.length > 0) {
+            setCartItems((prev) => [...prev, ...items]);
+          }
+          toast.success(`Added ${items.length} voice item(s) to ${pageTitle} cart!`);
         }}
       />
     </div>

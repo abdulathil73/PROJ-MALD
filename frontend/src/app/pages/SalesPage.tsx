@@ -18,6 +18,7 @@ import {
 import AddPartnerModal from "../components/AddPartnerModal";
 import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import AIOrderSlipScannerModal from "../components/AIOrderSlipScannerModal";
+import FloatingVoiceBillingWidget from "../components/FloatingVoiceBillingWidget";
 
 function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onDeleteEntry, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
@@ -4052,6 +4053,38 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         activeCompanyId={activeCompanyId}
         onConfirmAndLoadCart={handleConfirmOrderSlipScan}
       />
+      {transactionType !== "stock_transfer" && (
+        <FloatingVoiceBillingWidget
+          mode="sales"
+          transactionType={transactionType}
+          screenTitle={pageTitle}
+          activeCompanyId={activeCompanyId}
+          products={products}
+          customers={customers}
+          godowns={companyGodownsList}
+          onApplyToCart={({ partyId, partyName, paymentType: voicePayType, notes, items }) => {
+            setViewMode("new");
+            if (partyId) {
+              setSelectedCustomerId(partyId);
+              const cObj = customers.find((c) => c && c.id === partyId);
+              if (cObj) setCustomerSearch(cObj.name);
+            } else if (partyName) {
+              setSelectedCustomerId("");
+              setCustomerSearch(partyName);
+            }
+            if (voicePayType) {
+              setPaymentType(voicePayType);
+            }
+            if (notes) {
+              setNote((prev) => (prev ? `${prev} | ${notes}` : notes));
+            }
+            if (items && items.length > 0) {
+              setCartItems((prev) => [...prev, ...items]);
+            }
+            toast.success(`Added ${items.length} voice item(s) to ${pageTitle} cart!`);
+          }}
+        />
+      )}
     </div>
   );
 }
