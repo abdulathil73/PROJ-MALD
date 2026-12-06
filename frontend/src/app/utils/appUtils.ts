@@ -644,6 +644,39 @@ export function getAvailableMasterCategories(products: Product[] = []): string[]
   return Array.from(map.values());
 }
 
+/**
+ * Friendly name for a godown code (e.g. "1" -> "Cold Room"). The stored value stays the code; this is display only.
+ * Looks in the Godown Hub details first, then the Godown Master list, then falls back to "Godown 1" / the code itself.
+ */
+export function getGodownDisplayName(companyId: string | undefined, value: string): string {
+  const v = String(value ?? "").trim();
+  if (!v) return v;
+  const same = (x: any) => String(x ?? "").trim().toLowerCase() === v.toLowerCase();
+  const read = (key: string): any => {
+    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch { return null; }
+  };
+  try {
+    const cId = companyId || localStorage.getItem("active_company_id") || "city_sales";
+    // 1) Godown Hub details: { "<code>": { name, ... } }
+    const meta = read(`company_${cId}_godowns_metadata`);
+    if (meta && typeof meta === "object") {
+      const key = Object.keys(meta).find((k) => same(k));
+      const name = key && String(meta[key]?.name || "").trim();
+      if (name) return name;
+    }
+    // 2) Godown Master list: [{ id, code, name }]
+    for (const k of [`company_${cId}_master_godowns`, "master_godowns"]) {
+      const list = read(k);
+      if (Array.isArray(list)) {
+        const hit = list.find((g: any) => g && (same(g.code) || same(g.id) || same(g.name)));
+        const name = hit && String(hit.name || "").trim();
+        if (name) return name;
+      }
+    }
+  } catch {}
+  return /^[0-9]+$/.test(v) ? `Godown ${v}` : v;
+}
+
 export function getAvailableMasterGodowns(): { id: string; name: string; code: string }[] {
   const list: { id: string; name: string; code: string }[] = [];
   const addedIds = new Set<string>();
