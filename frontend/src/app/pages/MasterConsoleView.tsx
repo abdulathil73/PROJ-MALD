@@ -1,8 +1,11 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { Sparkles, AlertTriangle, Eye, Edit, Trash2, Plus, PlusCircle, Tag, Lock, User, Globe, ShieldCheck, Heart, DollarSign, Calendar, FileText } from "lucide-react";
+import { Sparkles, AlertTriangle, Eye, Edit, Trash2, Plus, PlusCircle, Tag, Lock, User, Globe, ShieldCheck, Heart, DollarSign, Calendar, FileText, Download, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { getPackingMultiplier, getProductRecordedBuyPrice } from "../packingUtils";
 import { isRemovedProduct } from "../utils/storageBootstrap";
+import { PRECONFIGURED_COMPANIES } from "../utils/appUtils";
+import { MasterFormUploadModal } from "../components/MasterFormUploadModal";
+import { downloadBlankDigitalFormHtml, type MasterFormType } from "../utils/masterFormUtils";
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
 
@@ -270,10 +273,14 @@ export default function MasterConsoleView({
   products,
   customers,
   suppliers = [],
-  activeCompanyId = "fb_evening",
+  serverUsers,
+  activeCompanyId = "city_sales",
   onAddProduct,
   onAddCustomer,
   onAddSupplier,
+  onAddUser,
+  onUpdateUser,
+  onDeleteUser,
   onDeleteProduct,
   onDeleteCustomer,
   onDeleteSupplier,
@@ -285,10 +292,14 @@ export default function MasterConsoleView({
   products: Product[];
   customers: Customer[];
   suppliers?: Supplier[];
+  serverUsers?: UserItem[];
   activeCompanyId?: string;
   onAddProduct: (p: Omit<Product, "id" | "godownStocks">) => Promise<boolean>;
-  onAddCustomer: (c: Omit<Customer, "id">) => Promise<boolean>;
+  onAddCustomer: (c: Omit<Customer, "id">) => Promise<any>;
   onAddSupplier?: (s: Omit<Supplier, "id">) => Promise<any>;
+  onAddUser?: (u: Record<string, any>) => Promise<any>;
+  onUpdateUser?: (id: string, u: Record<string, any>) => Promise<boolean>;
+  onDeleteUser?: (id: string) => Promise<boolean>;
   onDeleteProduct?: (id: string) => Promise<boolean>;
   onDeleteCustomer?: (id: string) => Promise<boolean>;
   onDeleteSupplier?: (id: string) => Promise<boolean>;
@@ -379,13 +390,30 @@ export default function MasterConsoleView({
     return initialGodowns;
   });
   const [users, setUsers] = useState<UserItem[]>(() => {
+    if (Array.isArray(serverUsers) && serverUsers.length > 0) {
+      const hasAdmin = serverUsers.some((u: any) => u.username === "admin" || u.employeeId === "EMP-001");
+      return hasAdmin ? serverUsers : [initialUsers[0], ...serverUsers];
+    }
     const stored = getStored("master_users", initialUsers);
     if (!stored || !Array.isArray(stored) || stored.length === 0) return initialUsers;
     const hasAdmin = stored.some((u: any) => u.username === "admin" || u.employeeId === "EMP-001");
     if (!hasAdmin) return [initialUsers[0], ...stored];
     return stored;
   });
+
+  useEffect(() => {
+    if (!Array.isArray(serverUsers) || serverUsers.length === 0) return;
+    setUsers(() => {
+      const hasAdmin = serverUsers.some((u: any) => u.username === "admin" || u.employeeId === "EMP-001");
+      return hasAdmin ? serverUsers : [initialUsers[0], ...serverUsers];
+    });
+  }, [serverUsers]);
   const [isEmployeeCreationOpen, setIsEmployeeCreationOpen] = useState(false);
+  const [formUploadModalType, setFormUploadModalType] = useState<MasterFormType | null>(null);
+  const activeCompanyBranch = useMemo(
+    () => PRECONFIGURED_COMPANIES.find((c) => c.id === activeCompanyId) || null,
+    [activeCompanyId]
+  );
   const [masterUiMode, setMasterUiMode] = useState<"ui_5" | "ui_4" | "ui_3" | "ui_2" | "standard">("standard");
   const itemsUiMode = "standard";
   const setItemsUiMode = (val: "ui_5" | "ui_4" | "ui_3" | "ui_2" | "standard") => {
@@ -501,8 +529,11 @@ export default function MasterConsoleView({
 
   const effectiveSubPage = useMemo(() => {
     if (page === "master-accounts") return `master-accounts-${activeSubTab || "groups"}`;
+    if (page.startsWith("master-accounts-") && activeSubTab) return `master-accounts-${activeSubTab}`;
     if (page === "master-inventory") return `master-inventory-${activeSubTab || "items"}`;
+    if (page.startsWith("master-inventory-") && activeSubTab) return `master-inventory-${activeSubTab}`;
     if (page === "master-users") return `master-users-${activeSubTab || "status"}`;
+    if (page.startsWith("master-users-") && activeSubTab) return `master-users-${activeSubTab}`;
     if (page === "master-godowns") return `master-inventory-godowns`;
     return page;
   }, [page, activeSubTab]);
@@ -958,12 +989,12 @@ export default function MasterConsoleView({
       }
 
       if (!selectedId) {
-        // CREATE NEW EMPLOYEE
+        // CREATE NEW EMPLOYEE (Persisted to PostgreSQL via /api/users)
         const autoEmpId = userForm.employeeId.trim() || `EMP-${String(users.length + 1).padStart(3, '0')}`;
         const autoUsername = userForm.username.trim().toLowerCase() || name.toLowerCase().replace(/\s+/g, "");
         const autoPassword = userForm.password ? userForm.password.trim() : "123";
 
-        const newUser: UserItem = {
+        const newUserPayload: any = {
           ...userForm,
           id: "usr_" + Date.now(),
           employeeId: autoEmpId,
@@ -975,13 +1006,22 @@ export default function MasterConsoleView({
           allowedFeatures: Array.isArray(userForm.allowedFeatures) ? userForm.allowedFeatures : []
         };
 
-        setUsers(prev => {
-          const nextList = [...prev, newUser];
-          localStorage.setItem("master_users", JSON.stringify(nextList));
-          return nextList;
-        });
-
-        toast.success(`Employee "${name}" registered! User ID: "${autoUsername}" | Password: "${autoPassword}"`);
+        if (onAddUser) {
+          const saved = await onAddUser(newUserPayload);
+          if (!saved) return;
+          setUsers(prev => {
+            const nextList = [...prev.filter(x => x.id !== saved.id), saved];
+            localStorage.setItem("master_users", JSON.stringify(nextList));
+            return nextList;
+          });
+        } else {
+          setUsers(prev => {
+            const nextList = [...prev, newUserPayload];
+            localStorage.setItem("master_users", JSON.stringify(nextList));
+            return nextList;
+          });
+          toast.success(`Employee "${name}" registered! User ID: "${autoUsername}" | Password: "${autoPassword}"`);
+        }
 
         setUserForm({
           employeeId: "", employeeName: "", passportNumber: "", passportIssue: "", passportExpiry: "", workPermitNumber: "",
@@ -995,12 +1035,23 @@ export default function MasterConsoleView({
         return;
       } else {
         // UPDATE EXISTING EMPLOYEE
+        const patchPayload: any = {
+          ...userForm,
+          employeeName: name,
+          username: userForm.username ? userForm.username.trim().toLowerCase() : undefined,
+          password: userForm.password ? userForm.password.trim() : undefined,
+          totalSalary: (userForm.basicSalary || 0) + (userForm.allowances || 0) + (userForm.overtime || 0),
+        };
+        if (onUpdateUser) {
+          const ok = await onUpdateUser(selectedId, patchPayload);
+          if (!ok) return;
+        }
         setUsers(prev => {
           const nextList = prev.map(x => x.id === selectedId ? {
             ...x,
             ...userForm,
             employeeName: name,
-            username: userForm.username ? userForm.username.trim().toLowerCase() : x.username,
+            username: userForm.username ? userForm.username.trim().toLowerCase() : (x as any).username,
             password: userForm.password ? userForm.password.trim() : (x.password || "123"),
             totalSalary: (userForm.basicSalary || 0) + (userForm.allowances || 0) + (userForm.overtime || 0),
             allowedFeatures: Array.isArray(userForm.allowedFeatures) ? userForm.allowedFeatures : (x.allowedFeatures || [])
@@ -1369,12 +1420,129 @@ export default function MasterConsoleView({
       }
       toast.success("Godown removed from Masters registry and Godown Hub.");
     } else if (effectiveSubPage.startsWith("master-users")) {
+      if (onDeleteUser) {
+        await onDeleteUser(selectedId);
+      }
       setUsers(prev => prev.filter(x => x.id !== selectedId));
       toast.success("Employee record deleted.");
     } else {
       toast.success("Record deleted successfully.");
     }
     setSelectedId("");
+  };
+
+  const handleConfirmMasterFormCreate = async (
+    formType: MasterFormType,
+    data: Record<string, any>
+  ): Promise<boolean> => {
+    if (activeCompanyId === "all") {
+      toast.error("Switch to a specific company branch to create records.");
+      return false;
+    }
+
+    if (formType === "customer") {
+      const isCredit = Boolean(
+        data.isCreditCustomer ??
+          ((Number(data.creditLimitDays) || 0) > 0 || (Number(data.creditLimitAmount) || 0) > 0)
+      );
+      const ok = await onAddCustomer({
+        name: String(data.name || "").trim(),
+        phone: String(data.phone || "").trim(),
+        email: String(data.email || "").trim(),
+        address: String(data.address || "").trim(),
+        gstNo: String(data.gstNo || "").trim(),
+        creditLimitDays: isCredit ? Number(data.creditLimitDays) || 0 : 0,
+        creditLimitAmount: isCredit ? Number(data.creditLimitAmount) || 0 : 0,
+      });
+      return Boolean(ok);
+    }
+
+    if (formType === "supplier") {
+      if (!onAddSupplier) {
+        toast.error("Supplier creation handler is unavailable.");
+        return false;
+      }
+      const ok = await onAddSupplier({
+        name: String(data.name || "").trim(),
+        phone: String(data.phone || "").trim(),
+        email: String(data.email || "").trim(),
+        address: String(data.address || "").trim(),
+        gstNo: String(data.gstNo || "").trim(),
+        currency: String(data.currency || "MVR").toUpperCase() === "USD" ? "USD" : "MVR",
+        creditLimitDays: Number(data.creditLimitDays) || 0,
+        creditLimitAmount: Number(data.creditLimitAmount) || 0,
+      });
+      return Boolean(ok);
+    }
+
+    // Employee / User creation (persisted to PostgreSQL via /api/users)
+    const empName = String(data.employeeName || data.name || "").trim();
+    if (!empName) {
+      toast.error("Employee Name is required.");
+      return false;
+    }
+    const autoEmpId =
+      String(data.employeeId || "").trim() || `EMP-${String(users.length + 1).padStart(3, "0")}`;
+    const autoUsername =
+      String(data.username || "").trim().toLowerCase() || empName.toLowerCase().replace(/\s+/g, "");
+    const autoPassword = String(data.password || "").trim() || "123";
+    const basicSalary = Number(data.basicSalary) || 0;
+    const allowances = Number(data.allowances) || 0;
+    const overtime = Number(data.overtime) || 0;
+
+    const newUser: any = {
+      id: "usr_" + Date.now(),
+      employeeId: autoEmpId,
+      employeeName: empName,
+      username: autoUsername,
+      password: autoPassword,
+      role: String(data.role || "Staff").trim() || "Staff",
+      responsibility: String(data.responsibility || "").trim(),
+      dateOfBirth: String(data.dateOfBirth || "").trim(),
+      dateOfJoin: String(data.dateOfJoin || "").trim(),
+      dateOfRejoin: String(data.dateOfRejoin || "").trim(),
+      passportNumber: String(data.passportNumber || "").trim(),
+      passportIssue: String(data.passportIssue || "").trim(),
+      passportExpiry: String(data.passportExpiry || "").trim(),
+      workPermitNumber: String(data.workPermitNumber || "").trim(),
+      workPermitIssue: String(data.workPermitIssue || "").trim(),
+      workPermitExpiry: String(data.workPermitExpiry || "").trim(),
+      visaNumber: String(data.visaNumber || "").trim(),
+      visaIssue: String(data.visaIssue || "").trim(),
+      visaExpiry: String(data.visaExpiry || "").trim(),
+      insuranceNumber: String(data.insuranceNumber || "").trim(),
+      insuranceIssue: String(data.insuranceIssue || "").trim(),
+      insuranceExpiry: String(data.insuranceExpiry || "").trim(),
+      healthMedicalNumber: String(data.healthMedicalNumber || "").trim(),
+      healthMedicalIssue: String(data.healthMedicalIssue || "").trim(),
+      healthMedicalExpiry: String(data.healthMedicalExpiry || "").trim(),
+      basicSalary,
+      allowances,
+      overtime,
+      totalSalary: basicSalary + allowances + overtime,
+      allowedFeatures: [],
+    };
+
+    if (onAddUser) {
+      const saved = await onAddUser(newUser);
+      if (!saved) return false;
+      setUsers((prev) => {
+        const nextList = [...prev.filter((u) => u.id !== saved.id), saved];
+        localStorage.setItem("master_users", JSON.stringify(nextList));
+        return nextList;
+      });
+      return true;
+    }
+
+    setUsers((prev) => {
+      const nextList = [...prev, newUser];
+      localStorage.setItem("master_users", JSON.stringify(nextList));
+      return nextList;
+    });
+    toast.success(
+      `Employee "${empName}" created from digital form! User ID: "${autoUsername}" | Password: "${autoPassword}"`
+    );
+    return true;
   };
 
   return (
@@ -1551,6 +1719,88 @@ export default function MasterConsoleView({
           ))}
         </div>
       )}
+
+      {/* Digital Blank Form (Google-Form Style) Download & Upload Toolbar for Customer, Supplier & User */}
+      {(effectiveSubPage === "master-accounts-customer" ||
+        effectiveSubPage === "master-accounts-supplier" ||
+        effectiveSubPage.startsWith("master-users")) && (() => {
+        const currentFormType: MasterFormType =
+          effectiveSubPage === "master-accounts-customer"
+            ? "customer"
+            : effectiveSubPage === "master-accounts-supplier"
+            ? "supplier"
+            : "user";
+        const entityLabel =
+          currentFormType === "customer"
+            ? "Customer"
+            : currentFormType === "supplier"
+            ? "Supplier"
+            : "Employee / User";
+
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 bg-card border border-border rounded-xl px-3.5 py-2.5 shadow-sm">
+            <div className="flex items-center gap-2 text-xs font-mono">
+              <FileText size={16} className="text-emerald-500 shrink-0" />
+              <div>
+                <span className="font-bold text-foreground uppercase tracking-wide">
+                  Digital {entityLabel} Blank Form
+                </span>
+                <span className="hidden sm:inline text-muted-foreground ml-2">
+                  — Download interactive form (type like Google Forms) &amp; upload filled file to auto-create
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {currentFormType === "customer" ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadBlankDigitalFormHtml("customer", activeCompanyBranch, "cash");
+                      toast.success("Downloaded Cash Customer Digital Form (.html)");
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/15 text-blue-600 dark:text-blue-400 hover:bg-blue-500/25 border border-blue-500/30 text-xs font-mono font-bold transition-colors cursor-pointer"
+                  >
+                    <Download size={14} /> Blank Cash Form
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadBlankDigitalFormHtml("customer", activeCompanyBranch, "credit");
+                      toast.success("Downloaded Credit Customer Digital Form (.html)");
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-400 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-mono font-bold transition-colors cursor-pointer"
+                  >
+                    <Download size={14} /> Blank Credit Form
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadBlankDigitalFormHtml(currentFormType, activeCompanyBranch);
+                    toast.success(`Downloaded ${entityLabel} Digital Form (.html)`);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 border border-primary/30 text-xs font-mono font-bold transition-colors cursor-pointer"
+                >
+                  <Download size={14} /> Download Blank Digital Form
+                </button>
+              )}
+
+              {activeCompanyId !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setFormUploadModalType(currentFormType)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-mono font-bold shadow-sm transition-colors cursor-pointer"
+                >
+                  <Upload size={14} /> Upload Filled Form
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       
       {/* ───────────────────────────────────────────────────────────────────────────
@@ -6155,10 +6405,9 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Email *</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Email (Optional)</label>
                       <input
                         type="email"
-                        required
                         placeholder="email@address.com"
                         value={customerForm.email}
                         onChange={e => setCustomerForm(prev => ({ ...prev, email: e.target.value }))}
@@ -6166,11 +6415,10 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Contact Phone *</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Contact Phone</label>
                       <input
                         type="text"
-                        required
-                        placeholder="+91-XXXXX-XXXXX"
+                        placeholder="+960-XXX-XXXX"
                         value={customerForm.phone}
                         onChange={e => setCustomerForm(prev => ({ ...prev, phone: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
@@ -6187,11 +6435,10 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Tax GST Identification (GSTIN) *</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Tax GST Identification (GSTIN — Optional)</label>
                       <input
                         type="text"
-                        required
-                        placeholder="15-digit GSTIN"
+                        placeholder="GSTIN / TIN (optional)"
                         value={customerForm.gstNo}
                         onChange={e => setCustomerForm(prev => ({ ...prev, gstNo: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
@@ -6306,10 +6553,9 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Email *</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Email (Optional)</label>
                       <input
                         type="email"
-                        required
                         placeholder="supplier@company.com"
                         value={supplierForm.email}
                         onChange={e => setSupplierForm(prev => ({ ...prev, email: e.target.value }))}
@@ -6317,22 +6563,20 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Contact Phone *</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Contact Phone</label>
                       <input
                         type="text"
-                        required
-                        placeholder="+91-XXXXX-XXXXX"
+                        placeholder="+960-XXX-XXXX"
                         value={supplierForm.phone}
                         onChange={e => setSupplierForm(prev => ({ ...prev, phone: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">GST / Tax Registration (GSTIN) *</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">GST / Tax Registration (GSTIN — Optional)</label>
                       <input
                         type="text"
-                        required
-                        placeholder="15-digit GSTIN"
+                        placeholder="GSTIN / TIN (optional)"
                         value={supplierForm.gstNo}
                         onChange={e => setSupplierForm(prev => ({ ...prev, gstNo: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
@@ -7549,6 +7793,24 @@ export default function MasterConsoleView({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Interactive Digital Form Upload & Auto-Create Modal */}
+      {formUploadModalType && (
+        <MasterFormUploadModal
+          open={Boolean(formUploadModalType)}
+          formType={formUploadModalType}
+          company={activeCompanyBranch}
+          existingNames={
+            formUploadModalType === "customer"
+              ? customers.map((c) => c.name)
+              : formUploadModalType === "supplier"
+              ? suppliers.map((s) => s.name)
+              : users.map((u) => u.employeeName)
+          }
+          onClose={() => setFormUploadModalType(null)}
+          onConfirmCreate={(data) => handleConfirmMasterFormCreate(formUploadModalType, data)}
+        />
       )}
     </div>
   );

@@ -44,8 +44,14 @@ export { getPackingMultiplier, getProductRecordedBuyPrice, formatPackedStock } f
 
 export default function App() {
   const [activeCompanyId, setActiveCompanyId] = useState<string>(() => {
-    return localStorage.getItem("active_company_id") || "fb_evening";
+    const saved = localStorage.getItem("active_company_id") || "city_sales";
+    localStorage.setItem("active_company_id", saved);
+    return saved;
   });
+
+  useEffect(() => {
+    localStorage.setItem("active_company_id", activeCompanyId);
+  }, [activeCompanyId]);
 
   const activeCompany = useMemo(() => {
     if (activeCompanyId === "all") return ALL_COMPANIES_OBJECT;
@@ -120,9 +126,9 @@ export default function App() {
 
   const [products, setProducts] = useState<Product[]>(() => {
     try {
-      const activeCId = localStorage.getItem("active_company_id") || "fb_evening";
+      const activeCId = localStorage.getItem("active_company_id") || "city_sales";
       const key = `company_${activeCId}_products`;
-      const saved = localStorage.getItem(key) || localStorage.getItem("company_fb_evening_products") || localStorage.getItem("trading_app_products");
+      const saved = localStorage.getItem(key) || localStorage.getItem("trading_app_products");
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
@@ -137,6 +143,7 @@ export default function App() {
   const [spoilages, setSpoilages] = useState<SpoilageRecord[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
   const [salesPaymentType, setSalesPaymentType] = useState<"cash" | "card" | "transfer" | "credit">("cash");
@@ -277,17 +284,19 @@ export default function App() {
       let serverCust: Customer[] | null = null;
       let serverSupp: Supplier[] | null = null;
       let serverSpoil: SpoilageRecord[] | null = null;
+      let serverUsers: any[] | null = null;
 
       if (activeCompanyId !== "all") {
         try {
           const headers = { "X-Company-Id": activeCompanyId };
-          const [pRes, eRes, vRes, cRes, sRes, spRes] = await Promise.all([
+          const [pRes, eRes, vRes, cRes, sRes, spRes, uRes] = await Promise.all([
             fetch("/api/products", { headers }).catch(() => null),
             fetch("/api/entries", { headers }).catch(() => null),
             fetch("/api/vouchers", { headers }).catch(() => null),
             fetch("/api/customers", { headers }).catch(() => null),
             fetch("/api/suppliers", { headers }).catch(() => null),
             fetch("/api/spoilages", { headers }).catch(() => null),
+            fetch("/api/users", { headers }).catch(() => null),
           ]);
 
           if (pRes && pRes.ok) { const raw = await pRes.json(); serverProds = Array.isArray(raw) ? raw.filter((p: any) => !isRemovedProduct(p)) : []; }
@@ -296,6 +305,7 @@ export default function App() {
           if (cRes && cRes.ok) { const raw = await cRes.json(); serverCust = Array.isArray(raw) ? raw : []; }
           if (sRes && sRes.ok) { const raw = await sRes.json(); serverSupp = Array.isArray(raw) ? raw : []; }
           if (spRes && spRes.ok) { const raw = await spRes.json(); serverSpoil = Array.isArray(raw) ? raw : []; }
+          if (uRes && uRes.ok) { const raw = await uRes.json(); serverUsers = Array.isArray(raw) ? raw : []; }
         } catch (err) {
           console.warn("Backend server API fetch error, using local storage fallback", err);
         }
@@ -368,18 +378,20 @@ export default function App() {
         let allCustomers: Customer[] = [];
         let allSuppliers: Supplier[] = [];
         let allSpoilages: SpoilageRecord[] = [];
+        let allUsers: any[] = [];
         const prodMap = new Map<string, Product>();
 
         await Promise.all(
           companyIds.map(async (cId) => {
             const headers = { "X-Company-Id": cId };
-            const [pRes, eRes, vRes, cRes, sRes, spRes] = await Promise.all([
+            const [pRes, eRes, vRes, cRes, sRes, spRes, uRes] = await Promise.all([
               fetch("/api/products", { headers }).catch(() => null),
               fetch("/api/entries", { headers }).catch(() => null),
               fetch("/api/vouchers", { headers }).catch(() => null),
               fetch("/api/customers", { headers }).catch(() => null),
               fetch("/api/suppliers", { headers }).catch(() => null),
               fetch("/api/spoilages", { headers }).catch(() => null),
+              fetch("/api/users", { headers }).catch(() => null),
             ]);
             const pList: Product[] = pRes && pRes.ok ? await pRes.json().catch(() => []) : [];
             const eList: StockEntry[] = eRes && eRes.ok ? await eRes.json().catch(() => []) : [];
@@ -387,6 +399,7 @@ export default function App() {
             const cList: Customer[] = cRes && cRes.ok ? await cRes.json().catch(() => []) : [];
             const suppList: Supplier[] = sRes && sRes.ok ? await sRes.json().catch(() => []) : [];
             const spList: SpoilageRecord[] = spRes && spRes.ok ? await spRes.json().catch(() => []) : [];
+            const uList: any[] = uRes && uRes.ok ? await uRes.json().catch(() => []) : [];
 
             (Array.isArray(pList) ? pList : []).forEach((p) => {
               if (!p || !p.name || isRemovedProduct(p)) return;
@@ -423,6 +436,9 @@ export default function App() {
             (Array.isArray(spList) ? spList : []).forEach((sp) => {
               if (sp) allSpoilages.push(sp);
             });
+            (Array.isArray(uList) ? uList : []).forEach((u) => {
+              if (u && !allUsers.some((x) => x.id === u.id)) allUsers.push(u);
+            });
           })
         );
 
@@ -435,6 +451,7 @@ export default function App() {
         setCustomers(allCustomers);
         setSuppliers(allSuppliers);
         setSpoilages(allSpoilages);
+        setUsers(allUsers);
         return;
       }
 
@@ -518,6 +535,17 @@ export default function App() {
       if (serverSpoil !== null) {
         setSpoilages(serverSpoil);
       }
+
+      const keyUsers = `company_${activeCompanyId}_users`;
+      const finalUsers: any[] =
+        serverUsers !== null
+          ? serverUsers
+          : (() => {
+              const saved = localStorage.getItem(keyUsers) || localStorage.getItem("master_users");
+              return saved ? JSON.parse(saved) : [];
+            })();
+      setUsers(finalUsers);
+      localStorage.setItem(keyUsers, JSON.stringify(finalUsers));
     } catch (e) {
       console.error(e);
     } finally {
@@ -1012,12 +1040,23 @@ export default function App() {
     localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(updated));
 
     try {
-      await fetch("/api/products", {
+      const res = await fetch("/api/products", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
         body: JSON.stringify(newProduct)
       });
-    } catch (e) {}
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        toast.error(`Server failed to save product: ${errBody?.error || res.statusText}`);
+        return false;
+      }
+      const savedProd = await res.json().catch(() => newProduct);
+      const synced = [savedProd, ...products.filter(p => p.id !== savedProd.id && p.id !== newProduct.id)];
+      setProducts(synced);
+      localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(synced));
+    } catch (e: any) {
+      toast.error(`Product saved locally only (server unreachable: ${e?.message || "network error"})`);
+    }
 
     toast.success(`Registered product "${prod.name}" under ${activeCompany.name}!`);
     return true;
@@ -1052,11 +1091,11 @@ export default function App() {
     // 1. Persist only to the active company's localStorage key (never spread to other companies)
     localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(updated));
 
-    // 2. Persist to server backend API permanently so server data.json retains the edit
+    // 2. Persist to server backend API permanently so PostgreSQL retains the edit
     try {
       await fetch(`/api/products/${encodeURIComponent(targetId)}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
         body: JSON.stringify(mergedProduct)
       });
     } catch (e) {
@@ -1142,14 +1181,33 @@ export default function App() {
    * (credit recovery reminders) can see each customer's email, phone and Viber ID.
    * Best effort: the local copy stays the source of truth if the server is unreachable.
    */
-  const pushCustomerToServer = async (cust: Customer) => {
-    const init = { headers: { "Content-Type": "application/json" }, body: JSON.stringify(cust) };
+  const pushCustomerToServer = async (
+    cust: Customer,
+    mode: "create" | "update" = "create"
+  ): Promise<{ ok: boolean; saved?: Customer; error?: string }> => {
+    const headers = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
+    const init = { headers, body: JSON.stringify(cust) };
     try {
-      let res = await fetch(`/api/customers/${encodeURIComponent(cust.id)}`, { method: "PUT", ...init });
-      if (!res.ok) res = await fetch("/api/customers", { method: "POST", ...init });
-      if (!res.ok) console.warn("Customer was not saved to the server:", res.status);
-    } catch (err) {
-      console.warn("Customer server sync failed (kept locally):", err);
+      const res =
+        mode === "create"
+          ? await fetch("/api/customers", { method: "POST", ...init })
+          : await fetch(`/api/customers/${encodeURIComponent(cust.id)}`, { method: "PUT", ...init });
+      if (!res.ok) {
+        if (mode === "update") {
+          const fallbackRes = await fetch("/api/customers", { method: "POST", ...init });
+          if (fallbackRes.ok) {
+            return { ok: true, saved: await fallbackRes.json().catch(() => cust) };
+          }
+          const fbErr = await fallbackRes.json().catch(() => ({}));
+          return { ok: false, error: fbErr?.error || `HTTP ${fallbackRes.status}` };
+        }
+        const errBody = await res.json().catch(() => ({}));
+        return { ok: false, error: errBody?.error || `HTTP ${res.status}` };
+      }
+      return { ok: true, saved: await res.json().catch(() => cust) };
+    } catch (err: any) {
+      console.warn("Customer server sync failed:", err);
+      return { ok: false, error: err?.message || "Network error" };
     }
   };
 
@@ -1159,57 +1217,65 @@ export default function App() {
       return null;
     }
 
-    // Mandatory Fields Validation
-    if (!cust.name || !cust.name.trim()) {
+    const cleanName = String(cust.name || "").trim();
+    const cleanEmail = String(cust.email || "").trim();
+    const cleanPhone = String(cust.phone || "").trim();
+    const cleanGst = String(cust.gstNo || "").trim();
+    const cleanAddress = String(cust.address || "").trim();
+
+    // Name is strictly mandatory; email, phone, and GST are optional (supporting digital forms & walk-in/cash customers)
+    if (!cleanName) {
       toast.error("Please enter Customer Name (Mandatory)!");
       return null;
     }
-    if (!cust.email || !cust.email.trim() || cust.email === "N/A") {
-      toast.error("Please enter Customer Email Address (Mandatory)!");
-      return null;
-    }
-    if (!cust.phone || !cust.phone.trim() || cust.phone === "N/A") {
-      toast.error("Please enter Customer Phone Number (Mandatory)!");
-      return null;
-    }
-    if (!cust.gstNo || !cust.gstNo.trim() || cust.gstNo === "N/A") {
-      toast.error("Please enter Customer GST Number (Mandatory)!");
-      return null;
-    }
 
-    // Uniqueness Checks
-    const normName = cust.name.trim().toLowerCase();
-    const normEmail = cust.email.trim().toLowerCase();
-    const normPhone = cust.phone.trim().toLowerCase();
-    const normGst = cust.gstNo.trim().toLowerCase();
+    // Uniqueness Checks (only check email/phone/gst when a real value is provided)
+    const normName = cleanName.toLowerCase();
+    const normEmail = cleanEmail.toLowerCase();
+    const normPhone = cleanPhone.toLowerCase();
+    const normGst = cleanGst.toLowerCase();
 
     if (customers.some(c => c.name && c.name.trim().toLowerCase() === normName)) {
-      toast.error(`❌ Duplicate Entry: Customer with Name "${cust.name}" already exists!`);
+      toast.error(`❌ Duplicate Entry: Customer with Name "${cleanName}" already exists!`);
       return null;
     }
-    if (customers.some(c => c.email && c.email.trim().toLowerCase() === normEmail && c.email !== "N/A")) {
-      toast.error(`❌ Duplicate Entry: Customer with Email "${cust.email}" already exists!`);
+    if (normEmail && normEmail !== "n/a" && customers.some(c => c.email && c.email.trim().toLowerCase() === normEmail)) {
+      toast.error(`❌ Duplicate Entry: Customer with Email "${cleanEmail}" already exists!`);
       return null;
     }
-    if (customers.some(c => c.phone && c.phone.trim().toLowerCase() === normPhone && c.phone !== "N/A")) {
-      toast.error(`❌ Duplicate Entry: Customer with Phone Number "${cust.phone}" already exists!`);
+    if (normPhone && normPhone !== "n/a" && customers.some(c => c.phone && c.phone.trim().toLowerCase() === normPhone)) {
+      toast.error(`❌ Duplicate Entry: Customer with Phone Number "${cleanPhone}" already exists!`);
       return null;
     }
-    if (customers.some(c => c.gstNo && c.gstNo.trim().toLowerCase() === normGst && c.gstNo !== "N/A")) {
-      toast.error(`❌ Duplicate Entry: Customer with GST Number "${cust.gstNo}" already exists!`);
+    if (normGst && normGst !== "n/a" && normGst !== "urp" && customers.some(c => c.gstNo && c.gstNo.trim().toLowerCase() === normGst)) {
+      toast.error(`❌ Duplicate Entry: Customer with GST Number "${cleanGst}" already exists!`);
       return null;
     }
 
     const newCust: Customer = {
       ...cust,
-      id: `cust_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+      id: `cust_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone || "N/A",
+      gstNo: cleanGst || "URP",
+      address: cleanAddress || "N/A",
+      creditLimitDays: Number(cust.creditLimitDays || 0),
+      creditLimitAmount: Number(cust.creditLimitAmount || 0),
     };
-    const updated = [newCust, ...customers];
+
+    const serverResult = await pushCustomerToServer(newCust, "create");
+    if (!serverResult.ok) {
+      toast.error(`Failed to save customer to database: ${serverResult.error}`);
+      return null;
+    }
+
+    const finalCust = serverResult.saved || newCust;
+    const updated = [finalCust, ...customers.filter(c => c.id !== finalCust.id)];
     setCustomers(updated);
     localStorage.setItem(`company_${activeCompanyId}_customers`, JSON.stringify(updated));
-    void pushCustomerToServer(newCust);
-    toast.success(`Added Customer "${cust.name}"!`);
-    return newCust;
+    toast.success(`Saved Customer "${finalCust.name}" to PostgreSQL database!`);
+    return finalCust;
   };
 
   const handleUpdateCustomer = async (idOrCust: string | Customer, maybeData?: Partial<Customer>) => {
@@ -1222,52 +1288,60 @@ export default function App() {
     const current = customers.find(c => c.id === targetId);
     const merged = { ...current, ...patchData };
 
-    if (!merged.name || !merged.name.trim()) {
+    const cleanName = String(merged.name || "").trim();
+    const cleanEmail = String(merged.email || "").trim();
+    const cleanPhone = String(merged.phone || "").trim();
+    const cleanGst = String(merged.gstNo || "").trim();
+
+    if (!cleanName) {
       toast.error("Please enter Customer Name (Mandatory)!");
-      return false;
-    }
-    if (!merged.email || !merged.email.trim() || merged.email === "N/A") {
-      toast.error("Please enter Customer Email Address (Mandatory)!");
-      return false;
-    }
-    if (!merged.phone || !merged.phone.trim() || merged.phone === "N/A") {
-      toast.error("Please enter Customer Phone Number (Mandatory)!");
-      return false;
-    }
-    if (!merged.gstNo || !merged.gstNo.trim() || merged.gstNo === "N/A") {
-      toast.error("Please enter Customer GST Number (Mandatory)!");
       return false;
     }
 
     const otherCustomers = customers.filter(c => c.id !== targetId);
-    const normName = merged.name.trim().toLowerCase();
-    const normEmail = merged.email.trim().toLowerCase();
-    const normPhone = merged.phone.trim().toLowerCase();
-    const normGst = merged.gstNo.trim().toLowerCase();
+    const normName = cleanName.toLowerCase();
+    const normEmail = cleanEmail.toLowerCase();
+    const normPhone = cleanPhone.toLowerCase();
+    const normGst = cleanGst.toLowerCase();
 
     if (otherCustomers.some(c => c.name && c.name.trim().toLowerCase() === normName)) {
-      toast.error(`❌ Duplicate Entry: Another customer with Name "${merged.name}" already exists!`);
+      toast.error(`❌ Duplicate Entry: Another customer with Name "${cleanName}" already exists!`);
       return false;
     }
-    if (otherCustomers.some(c => c.email && c.email.trim().toLowerCase() === normEmail && c.email !== "N/A")) {
-      toast.error(`❌ Duplicate Entry: Another customer with Email "${merged.email}" already exists!`);
+    if (normEmail && normEmail !== "n/a" && otherCustomers.some(c => c.email && c.email.trim().toLowerCase() === normEmail)) {
+      toast.error(`❌ Duplicate Entry: Another customer with Email "${cleanEmail}" already exists!`);
       return false;
     }
-    if (otherCustomers.some(c => c.phone && c.phone.trim().toLowerCase() === normPhone && c.phone !== "N/A")) {
-      toast.error(`❌ Duplicate Entry: Another customer with Phone Number "${merged.phone}" already exists!`);
+    if (normPhone && normPhone !== "n/a" && otherCustomers.some(c => c.phone && c.phone.trim().toLowerCase() === normPhone)) {
+      toast.error(`❌ Duplicate Entry: Another customer with Phone Number "${cleanPhone}" already exists!`);
       return false;
     }
-    if (otherCustomers.some(c => c.gstNo && c.gstNo.trim().toLowerCase() === normGst && c.gstNo !== "N/A")) {
-      toast.error(`❌ Duplicate Entry: Another customer with GST Number "${merged.gstNo}" already exists!`);
+    if (normGst && normGst !== "n/a" && normGst !== "urp" && otherCustomers.some(c => c.gstNo && c.gstNo.trim().toLowerCase() === normGst)) {
+      toast.error(`❌ Duplicate Entry: Another customer with GST Number "${cleanGst}" already exists!`);
       return false;
     }
 
-    const updated = customers.map(c => c.id === targetId ? { ...c, ...patchData, id: targetId } : c);
+    const updatedCust: Customer = {
+      ...(current || {}),
+      ...patchData,
+      id: targetId,
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone || "N/A",
+      gstNo: cleanGst || "URP",
+    } as Customer;
+
+    const serverResult = await pushCustomerToServer(updatedCust, "update");
+    if (!serverResult.ok) {
+      toast.error(`Failed to update customer in database: ${serverResult.error}`);
+      return false;
+    }
+
+    const finalCust = serverResult.saved || updatedCust;
+    const updated = customers.map(c => c.id === targetId ? finalCust : c);
     setCustomers(updated);
     localStorage.setItem(`company_${activeCompanyId}_customers`, JSON.stringify(updated));
-    const savedCustomer = updated.find(c => c.id === targetId);
-    if (savedCustomer) void pushCustomerToServer(savedCustomer);
-    toast.success(`Updated Customer "${merged.name || 'Account'}"`);
+    toast.success(`Updated Customer "${finalCust.name || 'Account'}"`);
     return true;
   };
 
@@ -1279,19 +1353,41 @@ export default function App() {
     const updated = customers.filter(c => c && c.id !== id);
     setCustomers(updated);
     localStorage.setItem(`company_${activeCompanyId}_customers`, JSON.stringify(updated));
-    fetch(`/api/customers/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+    await fetch(`/api/customers/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { "X-Company-Id": activeCompanyId },
+    }).catch(() => {});
     toast.success("Customer removed.");
     return true;
   };
 
-  const pushSupplierToServer = async (supp: Supplier) => {
-    const init = { headers: { "Content-Type": "application/json" }, body: JSON.stringify(supp) };
+  const pushSupplierToServer = async (
+    supp: Supplier,
+    mode: "create" | "update" = "create"
+  ): Promise<{ ok: boolean; saved?: Supplier; error?: string }> => {
+    const headers = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
+    const init = { headers, body: JSON.stringify(supp) };
     try {
-      let res = await fetch(`/api/suppliers/${encodeURIComponent(supp.id)}`, { method: "PUT", ...init });
-      if (!res.ok) res = await fetch("/api/suppliers", { method: "POST", ...init });
-      if (!res.ok) console.warn("Supplier was not saved to the server:", res.status);
-    } catch (err) {
-      console.warn("Supplier server sync failed (kept locally):", err);
+      const res =
+        mode === "create"
+          ? await fetch("/api/suppliers", { method: "POST", ...init })
+          : await fetch(`/api/suppliers/${encodeURIComponent(supp.id)}`, { method: "PUT", ...init });
+      if (!res.ok) {
+        if (mode === "update") {
+          const fallbackRes = await fetch("/api/suppliers", { method: "POST", ...init });
+          if (fallbackRes.ok) {
+            return { ok: true, saved: await fallbackRes.json().catch(() => supp) };
+          }
+          const fbErr = await fallbackRes.json().catch(() => ({}));
+          return { ok: false, error: fbErr?.error || `HTTP ${fallbackRes.status}` };
+        }
+        const errBody = await res.json().catch(() => ({}));
+        return { ok: false, error: errBody?.error || `HTTP ${res.status}` };
+      }
+      return { ok: true, saved: await res.json().catch(() => supp) };
+    } catch (err: any) {
+      console.warn("Supplier server sync failed:", err);
+      return { ok: false, error: err?.message || "Network error" };
     }
   };
 
@@ -1301,57 +1397,65 @@ export default function App() {
       return null;
     }
 
-    // Mandatory Fields Validation
-    if (!supp.name || !supp.name.trim()) {
+    const cleanName = String(supp.name || "").trim();
+    const cleanEmail = String(supp.email || "").trim();
+    const cleanPhone = String(supp.phone || "").trim();
+    const cleanGst = String(supp.gstNo || "").trim();
+    const cleanAddress = String(supp.address || "").trim();
+
+    if (!cleanName) {
       toast.error("Please enter Supplier Name (Mandatory)!");
       return null;
     }
-    if (!supp.email || !supp.email.trim() || supp.email === "N/A") {
-      toast.error("Please enter Supplier Email Address (Mandatory)!");
-      return null;
-    }
-    if (!supp.phone || !supp.phone.trim() || supp.phone === "N/A") {
-      toast.error("Please enter Supplier Phone Number (Mandatory)!");
-      return null;
-    }
-    if (!supp.gstNo || !supp.gstNo.trim() || supp.gstNo === "N/A") {
-      toast.error("Please enter Supplier GST Number (Mandatory)!");
-      return null;
-    }
 
-    // Uniqueness Checks
-    const normName = supp.name.trim().toLowerCase();
-    const normEmail = supp.email.trim().toLowerCase();
-    const normPhone = supp.phone.trim().toLowerCase();
-    const normGst = supp.gstNo.trim().toLowerCase();
+    // Uniqueness Checks (only check email/phone/gst when non-empty)
+    const normName = cleanName.toLowerCase();
+    const normEmail = cleanEmail.toLowerCase();
+    const normPhone = cleanPhone.toLowerCase();
+    const normGst = cleanGst.toLowerCase();
 
     if (suppliers.some(s => s.name && s.name.trim().toLowerCase() === normName)) {
-      toast.error(`❌ Duplicate Entry: Supplier with Name "${supp.name}" already exists!`);
+      toast.error(`❌ Duplicate Entry: Supplier with Name "${cleanName}" already exists!`);
       return null;
     }
-    if (suppliers.some(s => s.email && s.email.trim().toLowerCase() === normEmail && s.email !== "N/A")) {
-      toast.error(`❌ Duplicate Entry: Supplier with Email "${supp.email}" already exists!`);
+    if (normEmail && normEmail !== "n/a" && suppliers.some(s => s.email && s.email.trim().toLowerCase() === normEmail)) {
+      toast.error(`❌ Duplicate Entry: Supplier with Email "${cleanEmail}" already exists!`);
       return null;
     }
-    if (suppliers.some(s => s.phone && s.phone.trim().toLowerCase() === normPhone && s.phone !== "N/A")) {
-      toast.error(`❌ Duplicate Entry: Supplier with Phone Number "${supp.phone}" already exists!`);
+    if (normPhone && normPhone !== "n/a" && suppliers.some(s => s.phone && s.phone.trim().toLowerCase() === normPhone)) {
+      toast.error(`❌ Duplicate Entry: Supplier with Phone Number "${cleanPhone}" already exists!`);
       return null;
     }
-    if (suppliers.some(s => s.gstNo && s.gstNo.trim().toLowerCase() === normGst && s.gstNo !== "N/A")) {
-      toast.error(`❌ Duplicate Entry: Supplier with GST Number "${supp.gstNo}" already exists!`);
+    if (normGst && normGst !== "n/a" && normGst !== "urp" && suppliers.some(s => s.gstNo && s.gstNo.trim().toLowerCase() === normGst)) {
+      toast.error(`❌ Duplicate Entry: Supplier with GST Number "${cleanGst}" already exists!`);
       return null;
     }
 
     const newSupp: Supplier = {
       ...supp,
-      id: `supp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+      id: `supp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone || "N/A",
+      gstNo: cleanGst || "URP",
+      address: cleanAddress || "N/A",
+      currency: String((supp as any).currency || "MVR").toUpperCase() === "USD" ? "USD" : "MVR",
+      creditLimitDays: Number((supp as any).creditLimitDays || 0),
+      creditLimitAmount: Number((supp as any).creditLimitAmount || 0),
     };
-    const updated = [newSupp, ...suppliers];
+
+    const serverResult = await pushSupplierToServer(newSupp, "create");
+    if (!serverResult.ok) {
+      toast.error(`Failed to save supplier to database: ${serverResult.error}`);
+      return null;
+    }
+
+    const finalSupp = serverResult.saved || newSupp;
+    const updated = [finalSupp, ...suppliers.filter(s => s.id !== finalSupp.id)];
     setSuppliers(updated);
     localStorage.setItem(`company_${activeCompanyId}_suppliers`, JSON.stringify(updated));
-    await pushSupplierToServer(newSupp);
-    toast.success(`Added Supplier "${supp.name}"!`);
-    return newSupp;
+    toast.success(`Saved Supplier "${finalSupp.name}" to PostgreSQL database!`);
+    return finalSupp;
   };
 
   const handleUpdateSupplier = async (idOrSupp: string | Supplier, maybeData?: Partial<Supplier>) => {
@@ -1364,52 +1468,60 @@ export default function App() {
     const current = suppliers.find(s => s.id === targetId);
     const merged = { ...current, ...patchData };
 
-    if (!merged.name || !merged.name.trim()) {
+    const cleanName = String(merged.name || "").trim();
+    const cleanEmail = String(merged.email || "").trim();
+    const cleanPhone = String(merged.phone || "").trim();
+    const cleanGst = String(merged.gstNo || "").trim();
+
+    if (!cleanName) {
       toast.error("Please enter Supplier Name (Mandatory)!");
-      return false;
-    }
-    if (!merged.email || !merged.email.trim() || merged.email === "N/A") {
-      toast.error("Please enter Supplier Email Address (Mandatory)!");
-      return false;
-    }
-    if (!merged.phone || !merged.phone.trim() || merged.phone === "N/A") {
-      toast.error("Please enter Supplier Phone Number (Mandatory)!");
-      return false;
-    }
-    if (!merged.gstNo || !merged.gstNo.trim() || merged.gstNo === "N/A") {
-      toast.error("Please enter Supplier GST Number (Mandatory)!");
       return false;
     }
 
     const otherSuppliers = suppliers.filter(s => s.id !== targetId);
-    const normName = merged.name.trim().toLowerCase();
-    const normEmail = merged.email.trim().toLowerCase();
-    const normPhone = merged.phone.trim().toLowerCase();
-    const normGst = merged.gstNo.trim().toLowerCase();
+    const normName = cleanName.toLowerCase();
+    const normEmail = cleanEmail.toLowerCase();
+    const normPhone = cleanPhone.toLowerCase();
+    const normGst = cleanGst.toLowerCase();
 
     if (otherSuppliers.some(s => s.name && s.name.trim().toLowerCase() === normName)) {
-      toast.error(`❌ Duplicate Entry: Another supplier with Name "${merged.name}" already exists!`);
+      toast.error(`❌ Duplicate Entry: Another supplier with Name "${cleanName}" already exists!`);
       return false;
     }
-    if (otherSuppliers.some(s => s.email && s.email.trim().toLowerCase() === normEmail && s.email !== "N/A")) {
-      toast.error(`❌ Duplicate Entry: Another supplier with Email "${merged.email}" already exists!`);
+    if (normEmail && normEmail !== "n/a" && otherSuppliers.some(s => s.email && s.email.trim().toLowerCase() === normEmail)) {
+      toast.error(`❌ Duplicate Entry: Another supplier with Email "${cleanEmail}" already exists!`);
       return false;
     }
-    if (otherSuppliers.some(s => s.phone && s.phone.trim().toLowerCase() === normPhone && s.phone !== "N/A")) {
-      toast.error(`❌ Duplicate Entry: Another supplier with Phone Number "${merged.phone}" already exists!`);
+    if (normPhone && normPhone !== "n/a" && otherSuppliers.some(s => s.phone && s.phone.trim().toLowerCase() === normPhone)) {
+      toast.error(`❌ Duplicate Entry: Another supplier with Phone Number "${cleanPhone}" already exists!`);
       return false;
     }
-    if (otherSuppliers.some(s => s.gstNo && s.gstNo.trim().toLowerCase() === normGst && s.gstNo !== "N/A")) {
-      toast.error(`❌ Duplicate Entry: Another supplier with GST Number "${merged.gstNo}" already exists!`);
+    if (normGst && normGst !== "n/a" && normGst !== "urp" && otherSuppliers.some(s => s.gstNo && s.gstNo.trim().toLowerCase() === normGst)) {
+      toast.error(`❌ Duplicate Entry: Another supplier with GST Number "${cleanGst}" already exists!`);
       return false;
     }
 
-    const updatedSupp: Supplier = { ...current, ...patchData, id: targetId } as Supplier;
-    const updated = suppliers.map(s => s.id === targetId ? updatedSupp : s);
+    const updatedSupp: Supplier = {
+      ...(current || {}),
+      ...patchData,
+      id: targetId,
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone || "N/A",
+      gstNo: cleanGst || "URP",
+    } as Supplier;
+
+    const serverResult = await pushSupplierToServer(updatedSupp, "update");
+    if (!serverResult.ok) {
+      toast.error(`Failed to update supplier in database: ${serverResult.error}`);
+      return false;
+    }
+
+    const finalSupp = serverResult.saved || updatedSupp;
+    const updated = suppliers.map(s => s.id === targetId ? finalSupp : s);
     setSuppliers(updated);
     localStorage.setItem(`company_${activeCompanyId}_suppliers`, JSON.stringify(updated));
-    await pushSupplierToServer(updatedSupp);
-    toast.success(`Updated Supplier "${merged.name || 'Account'}"`);
+    toast.success(`Updated Supplier "${finalSupp.name || 'Account'}"`);
     return true;
   };
 
@@ -1421,8 +1533,89 @@ export default function App() {
     const updated = suppliers.filter(s => s && s.id !== id);
     setSuppliers(updated);
     localStorage.setItem(`company_${activeCompanyId}_suppliers`, JSON.stringify(updated));
-    fetch(`/api/suppliers/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+    await fetch(`/api/suppliers/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { "X-Company-Id": activeCompanyId },
+    }).catch(() => {});
     toast.success("Supplier removed.");
+    return true;
+  };
+
+  const handleAddUser = async (userData: Record<string, any>) => {
+    if (activeCompanyId === "all") {
+      toast.error("🔒 Read-Only Mode: Adding employees is not allowed in All Companies combined view.");
+      return null;
+    }
+    const empName = String(userData.employeeName || userData.name || "").trim();
+    if (!empName) {
+      toast.error("Please enter Employee Name (Mandatory)!");
+      return null;
+    }
+    try {
+      const res = await fetch("/api/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
+        body: JSON.stringify({ ...userData, employeeName: empName }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        toast.error(`Failed to save employee to database: ${errBody?.error || res.statusText}`);
+        return null;
+      }
+      const savedUser = await res.json();
+      const updated = [...users.filter((u) => u.id !== savedUser.id), savedUser];
+      setUsers(updated);
+      localStorage.setItem(`company_${activeCompanyId}_users`, JSON.stringify(updated));
+      localStorage.setItem("master_users", JSON.stringify(updated));
+      toast.success(`Saved Employee "${savedUser.employeeName}" (User ID: "${savedUser.username}") to database!`);
+      return savedUser;
+    } catch (err: any) {
+      toast.error(`Failed to save employee: ${err?.message || "Network error"}`);
+      return null;
+    }
+  };
+
+  const handleUpdateUser = async (id: string, patchData: Record<string, any>) => {
+    if (activeCompanyId === "all") {
+      toast.error("🔒 Read-Only Mode: Updating employees is not allowed in All Companies combined view.");
+      return false;
+    }
+    try {
+      const res = await fetch(`/api/users/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
+        body: JSON.stringify(patchData),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        toast.error(`Failed to update employee: ${errBody?.error || res.statusText}`);
+        return false;
+      }
+      const savedUser = await res.json();
+      const updated = users.map((u) => (u.id === id ? savedUser : u));
+      setUsers(updated);
+      localStorage.setItem(`company_${activeCompanyId}_users`, JSON.stringify(updated));
+      localStorage.setItem("master_users", JSON.stringify(updated));
+      return true;
+    } catch (err: any) {
+      toast.error(`Failed to update employee: ${err?.message || "Network error"}`);
+      return false;
+    }
+  };
+
+  const handleDeleteUser = async (id: string) => {
+    if (activeCompanyId === "all") {
+      toast.error("🔒 Read-Only Mode: Deleting employees is not allowed in All Companies combined view.");
+      return false;
+    }
+    const updated = users.filter((u) => u && u.id !== id);
+    setUsers(updated);
+    localStorage.setItem(`company_${activeCompanyId}_users`, JSON.stringify(updated));
+    localStorage.setItem("master_users", JSON.stringify(updated));
+    await fetch(`/api/users/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { "X-Company-Id": activeCompanyId },
+    }).catch(() => {});
     return true;
   };
 
@@ -1657,25 +1850,33 @@ export default function App() {
     setEntries(updatedEntries);
     localStorage.setItem(`company_${activeCompanyId}_stock_entries`, JSON.stringify(updatedEntries));
 
-    // Also persist new entries to server database API asynchronously so backend data stays in sync
+    // Persist new entries to PostgreSQL database API and verify response
     try {
+      const apiHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
       for (const ent of newEntriesList) {
-        fetch("/api/entries", {
+        const res = await fetch("/api/entries", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: apiHeaders,
           body: JSON.stringify(ent)
-        }).catch(() => {});
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          console.warn("Entry server save warning:", errBody?.error || res.status);
+          toast.error(`Database save warning for #${ent.invoiceNo}: ${errBody?.error || res.statusText}`);
+        }
       }
       for (const e of existingEntries) {
         if (e && e.isBilled && e.billedInvoiceNo === newEntry.invoiceNo) {
-          fetch(`/api/entries/${encodeURIComponent(e.id)}`, {
+          await fetch(`/api/entries/${encodeURIComponent(e.id)}`, {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: apiHeaders,
             body: JSON.stringify({ isBilled: true, billedInvoiceNo: newEntry.invoiceNo })
           }).catch(() => {});
         }
       }
-    } catch (e) {}
+    } catch (e: any) {
+      console.warn("Entry server sync failed:", e);
+    }
 
     setActiveInvoice(newEntry);
     setIsInvoiceOpen(true);
@@ -2300,9 +2501,13 @@ export default function App() {
             products={products}
             customers={customers}
             suppliers={suppliers}
+            serverUsers={users}
             onAddProduct={handleAddProduct}
             onAddCustomer={handleAddCustomer}
             onAddSupplier={handleAddSupplier}
+            onAddUser={handleAddUser}
+            onUpdateUser={handleUpdateUser}
+            onDeleteUser={handleDeleteUser}
             onDeleteProduct={handleDeleteProduct}
             onDeleteCustomer={handleDeleteCustomer}
             onDeleteSupplier={handleDeleteSupplier}
@@ -2359,7 +2564,7 @@ export default function App() {
       }
 
       switch (page) {
-        case "dashboard": return <DashboardPage products={products} entries={entries} analytics={analytics} onRefresh={loadData} activeCompanyId={activeCompanyId} onSelectCompany={handleSelectCompany} setPage={setPage} />;
+        case "dashboard": return <DashboardPage products={products} entries={entries} customers={customers} suppliers={suppliers} users={users} analytics={analytics} onRefresh={loadData} activeCompanyId={activeCompanyId} onSelectCompany={handleSelectCompany} setPage={setPage} />;
         case "inventory": return <InventoryPage products={products} entries={entries} onAddProduct={handleAddProduct} activeCompanyId={activeCompanyId} setPage={setPage} />;
         case "logistics":
           return <LogisticsPage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateLogisticsEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={logisticsPaymentType} setPaymentType={setLogisticsPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={logisticsViewMode} setViewMode={setLogisticsViewMode} />;
@@ -2466,7 +2671,7 @@ export default function App() {
         case "salary-sheet":
         case "salary":
           return <SalarySheetPage onRefresh={loadData} activeCompanyId={activeCompanyId} />;
-        default: return <DashboardPage products={products} entries={entries} analytics={analytics} onRefresh={loadData} activeCompanyId={activeCompanyId} onSelectCompany={handleSelectCompany} setPage={setPage} />;
+        default: return <DashboardPage products={products} entries={entries} customers={customers} suppliers={suppliers} users={users} analytics={analytics} onRefresh={loadData} activeCompanyId={activeCompanyId} onSelectCompany={handleSelectCompany} setPage={setPage} />;
       }
     };
     return (

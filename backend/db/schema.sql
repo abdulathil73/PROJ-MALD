@@ -141,6 +141,23 @@ CREATE TABLE IF NOT EXISTS deleted_products (
   identifier TEXT PRIMARY KEY
 );
 
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  seq_order BIGSERIAL,
+  employee_id TEXT NOT NULL DEFAULT '',
+  employee_name TEXT NOT NULL,
+  username TEXT DEFAULT '',
+  password TEXT DEFAULT '123',
+  role TEXT NOT NULL DEFAULT 'Staff',
+  responsibility TEXT DEFAULT '',
+  basic_salary DOUBLE PRECISION NOT NULL DEFAULT 0,
+  allowances DOUBLE PRECISION NOT NULL DEFAULT 0,
+  overtime DOUBLE PRECISION NOT NULL DEFAULT 0,
+  total_salary DOUBLE PRECISION NOT NULL DEFAULT 0,
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_entries_date ON stock_entries(date);
 CREATE INDEX IF NOT EXISTS idx_entries_invoice_no ON stock_entries(invoice_no);
 CREATE INDEX IF NOT EXISTS idx_entries_sub_type ON stock_entries(sub_type);

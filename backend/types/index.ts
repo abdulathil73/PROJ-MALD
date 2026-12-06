@@ -108,3 +108,37 @@ export interface SpoilageRecord {
   loggedBy?: string;
   notes?: string;
 }
+
+export interface EmployeeUser {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  username?: string;
+  password?: string;
+  role: string;
+  responsibility?: string;
+  dateOfBirth?: string;
+  dateOfJoin?: string;
+  dateOfRejoin?: string;
+  passportNumber?: string;
+  passportIssue?: string;
+  passportExpiry?: string;
+  workPermitNumber?: string;
+  workPermitIssue?: string;
+  workPermitExpiry?: string;
+  visaNumber?: string;
+  visaIssue?: string;
+  visaExpiry?: string;
+  insuranceNumber?: string;
+  insuranceIssue?: string;
+  insuranceExpiry?: string;
+  healthMedicalNumber?: string;
+  healthMedicalIssue?: string;
+  healthMedicalExpiry?: string;
+  basicSalary?: number;
+  allowances?: number;
+  overtime?: number;
+  totalSalary?: number;
+  allowedFeatures?: string[];
+  featurePermissions?: Record<string, { edit: boolean; display: boolean; delete: boolean }>;
+}
