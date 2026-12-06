@@ -14,6 +14,7 @@ import spoilagesRoutes from "./routes/spoilages.routes.js";
 import reportsRoutes from "./routes/reports.routes.js";
 import aiRoutes from "./routes/ai.routes.js";
 import invoiceReaderRoutes from "./routes/invoiceReader.routes.js";
+import masterFormRoutes from "./routes/masterForm.routes.js";
 import creditRecoveryRoutes from "./routes/creditRecovery.routes.js";
 import uploadsRoutes from "./routes/uploads.routes.js";
 
@@ -52,6 +53,7 @@ app.use("/api/vouchers", vouchersRoutes);
 app.use("/api/spoilages", spoilagesRoutes);
 app.use("/api", reportsRoutes);
 app.use("/api/ai/invoices", invoiceReaderRoutes);
+app.use("/api/ai/master-form", masterFormRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/credit-recovery", creditRecoveryRoutes);
 app.use("/api/uploads", uploadsRoutes);
