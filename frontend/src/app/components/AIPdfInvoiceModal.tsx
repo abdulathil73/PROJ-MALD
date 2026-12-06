@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Product, Customer, Supplier, InvoiceItem, StockEntry } from "../types";
-import { getCompanyGodowns } from "../utils/appUtils";
+import { getCompanyGodowns, getGodownDisplayName } from "../utils/appUtils";
 import { preparePdfPageImagesIfScanned } from "../utils/pdfClientHelper";
 
 interface ExtractedInvoiceHeader {
@@ -62,6 +62,8 @@ interface MatchedInvoiceItem {
   isMatched: boolean;
   candidateMatches: MatchCandidate[];
   godown: string;
+  /** Packing type chosen for this line (e.g. "25 KG BAG"). */
+  packingType?: string | null;
   expiryDate?: string | null;
 }
 
@@ -78,6 +80,81 @@ interface ValidationIssue {
   field?: string;
   lineId?: string;
   message: string;
+}
+
+const CONTAINERS: [RegExp, string][] = [
+  [/\bsacks?\b/i, "SACK"], [/\bbags?\b/i, "BAG"], [/\bcrates?\b/i, "CRATE"], [/\b(boxes|box)\b/i, "BOX"],
+  [/\b(cartons?|ctns?)\b/i, "CARTON"], [/\bcases?\b/i, "CASE"], [/\b(tins?|cans?)\b/i, "TIN"],
+  [/\bbottles?\b/i, "BOTTLE"], [/\bpouch(es)?\b/i, "POUCH"], [/\b(packets?|pkts?)\b/i, "PACKET"],
+  [/\btrays?\b/i, "TRAY"], [/\bjars?\b/i, "JAR"], [/\bdrums?\b/i, "DRUM"], [/\bbunch(es)?\b/i, "BUNCH"],
+];
+
+/** Read the pack size and container from the invoice wording, e.g. "SLING - 25 Kg X 20 Bags" -> { size: "25 KG", container: "BAG" }. */
+function readPackingFromText(text: string): { size: string; container: string } | null {
+  const t = String(text || "");
+  const sz = /([0-9]+(?:\.[0-9]+)?)\s*(kgs?|gms?|g|ltrs?|l|ml|lbs?)\b/i.exec(t);
+  // Prefer the word right after "X <count>" (e.g. "13 Kg X 18 Crates"); a brand like "J/BAG" must not win.
+  const afterCount = /[x×]\s*[0-9]+\s*([A-Za-z]+)/i.exec(t)?.[1] || "";
+  const container =
+    (afterCount && CONTAINERS.find(([re]) => re.test(afterCount))?.[1]) ||
+    CONTAINERS.find(([re]) => re.test(t))?.[1] ||
+    "";
+  if (!sz && !container) return null;
+  let unit = sz ? sz[2].toUpperCase() : "";
+  unit = unit.replace(/^KGS$/, "KG").replace(/^GMS?$/, "G").replace(/^LTRS?$/, "LTR").replace(/^LBS$/, "LB");
+  return { size: sz ? `${sz[1]} ${unit}` : "", container };
+}
+
+const squash = (x: string) => String(x || "").toUpperCase().replace(/[^A-Z0-9.]/g, "");
+
+/** Choose the packing type for a line: the product's own type that fits the invoice wording, else a label built from it. */
+function pickPacking(it: { productName?: string | null; unit?: string | null }, options: string[]): { value: string; fromInvoice: boolean } {
+  const info = readPackingFromText(`${it.productName || ""} ${it.unit || ""}`);
+  if (!info) return { value: "", fromInvoice: false };
+  const size = squash(info.size);
+  const scored = options
+    .map((o) => {
+      const n = squash(o);
+      const sizeHit = size ? n.includes(size) : false;
+      const contHit = info.container ? n.includes(info.container) : false;
+      return { o, score: (sizeHit ? 2 : 0) + (contHit ? 1 : 0), ok: size ? sizeHit : contHit };
+    })
+    .filter((x) => x.ok)
+    .sort((a, b) => b.score - a.score);
+  if (scored.length > 0) return { value: scored[0].o, fromInvoice: false };
+  const label = [info.size, info.container].filter(Boolean).join(" ").trim();
+  return { value: label, fromInvoice: true };
+}
+
+interface FriendlyError { title: string; items: string[]; help: string }
+
+/** Turn the raw validator errors into short, plain-language problems grouped by type. */
+function toFriendlyErrors(errors: ValidationIssue[]): FriendlyError[] {
+  const lineOf = (m: string) => {
+    const r = /^Line ([0-9]+) \("(.*?)"\)/.exec(m);
+    return r ? `${r[2]} (line ${r[1]})` : "";
+  };
+  const groups = new Map<string, ValidationIssue[]>();
+  for (const e of errors) {
+    const key = (e as any).code || "OTHER";
+    groups.set(key, [...(groups.get(key) || []), e]);
+  }
+  const out: FriendlyError[] = [];
+  for (const [code, list] of groups) {
+    const items = list.map((e) => lineOf(e.message)).filter(Boolean);
+    const n = list.length;
+    if (code === "INVALID_UNIT_PRICE")
+      out.push({ title: `${n} ${n === 1 ? "item has" : "items have"} no price`, items, help: "The price was not readable on the invoice. Type the price on those lines in the table below." });
+    else if (code === "INVALID_QUANTITY")
+      out.push({ title: `${n} ${n === 1 ? "item has" : "items have"} no quantity`, items, help: "The quantity is missing or zero. Enter the quantity on those lines in the table below." });
+    else if (code === "DUPLICATE_SUPPLIER_INVOICE")
+      out.push({ title: "This supplier invoice was already saved", items: [], help: "Adding it again would count the stock twice. Check the purchase history, or upload a different invoice." });
+    else if (code === "GST_STRUCTURE_CONFLICT")
+      out.push({ title: "The invoice shows two kinds of GST at once", items: [], help: "It lists both CGST/SGST and IGST. Check the tax lines on the original invoice." });
+    else
+      for (const e of list) out.push({ title: e.message, items: [], help: "Please check this on the original invoice." });
+  }
+  return out;
 }
 
 interface InvoiceValidationResult {
@@ -193,11 +270,45 @@ function AIPdfInvoiceModal({
   });
   const [items, setItems] = useState<MatchedInvoiceItem[]>([]);
   const [validation, setValidation] = useState<InvoiceValidationResult | null>(null);
+  const friendlyErrors = useMemo(() => toFriendlyErrors(validation?.errors || []), [validation]);
+  // Only this warning is kept: prices in another currency would be booked unconverted.
+  const currencyIssue = validation?.warnings.find((w) => w.code === "CURRENCY_MISMATCH") || null;
 
   const companyGodowns = useMemo(() => {
     const list = getCompanyGodowns(activeCompanyId);
     return list.length > 0 ? list : ["CGD"];
   }, [activeCompanyId]);
+
+  /** Packing types offered for a line: the matched product's own types, otherwise every type in the catalogue. */
+  const catalogueOptionsFor = useCallback(
+    (productId: string | null) => {
+      const prod = productId ? products.find((p) => p.id === productId) : undefined;
+      const own = prod ? Array.from(new Set([...(prod.packingTypes || []), prod.packingType || ""].filter(Boolean))) : [];
+      if (own.length > 0) return own as string[];
+      return Array.from(new Set(products.flatMap((p) => [...(p.packingTypes || []), p.packingType || ""]).filter(Boolean))).sort() as string[];
+    },
+    [products]
+  );
+  /** Options for the dropdown: catalogue types plus the current value if it came from the invoice wording. */
+  const packingOptionsFor = useCallback(
+    (productId: string | null, current?: string | null) => {
+      const base = catalogueOptionsFor(productId);
+      return current && !base.includes(current) ? [current, ...base] : base;
+    },
+    [catalogueOptionsFor]
+  );
+  /** Default packing for a line: what the invoice says, else the matched product's default type. */
+  const defaultPackingFor = useCallback(
+    (productId: string | null, it?: { productName?: string | null; unit?: string | null }) => {
+      const prod = productId ? products.find((p) => p.id === productId) : undefined;
+      if (it) {
+        const picked = pickPacking(it, catalogueOptionsFor(productId));
+        if (picked.value) return picked.value;
+      }
+      return prod?.packingType || prod?.packingTypes?.[0] || "";
+    },
+    [products, catalogueOptionsFor]
+  );
 
   const resetModal = useCallback(() => {
     setStep("upload");
@@ -394,7 +505,7 @@ function AIPdfInvoiceModal({
       setHeader(data.extracted.header);
       setMatchedSupplier(data.matchedSupplier);
       setSelectedSupplierId(data.matchedSupplier?.matchedSupplierId || "");
-      setItems(data.matchedItems || []);
+      setItems((data.matchedItems || []).map((it: MatchedInvoiceItem) => ({ ...it, packingType: it.packingType ?? defaultPackingFor(it.matchedProductId, it) })));
       setValidation(data.validation || null);
       setStep("review");
       toast.success(`Extracted ${data.matchedItems?.length || 0} item(s) from ${file.name}`);
@@ -424,6 +535,7 @@ function AIPdfInvoiceModal({
         updated.matchMethod = prod ? "exact_name" : "unmatched";
         updated.confidence = prod ? 100 : 0;
         if (prod && !updated.unit) updated.unit = prod.unit;
+        updated.packingType = defaultPackingFor(prod ? prod.id : null, updated);
       }
       return updated;
     });
@@ -488,6 +600,7 @@ function AIPdfInvoiceModal({
         godown: (it.godown || companyGodowns[0] || "CGD") as Godown,
         quantity: qty,
         unit: it.unit || "kg",
+        packingType: it.packingType || undefined,
         pricePerUnit: rate,
         discount,
         gstPercent,
@@ -725,33 +838,39 @@ function AIPdfInvoiceModal({
               {validation && (
                 <div className="space-y-2">
                   {validation.errors.length > 0 && (
-                    <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 text-xs font-mono space-y-1">
-                      <div className="font-bold flex items-center gap-1.5">
-                        <AlertCircle size={14} />
-                        <span>Validation Errors ({validation.errors.length})</span>
+                    <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs space-y-2.5">
+                      <div className="font-bold flex items-center gap-1.5 text-[13px]">
+                        <AlertCircle size={15} />
+                        <span>Please fix {friendlyErrors.length === 1 ? "this problem" : `these ${friendlyErrors.length} problems`} before adding to the cart</span>
                       </div>
-                      {validation.errors.map((err, i) => (
-                        <div key={i} className="pl-5">• {err.message}</div>
+                      {friendlyErrors.map((fe, i) => (
+                        <div key={i} className="pl-6 space-y-0.5">
+                          <div className="font-bold">{fe.title}</div>
+                          {fe.items.length > 0 && (
+                            <div className="text-foreground/80">
+                              {fe.items.slice(0, 6).map((it, k) => (
+                                <span key={k} className="inline-block mr-2">• {it}</span>
+                              ))}
+                              {fe.items.length > 6 && <span className="text-muted-foreground">…and {fe.items.length - 6} more</span>}
+                            </div>
+                          )}
+                          <div className="text-muted-foreground">{fe.help}</div>
+                        </div>
                       ))}
                     </div>
                   )}
 
-                  {validation.warnings.length > 0 && (
-                    <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-mono space-y-1">
-                      <div className="font-bold flex items-center gap-1.5">
-                        <AlertTriangle size={14} />
-                        <span>Review Warnings ({validation.warnings.length})</span>
-                      </div>
-                      {validation.warnings.map((w, i) => (
-                        <div key={i} className="pl-5">• {w.message}</div>
-                      ))}
+                  {currencyIssue && (
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs flex items-start gap-2">
+                      <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                      <span>{currencyIssue.message}</span>
                     </div>
                   )}
 
-                  {validation.errors.length === 0 && validation.warnings.length === 0 && (
+                  {validation.errors.length === 0 && !currencyIssue && (
                     <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-mono flex items-center justify-between">
                       <span className="flex items-center gap-2 font-bold">
-                        <ShieldCheck size={15} /> All totals, GST checks, product matches & duplicate checks passed!
+                        <ShieldCheck size={15} /> Totals, GST and duplicate checks passed.
                       </span>
                       {isValidating && <Loader2 size={14} className="animate-spin" />}
                     </div>
@@ -934,6 +1053,7 @@ function AIPdfInvoiceModal({
                         <th className="p-2.5">Extracted Product / SKU / HSN</th>
                         <th className="p-2.5">Catalogue Match</th>
                         <th className="p-2.5">Godown</th>
+                        <th className="p-2.5">Packing Type</th>
                         <th className="p-2.5 text-right">Qty</th>
                         <th className="p-2.5">Unit</th>
                         <th className="p-2.5 text-right">Rate</th>
@@ -1009,7 +1129,22 @@ function AIPdfInvoiceModal({
                               >
                                 {companyGodowns.map((g) => (
                                   <option key={g} value={g}>
-                                    {g}
+                                    {getGodownDisplayName(activeCompanyId, g)}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+
+                            <td className="p-2">
+                              <select
+                                value={it.packingType || ""}
+                                onChange={(e) => updateLineItem(idx, { packingType: e.target.value })}
+                                className="p-1.5 rounded border border-border bg-background text-xs font-bold min-w-[110px]"
+                              >
+                                <option value="">-- Packing --</option>
+                                {packingOptionsFor(it.matchedProductId, it.packingType).map((pt) => (
+                                  <option key={pt} value={pt}>
+                                    {pt}
                                   </option>
                                 ))}
                               </select>
