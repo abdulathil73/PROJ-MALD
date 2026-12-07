@@ -67,29 +67,82 @@ function SalarySheetPage({
   };
 
   useEffect(() => {
-    const savedUsers = localStorage.getItem(`company_${activeCompanyId}_master_users`) || localStorage.getItem("master_users");
-    let parsedUsers: UserItem[] = savedUsers ? JSON.parse(savedUsers) : [];
-    if (!Array.isArray(parsedUsers) || parsedUsers.length === 0) {
-      parsedUsers = DEFAULT_EMPLOYEES;
-    }
-    setEmployees(parsedUsers);
+    let cancelled = false;
+    const loadFromDb = async () => {
+      const headers = { "X-Company-Id": activeCompanyId };
+      let parsedUsers: UserItem[] = [];
+      let monthSheets: Record<string, any> = {};
+      let dbAttendance: any[] = [];
 
-    // Load saved sheet values or calculate from Attendance Ledger
-    const savedSheets = localStorage.getItem(`company_${activeCompanyId}_payroll_salary_sheets`) || localStorage.getItem("payroll_salary_sheets");
-    const parsedSheets = savedSheets ? JSON.parse(savedSheets) : {};
-    const monthData = parsedSheets[date] || {};
+      try {
+        const [uRes, sRes, aRes] = await Promise.all([
+          fetch("/api/users", { headers }).catch(() => null),
+          fetch(`/api/features/salary-sheets?month=${encodeURIComponent(date)}`, { headers }).catch(() => null),
+          fetch(`/api/features/attendance?month=${encodeURIComponent(date)}`, { headers }).catch(() => null),
+        ]);
+        if (uRes && uRes.ok) {
+          const uRows = await uRes.json().catch(() => []);
+          if (Array.isArray(uRows)) parsedUsers = uRows;
+        }
+        if (sRes && sRes.ok) {
+          const sRows = await sRes.json().catch(() => []);
+          if (Array.isArray(sRows)) {
+            sRows.forEach((r: any) => {
+              if (r?.employeeId) {
+                monthSheets[r.employeeId] = {
+                  workedDays: Number(r.workedDays ?? 30),
+                  overtimeHours: Number(r.overtimeHours || 0),
+                  deductions: Number(r.deductions || 0),
+                };
+              }
+            });
+          }
+        }
+        if (aRes && aRes.ok) {
+          const aRows = await aRes.json().catch(() => []);
+          if (Array.isArray(aRows)) dbAttendance = aRows;
+        }
+      } catch (err) {
+        console.warn("Salary sheet DB load error:", err);
+      }
 
-    const initial: Record<string, { workedDays: number; overtimeHours: number; deductions: number }> = {};
-    parsedUsers.forEach((emp: UserItem) => {
-      const attDays = getWorkedDaysFromAttendance(emp, date);
-      const savedEmp = monthData[emp.id] || (emp.employeeId ? monthData[emp.employeeId] : undefined);
-      initial[emp.id] = {
-        workedDays: savedEmp && typeof savedEmp.workedDays === "number" ? savedEmp.workedDays : attDays,
-        overtimeHours: savedEmp ? Number(savedEmp.overtimeHours || 0) : 0,
-        deductions: savedEmp ? Number(savedEmp.deductions || 0) : 0
-      };
-    });
-    setSheetData(initial);
+      if (cancelled) return;
+      if (parsedUsers.length === 0) {
+        const savedUsers = localStorage.getItem(`company_${activeCompanyId}_users`) || localStorage.getItem(`company_${activeCompanyId}_master_users`);
+        if (savedUsers) {
+          try {
+            const localU = JSON.parse(savedUsers);
+            if (Array.isArray(localU)) parsedUsers = localU;
+          } catch {}
+        }
+      }
+      if (parsedUsers.length === 0) parsedUsers = DEFAULT_EMPLOYEES;
+      setEmployees(parsedUsers);
+
+      const initial: Record<string, { workedDays: number; overtimeHours: number; deductions: number }> = {};
+      parsedUsers.forEach((emp: UserItem) => {
+        // Compute worked days from DB attendance if available
+        let attDays = getWorkedDaysFromAttendance(emp, date);
+        const empAttRows = dbAttendance.filter((r) => r.employeeId === emp.id || (emp.employeeId && r.employeeId === emp.employeeId));
+        if (empAttRows.length > 0) {
+          attDays = empAttRows.reduce((sum, r) => {
+            if (r.status === "Present" || r.status === "Paid Leave") return sum + 1;
+            if (r.status === "Half Day") return sum + 0.5;
+            return sum;
+          }, 0);
+        }
+        const savedEmp = monthSheets[emp.id] || (emp.employeeId ? monthSheets[emp.employeeId] : undefined);
+        initial[emp.id] = {
+          workedDays: savedEmp && typeof savedEmp.workedDays === "number" ? savedEmp.workedDays : attDays,
+          overtimeHours: savedEmp ? Number(savedEmp.overtimeHours || 0) : 0,
+          deductions: savedEmp ? Number(savedEmp.deductions || 0) : 0
+        };
+      });
+      setSheetData(initial);
+    };
+
+    void loadFromDb();
+    return () => { cancelled = true; };
   }, [date, activeCompanyId]);
 
   const handleChange = (empId: string, field: "workedDays" | "overtimeHours" | "deductions", val: string) => {
@@ -156,28 +209,50 @@ function SalarySheetPage({
 
     setSubmitting(true);
     try {
-      // 1. Post to backend if available
-      try {
-        await fetch("/api/vouchers", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            type: "payment",
-            date: new Date().toISOString().split("T")[0],
-            debitAccount: "Staff Salary & Wages",
-            creditAccount: creditAccount,
-            amount: totalNetSalary,
-            mode: "bank",
-            referenceNo: `SAL-${date.replace("-", "")}`,
-            narration: `Consolidated staff salaries disbursal for period ${date}. Total staff: ${employees.length}`
-          })
-        });
-      } catch (err) {}
+      // 1. Post payment voucher & salary sheet records to PostgreSQL
+      const apiHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
+      const vRes = await fetch("/api/vouchers", {
+        method: "POST",
+        headers: apiHeaders,
+        body: JSON.stringify({
+          type: "payment",
+          date: new Date().toISOString().split("T")[0],
+          debitAccount: "Staff Salary & Wages",
+          creditAccount: creditAccount,
+          amount: totalNetSalary,
+          mode: "bank",
+          referenceNo: `SAL-${date.replace("-", "")}`,
+          narration: `Consolidated staff salaries disbursal for period ${date}. Total staff: ${employees.length}`
+        })
+      });
+      if (!vRes.ok) {
+        const err = await vRes.json().catch(() => ({}));
+        throw new Error(err?.error || "Failed to post salary voucher to PostgreSQL");
+      }
+      const savedVoucher = await vRes.json().catch(() => null);
 
-      // 2. Direct local persistence to active company vouchers
+      const sheetRecords = calculatedSalaries.map(emp => ({
+        employeeId: emp.id,
+        employeeName: emp.employeeName,
+        workedDays: Number(emp.workedDays || 0),
+        overtimeHours: Number(emp.overtimeHours || 0),
+        deductions: Number(emp.deductions || 0),
+        netPayable: Number(emp.net || 0),
+      }));
+      const sRes = await fetch("/api/features/salary-sheets", {
+        method: "POST",
+        headers: apiHeaders,
+        body: JSON.stringify({ month: date, creditAccount, records: sheetRecords }),
+      });
+      if (!sRes.ok) {
+        const err = await sRes.json().catch(() => ({}));
+        throw new Error(err?.error || "Failed to save salary sheet to PostgreSQL");
+      }
+
+      // 2. Sync local cache
       const vKey = `company_${activeCompanyId}_vouchers`;
-      const existingVouchers = JSON.parse(localStorage.getItem(vKey) || localStorage.getItem("vouchers") || "[]");
-      const newVoucher = {
+      const existingVouchers = JSON.parse(localStorage.getItem(vKey) || "[]");
+      const newVoucher = savedVoucher || {
         id: `vouch_sal_${Date.now()}`,
         voucherNo: `VCH-SAL-${Date.now().toString().slice(-5)}`,
         type: "payment",
@@ -192,13 +267,12 @@ function SalarySheetPage({
       existingVouchers.unshift(newVoucher);
       localStorage.setItem(vKey, JSON.stringify(existingVouchers));
 
-      // 3. Save sheets state
-      const savedSheets = localStorage.getItem(`company_${activeCompanyId}_payroll_salary_sheets`) || localStorage.getItem("payroll_salary_sheets");
+      const savedSheets = localStorage.getItem(`company_${activeCompanyId}_payroll_salary_sheets`);
       const parsedSheets = savedSheets ? JSON.parse(savedSheets) : {};
       parsedSheets[date] = sheetData;
       localStorage.setItem(`company_${activeCompanyId}_payroll_salary_sheets`, JSON.stringify(parsedSheets));
 
-      toast.success(`Disbursal Voucher ${newVoucher.voucherNo} posted for MVR ${totalNetSalary.toLocaleString("en-US")} via ${creditAccount}!`);
+      toast.success(`Salary Sheet & Voucher ${newVoucher.voucherNo} saved to PostgreSQL for MVR ${totalNetSalary.toLocaleString("en-US")}!`);
       if (onRefresh) await onRefresh();
     } catch (err: any) {
       toast.error(err.message || "Failed to post payroll voucher");

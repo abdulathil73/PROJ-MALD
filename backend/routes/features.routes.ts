@@ -1,0 +1,432 @@
+import { Router } from "express";
+import { pool, withTransaction, getActiveCompanyId } from "../db/index.js";
+
+const router = Router();
+
+const makeId = (prefix: string, raw?: any) =>
+  raw && String(raw).trim()
+    ? String(raw).trim()
+    : `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+// ─── DB SUMMARY ACROSS ALL FEATURE TABLES ────────────────────────────────────
+router.get("/db-summary", async (_req, res) => {
+  try {
+    const tables = [
+      "products",
+      "customers",
+      "suppliers",
+      "users",
+      "stock_entries",
+      "invoice_items",
+      "entry_payments",
+      "vouchers",
+      "spoilages",
+      "account_groups",
+      "account_ledgers",
+      "categories",
+      "units",
+      "packing_types",
+      "godowns",
+      "attendance_records",
+      "salary_sheets",
+      "closing_stocks",
+      "offers",
+      "costing_records",
+      "company_documents",
+      "ai_audit_logs",
+      "ai_chat_history",
+    ];
+    const counts: Record<string, number> = {};
+    for (const t of tables) {
+      const { rows } = await pool.query(`SELECT COUNT(*)::int AS cnt FROM ${t}`);
+      counts[t] = rows[0]?.cnt ?? 0;
+    }
+    res.json({
+      companyId: getActiveCompanyId(),
+      tableCount: tables.length,
+      tables: counts,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── ATTENDANCE RECORDS ──────────────────────────────────────────────────────
+router.get("/attendance", async (req, res) => {
+  try {
+    const date = typeof req.query.date === "string" ? req.query.date.trim() : "";
+    const month = typeof req.query.month === "string" ? req.query.month.trim() : "";
+    let rows: any[];
+    if (date) {
+      rows = (await pool.query(`SELECT * FROM attendance_records WHERE date = $1 ORDER BY employee_id ASC`, [date])).rows;
+    } else if (month) {
+      rows = (await pool.query(`SELECT * FROM attendance_records WHERE date LIKE $1 ORDER BY date ASC, employee_id ASC`, [`${month}%`])).rows;
+    } else {
+      rows = (await pool.query(`SELECT * FROM attendance_records ORDER BY date DESC, employee_id ASC`)).rows;
+    }
+    res.json(
+      rows.map((r) => ({
+        ...(r.extra && typeof r.extra === "object" ? r.extra : {}),
+        id: r.id,
+        date: r.date,
+        employeeId: r.employee_id,
+        employeeName: r.employee_name || "",
+        status: r.status || "Present",
+        remark: r.remark || "",
+        updatedAt: r.updated_at,
+      }))
+    );
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post("/attendance", async (req, res) => {
+  try {
+    const date = String(req.body?.date || "").trim();
+    const records = Array.isArray(req.body?.records) ? req.body.records : [];
+    if (!date) return res.status(400).json({ error: "Attendance date is required." });
+
+    await withTransaction(async (client) => {
+      for (const rec of records) {
+        const empId = String(rec?.employeeId || rec?.id || "").trim();
+        if (!empId) continue;
+        const id = `att_${date}_${empId}`;
+        await client.query(
+          `INSERT INTO attendance_records (id, date, employee_id, employee_name, status, remark, extra, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+           ON CONFLICT (date, employee_id) DO UPDATE SET
+             employee_name = EXCLUDED.employee_name,
+             status = EXCLUDED.status,
+             remark = EXCLUDED.remark,
+             extra = EXCLUDED.extra,
+             updated_at = NOW()`,
+          [
+            id,
+            date,
+            empId,
+            String(rec?.employeeName || ""),
+            String(rec?.status || "Present"),
+            String(rec?.remark || ""),
+            JSON.stringify({}),
+          ]
+        );
+      }
+    });
+
+    res.status(201).json({ ok: true, date, savedCount: records.length });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// ─── SALARY SHEETS ───────────────────────────────────────────────────────────
+router.get("/salary-sheets", async (req, res) => {
+  try {
+    const month = typeof req.query.month === "string" ? req.query.month.trim() : "";
+    const rows = month
+      ? (await pool.query(`SELECT * FROM salary_sheets WHERE month = $1 ORDER BY employee_id ASC`, [month])).rows
+      : (await pool.query(`SELECT * FROM salary_sheets ORDER BY month DESC, employee_id ASC`)).rows;
+
+    res.json(
+      rows.map((r) => ({
+        ...(r.extra && typeof r.extra === "object" ? r.extra : {}),
+        id: r.id,
+        month: r.month,
+        employeeId: r.employee_id,
+        employeeName: r.employee_name || "",
+        workedDays: Number(r.worked_days ?? 30),
+        overtimeHours: Number(r.overtime_hours || 0),
+        deductions: Number(r.deductions || 0),
+        netPayable: Number(r.net_payable || 0),
+        creditAccount: r.credit_account || "Petty Cash",
+        updatedAt: r.updated_at,
+      }))
+    );
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post("/salary-sheets", async (req, res) => {
+  try {
+    const month = String(req.body?.month || "").trim();
+    const records = Array.isArray(req.body?.records) ? req.body.records : [];
+    const creditAccount = String(req.body?.creditAccount || "Petty Cash");
+    if (!month) return res.status(400).json({ error: "Salary sheet month (YYYY-MM) is required." });
+
+    await withTransaction(async (client) => {
+      for (const rec of records) {
+        const empId = String(rec?.employeeId || rec?.id || "").trim();
+        if (!empId) continue;
+        const id = `sal_${month}_${empId}`;
+        await client.query(
+          `INSERT INTO salary_sheets (
+             id, month, employee_id, employee_name, worked_days, overtime_hours,
+             deductions, net_payable, credit_account, extra, updated_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())
+           ON CONFLICT (month, employee_id) DO UPDATE SET
+             employee_name = EXCLUDED.employee_name,
+             worked_days = EXCLUDED.worked_days,
+             overtime_hours = EXCLUDED.overtime_hours,
+             deductions = EXCLUDED.deductions,
+             net_payable = EXCLUDED.net_payable,
+             credit_account = EXCLUDED.credit_account,
+             extra = EXCLUDED.extra,
+             updated_at = NOW()`,
+          [
+            id,
+            month,
+            empId,
+            String(rec?.employeeName || ""),
+            Number(rec?.workedDays ?? 30),
+            Number(rec?.overtimeHours || 0),
+            Number(rec?.deductions || 0),
+            Number(rec?.netPayable || 0),
+            creditAccount,
+            JSON.stringify({}),
+          ]
+        );
+      }
+    });
+
+    res.status(201).json({ ok: true, month, savedCount: records.length });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// ─── DAILY CLOSING STOCKS ────────────────────────────────────────────────────
+router.get("/closing-stocks", async (_req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT * FROM closing_stocks ORDER BY date DESC, seq_order DESC`);
+    res.json(
+      rows.map((r) => ({
+        ...(r.extra && typeof r.extra === "object" ? r.extra : {}),
+        id: r.id,
+        date: r.date,
+        companyId: getActiveCompanyId(),
+        godownId: r.godown_id || "all",
+        items: Array.isArray(r.items) ? r.items : [],
+        postedAt: r.posted_at || r.created_at,
+        postedBy: r.posted_by || "",
+      }))
+    );
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post("/closing-stocks", async (req, res) => {
+  try {
+    const date = String(req.body?.date || "").trim();
+    const godownId = String(req.body?.godownId || "all").trim();
+    if (!date) return res.status(400).json({ error: "Closing stock date is required." });
+    const id = makeId("closing", req.body?.id);
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const postedAt = String(req.body?.postedAt || new Date().toISOString());
+    const postedBy = String(req.body?.postedBy || "Admin");
+
+    await withTransaction(async (client) => {
+      await client.query(`DELETE FROM closing_stocks WHERE date = $1 AND godown_id = $2`, [date, godownId]);
+      await client.query(
+        `INSERT INTO closing_stocks (id, date, godown_id, items, posted_at, posted_by, extra)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [id, date, godownId, JSON.stringify(items), postedAt, postedBy, JSON.stringify({})]
+      );
+    });
+
+    res.status(201).json({
+      id,
+      date,
+      companyId: getActiveCompanyId(),
+      godownId,
+      items,
+      postedAt,
+      postedBy,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.delete("/closing-stocks/:id", async (req, res) => {
+  try {
+    await pool.query(`DELETE FROM closing_stocks WHERE id = $1`, [req.params.id]);
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── OFFERS & PROMOTIONAL SCHEMES ────────────────────────────────────────────
+router.get("/offers", async (_req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT * FROM offers ORDER BY seq_order DESC`);
+    res.json(
+      rows.map((r) => ({
+        ...(r.extra && typeof r.extra === "object" ? r.extra : {}),
+        id: r.id,
+        code: r.code,
+        title: r.title,
+        type: r.type || "Percentage Discount",
+        discountValue: r.discount_value || "",
+        minOrderQty: r.min_order_qty || "",
+        category: r.category || "",
+        validTill: r.valid_till || "",
+        status: r.status || "Active",
+        usageCount: Number(r.usage_count || 0),
+      }))
+    );
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post("/offers", async (req, res) => {
+  try {
+    const code = String(req.body?.code || "").trim().toUpperCase();
+    const title = String(req.body?.title || "").trim();
+    if (!code || !title) return res.status(400).json({ error: "Offer code and title are required." });
+    const id = makeId("off", req.body?.id);
+    const {
+      id: _id,
+      type = "Percentage Discount",
+      discountValue = "",
+      minOrderQty = "",
+      category = "",
+      validTill = "",
+      status = "Active",
+      usageCount = 0,
+      ...extra
+    } = req.body || {};
+
+    await pool.query(
+      `INSERT INTO offers (id, code, title, type, discount_value, min_order_qty, category, valid_till, status, usage_count, extra)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       ON CONFLICT (id) DO UPDATE SET
+         code = EXCLUDED.code, title = EXCLUDED.title, type = EXCLUDED.type,
+         discount_value = EXCLUDED.discount_value, min_order_qty = EXCLUDED.min_order_qty,
+         category = EXCLUDED.category, valid_till = EXCLUDED.valid_till,
+         status = EXCLUDED.status, usage_count = EXCLUDED.usage_count, extra = EXCLUDED.extra`,
+      [id, code, title, String(type), String(discountValue), String(minOrderQty), String(category), String(validTill), String(status), Number(usageCount || 0), JSON.stringify(extra)]
+    );
+
+    const { rows } = await pool.query(`SELECT * FROM offers WHERE id = $1`, [id]);
+    const r = rows[0];
+    res.status(201).json({
+      id: r.id,
+      code: r.code,
+      title: r.title,
+      type: r.type,
+      discountValue: r.discount_value,
+      minOrderQty: r.min_order_qty,
+      category: r.category,
+      validTill: r.valid_till,
+      status: r.status,
+      usageCount: Number(r.usage_count || 0),
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.delete("/offers/:id", async (req, res) => {
+  try {
+    await pool.query(`DELETE FROM offers WHERE id = $1`, [req.params.id]);
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── COSTING RECORDS ─────────────────────────────────────────────────────────
+router.get("/costing", async (_req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT * FROM costing_records ORDER BY seq_order DESC`);
+    res.json(
+      rows.map((r) => ({
+        ...(r.extra && typeof r.extra === "object" ? r.extra : {}),
+        id: r.id,
+        referenceNo: r.reference_no || "",
+        supplierName: r.supplier_name || "",
+        currency: r.currency || "MVR",
+        exchangeRate: Number(r.exchange_rate || 1),
+        totalFreight: Number(r.total_freight || 0),
+        totalCustoms: Number(r.total_customs || 0),
+        totalOtherCosts: Number(r.total_other_costs || 0),
+        items: Array.isArray(r.items) ? r.items : [],
+        notes: r.notes || "",
+        createdAt: r.created_at,
+      }))
+    );
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post("/costing", async (req, res) => {
+  try {
+    const id = makeId("cost", req.body?.id);
+    const {
+      id: _id,
+      referenceNo = "",
+      supplierName = "",
+      currency = "MVR",
+      exchangeRate = 1,
+      totalFreight = 0,
+      totalCustoms = 0,
+      totalOtherCosts = 0,
+      items = [],
+      notes = "",
+      ...extra
+    } = req.body || {};
+
+    await pool.query(
+      `INSERT INTO costing_records (
+         id, reference_no, supplier_name, currency, exchange_rate,
+         total_freight, total_customs, total_other_costs, items, notes, extra
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [
+        id,
+        String(referenceNo),
+        String(supplierName),
+        String(currency),
+        Number(exchangeRate || 1),
+        Number(totalFreight || 0),
+        Number(totalCustoms || 0),
+        Number(totalOtherCosts || 0),
+        JSON.stringify(Array.isArray(items) ? items : []),
+        String(notes),
+        JSON.stringify(extra),
+      ]
+    );
+
+    res.status(201).json({
+      id,
+      referenceNo,
+      supplierName,
+      currency,
+      exchangeRate,
+      totalFreight,
+      totalCustoms,
+      totalOtherCosts,
+      items,
+      notes,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.delete("/costing/:id", async (req, res) => {
+  try {
+    await pool.query(`DELETE FROM costing_records WHERE id = $1`, [req.params.id]);
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+export default router;

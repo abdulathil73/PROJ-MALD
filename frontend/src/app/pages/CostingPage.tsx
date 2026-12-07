@@ -723,6 +723,58 @@ function CostingPage({
       });
     }
 
+    // 5. Persist updated/created products & costing record permanently to PostgreSQL
+    const activeCompanyForDb = localStorage.getItem("active_company_id") || "city_sales";
+    if (activeCompanyForDb !== "all") {
+      const apiHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyForDb };
+      void (async () => {
+        try {
+          for (const { item, roundedUnitCost } of itemCosts) {
+            const existing = (products || []).find(p => p && p.name && isItemMatch(p.name, p.id, item));
+            if (existing) {
+              await fetch(`/api/products/${encodeURIComponent(existing.id)}`, {
+                method: "PUT",
+                headers: apiHeaders,
+                body: JSON.stringify({ ...existing, buyPrice: roundedUnitCost, standardPurchaseCost: roundedUnitCost }),
+              }).catch(() => {});
+            } else {
+              await fetch("/api/products", {
+                method: "POST",
+                headers: apiHeaders,
+                body: JSON.stringify({
+                  name: item.name.trim(),
+                  category: "General",
+                  unit: "KG",
+                  buyPrice: roundedUnitCost,
+                  sellPrice: parseFloat((roundedUnitCost * 1.25).toFixed(2)),
+                  stock: item.quantity || 0,
+                  isPerishable: false,
+                  expiryDays: 365,
+                  standardPurchaseCost: roundedUnitCost,
+                }),
+              }).catch(() => {});
+            }
+          }
+          await fetch("/api/features/costing", {
+            method: "POST",
+            headers: apiHeaders,
+            body: JSON.stringify({
+              referenceNo: `COST-${Date.now().toString().slice(-6)}`,
+              currency: "MVR",
+              items: itemCosts.map(({ item, roundedUnitCost }) => ({
+                name: item.name,
+                quantity: item.quantity || 0,
+                landedUnitCost: roundedUnitCost,
+              })),
+            }),
+          }).catch(() => {});
+          if (onRefresh) onRefresh();
+        } catch (err) {
+          console.warn("Costing PostgreSQL sync warning:", err);
+        }
+      })();
+    }
+
     if (onRefresh) onRefresh();
 
     if (createdCount > 0 && updatedCount > 0) {

@@ -404,18 +404,69 @@ export default function MasterConsoleView({
     localStorage.setItem("master_items_ui_mode", "standard");
     localStorage.removeItem("master_categories");
     loadedCompanyRef.current = activeCompanyId;
-    setGroups(getStoredScoped("master_groups", initialGroups));
-    setLedgers(getStoredScoped("master_ledgers", initialLedgers));
-    setCategories(stripSeededDefaultCategories(getStoredScoped("master_categories", initialCategories)));
-    setUnits(getStoredScoped("master_units", initialUnits));
-    setPackings(getStoredScoped("master_packings", initialPackings));
-    const storedG = getStoredScoped("master_godowns", initialGodowns);
-    if (Array.isArray(storedG)) {
-      const legacyCodes = new Set("ABCDEFGHIJKLMNOPQR".split(""));
-      setGodowns(storedG.filter((x: any) => !legacyCodes.has((x.code || "").toUpperCase())));
-    } else {
-      setGodowns([]);
-    }
+
+    let cancelled = false;
+    const loadMasterFromDb = async () => {
+      try {
+        if (activeCompanyId === "all") {
+          const companyIds = ["city_sales", "fb_evening", "fb_fihara", "annlee"];
+          const results = await Promise.all(
+            companyIds.map(async (cId) => {
+              const r = await fetch("/api/master/all", { headers: { "X-Company-Id": cId } }).catch(() => null);
+              return r && r.ok ? await r.json().catch(() => null) : null;
+            })
+          );
+          if (cancelled) return;
+          const mergeBy = (key: string) => {
+            const seen = new Set<string>();
+            const out: any[] = [];
+            results.forEach((d) => {
+              (Array.isArray(d?.[key]) ? d[key] : []).forEach((item: any) => {
+                const k = String(item?.id || item?.code || item?.shortName || item?.name || "").toLowerCase();
+                if (k && !seen.has(k)) {
+                  seen.add(k);
+                  out.push(item);
+                }
+              });
+            });
+            return out;
+          };
+          setGroups(mergeBy("groups"));
+          setLedgers(mergeBy("ledgers"));
+          setCategories(stripSeededDefaultCategories(mergeBy("categories")));
+          setUnits(mergeBy("units"));
+          setPackings(mergeBy("packings"));
+          setGodowns(mergeBy("godowns"));
+          return;
+        }
+
+        const res = await fetch("/api/master/all", { headers: { "X-Company-Id": activeCompanyId } });
+        if (cancelled) return;
+        if (res.ok) {
+          const data = await res.json();
+          setGroups(Array.isArray(data?.groups) ? data.groups : []);
+          setLedgers(Array.isArray(data?.ledgers) ? data.ledgers : []);
+          setCategories(stripSeededDefaultCategories(Array.isArray(data?.categories) ? data.categories : []));
+          setUnits(Array.isArray(data?.units) ? data.units : []);
+          setPackings(Array.isArray(data?.packings) ? data.packings : []);
+          setGodowns(Array.isArray(data?.godowns) ? data.godowns : []);
+          return;
+        }
+      } catch (err) {
+        console.warn("Failed to load master data from PostgreSQL, using cache:", err);
+      }
+      if (cancelled) return;
+      setGroups(getStoredScoped("master_groups", initialGroups));
+      setLedgers(getStoredScoped("master_ledgers", initialLedgers));
+      setCategories(stripSeededDefaultCategories(getStoredScoped("master_categories", initialCategories)));
+      setUnits(getStoredScoped("master_units", initialUnits));
+      setPackings(getStoredScoped("master_packings", initialPackings));
+      const storedG = getStoredScoped("master_godowns", initialGodowns);
+      setGodowns(Array.isArray(storedG) ? storedG : []);
+    };
+
+    void loadMasterFromDb();
+    return () => { cancelled = true; };
   }, [activeCompanyId]);
 
   // Tab controller state inside parent pages
@@ -978,16 +1029,24 @@ export default function MasterConsoleView({
       }
     }
 
+    const masterHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
+
     if (activeAction === "create") {
       if (effectiveSubPage === "master-accounts-groups") {
         const newGroup = { ...groupForm, id: "g_" + Date.now() };
-        setGroups(prev => [...prev, newGroup]);
-        toast.success(`Group "${groupForm.name}" created!`);
+        const res = await fetch("/api/master/groups", { method: "POST", headers: masterHeaders, body: JSON.stringify(newGroup) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); toast.error(`Failed to save group: ${e?.error || res.statusText}`); return; }
+        const saved = await res.json();
+        setGroups(prev => [...prev, saved]);
+        toast.success(`Group "${saved.name}" saved to PostgreSQL!`);
         setGroupForm({ code: "", name: "", type: "Asset", description: "" });
       } else if (effectiveSubPage === "master-accounts-ledger") {
         const newLedger = { ...ledgerForm, id: "l_" + Date.now() };
-        setLedgers(prev => [...prev, newLedger]);
-        toast.success(`Ledger "${ledgerForm.name}" registered!`);
+        const res = await fetch("/api/master/ledgers", { method: "POST", headers: masterHeaders, body: JSON.stringify(newLedger) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); toast.error(`Failed to save ledger: ${e?.error || res.statusText}`); return; }
+        const saved = await res.json();
+        setLedgers(prev => [...prev, saved]);
+        toast.success(`Ledger "${saved.name}" saved to PostgreSQL!`);
         setLedgerForm({ code: "", name: "", group: "Current Assets", openingBalance: 0, description: "" });
       } else if (effectiveSubPage === "master-accounts-customer") {
         const ok = await onAddCustomer(customerForm);
@@ -1078,23 +1137,36 @@ export default function MasterConsoleView({
         }
       } else if (effectiveSubPage === "master-inventory-categories") {
         const newCat = { ...categoryForm, id: "cat_" + Date.now() };
-        setCategories(prev => [...prev, newCat]);
-        toast.success(`Category "${categoryForm.name}" saved!`);
+        const res = await fetch("/api/master/categories", { method: "POST", headers: masterHeaders, body: JSON.stringify(newCat) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); toast.error(`Failed to save category: ${e?.error || res.statusText}`); return; }
+        const saved = await res.json();
+        setCategories(prev => [...prev, saved]);
+        toast.success(`Category "${saved.name}" saved to PostgreSQL!`);
         setCategoryForm({ name: "", hsnCode: "", gstRate: 12, description: "" });
       } else if (effectiveSubPage === "master-inventory-unit") {
         const newUnit = { ...unitForm, id: "unit_" + Date.now() };
-        setUnits(prev => [...prev, newUnit]);
-        toast.success(`Unit "${unitForm.fullName}" saved!`);
+        const res = await fetch("/api/master/units", { method: "POST", headers: masterHeaders, body: JSON.stringify(newUnit) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); toast.error(`Failed to save unit: ${e?.error || res.statusText}`); return; }
+        const saved = await res.json();
+        setUnits(prev => [...prev, saved]);
+        toast.success(`Unit "${saved.fullName || saved.shortName}" saved to PostgreSQL!`);
         setUnitForm({ shortName: "", fullName: "", decimalPlaces: 2 });
       } else if (effectiveSubPage === "master-inventory-packing") {
         const newPack = { ...packingForm, id: "pack_" + Date.now() };
-        setPackings(prev => [...prev, newPack]);
-        toast.success(`Packing "${packingForm.name}" registered!`);
+        const res = await fetch("/api/master/packings", { method: "POST", headers: masterHeaders, body: JSON.stringify(newPack) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); toast.error(`Failed to save packing: ${e?.error || res.statusText}`); return; }
+        const saved = await res.json();
+        setPackings(prev => [...prev, saved]);
+        toast.success(`Packing "${saved.name}" saved to PostgreSQL!`);
         setPackingForm({ name: "", capacityKg: 50, capacityUnit: "kg", material: "", notes: "" });
       } else if (effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") {
         const newGdn = { ...godownForm, id: "gdn_" + Date.now() };
-        setGodowns(prev => [...prev, newGdn]);
-        toast.success(`Warehouse Godown "${godownForm.name} (${godownForm.code})" registered in Masters!`);
+        const res = await fetch("/api/master/godowns", { method: "POST", headers: masterHeaders, body: JSON.stringify(newGdn) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); toast.error(`Failed to save godown: ${e?.error || res.statusText}`); return; }
+        const saved = await res.json();
+        setGodowns(prev => [...prev, saved]);
+        toast.success(`Warehouse Godown "${saved.name} (${saved.code})" saved to PostgreSQL!`);
+        setGodownForm({ code: "", name: "", location: "", temperature: "22°C Spices Ambient", capacityKg: 50000, managerName: "", status: "Active", notes: "" });
       }
     } else if (activeAction === "edit") {
       if (!selectedId) {
@@ -1102,16 +1174,22 @@ export default function MasterConsoleView({
         return;
       }
       if (effectiveSubPage === "master-accounts-groups") {
-        const nextGroups = groups.map(x => x.id === selectedId ? { ...x, ...groupForm } : x);
+        const res = await fetch(`/api/master/groups/${encodeURIComponent(selectedId)}`, { method: "PUT", headers: masterHeaders, body: JSON.stringify({ ...groupForm, id: selectedId }) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); toast.error(`Failed to update group: ${e?.error || res.statusText}`); return; }
+        const saved = await res.json();
+        const nextGroups = groups.map(x => x.id === selectedId ? saved : x);
         setGroups(nextGroups);
         setStoredScoped("master_groups", nextGroups);
-        toast.success(`Group "${groupForm.name}" details updated.`);
+        toast.success(`Group "${saved.name}" updated in PostgreSQL.`);
         setGroupForm({ code: "", name: "", type: "Asset", description: "" });
       } else if (effectiveSubPage === "master-accounts-ledger") {
-        const nextLedgers = ledgers.map(x => x.id === selectedId ? { ...x, ...ledgerForm } : x);
+        const res = await fetch(`/api/master/ledgers/${encodeURIComponent(selectedId)}`, { method: "PUT", headers: masterHeaders, body: JSON.stringify({ ...ledgerForm, id: selectedId }) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); toast.error(`Failed to update ledger: ${e?.error || res.statusText}`); return; }
+        const saved = await res.json();
+        const nextLedgers = ledgers.map(x => x.id === selectedId ? saved : x);
         setLedgers(nextLedgers);
         setStoredScoped("master_ledgers", nextLedgers);
-        toast.success(`Ledger "${ledgerForm.name}" details updated.`);
+        toast.success(`Ledger "${saved.name}" updated in PostgreSQL.`);
         setLedgerForm({ code: "", name: "", group: "Current Assets", openingBalance: 0, description: "" });
       } else if (effectiveSubPage === "master-inventory-items") {
         const packingsList = [
@@ -1192,25 +1270,37 @@ export default function MasterConsoleView({
           }
         }
       } else if (effectiveSubPage === "master-inventory-categories") {
-        const nextCats = categories.map(x => x.id === selectedId ? { ...x, ...categoryForm } : x);
+        const res = await fetch(`/api/master/categories/${encodeURIComponent(selectedId)}`, { method: "PUT", headers: masterHeaders, body: JSON.stringify({ ...categoryForm, id: selectedId }) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); toast.error(`Failed to update category: ${e?.error || res.statusText}`); return; }
+        const saved = await res.json();
+        const nextCats = categories.map(x => x.id === selectedId ? saved : x);
         setCategories(nextCats);
         setStoredScoped("master_categories", nextCats);
-        toast.success(`Category "${categoryForm.name}" details updated.`);
+        toast.success(`Category "${saved.name}" updated in PostgreSQL.`);
         setCategoryForm({ name: "", hsnCode: "", gstRate: 12, description: "" });
       } else if (effectiveSubPage === "master-inventory-unit") {
-        const nextUnits = units.map(x => x.id === selectedId ? { ...x, ...unitForm } : x);
+        const res = await fetch(`/api/master/units/${encodeURIComponent(selectedId)}`, { method: "PUT", headers: masterHeaders, body: JSON.stringify({ ...unitForm, id: selectedId }) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); toast.error(`Failed to update unit: ${e?.error || res.statusText}`); return; }
+        const saved = await res.json();
+        const nextUnits = units.map(x => x.id === selectedId ? saved : x);
         setUnits(nextUnits);
         setStoredScoped("master_units", nextUnits);
-        toast.success(`Measurement unit "${unitForm.fullName}" details updated.`);
+        toast.success(`Measurement unit "${saved.fullName || saved.shortName}" updated in PostgreSQL.`);
         setUnitForm({ shortName: "", fullName: "", decimalPlaces: 2 });
       } else if (effectiveSubPage === "master-inventory-packing") {
-        const nextPackings = packings.map(x => x.id === selectedId ? { ...x, ...packingForm } : x);
+        const res = await fetch(`/api/master/packings/${encodeURIComponent(selectedId)}`, { method: "PUT", headers: masterHeaders, body: JSON.stringify({ ...packingForm, id: selectedId }) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); toast.error(`Failed to update packing: ${e?.error || res.statusText}`); return; }
+        const saved = await res.json();
+        const nextPackings = packings.map(x => x.id === selectedId ? saved : x);
         setPackings(nextPackings);
         setStoredScoped("master_packings", nextPackings);
-        toast.success(`Packing profile "${packingForm.name}" updated.`);
+        toast.success(`Packing profile "${saved.name}" updated in PostgreSQL.`);
         setPackingForm({ name: "", capacityKg: 50, capacityUnit: "kg", material: "", notes: "" });
       } else if (effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") {
-        const nextGodowns = godowns.map(x => x.id === selectedId ? { ...x, ...godownForm } : x);
+        const res = await fetch(`/api/master/godowns/${encodeURIComponent(selectedId)}`, { method: "PUT", headers: masterHeaders, body: JSON.stringify({ ...godownForm, id: selectedId }) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); toast.error(`Failed to update godown: ${e?.error || res.statusText}`); return; }
+        const saved = await res.json();
+        const nextGodowns = godowns.map(x => x.id === selectedId ? saved : x);
         setGodowns(nextGodowns);
         setStoredScoped("master_godowns", nextGodowns);
 
@@ -1280,12 +1370,15 @@ export default function MasterConsoleView({
       toast.error("Please select a record to remove.");
       return;
     }
+    const delHeaders = { "X-Company-Id": activeCompanyId };
     if (effectiveSubPage === "master-accounts-groups") {
+      await fetch(`/api/master/groups/${encodeURIComponent(selectedId)}`, { method: "DELETE", headers: delHeaders }).catch(() => {});
       setGroups(prev => prev.filter(x => x.id !== selectedId));
-      toast.success("Group removed from Master registry.");
+      toast.success("Group removed from PostgreSQL.");
     } else if (effectiveSubPage === "master-accounts-ledger") {
+      await fetch(`/api/master/ledgers/${encodeURIComponent(selectedId)}`, { method: "DELETE", headers: delHeaders }).catch(() => {});
       setLedgers(prev => prev.filter(x => x.id !== selectedId));
-      toast.success("Ledger account erased.");
+      toast.success("Ledger account erased from PostgreSQL.");
     } else if (effectiveSubPage === "master-accounts-customer") {
       if (onDeleteCustomer) {
         await onDeleteCustomer(selectedId);
@@ -1302,16 +1395,20 @@ export default function MasterConsoleView({
       }
       toast.success("Item removed from inventory catalog.");
     } else if (effectiveSubPage === "master-inventory-categories") {
+      await fetch(`/api/master/categories/${encodeURIComponent(selectedId)}`, { method: "DELETE", headers: delHeaders }).catch(() => {});
       setCategories(prev => prev.filter(x => x.id !== selectedId));
-      toast.success("Category details removed.");
+      toast.success("Category removed from PostgreSQL.");
     } else if (effectiveSubPage === "master-inventory-unit") {
+      await fetch(`/api/master/units/${encodeURIComponent(selectedId)}`, { method: "DELETE", headers: delHeaders }).catch(() => {});
       setUnits(prev => prev.filter(x => x.id !== selectedId));
-      toast.success("Unit details removed.");
+      toast.success("Unit removed from PostgreSQL.");
     } else if (effectiveSubPage === "master-inventory-packing") {
+      await fetch(`/api/master/packings/${encodeURIComponent(selectedId)}`, { method: "DELETE", headers: delHeaders }).catch(() => {});
       setPackings(prev => prev.filter(x => x.id !== selectedId));
-      toast.success("Packing profile removed.");
+      toast.success("Packing profile removed from PostgreSQL.");
     } else if (effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") {
       const target = godowns.find(x => x.id === selectedId);
+      await fetch(`/api/master/godowns/${encodeURIComponent(selectedId)}`, { method: "DELETE", headers: delHeaders }).catch(() => {});
       const updatedGodowns = godowns.filter(x => x.id !== selectedId);
       setGodowns(updatedGodowns);
 

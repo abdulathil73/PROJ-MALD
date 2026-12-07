@@ -571,62 +571,60 @@ export class Database {
 
       const items: InvoiceItem[] = entryData.items ? [...entryData.items] : [];
       if (items.length === 0) {
-        if (!entryData.productId || !entryData.godown || !entryData.quantity || !entryData.pricePerUnit) {
-          throw new Error("Missing transaction items or product details.");
+        if (entryData.productId || entryData.quantity || entryData.pricePerUnit) {
+          items.push({
+            productId: entryData.productId || "",
+            godown: entryData.godown || "",
+            quantity: Number(entryData.quantity || 0),
+            pricePerUnit: Number(entryData.pricePerUnit || 0),
+            gstPercent: Number(entryData.gstPercent || 0),
+            subTotal: Number(entryData.subTotal ?? (Number(entryData.quantity || 0) * Number(entryData.pricePerUnit || 0))),
+            grandTotal: Number(entryData.grandTotal ?? (Number(entryData.quantity || 0) * Number(entryData.pricePerUnit || 0))),
+          });
         }
-        items.push({
-          productId: entryData.productId,
-          godown: entryData.godown,
-          quantity: entryData.quantity,
-          pricePerUnit: entryData.pricePerUnit,
-          gstPercent: entryData.gstPercent || 0,
-          subTotal: entryData.subTotal || entryData.quantity * entryData.pricePerUnit,
-          grandTotal: entryData.grandTotal || entryData.quantity * entryData.pricePerUnit,
-        });
       }
 
+      const subTypeLower = String(entryData.subType || "").toLowerCase();
       for (const item of items) {
         const product = products.find((p) => p.id === item.productId);
-        if (!product) {
-          throw new Error(`Product with ID ${item.productId} not found`);
-        }
-
-        if (item.buyPrice === undefined || item.buyPrice === null) {
-          item.buyPrice = product.buyPrice || 0;
-        }
-
-        if (entryData.type === "out") {
-          const currentStock = computeStockFromEntries(entries, item.productId, item.godown);
-          if (currentStock < item.quantity) {
-            throw new Error(
-              `Insufficient stock for ${product.name} in Godown ${item.godown}. Available: ${currentStock} ${product.unit}, Requested: ${item.quantity} ${product.unit}`
-            );
+        if (product) {
+          if (item.buyPrice === undefined || item.buyPrice === null) {
+            item.buyPrice = product.buyPrice || 0;
           }
-        }
-
-        if (entryData.type === "in" && product.isPerishable) {
-          const baseDate = new Date(entryData.date);
-          baseDate.setDate(baseDate.getDate() + product.expiryDays);
-          item.expiryDate = baseDate.toISOString().split("T")[0];
+          if (entryData.type === "in" && product.isPerishable && product.expiryDays > 0 && !item.expiryDate) {
+            const baseDate = new Date(entryData.date);
+            if (!Number.isNaN(baseDate.getTime())) {
+              baseDate.setDate(baseDate.getDate() + product.expiryDays);
+              item.expiryDate = baseDate.toISOString().split("T")[0];
+            }
+          }
         }
       }
 
       let prefix = entryData.type === "in" ? "PUR" : "INV";
-      if (entryData.subType === "quotation") prefix = "QTN";
-      else if (entryData.subType === "delivery_note") prefix = "DLN";
-      else if (entryData.subType === "credit_note") prefix = "CRN";
-      else if (entryData.subType === "purchase_order") prefix = "PO";
-      else if (entryData.subType === "grn") prefix = "GRN";
-      else if (entryData.subType === "debit_note") prefix = "DBN";
+      if (subTypeLower === "quotation") prefix = "QTN";
+      else if (subTypeLower === "delivery_note") prefix = "DLN";
+      else if (subTypeLower === "credit_note") prefix = "CRN";
+      else if (subTypeLower === "purchase_order") prefix = "PO";
+      else if (subTypeLower === "grn") prefix = "GRN";
+      else if (subTypeLower === "debit_note") prefix = "DBN";
+      else if (subTypeLower === "logistics") prefix = "LOG";
 
       const dateStr = entryData.date.replace(/-/g, "").substring(2, 8);
       const count =
         entries.filter((e) => e.subType === entryData.subType || (e.type === entryData.type && !e.subType)).length + 1;
       const invoiceNo = `${prefix}-${dateStr}-${String(count).padStart(4, "0")}`;
 
-      const totalSub = items.reduce((sum, i) => sum + i.subTotal, 0);
-      const totalGrand = items.reduce((sum, i) => sum + i.grandTotal, 0);
-      const firstItem = items[0];
+      const totalSub = items.length > 0 ? items.reduce((sum, i) => sum + Number(i.subTotal || 0), 0) : Number(entryData.subTotal || 0);
+      const totalGrand = items.length > 0 ? items.reduce((sum, i) => sum + Number(i.grandTotal || 0), 0) : Number(entryData.grandTotal || 0);
+      const firstItem = items[0] || {
+        productId: entryData.productId || "",
+        godown: entryData.godown || "",
+        quantity: Number(entryData.quantity || 0),
+        pricePerUnit: Number(entryData.pricePerUnit || 0),
+        gstPercent: Number(entryData.gstPercent || 0),
+        expiryDate: entryData.expiryDate,
+      };
 
       const newEntry: StockEntry = {
         ...entryData,

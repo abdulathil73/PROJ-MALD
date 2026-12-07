@@ -19,33 +19,73 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
   const [remarks, setRemarks] = useState<Record<string, string>>({});
   const [searchFilter, setSearchFilter] = useState("");
 
-  // Load employees from master_users and attendance registry from localStorage
+  // Load employees from PostgreSQL (/api/users) and attendance from PostgreSQL (/api/features/attendance)
   useEffect(() => {
-    const savedUsers = localStorage.getItem(`company_${activeCompanyId}_master_users`) || localStorage.getItem("master_users");
-    let parsedUsers: UserItem[] = savedUsers ? JSON.parse(savedUsers) : [];
-    if (!Array.isArray(parsedUsers) || parsedUsers.length === 0) {
-      parsedUsers = DEFAULT_EMPLOYEES;
-    }
-    setEmployees(parsedUsers);
+    let cancelled = false;
+    const loadFromDb = async () => {
+      const headers = { "X-Company-Id": activeCompanyId };
+      let parsedUsers: UserItem[] = [];
+      let dayAttendance: Record<string, any> = {};
 
-    const savedAttendance = localStorage.getItem(`company_${activeCompanyId}_payroll_attendance`) || localStorage.getItem("payroll_attendance");
-    const parsedAttendance = savedAttendance ? JSON.parse(savedAttendance) : {};
-    const dayAttendance = parsedAttendance[date] || {};
-
-    const initialAtt: Record<string, "Present" | "Absent" | "Half Day" | "Paid Leave"> = {};
-    const initialRem: Record<string, string> = {};
-
-    parsedUsers.forEach((emp: UserItem) => {
-      if (typeof dayAttendance[emp.id] === "object") {
-        initialAtt[emp.id] = dayAttendance[emp.id]?.status || "Present";
-        initialRem[emp.id] = dayAttendance[emp.id]?.remark || "";
-      } else {
-        initialAtt[emp.id] = dayAttendance[emp.id] || "Present";
-        initialRem[emp.id] = "";
+      try {
+        const [uRes, aRes] = await Promise.all([
+          fetch("/api/users", { headers }).catch(() => null),
+          fetch(`/api/features/attendance?date=${encodeURIComponent(date)}`, { headers }).catch(() => null),
+        ]);
+        if (uRes && uRes.ok) {
+          const uRows = await uRes.json().catch(() => []);
+          if (Array.isArray(uRows)) parsedUsers = uRows;
+        }
+        if (aRes && aRes.ok) {
+          const aRows = await aRes.json().catch(() => []);
+          if (Array.isArray(aRows)) {
+            aRows.forEach((r: any) => {
+              if (r?.employeeId) dayAttendance[r.employeeId] = { status: r.status || "Present", remark: r.remark || "" };
+            });
+          }
+        }
+      } catch (err) {
+        console.warn("Attendance DB load error:", err);
       }
-    });
-    setAttendance(initialAtt);
-    setRemarks(initialRem);
+
+      if (cancelled) return;
+      if (parsedUsers.length === 0) {
+        const savedUsers = localStorage.getItem(`company_${activeCompanyId}_users`) || localStorage.getItem(`company_${activeCompanyId}_master_users`);
+        if (savedUsers) {
+          try {
+            const localU = JSON.parse(savedUsers);
+            if (Array.isArray(localU)) parsedUsers = localU;
+          } catch {}
+        }
+      }
+      if (parsedUsers.length === 0) parsedUsers = DEFAULT_EMPLOYEES;
+      setEmployees(parsedUsers);
+
+      if (Object.keys(dayAttendance).length === 0) {
+        const savedAttendance = localStorage.getItem(`company_${activeCompanyId}_payroll_attendance`);
+        const parsedAttendance = savedAttendance ? JSON.parse(savedAttendance) : {};
+        dayAttendance = parsedAttendance[date] || {};
+      }
+
+      const initialAtt: Record<string, "Present" | "Absent" | "Half Day" | "Paid Leave"> = {};
+      const initialRem: Record<string, string> = {};
+
+      parsedUsers.forEach((emp: UserItem) => {
+        const rec = dayAttendance[emp.id] || (emp.employeeId ? dayAttendance[emp.employeeId] : undefined);
+        if (typeof rec === "object" && rec) {
+          initialAtt[emp.id] = (rec.status || "Present") as any;
+          initialRem[emp.id] = rec.remark || "";
+        } else {
+          initialAtt[emp.id] = (rec || "Present") as any;
+          initialRem[emp.id] = "";
+        }
+      });
+      setAttendance(initialAtt);
+      setRemarks(initialRem);
+    };
+
+    void loadFromDb();
+    return () => { cancelled = true; };
   }, [date, activeCompanyId]);
 
   const handleStatusChange = (empId: string, status: "Present" | "Absent" | "Half Day" | "Paid Leave") => {
@@ -69,11 +109,36 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
     toast.success("All employees marked as Present for today!");
   };
 
-  const handleSave = () => {
-    const savedAttendance = localStorage.getItem(`company_${activeCompanyId}_payroll_attendance`) || localStorage.getItem("payroll_attendance");
+  const handleSave = async () => {
+    if (activeCompanyId === "all") {
+      toast.error("Switch to a specific company branch to save attendance.");
+      return;
+    }
+    const records = employees.map(emp => ({
+      employeeId: emp.id,
+      employeeName: emp.employeeName,
+      status: attendance[emp.id] || "Present",
+      remark: remarks[emp.id] || "",
+    }));
+
+    try {
+      const res = await fetch("/api/features/attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
+        body: JSON.stringify({ date, records }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(`Failed to save attendance to database: ${err?.error || res.statusText}`);
+        return;
+      }
+    } catch (err: any) {
+      toast.error(`Failed to save attendance: ${err?.message || "Network error"}`);
+      return;
+    }
+
+    const savedAttendance = localStorage.getItem(`company_${activeCompanyId}_payroll_attendance`);
     const parsedAttendance = savedAttendance ? JSON.parse(savedAttendance) : {};
-    
-    // Store with structured remarks
     const dayRecord: Record<string, { status: string; remark: string }> = {};
     employees.forEach(emp => {
       dayRecord[emp.id] = {
@@ -81,10 +146,9 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
         remark: remarks[emp.id] || ""
       };
     });
-
     parsedAttendance[date] = dayRecord;
     localStorage.setItem(`company_${activeCompanyId}_payroll_attendance`, JSON.stringify(parsedAttendance));
-    toast.success(`Attendance Ledger for ${new Date(date).toLocaleDateString("en-GB", { dateStyle: "long" })} saved successfully!`);
+    toast.success(`Attendance Ledger for ${new Date(date).toLocaleDateString("en-GB", { dateStyle: "long" })} saved to PostgreSQL!`);
   };
 
   const handleExportCsv = () => {
