@@ -124,20 +124,7 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(true);
 
-  const [products, setProducts] = useState<Product[]>(() => {
-    try {
-      const activeCId = localStorage.getItem("active_company_id") || "city_sales";
-      const key = `company_${activeCId}_products`;
-      const saved = localStorage.getItem(key) || localStorage.getItem("trading_app_products");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((p: any) => ({ ...p, stock: 0, godownStocks: {} }));
-        }
-      }
-    } catch (e) {}
-    return [];
-  });
+  const [products, setProducts] = useState<Product[]>([]);
   const [entries, setEntries] = useState<StockEntry[]>([]);
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [spoilages, setSpoilages] = useState<SpoilageRecord[]>([]);
@@ -541,11 +528,14 @@ export default function App() {
         serverUsers !== null
           ? serverUsers
           : (() => {
-              const saved = localStorage.getItem(keyUsers) || localStorage.getItem("master_users");
+              const saved = localStorage.getItem(keyUsers);
               return saved ? JSON.parse(saved) : [];
             })();
       setUsers(finalUsers);
       localStorage.setItem(keyUsers, JSON.stringify(finalUsers));
+      if (serverUsers !== null && finalUsers.length === 0) {
+        localStorage.removeItem("master_users");
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -560,7 +550,8 @@ export default function App() {
   const handleDeleteEntry = async (id: string): Promise<boolean> => {
     try {
       const response = await fetch(`/api/entries/${encodeURIComponent(id)}`, {
-        method: "DELETE"
+        method: "DELETE",
+        headers: { "X-Company-Id": activeCompanyId }
       });
       if (response.ok) {
         toast.success("🗑️ Record completely removed from system!");
@@ -1124,11 +1115,12 @@ export default function App() {
     const targetProduct = products.find(p => p.id === id);
     const targetName = targetProduct?.name?.toLowerCase().trim() || "";
 
-    // 1. Call server API to delete from data.json permanently
+    // 1. Call server API to delete from PostgreSQL permanently
     try {
-      await fetch(`/api/products/${encodeURIComponent(id)}`, { method: "DELETE" });
+      const delHeaders = { "X-Company-Id": activeCompanyId };
+      await fetch(`/api/products/${encodeURIComponent(id)}`, { method: "DELETE", headers: delHeaders });
       if (targetProduct?.name) {
-        await fetch(`/api/products/${encodeURIComponent(targetProduct.name)}`, { method: "DELETE" });
+        await fetch(`/api/products/${encodeURIComponent(targetProduct.name)}`, { method: "DELETE", headers: delHeaders });
       }
     } catch (e) {
       console.warn("Failed to delete from server database:", e);
@@ -1957,7 +1949,10 @@ export default function App() {
     localStorage.removeItem("spoilages");
     localStorage.removeItem("daily_closing_stocks");
 
-    fetch("/api/clear-history", { method: "POST" }).catch(() => {});
+    fetch("/api/clear-history", {
+      method: "POST",
+      headers: { "X-Company-Id": activeCompanyId }
+    }).catch(() => {});
     toast.info("All transaction history and vouchers cleared successfully.");
   };
 

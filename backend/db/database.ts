@@ -2,13 +2,6 @@ import type pg from "pg";
 import { ALL_COMPANY_IDS, ensureSchema, initCompanyPools, pool, runWithCompany, withTransaction } from "./pg.js";
 import { findDuplicateSupplierInvoice } from "../services/invoiceReader/invoiceValidator.service.js";
 import {
-  INITIAL_PRODUCTS,
-  INITIAL_CUSTOMERS,
-  INITIAL_SUPPLIERS,
-  INITIAL_ENTRIES,
-  INITIAL_VOUCHERS,
-} from "./seedData.js";
-import {
   ALL_GODOWNS,
   PRODUCT_KNOWN_KEYS,
   CUSTOMER_KNOWN_KEYS,

@@ -179,85 +179,10 @@ const initialCategories: CategoryItem[] = [];
 const SEEDED_DEFAULT_CATEGORY_ID = /^cat-(?:[1-9]|1[0-2])$/;
 const stripSeededDefaultCategories = (list: CategoryItem[]): CategoryItem[] =>
   Array.isArray(list) ? list.filter((c) => !SEEDED_DEFAULT_CATEGORY_ID.test(c?.id || "")) : [];
-const initialUnits: UnitItem[] = [
-  { id: "u1", shortName: "kg", fullName: "Kilogram", decimalPlaces: 2 },
-  { id: "u2", shortName: "g", fullName: "Gram", decimalPlaces: 0 }
-];
+const initialUnits: UnitItem[] = [];
 const initialPackings: PackingItem[] = [];
-const initialGodowns: GodownMasterItem[] = [
-  { id: "gdn_cgd", code: "CGD", name: "CITY GODOWN DOWN", location: "ISZZUDDIN MAGU GROUND", temperature: "22°C Spices Ambient", capacityKg: 50000, managerName: "Warehouse Staff", status: "Active", notes: "" },
-  { id: "gdn_cgp", code: "CGP", name: "CITY GODOWN PERISHABLE", location: "ISZZUDDIN MAGU PARTITION", temperature: "Cold/Chill", capacityKg: 20000, managerName: "Warehouse Staff", status: "Active", notes: "" },
-  { id: "gdn_cgu", code: "CGU", name: "CITY GODOWN UP", location: "ISZZUDDIN MAGU 1ST FLOOR", temperature: "Ambient Dry Storage", capacityKg: 40000, managerName: "Warehouse Staff", status: "Active", notes: "" },
-  { id: "gdn_csd", code: "CSD", name: "CITY SHOP DOWN", location: "MOOSUM BAHARU GROUND", temperature: "Ambient Dry Storage", capacityKg: 15000, managerName: "Warehouse Staff", status: "Active", notes: "" },
-  { id: "gdn_csu", code: "CSU", name: "CITY SHOP UP", location: "MOOSUM BAHARU 1ST/2ND FLOOR", temperature: "Ambient Dry Storage", capacityKg: 15000, managerName: "Warehouse Staff", status: "Active", notes: "" }
-];
-
-const initialUsers: UserItem[] = [
-  {
-    id: "usr-admin",
-    employeeId: "EMP-001",
-    employeeName: "System Administrator / Owner",
-    passportNumber: "P-998877",
-    passportIssue: "2022-01-01",
-    passportExpiry: "2032-01-01",
-    workPermitNumber: "WP-001",
-    workPermitIssue: "2022-01-01",
-    workPermitExpiry: "2030-01-01",
-    visaNumber: "V-001",
-    visaIssue: "2022-01-01",
-    visaExpiry: "2030-01-01",
-    insuranceNumber: "INS-001",
-    insuranceIssue: "2022-01-01",
-    insuranceExpiry: "2030-01-01",
-    healthMedicalNumber: "MED-001",
-    healthMedicalIssue: "2022-01-01",
-    healthMedicalExpiry: "2030-01-01",
-    dateOfBirth: "1988-05-15",
-    dateOfJoin: "2020-01-01",
-    dateOfRejoin: "2020-01-01",
-    basicSalary: 75000,
-    allowances: 15000,
-    overtime: 0,
-    totalSalary: 90000,
-    role: "Admin",
-    responsibility: "Full System Super Admin Access & Control",
-    username: "admin",
-    password: "123",
-    allowedFeatures: ALL_WEBSITE_FEATURES.map(f => f.id)
-  },
-  {
-    id: "usr-cashier",
-    employeeId: "EMP-002",
-    employeeName: "Ibrahim Cashier",
-    passportNumber: "P-112233",
-    passportIssue: "2023-01-01",
-    passportExpiry: "2033-01-01",
-    workPermitNumber: "WP-002",
-    workPermitIssue: "2023-01-01",
-    workPermitExpiry: "2028-01-01",
-    visaNumber: "V-002",
-    visaIssue: "2023-01-01",
-    visaExpiry: "2028-01-01",
-    insuranceNumber: "INS-002",
-    insuranceIssue: "2023-01-01",
-    insuranceExpiry: "2028-01-01",
-    healthMedicalNumber: "MED-002",
-    healthMedicalIssue: "2023-01-01",
-    healthMedicalExpiry: "2028-01-01",
-    dateOfBirth: "1994-08-20",
-    dateOfJoin: "2022-03-15",
-    dateOfRejoin: "",
-    basicSalary: 25000,
-    allowances: 5000,
-    overtime: 2000,
-    totalSalary: 32000,
-    role: "Cashier",
-    responsibility: "Sales Billing, Invoices & POS Cashier Duties",
-    username: "cashier",
-    password: "123",
-    allowedFeatures: ["sales-billing", "sales-pos", "inventory-items", "vouchers-receipt"]
-  }
-];
+const initialGodowns: GodownMasterItem[] = [];
+const initialUsers: UserItem[] = [];
 
 const getStored = (key: string, initial: any): any => {
   const data = localStorage.getItem(key);
@@ -382,31 +307,20 @@ export default function MasterConsoleView({
   const [packings, setPackings] = useState<PackingItem[]>(() => getStoredScoped("master_packings", initialPackings));
   const [godowns, setGodowns] = useState<GodownMasterItem[]>(() => {
     const stored = getStoredScoped("master_godowns", initialGodowns);
-    if (Array.isArray(stored) && stored.length > 0) {
+    if (Array.isArray(stored)) {
       const legacyCodes = new Set("ABCDEFGHIJKLMNOPQR".split(""));
-      const filtered = stored.filter((x: any) => !legacyCodes.has((x.code || "").toUpperCase()));
-      if (filtered.length > 0) return filtered;
+      return stored.filter((x: any) => !legacyCodes.has((x.code || "").toUpperCase()));
     }
-    return initialGodowns;
+    return [];
   });
   const [users, setUsers] = useState<UserItem[]>(() => {
-    if (Array.isArray(serverUsers) && serverUsers.length > 0) {
-      const hasAdmin = serverUsers.some((u: any) => u.username === "admin" || u.employeeId === "EMP-001");
-      return hasAdmin ? serverUsers : [initialUsers[0], ...serverUsers];
-    }
-    const stored = getStored("master_users", initialUsers);
-    if (!stored || !Array.isArray(stored) || stored.length === 0) return initialUsers;
-    const hasAdmin = stored.some((u: any) => u.username === "admin" || u.employeeId === "EMP-001");
-    if (!hasAdmin) return [initialUsers[0], ...stored];
-    return stored;
+    if (Array.isArray(serverUsers)) return serverUsers;
+    return [];
   });
 
   useEffect(() => {
-    if (!Array.isArray(serverUsers) || serverUsers.length === 0) return;
-    setUsers(() => {
-      const hasAdmin = serverUsers.some((u: any) => u.username === "admin" || u.employeeId === "EMP-001");
-      return hasAdmin ? serverUsers : [initialUsers[0], ...serverUsers];
-    });
+    if (!Array.isArray(serverUsers)) return;
+    setUsers(serverUsers);
   }, [serverUsers]);
   const [isEmployeeCreationOpen, setIsEmployeeCreationOpen] = useState(false);
   const [formUploadModalType, setFormUploadModalType] = useState<MasterFormType | null>(null);
@@ -496,15 +410,13 @@ export default function MasterConsoleView({
     setUnits(getStoredScoped("master_units", initialUnits));
     setPackings(getStoredScoped("master_packings", initialPackings));
     const storedG = getStoredScoped("master_godowns", initialGodowns);
-    if (Array.isArray(storedG) && storedG.length > 0) {
+    if (Array.isArray(storedG)) {
       const legacyCodes = new Set("ABCDEFGHIJKLMNOPQR".split(""));
-      const filtered = storedG.filter((x: any) => !legacyCodes.has((x.code || "").toUpperCase()));
-      setGodowns(filtered.length > 0 ? filtered : initialGodowns);
+      setGodowns(storedG.filter((x: any) => !legacyCodes.has((x.code || "").toUpperCase())));
     } else {
-      setGodowns(initialGodowns);
+      setGodowns([]);
     }
   }, [activeCompanyId]);
-  useEffect(() => { setStored("master_users", users); }, [users]);
 
   // Tab controller state inside parent pages
   const [activeSubTab, setActiveSubTab] = useState("");
