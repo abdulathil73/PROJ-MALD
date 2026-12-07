@@ -6917,10 +6917,9 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">HSN Code Prefix</label>
+                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">HSN Code Prefix (Optional)</label>
                       <input
                         type="text"
-                        required
                         placeholder="e.g. 0904"
                         value={categoryForm.hsnCode}
                         onChange={e => setCategoryForm(prev => ({ ...prev, hsnCode: e.target.value }))}

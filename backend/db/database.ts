@@ -229,6 +229,33 @@ export class Database {
         JSON.stringify(pickExtra(newProduct, PRODUCT_KNOWN_KEYS)),
       ]
     );
+
+    // Keep dedicated categories & units tables automatically synced when products are created
+    const catName = String(newProduct.category || "").trim();
+    if (catName && catName.toLowerCase() !== "other") {
+      try {
+        const dupCat = await client.query(`SELECT 1 FROM categories WHERE LOWER(TRIM(name)) = LOWER($1) LIMIT 1`, [catName]);
+        if (dupCat.rows.length === 0) {
+          await client.query(
+            `INSERT INTO categories (id, name, hsn_code, gst_rate, description, extra) VALUES ($1,$2,$3,$4,$5,$6)`,
+            [`cat_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, catName, "", Number(newProduct.gstPercent || 0), "", JSON.stringify({})]
+          );
+        }
+      } catch {}
+    }
+    const unitShort = String(newProduct.unit || "").trim();
+    if (unitShort) {
+      try {
+        const dupUnit = await client.query(`SELECT 1 FROM units WHERE LOWER(TRIM(short_name)) = LOWER($1) LIMIT 1`, [unitShort]);
+        if (dupUnit.rows.length === 0) {
+          await client.query(
+            `INSERT INTO units (id, short_name, full_name, decimal_places, extra) VALUES ($1,$2,$3,$4,$5)`,
+            [`u_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, unitShort, unitShort, unitShort.toLowerCase() === "kg" ? 2 : 0, JSON.stringify({})]
+          );
+        }
+      } catch {}
+    }
+
     return newProduct;
   }
 
