@@ -1,8 +1,5 @@
 import { useState, useMemo } from "react";
 import {
-  Bar
-} from "recharts";
-import {
   RefreshCw, Coins, Calculator
 } from "lucide-react";
 

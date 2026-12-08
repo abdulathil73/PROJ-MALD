@@ -1,8 +1,5 @@
 import { useEffect, useRef } from "react";
 import {
-  Bar
-} from "recharts";
-import {
   Sparkles, Printer, X, Download
 } from "lucide-react";
 import { toast } from "sonner";

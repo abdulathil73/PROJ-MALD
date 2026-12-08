@@ -1,6 +1,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  color-scheme: light;
   --font-size: 16px;
   --background: #f4f6f0;
   --foreground: #14281d;
@@ -42,6 +43,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: #0b1912;
   --foreground: #f4f1de;
   --card: #14281d;
@@ -136,6 +138,72 @@
 
   html {
     font-size: var(--font-size);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  /* Eliminate 300ms mobile double-tap zoom delay on interactive controls (INP) */
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  /* Accessible keyboard focus indicators & scroll clearance (WCAG 2.4.7 & 2.4.11) */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    scroll-margin-top: 76px;
+    scroll-margin-bottom: 72px;
+  }
+
+  /* Ensure native select options remain legible in dark & light modes on Windows/Android */
+  select option {
+    background-color: var(--card);
+    color: var(--card-foreground);
+  }
+
+  /* Crisp numeric alignment across ERP ledgers and financial tables */
+  table td,
+  table th {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Mobile-first responsive usability & touch scroll optimizations */
+@media (max-width: 639px) {
+  /* Prevent iOS Safari automatic viewport zoom on form control focus */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  select,
+  textarea {
+    font-size: max(16px, 1em) !important;
+  }
+}
+
+/* Smooth momentum touch scrolling for wide financial/inventory data tables */
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+/* Content-visibility helper for long ERP data tables/lists */
+.cv-auto-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 48px;
+}
+
+/* Honor user reduced-motion preference across all CSS keyframes and transitions */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

@@ -22,6 +22,31 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, 'dist'),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
+            return 'vendor-react';
+          }
+          if (id.includes('/recharts/') || id.includes('/d3-')) {
+            return 'vendor-charts';
+          }
+          if (id.includes('/lucide-react/')) {
+            return 'vendor-icons';
+          }
+          if (id.includes('/@radix-ui/')) {
+            return 'vendor-radix';
+          }
+          if (id.includes('/pdfjs-dist/')) {
+            return 'vendor-pdfjs';
+          }
+          if (id.includes('/tesseract.js/')) {
+            return 'vendor-ocr';
+          }
+        },
+      },
+    },
   },
   plugins: [
     figmaAssetResolver(),

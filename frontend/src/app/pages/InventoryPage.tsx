@@ -1,8 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  Bar
-} from "recharts";
-import {
   Package, Search, X, PlusCircle, Keyboard, Lock, Filter, History, Boxes
 } from "lucide-react";
 import { toast } from "sonner";
@@ -323,7 +320,7 @@ function InventoryPage({
       </div>
 
       <div className="bg-card rounded-xl border border-border overflow-hidden">
-        <div className="overflow-x-auto max-h-[calc(100vh-16rem)] overflow-y-auto custom-scrollbar relative">
+        <div className="overflow-x-auto max-h-[calc(100dvh-16rem)] overflow-y-auto custom-scrollbar relative">
           <table className="w-full border-collapse">
             <thead className="sticky top-0 z-20 bg-secondary border-b border-border shadow-xs">
               <tr className="bg-secondary">

@@ -1,4 +1,4 @@
-import jsPDF from "jspdf";
+import type jsPDF from "jspdf";
 import type { CompanyBranch } from "../types";
 
 export type MasterFormType = "customer" | "supplier" | "user";
@@ -79,12 +79,13 @@ const EMPLOYEE_SECTIONS: { heading: string; fields: FormFieldSpec[] }[] = [
   },
 ];
 
-export function downloadBlankMasterFormPdf(
+export async function downloadBlankMasterFormPdf(
   formType: MasterFormType,
   company?: CompanyBranch | null,
   customerVariant: CustomerFormVariant = "credit"
-): void {
-  const doc = new jsPDF({ unit: "mm", format: "a4" });
+): Promise<void> {
+  const { default: JsPDF } = await import("jspdf");
+  const doc = new JsPDF({ unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
   const margin = 14;
   const contentW = pageW - margin * 2;

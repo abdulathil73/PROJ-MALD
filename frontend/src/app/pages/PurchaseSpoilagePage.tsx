@@ -1,8 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
-  Bar
-} from "recharts";
-import {
   Warehouse, Search, Plus, AlertCircle, BoxIcon, RefreshCw, AlertTriangle, X, PlusCircle, Trash2, Lock, Eye, Download, Filter, ShieldAlert, History, FileSpreadsheet
 } from "lucide-react";
 import { toast } from "sonner";

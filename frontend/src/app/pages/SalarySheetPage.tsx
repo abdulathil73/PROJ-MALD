@@ -1,8 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
 import {
-  Bar
-} from "recharts";
-import {
   Search, RefreshCw, DollarSign, FileText, Download, Filter, CheckCircle2
 } from "lucide-react";
 import { toast } from "sonner";

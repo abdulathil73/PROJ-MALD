@@ -1,12 +1,11 @@
 import {
   TrendingUp, TrendingDown, Warehouse, Sparkles, Search, Check, LayoutDashboard, BoxIcon, BarChart2, Bot, X, Coins, Calculator, Tag, Clock, ShieldAlert, Receipt, Boxes, Truck
 } from "lucide-react";
-import * as pdfjsLib from "pdfjs-dist";
 import type { Godown, Category, CompanyBranch, Product, InvoiceItem, StockEntry, GodownBatchOption, ProductSuggestionItem } from "../types";
 import type { UserItem } from "../pages/MasterConsoleView";
 import { getPackingMultiplier, getProductRecordedBuyPrice } from "../packingUtils";
 
-export const setupPdfWorker = (lib: any = pdfjsLib) => {
+export const setupPdfWorker = (lib?: any) => {
   if (!lib || !lib.GlobalWorkerOptions) return;
   const ver = lib.version || "6.2.108";
   if (ver.startsWith("6.") || ver.startsWith("5.") || ver.startsWith("4.")) {
@@ -15,10 +14,6 @@ export const setupPdfWorker = (lib: any = pdfjsLib) => {
     lib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${ver}/pdf.worker.min.js`;
   }
 };
-
-if (typeof window !== "undefined" && pdfjsLib) {
-  setupPdfWorker(pdfjsLib);
-}
 
 export const PRECONFIGURED_COMPANIES: CompanyBranch[] = [
   {

@@ -9,26 +9,41 @@ function IntroSplashScreen({ onFinish }: { onFinish: () => void }) {
   const [progress, setProgress] = useState(0);
   const [fadeOut, setFadeOut] = useState(false);
 
+  const finishNow = () => {
+    setFadeOut(true);
+    setTimeout(onFinish, 350);
+  };
+
   useEffect(() => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (prefersReduced) {
+      setProgress(100);
+      const t = setTimeout(onFinish, 250);
+      return () => clearTimeout(t);
+    }
+
     const interval = setInterval(() => {
       setProgress(prev => {
         if (prev >= 100) {
           clearInterval(interval);
           setTimeout(() => {
             setFadeOut(true);
-            setTimeout(onFinish, 800);
-          }, 400);
+            setTimeout(onFinish, 600);
+          }, 300);
           return 100;
         }
         return prev + 2;
       });
-    }, 60);
+    }, 50);
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Enter" || e.key === "Escape") {
         clearInterval(interval);
         setFadeOut(true);
-        setTimeout(onFinish, 800);
+        setTimeout(onFinish, 450);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -50,7 +65,7 @@ function IntroSplashScreen({ onFinish }: { onFinish: () => void }) {
 
   return (
     <div
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#FAF8F5] text-gray-800 overflow-hidden select-none transition-all duration-700 ${
+      className={`fixed inset-0 z-[100] min-h-[100dvh] flex flex-col items-center justify-center px-5 bg-[#FAF8F5] text-gray-800 overflow-hidden select-none transition-opacity duration-500 ${
         fadeOut ? "opacity-0 scale-95 pointer-events-none" : "opacity-100"
       }`}
     >
@@ -122,7 +137,8 @@ function IntroSplashScreen({ onFinish }: { onFinish: () => void }) {
 
       {/* PHASE 3: Fresh Fruits (🍎, 🍇) */}
       <div 
-        className={`absolute top-[45%] right-[8%] w-14 h-14 rounded-full flex items-center justify-center text-xl shadow-sm transition-all duration-500 animate-float-2 ${
+        aria-hidden="true"
+        className={`hidden sm:flex absolute top-[45%] right-[8%] w-14 h-14 rounded-full items-center justify-center text-xl shadow-sm transition-all duration-500 animate-float-2 ${
           phase.cat === "fruits" || phase.cat === "ready" 
             ? "scale-110 opacity-100 ring-2 ring-rose-400 bg-rose-500/10 shadow-rose-200" 
             : "scale-90 opacity-20 bg-gray-100/30"
@@ -131,7 +147,8 @@ function IntroSplashScreen({ onFinish }: { onFinish: () => void }) {
         🍎
       </div>
       <div 
-        className={`absolute top-[48%] left-[8%] w-14 h-14 rounded-full flex items-center justify-center text-xl shadow-sm transition-all duration-500 animate-float-3 ${
+        aria-hidden="true"
+        className={`hidden sm:flex absolute top-[48%] left-[8%] w-14 h-14 rounded-full items-center justify-center text-xl shadow-sm transition-all duration-500 animate-float-3 ${
           phase.cat === "fruits" || phase.cat === "ready" 
             ? "scale-110 opacity-100 ring-2 ring-rose-400 bg-rose-500/10 shadow-rose-200" 
             : "scale-90 opacity-20 bg-gray-100/30"
@@ -168,30 +185,34 @@ function IntroSplashScreen({ onFinish }: { onFinish: () => void }) {
         <div className="absolute -inset-1 rounded-2xl bg-gradient-to-br from-emerald-300 to-teal-400 blur opacity-30 animate-pulse" />
       </div>
 
-      <h1 className="text-3xl font-extrabold tracking-[0.2em] text-emerald-800 font-serif mb-2 select-none">
+      <h1 className="text-xl sm:text-3xl font-extrabold tracking-[0.14em] sm:tracking-[0.2em] text-emerald-800 font-serif mb-2 text-center select-none">
         RJ GROUP OF COMPANIES
       </h1>
-      <p className="text-[10px] text-emerald-600/80 font-mono tracking-[0.3em] uppercase mb-12 select-none">
+      <p className="text-[10px] sm:text-xs text-emerald-700/80 font-mono tracking-[0.2em] sm:tracking-[0.3em] uppercase mb-10 sm:mb-12 text-center select-none">
         Nuts, Spices & Fresh Produce Ledger
       </p>
 
       {/* Progress loader */}
-      <div className="w-64 max-w-xs space-y-2 relative z-10">
-        <div className="flex justify-between items-center text-[9px] font-mono text-emerald-700/80">
-          <span>LOADING INVENTORY MANIFEST...</span>
-          <span>{progress}%</span>
+      <div className="w-full max-w-xs space-y-2 relative z-10">
+        <div className="flex justify-between items-center text-[10px] font-mono text-emerald-800/80">
+          <span className="truncate pr-2">{phase.text}</span>
+          <span className="tabular-nums shrink-0">{progress}%</span>
         </div>
-        <div className="h-1.5 bg-emerald-100/70 rounded-full overflow-hidden border border-emerald-200/20">
+        <div className="h-1.5 bg-emerald-100/70 rounded-full overflow-hidden border border-emerald-200/20" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label="Loading progress">
           <div
-            className="h-full bg-gradient-to-r from-emerald-400 via-teal-400 to-amber-300 rounded-full transition-all duration-75"
-            style={{ width: `${progress}%` }}
+            className="h-full bg-gradient-to-r from-emerald-400 via-teal-400 to-amber-300 rounded-full transition-transform duration-75 origin-left"
+            style={{ transform: `scaleX(${progress / 100})` }}
           />
         </div>
       </div>
 
-      <div className="mt-16 text-[9px] font-mono text-emerald-700/40 animate-pulse relative z-10">
-        Press <span className="px-1 py-0.5 border border-emerald-200/80 rounded bg-white/60 text-emerald-700 shadow-sm font-bold">Enter</span> or <span className="px-1 py-0.5 border border-emerald-200/80 rounded bg-white/60 text-emerald-700 shadow-sm font-bold">Esc</span> to Skip Intro
-      </div>
+      <button
+        type="button"
+        onClick={finishNow}
+        className="mt-10 sm:mt-14 min-h-[44px] px-4 py-2 rounded-lg text-xs font-mono text-emerald-800/80 hover:text-emerald-950 hover:bg-emerald-100/60 transition-colors relative z-10 cursor-pointer"
+      >
+        Skip Intro <span className="hidden sm:inline">(Press Enter or Esc)</span>
+      </button>
     </div>
   );
 }

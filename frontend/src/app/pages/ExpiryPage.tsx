@@ -1,8 +1,5 @@
 import { useState, useMemo } from "react";
 import {
-  Bar
-} from "recharts";
-import {
   Search, Clock, Filter
 } from "lucide-react";
 import { toast } from "sonner";
