@@ -1,7 +1,5 @@
 import { useState, useMemo } from "react";
-import {
-  Search, Clock, Filter
-} from "lucide-react";
+import { Search, Clock, Filter } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product } from "../types";
 import { formatPackedStock } from "../packingUtils";
@@ -126,46 +124,46 @@ function ExpiryPage({
   return (
     <div className="space-y-6 text-foreground font-sans">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card border border-border p-5 rounded-3xl shadow-sm">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card border border-border p-5 rounded-lg shadow-sm">
         <div>
           <h1 className="text-2xl font-bold font-serif flex items-center gap-2.5">
             <Clock className="text-amber-600" size={26} /> Batch Expiry & Shelf Life Tracker
           </h1>
-          <p className="text-xs text-muted-foreground font-mono mt-0.5">
+          <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
             Monitor product expiration dates, FIFO batch rotation, near-expiry alerts & clearance discounts
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="px-3 py-1 bg-amber-500/10 border border-amber-500/30 text-amber-600 font-mono font-bold text-xs rounded-xl">
-            ⏳ Realtime Expiry Sensor Active
+          <span className="px-3 py-1 bg-amber-500/10 border border-amber-500/30 text-amber-600 tabular-nums font-bold text-xs rounded-lg">
+            Realtime Expiry Sensor Active
           </span>
         </div>
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 font-mono">
-        <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-2xl space-y-1">
-          <div className="text-[10px] uppercase font-bold text-red-600">🚨 Critical (&lt; 30 Days Expiry)</div>
-          <div className="text-2xl font-black text-red-600">{criticalCount} Batches</div>
-          <div className="text-[10px] text-muted-foreground">Action required immediately</div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg space-y-1">
+          <div className="text-xs font-semibold text-red-700 dark:text-red-400">Critical (&lt; 30 Days Expiry)</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-red-700 dark:text-red-400">{criticalCount} Batches</div>
+          <div className="text-xs text-muted-foreground">Action required immediately</div>
         </div>
 
-        <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-2xl space-y-1">
-          <div className="text-[10px] uppercase font-bold text-amber-600">⚠️ Warning (30-60 Days)</div>
-          <div className="text-2xl font-black text-amber-600">{warningCount} Batches</div>
-          <div className="text-[10px] text-muted-foreground">Monitor FIFO stock movement</div>
+        <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-lg space-y-1">
+          <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">Warning (30-60 Days)</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-amber-800 dark:text-amber-300">{warningCount} Batches</div>
+          <div className="text-xs text-muted-foreground">Monitor FIFO stock movement</div>
         </div>
 
-        <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl space-y-1">
-          <div className="text-[10px] uppercase font-bold text-emerald-600">🟢 Safe Shelf Life (&gt; 60 Days)</div>
-          <div className="text-2xl font-black text-emerald-600">{safeCount} Batches</div>
-          <div className="text-[10px] text-muted-foreground">Optimal quality guaranteed</div>
+        <div className="p-4 bg-primary/10 border border-primary/25 rounded-lg space-y-1">
+          <div className="text-xs font-semibold text-primary">Safe Shelf Life (&gt; 60 Days)</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-primary">{safeCount} Batches</div>
+          <div className="text-xs text-muted-foreground">Optimal quality guaranteed</div>
         </div>
       </div>
 
       {/* Search & Filter Bar */}
-      <div className="flex flex-col sm:flex-row gap-3 items-center justify-between bg-card border border-border p-4 rounded-2xl">
+      <div className="flex flex-col sm:flex-row gap-3 items-center justify-between bg-card border border-border p-4 rounded-lg">
         <div className="relative w-full sm:w-80">
           <Search size={16} className="absolute left-3 top-3 text-muted-foreground" />
           <input
@@ -173,16 +171,16 @@ function ExpiryPage({
             placeholder="Search by batch # or product name..."
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 text-xs border border-border rounded-xl bg-input-background font-mono focus:outline-none focus:ring-2 focus:ring-amber-500"
+            className="w-full pl-9 pr-3 py-2 text-xs border border-border rounded-lg bg-input-background tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500"
           />
         </div>
 
         <div className="flex items-center gap-2 w-full sm:w-auto">
-          <label className="text-xs font-mono text-muted-foreground font-bold whitespace-nowrap">Filter Godown:</label>
+          <label className="text-xs tabular-nums text-muted-foreground font-bold whitespace-nowrap">Filter Godown:</label>
           <select
             value={filterGodown}
             onChange={e => setFilterGodown(e.target.value)}
-            className="px-3 py-2 text-xs border border-border rounded-xl bg-card font-mono font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
+            className="px-3 py-2 text-xs border border-border rounded-lg bg-card tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
           >
             <option value="all">All Godowns ({companyGodowns.length})</option>
             {companyGodowns.map(g => (
@@ -193,8 +191,8 @@ function ExpiryPage({
       </div>
 
       {/* Expiry Register Table */}
-      <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
-        <table className="w-full text-left text-xs font-mono">
+      <div className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
+        <table className="w-full text-left text-xs tabular-nums">
           <thead className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
             <tr>
               <th className="p-3">Batch Number</th>
@@ -231,9 +229,9 @@ function ExpiryPage({
                       ? "bg-red-500/10 text-red-600 border-red-500/30"
                       : b.status === "warning"
                       ? "bg-amber-500/10 text-amber-600 border-amber-500/30"
-                      : "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
+                      : "bg-primary/10 text-primary border-primary/25"
                   }`}>
-                    {b.status === "critical" ? `🚨 ${b.daysLeft} Days Left` : b.status === "warning" ? `⚠️ ${b.daysLeft} Days Left` : `🟢 ${b.daysLeft} Days Left`}
+                    {b.status === "critical" ? `${b.daysLeft} Days Left` : b.status === "warning" ? `${b.daysLeft} Days Left` : `${b.daysLeft} Days Left`}
                   </span>
                 </td>
                 <td className="p-3 text-center">
@@ -246,7 +244,7 @@ function ExpiryPage({
                       }}
                       className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded-lg text-[10px] font-bold shadow-sm transition-all cursor-pointer"
                     >
-                      🏷️ Apply 20% Offer
+                      Apply 20% Offer
                     </button>
                   ) : (
                     <span className="text-[10px] text-muted-foreground">Normal FIFO</span>
@@ -256,7 +254,7 @@ function ExpiryPage({
             ))}
             {expiryItems.length === 0 && (
               <tr>
-                <td colSpan={8} className="p-6 text-center text-muted-foreground font-mono text-xs">
+                <td colSpan={8} className="p-6 text-center text-muted-foreground tabular-nums text-xs">
                   No active stock batches found for selected filter.
                 </td>
               </tr>

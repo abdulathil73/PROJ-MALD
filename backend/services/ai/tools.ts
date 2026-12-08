@@ -271,6 +271,12 @@ export function buildGovernedErpTools(params: {
 
         return {
           currency: "MVR",
+          ...(products.length === 0
+            ? {
+                inventoryStatus:
+                  "This branch currently has 0 products recorded in its live inventory ledger. Report this directly and politely without running extra queries.",
+              }
+            : {}),
           matchedProductsCount: enrichedProducts.length,
           totalCatalogStockUnits: Number(
             enrichedProducts.reduce((s, p) => s + p.totalStock, 0).toFixed(2)

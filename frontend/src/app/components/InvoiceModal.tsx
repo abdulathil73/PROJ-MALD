@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
 import {
-  Sparkles, Printer, X, Download
+  FileCheck, Printer, X, Download
 } from "lucide-react";
 import { toast } from "sonner";
-import type { Product, Customer, Supplier, StockEntry } from "../types";
+import type { Product, StockEntry } from "../types";
 import {
   PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY
 } from "../utils/appUtils";
@@ -66,7 +66,6 @@ function InvoiceModal({
   const isLogisticsDoc = invoice.subType === "logistics" || (invoice.invoiceNo && invoice.invoiceNo.toUpperCase().startsWith("LOG"));
   const expectedEtaStr = formatDDMMYYYY(invoice.expectedDeliveryDate || invoice.items?.find(i => i.expectedDeliveryDate)?.expectedDeliveryDate);
 
-  // Posted Company Name Resolution
   const postedCompanyId = (invoice as any)?.companyId || (invoice as any)?.branchId || (activeCompanyId && activeCompanyId !== "all" ? activeCompanyId : "fb_evening");
   const postedCompany = PRECONFIGURED_COMPANIES.find(c => c && c.id === postedCompanyId) || PRECONFIGURED_COMPANIES[0];
   const companyName = postedCompany ? postedCompany.name : "F&B Evening Store Pvt Ltd";
@@ -80,14 +79,12 @@ function InvoiceModal({
   const invSymbol = isUsd ? "$" : "Rf ";
   const invRate = invoice.currencyRate || 15.42;
 
-  // PDF Generator & Direct File Downloader
   const handleDownloadPdf = async () => {
     try {
       const { jsPDF } = await import("jspdf");
       const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
 
-      // Executive Header Banner
-      const compRgb = postedCompany?.rgb || [16, 185, 129];
+      const compRgb = postedCompany?.rgb || [31, 84, 61];
       doc.setFillColor(compRgb[0], compRgb[1], compRgb[2]);
       doc.rect(0, 0, 210, 32, "F");
 
@@ -127,15 +124,13 @@ function InvoiceModal({
         doc.setFont("helvetica", "normal");
       }
 
-      // Party Info Card with Accent Bar
       let y = 38;
       doc.setFillColor(248, 250, 252);
       doc.rect(14, y, 182, 16, "F");
       doc.setDrawColor(226, 232, 240);
       doc.rect(14, y, 182, 16, "S");
 
-      // Left Accent Strip
-      doc.setFillColor(isSale ? 16 : 37, isSale ? 185 : 99, isSale ? 129 : 235);
+      doc.setFillColor(isSale ? 31 : 35, isSale ? 84 : 82, isSale ? 61 : 124);
       doc.rect(14, y, 2.5, 16, "F");
 
       doc.setTextColor(100, 116, 139);
@@ -153,7 +148,6 @@ function InvoiceModal({
         doc.text(`GSTIN: ${invoice.partnerGST}`, 190, y + 10, { align: "right" });
       }
 
-      // Products Table Header
       y += 22;
       doc.setFillColor(15, 23, 42);
       doc.rect(14, y, 182, 8, "F");
@@ -168,7 +162,6 @@ function InvoiceModal({
       doc.text("EXPIRY", 162, y + 5.5, { align: "center" });
       doc.text("TOTAL RATE", 192, y + 5.5, { align: "right" });
 
-      // Table Rows
       y += 8;
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8.5);
@@ -213,11 +206,9 @@ function InvoiceModal({
         y += 7;
       });
 
-      // Divider Line
       doc.setDrawColor(203, 213, 225);
       doc.line(14, y + 2, 196, y + 2);
 
-      // Summary Totals
       y += 8;
       doc.setFontSize(8.5);
       doc.setTextColor(71, 85, 105);
@@ -253,14 +244,14 @@ function InvoiceModal({
 
       const saveName = `${(invoice.invoiceNo || "Invoice").replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
       doc.save(saveName);
-      toast.success(`Downloaded PDF invoice "${saveName}"!`);
+      toast.success(`Downloaded PDF invoice "${saveName}".`);
     } catch (err: any) {
-      toast.error(`PDF Generation failed: ${err.message}`);
+      toast.error(`PDF generation failed: ${err.message}`);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-3 overflow-y-auto">
+    <div className="fixed inset-0 z-[110] bg-black/55 flex items-center justify-center p-3 overflow-y-auto">
       <style>{`
         @media print {
           @page {
@@ -290,169 +281,183 @@ function InvoiceModal({
           }
         }
       `}</style>
-      
-      <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden my-2 animate-in fade-in zoom-in-95 duration-150">
-        {/* Top Action Control Bar */}
-        <div className="px-4 py-2.5 border-b border-border bg-slate-900 text-white flex justify-between items-center no-print">
+
+      <div className="bg-card border border-border rounded-lg shadow-xl w-full max-w-2xl overflow-hidden my-2 font-sans">
+        <div className="px-4 py-3 border-b border-border bg-secondary/50 text-foreground flex flex-wrap justify-between items-center gap-2 no-print">
           <div className="flex items-center gap-2">
-            <Printer size={15} className="text-emerald-400" />
-            <h3 className="font-bold text-xs uppercase tracking-tight font-mono">PRINT INVOICE VIEW</h3>
+            <Printer size={16} className="text-primary" />
+            <h3 className="font-semibold text-sm text-foreground">Invoice preview</h3>
           </div>
 
-          <div className="flex gap-2 items-center">
+          <div className="flex flex-wrap gap-1.5 items-center">
             {isQuotationDoc && (
               <button
+                type="button"
                 onClick={() => {
                   onClose();
                   if (onConvertQuotationToBill) onConvertQuotationToBill(invoice);
                 }}
-                className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-mono font-bold flex items-center gap-1 shadow-sm transition-all"
+                className="px-2.5 py-1.5 bg-card border border-border hover:bg-secondary text-foreground rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Sparkles size={12} /> Convert to Sales Bill
+                <FileCheck size={13} className="text-primary" /> Convert to sales bill
               </button>
             )}
             {isDeliveryNoteDoc && (
               <button
+                type="button"
                 onClick={() => {
                   onClose();
                   if (onConvertDeliveryNoteToBill) onConvertDeliveryNoteToBill(invoice);
                 }}
-                className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-mono font-bold flex items-center gap-1 shadow-sm transition-all"
+                className="px-2.5 py-1.5 bg-card border border-border hover:bg-secondary text-foreground rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Sparkles size={12} /> Convert to Sales Bill
+                <FileCheck size={13} className="text-primary" /> Convert to sales bill
               </button>
             )}
             {isGrnDoc && (
               <button
+                type="button"
                 onClick={() => {
                   onClose();
                   if (onConvertGrnToPurchaseBill) onConvertGrnToPurchaseBill(invoice);
                 }}
-                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-mono font-bold flex items-center gap-1 shadow-sm transition-all"
+                className="px-2.5 py-1.5 bg-card border border-border hover:bg-secondary text-foreground rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Sparkles size={12} /> Convert to Purchase Bill
+                <FileCheck size={13} className="text-primary" /> Convert to purchase bill
               </button>
             )}
             {isLogisticsDoc && onConvertLogisticsToPurchaseBill && (
               <button
+                type="button"
                 onClick={() => {
                   onClose();
                   onConvertLogisticsToPurchaseBill(invoice);
                 }}
-                className="px-2.5 py-1 bg-cyan-600 hover:bg-cyan-700 text-white rounded text-xs font-mono font-bold flex items-center gap-1 shadow-sm transition-all"
+                className="px-2.5 py-1.5 bg-card border border-border hover:bg-secondary text-foreground rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Sparkles size={12} /> Convert to Purchase Bill
+                <FileCheck size={13} className="text-primary" /> Convert to purchase bill
               </button>
             )}
             {isPoDoc && (
               <>
                 <button
+                  type="button"
                   onClick={() => {
                     onClose();
                     if (onConvertPoToGrn) onConvertPoToGrn(invoice);
                   }}
-                  className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded text-xs font-mono font-bold flex items-center gap-1 shadow-sm transition-all"
-                  title="Receive Goods (GRN) against this Purchase Order"
+                  className="px-2.5 py-1.5 bg-card border border-border hover:bg-secondary text-foreground rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                  title="Receive goods (GRN) against this purchase order"
                 >
-                  <Sparkles size={12} /> Convert to GRN
+                  <FileCheck size={13} className="text-primary" /> Convert to GRN
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     onClose();
                     if (onConvertPoToPurchaseBill) onConvertPoToPurchaseBill(invoice);
                   }}
-                  className="px-2.5 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded text-xs font-mono font-bold flex items-center gap-1 shadow-sm transition-all"
+                  className="px-2.5 py-1.5 bg-card border border-border hover:bg-secondary text-foreground rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  <Sparkles size={12} /> Convert to Purchase Bill
+                  <FileCheck size={13} className="text-primary" /> Convert to purchase bill
                 </button>
               </>
             )}
             <button
+              type="button"
               onClick={handleDownloadPdf}
-              className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-mono font-bold flex items-center gap-1.5 shadow-sm transition-all"
+              className="px-2.5 py-1.5 bg-card border border-border hover:bg-secondary text-foreground rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Download size={13} /> PDF
             </button>
             <button
+              type="button"
               onClick={() => {
                 document.title = companyName;
                 window.print();
               }}
-              className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-mono font-bold flex items-center gap-1.5 shadow-sm transition-all"
+              className="px-2.5 py-1.5 bg-card border border-border hover:bg-secondary text-foreground rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Printer size={13} /> Print
             </button>
             <button
               ref={nextButtonRef}
+              type="button"
               onClick={onClose}
-              className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-mono font-bold flex items-center gap-1 shadow-sm transition-all"
+              className="px-3 py-1.5 bg-primary text-primary-foreground hover:opacity-95 rounded-md text-xs font-medium flex items-center gap-1 transition-opacity cursor-pointer"
             >
-              Next Bill (Enter)
+              Next bill (Enter)
             </button>
-            <button onClick={onClose} className="p-1 hover:bg-slate-800 rounded text-slate-400 hover:text-white transition-all"><X size={15} /></button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 hover:bg-secondary rounded-md text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              aria-label="Close invoice preview"
+            >
+              <X size={16} />
+            </button>
           </div>
         </div>
 
-        {/* High-Density Printable Canvas */}
+        {/* Printable A4 Invoice Canvas */}
         <div className="p-4 space-y-2.5 print-area bg-white text-slate-900 font-sans text-xs">
-          {/* Main Organization Header: Posted Company Name Bold & Centered */}
           <div className="text-center pb-2 border-b-2 border-slate-900">
-            <h1 className="text-lg font-black tracking-wider uppercase text-slate-950 font-serif">
+            <h1 className="text-lg font-bold uppercase text-slate-950">
               {companyName}
             </h1>
             {postedCompany?.address && (
-              <p className="text-[10px] text-slate-500 font-mono mt-0.5">{postedCompany.address}</p>
+              <p className="text-[10px] text-slate-600 mt-0.5">{postedCompany.address}</p>
             )}
           </div>
 
-          {/* Header Row: Customer/Supplier Name on Left & Invoice Metadata on Right */}
           <div className="flex justify-between items-start border-b border-gray-200 pb-2 pt-0.5">
             <div>
-              <div className="text-[10px] font-bold font-mono text-slate-500 uppercase">
-                {isSale ? "CUSTOMER NAME:" : "SUPPLIER NAME:"}
+              <div className="text-[10px] font-semibold text-slate-500">
+                {isSale ? "Customer name:" : "Supplier name:"}
               </div>
-              <h2 className="text-xs font-bold font-serif text-slate-950 uppercase tracking-tight">{invoice.partner || "N/A"}</h2>
+              <h2 className="text-xs font-bold text-slate-950">{invoice.partner || "N/A"}</h2>
               {invoice.partnerGST && (
-                <p className="text-[10px] text-slate-600 font-mono mt-0.5">GSTIN: <span className="font-bold text-slate-900">{invoice.partnerGST}</span></p>
+                <p className="text-[10px] text-slate-600 mt-0.5 tabular-nums">
+                  GSTIN: <span className="font-semibold text-slate-900">{invoice.partnerGST}</span>
+                </p>
               )}
             </div>
-            <div className="text-right font-mono text-[10px]">
+            <div className="text-right text-[10px] tabular-nums">
               <div className="flex items-center justify-end gap-1 mb-0.5">
-                <span className={`inline-block px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
-                  isDeliveryNoteDoc ? "bg-blue-100 text-blue-900" : isLogisticsDoc ? "bg-cyan-100 text-cyan-900" : isSale ? "bg-emerald-100 text-emerald-900" : "bg-purple-100 text-purple-900"
-                }`}>
+                <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-900 border border-slate-300">
                   {isDeliveryNoteDoc ? "Delivery Note" : isLogisticsDoc ? "Logistics Shipment" : isSale ? "Sales Invoice" : "Purchase Invoice"}
                 </span>
                 {isUsd && (
-                  <span className="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
+                  <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-800 border border-slate-300">
                     USD ($)
                   </span>
                 )}
               </div>
-              <div className="text-slate-600">Bill #: <span className="font-bold text-slate-900">{invoice.invoiceNo || invoice.id.slice(0, 8)}</span></div>
+              <div className="text-slate-600">
+                Bill #: <span className="font-bold text-slate-900">{invoice.invoiceNo || invoice.id.slice(0, 8)}</span>
+              </div>
               <div className="text-slate-600">Date: {formatDDMMYYYY(invoice.date)}</div>
               {expectedEtaStr && (
-                <div className="text-cyan-800 font-bold">Expected Delivery: {expectedEtaStr}</div>
+                <div className="text-slate-800 font-semibold">Expected delivery: {expectedEtaStr}</div>
               )}
               {isUsd && (
-                <div className="text-[9px] text-emerald-700 font-bold">1 USD = {invRate} MVR</div>
+                <div className="text-[10px] text-slate-700 font-semibold">1 USD = {invRate} MVR</div>
               )}
             </div>
           </div>
 
-          {/* High-Density Products Table */}
           <table className="w-full border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b-2 border-slate-300 bg-slate-100 text-[10px] font-mono uppercase text-slate-700">
-                <th className="py-1 px-2 font-bold">Product</th>
-                <th className="py-1 px-2 font-bold text-center">Quantity</th>
-                <th className="py-1 px-2 font-bold text-right">Rate</th>
-                <th className="py-1 px-2 font-bold text-right">GST Amt</th>
-                <th className="py-1 px-2 font-bold text-center">Expiry Date</th>
-                <th className="py-1 px-2 font-bold text-right">Total Rate</th>
+              <tr className="border-b-2 border-slate-300 bg-slate-100 text-[10px] text-slate-700">
+                <th className="py-1 px-2 font-semibold">Product</th>
+                <th className="py-1 px-2 font-semibold text-center">Quantity</th>
+                <th className="py-1 px-2 font-semibold text-right">Rate</th>
+                <th className="py-1 px-2 font-semibold text-right">GST Amt</th>
+                <th className="py-1 px-2 font-semibold text-center">Expiry Date</th>
+                <th className="py-1 px-2 font-semibold text-right">Total Rate</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200 font-mono text-[11px]">
+            <tbody className="divide-y divide-gray-200 text-[11px] tabular-nums">
               {invoice.items && invoice.items.length > 0 ? (
                 invoice.items.map((item, idx) => {
                   const prod = products.find(p => p && p.id === item.productId);
@@ -468,7 +473,7 @@ function InvoiceModal({
                     <tr key={idx} className="hover:bg-slate-50">
                       <td className="py-1 px-2 font-semibold text-slate-900">
                         {name}
-                        {item.packingType && <span className="text-[9px] text-slate-500 font-normal ml-1">({item.packingType})</span>}
+                        {item.packingType && <span className="text-[10px] text-slate-500 font-normal ml-1">({item.packingType})</span>}
                       </td>
                       <td className="py-1 px-2 text-center text-slate-800">{qty} {unit}</td>
                       <td className="py-1 px-2 text-right text-slate-800">{rate.toFixed(2)}</td>
@@ -504,9 +509,8 @@ function InvoiceModal({
             </tbody>
           </table>
 
-          {/* Compact Right Totals Block */}
           <div className="flex justify-end border-t border-slate-300 pt-2">
-            <div className="w-64 space-y-0.5 font-mono text-xs">
+            <div className="w-64 space-y-0.5 text-xs tabular-nums">
               <div className="flex justify-between text-slate-600">
                 <span>Total Rate ({invCurrency}):</span>
                 <span className="font-semibold text-slate-900">{invSymbol}{effectiveSubTotal.toFixed(2)}</span>
@@ -517,12 +521,14 @@ function InvoiceModal({
               </div>
               <div className="flex justify-between font-bold text-xs text-slate-950 border-t border-slate-300 pt-1">
                 <span>Grand Total ({invCurrency}):</span>
-                <span className="text-emerald-700 font-extrabold text-sm">{invSymbol}{effectiveGrandTotal.toFixed(2)}</span>
+                <span className="text-slate-950 font-mono text-[13px] font-bold">{invSymbol}{effectiveGrandTotal.toFixed(2)}</span>
               </div>
               {isUsd && (
-                <div className="text-[10px] text-slate-500 font-mono text-right pt-1 border-t border-dashed border-slate-200">
+                <div className="text-[10px] text-slate-500 text-right pt-1 border-t border-dashed border-slate-200">
                   <span>Exchange Rate: 1 USD = {invRate} MVR</span><br />
-                  <span className="font-bold text-slate-700">≈ MVR {(effectiveGrandTotal * invRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  <span className="font-semibold text-slate-700">
+                    ≈ MVR {(effectiveGrandTotal * invRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
                 </div>
               )}
             </div>
@@ -532,6 +538,5 @@ function InvoiceModal({
     </div>
   );
 }
-
 
 export default InvoiceModal;

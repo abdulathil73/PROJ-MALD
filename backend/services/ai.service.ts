@@ -57,8 +57,9 @@ export async function resetAIChatHistory() {
 
 /**
  * Streaming Agentic RAG query entrypoint (`POST /api/ai/query/stream`).
- * Executes the governed LangGraph multi-tool loop + groundedness verifier,
- * emits full RAG & governance telemetry, and streams verified chunks cleanly over SSE.
+ * Streams live verified Gemini tokens immediately on the single-pass fast path,
+ * or emits the verified LangGraph / cached response without artificial sleeps,
+ * then emits telemetry and persists chat history cleanly.
  */
 export async function queryAIStream(
   userQuestion: string,
@@ -66,31 +67,42 @@ export async function queryAIStream(
   onTelemetry: (telemetry: AIResponseTelemetry) => void,
   options?: AIQueryOptions
 ): Promise<void> {
+  let streamedAnyChunk = false;
+
   const result = await runGovernedAgenticRag({
     question: userQuestion,
     role: options?.role,
     userId: options?.userId,
     history: options?.history,
+    onTextDelta: (delta) => {
+      if (!delta) return;
+      streamedAnyChunk = true;
+      onChunk(delta);
+    },
   });
+
+  if (!streamedAnyChunk) {
+    const fullText = result.responseText || "";
+    const directiveIdx = fullText.indexOf("<DIRECTIVE>");
+    const prosePart = directiveIdx >= 0 ? fullText.slice(0, directiveIdx) : fullText;
+    const directivePart = directiveIdx >= 0 ? fullText.slice(directiveIdx) : "";
+
+    if (prosePart) {
+      onChunk(prosePart);
+    }
+    if (directivePart) {
+      onChunk(directivePart);
+    }
+  } else {
+    const fullText = result.responseText || "";
+    const directiveIdx = fullText.indexOf("<DIRECTIVE>");
+    if (directiveIdx >= 0) {
+      onChunk(fullText.slice(directiveIdx));
+    }
+  }
 
   onTelemetry(result);
   await persistChatHistory(userQuestion, result, options);
-
-  const fullText = result.responseText || "";
-  const directiveIdx = fullText.indexOf("<DIRECTIVE>");
-  const prosePart = directiveIdx >= 0 ? fullText.slice(0, directiveIdx) : fullText;
-  const directivePart = directiveIdx >= 0 ? fullText.slice(directiveIdx) : "";
-
-  const tokens = prosePart.match(/\S+\s*/g) || [];
-  const groupSize = 5;
-  for (let i = 0; i < tokens.length; i += groupSize) {
-    onChunk(tokens.slice(i, i + groupSize).join(""));
-    await new Promise((resolve) => setTimeout(resolve, 12));
-  }
-
-  if (directivePart) {
-    onChunk(directivePart);
-  }
 }
 
 /**

@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import {
-  X
-} from "lucide-react";
+import { X } from "lucide-react";
 import { toast } from "sonner";
 import type { Customer, Supplier } from "../types";
 
@@ -109,8 +107,8 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-55 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-card border border-border rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-[110] bg-[#0d1410]/55 flex items-center justify-center p-4">
+      <div className="bg-card border border-border rounded-lg shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         <div className="px-5 py-4 border-b border-border bg-secondary/20 flex justify-between items-center">
           <h3 className="font-semibold text-foreground font-serif text-sm">Register New {type}</h3>
           <button type="button" onClick={onClose} className="p-1.5 hover:bg-secondary rounded-lg text-muted-foreground"><X size={16} /></button>
@@ -171,15 +169,15 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
             </div>
           </div>
           {type === "Supplier" && (
-            <div className="bg-emerald-500/5 p-2.5 rounded-lg border border-emerald-500/20 space-y-1.5">
-              <label className="block font-mono text-[10px] text-emerald-600 dark:text-emerald-400 font-bold uppercase">
+            <div className="bg-primary/5 p-2.5 rounded-lg border border-primary/25 space-y-1.5">
+              <label className="block tabular-nums text-[10px] text-primary font-bold uppercase">
                 Billing & Purchase Currency *
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setCurrency("USD")}
-                  className={`py-1.5 px-3 rounded-lg border font-mono text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  className={`py-1.5 px-3 rounded-lg border tabular-nums text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
                     currency === "USD"
                       ? "bg-blue-600 text-white border-blue-600 shadow-sm"
                       : "bg-input-background text-muted-foreground border-border hover:bg-secondary/40"
@@ -190,9 +188,9 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
                 <button
                   type="button"
                   onClick={() => setCurrency("MVR")}
-                  className={`py-1.5 px-3 rounded-lg border font-mono text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  className={`py-1.5 px-3 rounded-lg border tabular-nums text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
                     currency === "MVR"
-                      ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                      ? "bg-primary text-white border-primary/25 shadow-sm"
                       : "bg-input-background text-muted-foreground border-border hover:bg-secondary/40"
                   }`}
                 >
@@ -203,7 +201,7 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
           )}
           <div className="grid grid-cols-2 gap-3 bg-amber-500/5 p-2.5 rounded-lg border border-amber-500/20">
             <div>
-              <label className="block font-mono text-[10px] text-amber-600 dark:text-amber-400 font-bold uppercase mb-1">Credit Limit (Days)</label>
+              <label className="block tabular-nums text-[10px] text-amber-600 dark:text-amber-400 font-bold uppercase mb-1">Credit Limit (Days)</label>
               <input
                 type="number"
                 placeholder="e.g. 15 or 30"
@@ -213,7 +211,7 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
               />
             </div>
             <div>
-              <label className="block font-mono text-[10px] text-amber-600 dark:text-amber-400 font-bold uppercase mb-1">
+              <label className="block tabular-nums text-[10px] text-amber-600 dark:text-amber-400 font-bold uppercase mb-1">
                 Credit Limit (Amount {type === "Supplier" ? (currency === "USD" ? "$" : "Rf") : "MVR"})
               </label>
               <input

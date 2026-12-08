@@ -1,17 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
-import {
-  AlertCircle,
-  AlertTriangle,
-  CheckCircle2,
-  FileText,
-  Image as ImageIcon,
-  Loader2,
-  RefreshCw,
-  ShieldCheck,
-  Sparkles,
-  Upload,
-  X,
-} from "lucide-react";
+import { AlertCircle, AlertTriangle, CircleCheck, FileText, Image as ImageIcon, Loader2, RefreshCw, ShieldCheck, SlidersHorizontal, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Product, Customer, Supplier, InvoiceItem, StockEntry } from "../types";
 import { getCompanyGodowns, getGodownDisplayName } from "../utils/appUtils";
@@ -662,24 +650,24 @@ function AIPdfInvoiceModal({
     val === null || val === undefined ? "—" : val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
-    <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-      <div className="bg-card text-foreground border border-border rounded-2xl w-full max-w-6xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-[120] bg-[#0d1410]/75 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+      <div className="bg-card text-foreground border border-border rounded-lg w-full max-w-6xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
         {/* Top Modal Header */}
         <div className="px-5 py-3.5 border-b border-border bg-secondary/30 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-500">
-              <Sparkles size={18} />
+            <div className="w-9 h-9 rounded-lg bg-primary/15 border border-border flex items-center justify-center text-primary">
+              <SlidersHorizontal size={18} />
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-bold font-mono flex items-center gap-2">
                 <span>AI PDF Invoice Reader & Auto-Cart Filler</span>
                 {sourceMeta && (
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 uppercase">
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/25 uppercase">
                     {sourceMeta.extractionMethod.replace("_", " ")} · {sourceMeta.pageCount} pg
                   </span>
                 )}
               </h2>
-              <p className="text-[11px] text-muted-foreground font-mono">
+              <p className="text-[11px] text-muted-foreground tabular-nums">
                 Upload PDF or Image → Gemini AI Extraction → Catalogue Match → Validate → Auto-Fill Purchase Cart
               </p>
             </div>
@@ -711,24 +699,24 @@ function AIPdfInvoiceModal({
                   const f = e.dataTransfer.files?.[0];
                   if (f) void handleFileProcess(f);
                 }}
-                className={`border-2 border-dashed rounded-2xl p-10 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-3 ${
+                className={`border-2 border-dashed rounded-lg p-10 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-3 ${
                   isDragging
-                    ? "border-indigo-500 bg-indigo-500/10"
-                    : "border-border hover:border-indigo-500/70 bg-secondary/20 hover:bg-secondary/35"
+                    ? "border-border bg-primary/10"
+                    : "border-border hover:border-border bg-secondary/20 hover:bg-secondary/35"
                 }`}
               >
-                <div className="w-14 h-14 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-500">
+                <div className="w-14 h-14 rounded-lg bg-primary/15 border border-border flex items-center justify-center text-primary">
                   <Upload size={26} />
                 </div>
                 <div className="space-y-1">
                   <div className="text-sm font-bold text-foreground">
                     Drop Supplier Invoice PDF or Image here, or click to browse
                   </div>
-                  <div className="text-xs text-muted-foreground font-mono">
-                    Supports Digital Multi-page PDFs, Scanned PDFs (OCR fallback), JPG, JPEG, PNG · Max 15 MB
+                  <div className="text-xs text-muted-foreground tabular-nums">
+                    Supports Digital Multi-page PDFs, Scanned PDFs (OCR fallback), JPG, JPEG, PNG (max 15 MB)
                   </div>
                 </div>
-                <div className="flex items-center gap-3 text-[11px] font-mono text-muted-foreground pt-1">
+                <div className="flex items-center gap-3 text-[11px] tabular-nums text-muted-foreground pt-1">
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-background border border-border">
                     <FileText size={12} /> PDF (Digital & Scanned)
                   </span>
@@ -748,20 +736,20 @@ function AIPdfInvoiceModal({
                 />
               </label>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-mono">
-                <div className="p-3 rounded-xl bg-secondary/25 border border-border">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs tabular-nums">
+                <div className="p-3 rounded-lg bg-secondary/25 border border-border">
                   <div className="font-bold text-foreground mb-1">1. Extract & OCR</div>
                   <div className="text-[11px] text-muted-foreground">
                     Reads multi-page text PDFs directly and falls back to Tesseract OCR + Gemini Vision for scans.
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-secondary/25 border border-border">
+                <div className="p-3 rounded-lg bg-secondary/25 border border-border">
                   <div className="font-bold text-foreground mb-1">2. Smart Catalogue Match</div>
                   <div className="text-[11px] text-muted-foreground">
                     Matches SKU, exact/normalized names, brand, and fuzzy similarity across {products.length} products.
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-secondary/25 border border-border">
+                <div className="p-3 rounded-lg bg-secondary/25 border border-border">
                   <div className="font-bold text-foreground mb-1">3. Validate & Auto-Fill</div>
                   <div className="text-[11px] text-muted-foreground">
                     Verifies GST, line totals, and duplicate invoice numbers before filling your Purchase Cart.
@@ -773,9 +761,9 @@ function AIPdfInvoiceModal({
 
           {/* STEP 2: PROCESSING */}
           {step === "extracting" && (
-            <div className="max-w-xl mx-auto my-8 bg-secondary/20 border border-border rounded-2xl p-6 space-y-4 font-mono text-xs">
+            <div className="max-w-xl mx-auto my-8 bg-secondary/20 border border-border rounded-lg p-6 space-y-4 tabular-nums text-xs">
               <div className="flex items-center gap-2 text-sm font-bold text-foreground">
-                <Loader2 size={18} className="animate-spin text-indigo-500" />
+                <Loader2 size={18} className="animate-spin text-primary" />
                 <span>Processing Supplier Invoice...</span>
               </div>
               {[
@@ -791,14 +779,14 @@ function AIPdfInvoiceModal({
                     key={s.id}
                     className={`flex items-center gap-3 p-2.5 rounded-lg border ${
                       done
-                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-500"
+                        ? "bg-primary/10 border-primary/25 text-primary"
                         : active
-                        ? "bg-indigo-500/10 border-indigo-500/30 text-indigo-400 font-bold"
+                        ? "bg-primary/10 border-border text-primary font-bold"
                         : "bg-background/50 border-border text-muted-foreground"
                     }`}
                   >
                     {done ? (
-                      <CheckCircle2 size={15} />
+                      <CircleCheck size={15} />
                     ) : active ? (
                       <Loader2 size={15} className="animate-spin" />
                     ) : (
@@ -814,7 +802,7 @@ function AIPdfInvoiceModal({
           {/* ERROR SCREEN */}
           {step === "error" && (
             <div className="max-w-xl mx-auto my-6 space-y-4">
-              <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 text-xs font-mono flex items-start gap-2.5">
+              <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/30 text-red-500 text-xs tabular-nums flex items-start gap-2.5">
                 <AlertCircle size={18} className="shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <div className="font-bold">Invoice Extraction Failed</div>
@@ -824,7 +812,7 @@ function AIPdfInvoiceModal({
               <button
                 type="button"
                 onClick={resetModal}
-                className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-mono font-bold flex items-center gap-2"
+                className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs tabular-nums font-bold flex items-center gap-2"
               >
                 <RefreshCw size={14} /> Upload Another File
               </button>
@@ -838,7 +826,7 @@ function AIPdfInvoiceModal({
               {validation && (
                 <div className="space-y-2">
                   {validation.errors.length > 0 && (
-                    <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs space-y-2.5">
+                    <div className="p-3.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs space-y-2.5">
                       <div className="font-bold flex items-center gap-1.5 text-[13px]">
                         <AlertCircle size={15} />
                         <span>Please fix {friendlyErrors.length === 1 ? "this problem" : `these ${friendlyErrors.length} problems`} before adding to the cart</span>
@@ -861,14 +849,14 @@ function AIPdfInvoiceModal({
                   )}
 
                   {currencyIssue && (
-                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs flex items-start gap-2">
+                    <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs flex items-start gap-2">
                       <AlertTriangle size={14} className="mt-0.5 shrink-0" />
                       <span>{currencyIssue.message}</span>
                     </div>
                   )}
 
                   {validation.errors.length === 0 && !currencyIssue && (
-                    <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-mono flex items-center justify-between">
+                    <div className="p-3 rounded-lg bg-primary/10 border border-primary/25 text-primary text-xs tabular-nums flex items-center justify-between">
                       <span className="flex items-center gap-2 font-bold">
                         <ShieldCheck size={15} /> Totals, GST and duplicate checks passed.
                       </span>
@@ -879,21 +867,21 @@ function AIPdfInvoiceModal({
               )}
 
               {/* Step 3: Extracted Invoice Header */}
-              <div className="bg-secondary/15 border border-border rounded-xl p-4 space-y-3">
+              <div className="bg-secondary/15 border border-border rounded-lg p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
+                  <span className="text-[11px] tabular-nums font-bold text-muted-foreground">
                     Invoice Header & Supplier Details (Editable)
                   </span>
                   <button
                     type="button"
                     onClick={resetModal}
-                    className="text-xs font-mono text-indigo-500 hover:underline flex items-center gap-1"
+                    className="text-xs tabular-nums text-primary hover:underline flex items-center gap-1"
                   >
                     <RefreshCw size={12} /> Upload Different File
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 font-mono text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums text-xs">
                   <div className="space-y-1 lg:col-span-2">
                     <label className="text-[10px] uppercase text-muted-foreground font-bold flex items-center justify-between">
                       <span>Matched Supplier</span>
@@ -1036,9 +1024,9 @@ function AIPdfInvoiceModal({
               </div>
 
               {/* Steps 4 & 5: Extracted Items & Catalogue Matching */}
-              <div className="bg-secondary/15 border border-border rounded-xl p-4 space-y-3">
+              <div className="bg-secondary/15 border border-border rounded-lg p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
+                  <span className="text-[11px] tabular-nums font-bold text-muted-foreground">
                     Extracted Line Items ({items.length}) ·{" "}
                     <span className={unmatchedCount > 0 ? "text-amber-500" : "text-emerald-500"}>
                       {items.length - unmatchedCount} matched, {unmatchedCount} unmatched
@@ -1046,8 +1034,8 @@ function AIPdfInvoiceModal({
                   </span>
                 </div>
 
-                <div className="border border-border rounded-xl overflow-x-auto bg-background">
-                  <table className="w-full text-left font-mono text-xs border-collapse">
+                <div className="border border-border rounded-lg overflow-x-auto bg-background">
+                  <table className="w-full text-left tabular-nums text-xs border-collapse">
                     <thead>
                       <tr className="bg-secondary/40 text-muted-foreground uppercase text-[10px] border-b border-border">
                         <th className="p-2.5">Extracted Product / SKU / HSN</th>
@@ -1081,12 +1069,12 @@ function AIPdfInvoiceModal({
                                   className={`px-1.5 py-0.2 rounded font-bold ${
                                     rowUnmatched
                                       ? "bg-amber-500/20 text-amber-500"
-                                      : "bg-emerald-500/15 text-emerald-500"
+                                      : "bg-primary/15 text-primary"
                                   }`}
                                 >
                                   {rowUnmatched
-                                    ? `UNMATCHED (${it.confidence}%)`
-                                    : `${it.confidence}% · ${it.matchMethod}`}
+                                    ? `Unmatched (${it.confidence}%)`
+                                    : `${it.confidence}% (${it.matchMethod})`}
                                 </span>
                               </div>
                             </td>
@@ -1106,7 +1094,7 @@ function AIPdfInvoiceModal({
                                   <optgroup label="Suggested Matches">
                                     {it.candidateMatches.map((cand) => (
                                       <option key={`cand-${cand.productId}`} value={cand.productId}>
-                                        ★ {cand.name} ({Math.round(cand.score * 100)}%)
+                                        {cand.name} ({Math.round(cand.score * 100)}%)
                                       </option>
                                     ))}
                                   </optgroup>
@@ -1266,7 +1254,7 @@ function AIPdfInvoiceModal({
               </div>
 
               {/* Extracted Totals vs Computed Summary */}
-              <div className="bg-secondary/20 border border-border rounded-xl p-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 font-mono text-xs">
+              <div className="bg-secondary/20 border border-border rounded-lg p-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 tabular-nums text-xs">
                 <div>
                   <span className="text-[10px] text-muted-foreground uppercase block">Subtotal</span>
                   <span className="font-bold">{fmtNum(header.subtotal)}</span>
@@ -1293,7 +1281,7 @@ function AIPdfInvoiceModal({
                 </div>
                 <div>
                   <span className="text-[10px] text-muted-foreground uppercase block">Grand Total</span>
-                  <span className="font-extrabold text-emerald-500 text-sm">
+                  <span className="font-extrabold text-primary text-sm">
                     {header.currency || ""} {fmtNum(header.grandTotal ?? validation?.computed.computedGrandTotal)}
                   </span>
                 </div>
@@ -1304,7 +1292,7 @@ function AIPdfInvoiceModal({
 
         {/* Footer */}
         {step === "review" && (
-          <div className="px-5 py-3.5 border-t border-border bg-secondary/25 flex flex-wrap items-center justify-between gap-3 font-mono text-xs">
+          <div className="px-5 py-3.5 border-t border-border bg-secondary/25 flex flex-wrap items-center justify-between gap-3 tabular-nums text-xs">
             <div className="text-muted-foreground">
               {validation ? (
                 <span>
@@ -1326,9 +1314,9 @@ function AIPdfInvoiceModal({
                 type="button"
                 onClick={handleAutoFillPurchaseCart}
                 disabled={unmatchedCount > 0 || invalidQtyOrPriceCount > 0 || Boolean(validation?.hasDuplicates)}
-                className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow flex items-center gap-2 cursor-pointer"
+                className="px-5 py-2 rounded-lg bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow flex items-center gap-2 cursor-pointer"
               >
-                <CheckCircle2 size={14} /> Auto-Fill Purchase Cart (Review & Save)
+                <CircleCheck size={14} /> Auto-Fill Purchase Cart (Review & Save)
               </button>
             </div>
           </div>

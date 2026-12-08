@@ -1,9 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
-import {
-  Package, Search, X, PlusCircle, Keyboard, Lock, Filter, History, Boxes
-} from "lucide-react";
+import { Package, Search, X, PlusCircle, Keyboard, Lock, Filter, Boxes } from "lucide-react";
 import { toast } from "sonner";
-import type { Godown, Category, Product, StockEntry } from "../types";
+import type { Product, StockEntry } from "../types";
 import {
   CATEGORY_COLORS, fmt, getAvailableMasterCategories
 } from "../utils/appUtils";
@@ -22,9 +20,9 @@ function InventoryPage({
 }: {
   products: Product[];
   entries?: StockEntry[];
-  onAddProduct: (p: any) => Promise<boolean>;
+  onAddProduct: (p: any) =>Promise<boolean>;
   activeCompanyId?: string;
-  setPage?: (p: string) => void;
+  setPage?: (p: string) =>void;
 }) {
   const [search, setSearch] = useState("");
   const [filterCat, setFilterCat] = useState<string>("All");
@@ -32,48 +30,55 @@ function InventoryPage({
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [selectedProductForHistory, setSelectedProductForHistory] = useState<Product | null>(null);
 
-  const masterCategoriesList = useMemo(() => {
+  const masterCategoriesList = useMemo(() =>{
     return getAvailableMasterCategories(products);
   }, [products, activeCompanyId]);
 
-  const filtered = useMemo(() => {
+  const filtered = useMemo(() =>{
     return (products || [])
-      .filter(p => {
+      .filter(p =>{
         if (!p || !p.name) return false;
         const matchSearch = p.name.toLowerCase().includes(search.toLowerCase());
-        const matchCat = filterCat === "All" || (p.category && p.category.toLowerCase().trim() === filterCat.toLowerCase().trim());
+        const matchCat = filterCat === "All"|| (p.category && p.category.toLowerCase().trim() === filterCat.toLowerCase().trim());
         return matchSearch && matchCat;
       })
-      .sort((a, b) => (b.stock || 0) - (a.stock || 0) || a.name.localeCompare(b.name));
+      .sort((a, b) =>(b.stock || 0) - (a.stock || 0) || a.name.localeCompare(b.name));
   }, [products, search, filterCat]);
 
   // Grand Total Stock Cost Value & Quantities (Linked Directly with Closing Stock)
-  const grandTotalCostValue = useMemo(() => {
-    return (products || []).reduce((acc, p) => acc + ((Number(p.stock) || 0) * (Number(p.buyPrice) || 0)), 0);
+  const grandTotalCostValue = useMemo(() =>{
+    return (products || []).reduce((acc, p) =>acc + ((Number(p.stock) || 0) * (Number(p.buyPrice) || 0)), 0);
   }, [products]);
 
-  const grandTotalStockQty = useMemo(() => {
-    return (products || []).reduce((acc, p) => acc + (Number(p.stock) || 0), 0);
+  const grandTotalStockQty = useMemo(() =>{
+    return (products || []).reduce((acc, p) =>acc + (Number(p.stock) || 0), 0);
   }, [products]);
 
-  const filteredCostValue = useMemo(() => {
-    return (filtered || []).reduce((acc, p) => acc + ((Number(p.stock) || 0) * (Number(p.buyPrice) || 0)), 0);
+  const filteredCostValue = useMemo(() =>{
+    return (filtered || []).reduce((acc, p) =>acc + ((Number(p.stock) || 0) * (Number(p.buyPrice) || 0)), 0);
   }, [filtered]);
 
-  const filteredStockQty = useMemo(() => {
-    return (filtered || []).reduce((acc, p) => acc + (Number(p.stock) || 0), 0);
+  const filteredStockQty = useMemo(() =>{
+    return (filtered || []).reduce((acc, p) =>acc + (Number(p.stock) || 0), 0);
   }, [filtered]);
 
-  const avgBuyRate = grandTotalStockQty > 0 ? (grandTotalCostValue / grandTotalStockQty) : 0;
-  const filteredAvgBuyRate = filteredStockQty > 0 ? (filteredCostValue / filteredStockQty) : 0;
+  const avgBuyRate = grandTotalStockQty >0 ? (grandTotalCostValue / grandTotalStockQty) : 0;
+  const filteredAvgBuyRate = filteredStockQty >0 ? (filteredCostValue / filteredStockQty) : 0;
 
   // Global Ctrl + C hotkey listener
   useEffect(() => {
     const handleGlobalKeys = (e: KeyboardEvent) => {
-      if (e.ctrlKey && (e.key === "c" || e.key === "C")) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === "c" || e.code === "KeyC")) {
+        const activeEl = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+        const hasInputSelection =
+          activeEl &&
+          typeof activeEl.selectionStart === "number" &&
+          typeof activeEl.selectionEnd === "number" &&
+          activeEl.selectionStart !== activeEl.selectionEnd;
+        if (window.getSelection()?.toString() || hasInputSelection) return;
         e.preventDefault();
         if (activeCompanyId === "all") {
-          toast.warning("🔒 All Companies view is READ-ONLY. Switch to a specific company branch to add products.");
+          toast.warning("All Companies view is read-only. Switch to a specific company branch to add products.");
           return;
         }
         setIsModalOpen(true);
@@ -84,15 +89,15 @@ function InventoryPage({
   }, [activeCompanyId]);
 
   // Helper to render godown badges showing where product is located
-  const renderGodownBadges = (p: Product) => {
+  const renderGodownBadges = (p: Product) =>{
     if (!p || !p.godownStocks) {
-      return <span className="text-[10px] font-mono text-muted-foreground">—</span>;
+      return <span className="text-xs text-muted-foreground">—</span>;
     }
 
     const legacyCodes = new Set("ABCDEFGHIJKLMNOPQR".split(""));
     const godownsMap = new Map<string, number>();
 
-    Object.entries(p.godownStocks).forEach(([gKey, val]) => {
+    Object.entries(p.godownStocks).forEach(([gKey, val]) =>{
       if (!val || val <= 0) return;
       const cleanKey = gKey.replace(/^Godown\s+/i, "").trim().toUpperCase();
       if (legacyCodes.has(cleanKey)) return;
@@ -100,49 +105,38 @@ function InventoryPage({
     });
 
     if (godownsMap.size === 0) {
-      return <span className="text-[10px] font-mono text-muted-foreground">—</span>;
+      return <span className="text-xs text-muted-foreground">—</span>;
     }
-
-    const badgeStyles: Record<string, string> = {
-      CGD: "bg-emerald-500/10 text-emerald-600 border-emerald-500/30 dark:text-emerald-400",
-      CGP: "bg-amber-500/10 text-amber-600 border-amber-500/30 dark:text-amber-400",
-      CGU: "bg-blue-500/10 text-blue-600 border-blue-500/30 dark:text-blue-400",
-      CSD: "bg-purple-500/10 text-purple-600 border-purple-500/30 dark:text-purple-400",
-      CSU: "bg-gray-500/10 text-gray-600 border-gray-500/30 dark:text-gray-400",
-    };
 
     return (
       <div className="flex flex-wrap gap-1">
-        {Array.from(godownsMap.entries()).map(([gName, qty]) => {
-          const style = badgeStyles[gName] || "bg-secondary text-secondary-foreground border-border";
-          return (
-            <span
-              key={gName}
-              className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border ${style}`}
-              title={`${qty} ${p.unit || "units"} stored in Godown ${gName}`}
-            >
-              {gName} <span className="opacity-80">({qty})</span>
-            </span>
-          );
-        })}
+        {Array.from(godownsMap.entries()).map(([gName, qty]) =>(
+          <span
+            key={gName}
+            className="px-1.5 py-0.5 rounded text-[11px] font-medium tabular-nums border border-border bg-secondary/70 text-foreground"
+            title={`${qty} ${p.unit || "units"} stored in Godown ${gName}`}
+          >
+            {gName} <span className="text-muted-foreground">({qty})</span>
+          </span>
+        ))}
       </div>
     );
   };
 
   // Reset selectedIndex to 0 whenever search or category filter changes
-  useEffect(() => {
+  useEffect(() =>{
     setSelectedIndex(0);
   }, [search, filterCat]);
 
   // Handle Keyboard Arrow Navigation & Enter Selection
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: React.KeyboardEvent) =>{
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSelectedIndex(prev => Math.min(filtered.length - 1, prev + 1));
+      setSelectedIndex(prev =>Math.min(filtered.length - 1, prev + 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setSelectedIndex(prev => Math.max(0, prev - 1));
-    } else if (e.key === "Enter" && filtered.length > 0) {
+      setSelectedIndex(prev =>Math.max(0, prev - 1));
+    } else if (e.key === "Enter"&& filtered.length >0) {
       e.preventDefault();
       const prod = filtered[selectedIndex] || filtered[0];
       if (prod) {
@@ -152,246 +146,252 @@ function InventoryPage({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 pb-3 border-b border-border">
         <div>
-          <h1 className="text-3xl font-semibold text-foreground font-serif">Inventory Dashboard</h1>
-          <p className="text-muted-foreground text-sm mt-1">Product catalog and dynamic stock levels</p>
+          <h1 className="text-lg font-semibold tracking-[-0.015em] text-foreground">Inventory ledger</h1>
+          <p className="text-muted-foreground text-xs mt-0.5">Master product catalog, godown distribution, and closing stock valuation</p>
         </div>
-        {activeCompanyId === "all" ? (
-          <div className="px-3 py-2 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-mono text-xs font-bold">
-            <Lock size={14} /> READ-ONLY VIEW (ALL COMPANIES)
+        {activeCompanyId === "all"? (
+          <div className="px-3 py-1.5 bg-amber-500/10 border border-amber-500/25 rounded-md flex items-center gap-1.5 text-amber-700 dark:text-amber-400 text-xs font-medium">
+            <Lock size={14} />Read-only view (All companies)
           </div>
         ) : (
           <button
-            onClick={() => setIsModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 transition-opacity"
+            onClick={() =>setIsModalOpen(true)}
+            className="flex items-center gap-2 px-3.5 py-2 bg-primary text-primary-foreground rounded-md text-xs font-medium hover:opacity-95 transition-opacity"
           >
-            <PlusCircle size={16} /> Add New Product
+            <PlusCircle size={15} />Add product
           </button>
         )}
       </div>
 
-      {/* Stock Inventory Valuation & Closing Stock Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="p-4 bg-blue-500/10 border border-blue-500/25 rounded-2xl shadow-xs relative overflow-hidden">
+      {/* Stock Inventory Valuation & Closing Stock Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="p-3.5 bg-card border border-border rounded-lg">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-mono uppercase font-bold text-blue-600 dark:text-blue-400 tracking-wider">
-              Total Stock Cost Value
+            <span className="text-xs font-medium text-muted-foreground">
+              Total stock cost value
             </span>
-            <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/30 uppercase">
-              Closing Stock
+            <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-secondary text-muted-foreground border border-border">
+              Closing stock
             </span>
           </div>
-          <div className="text-2xl font-black font-mono text-blue-600 dark:text-blue-400 mt-1.5 tracking-tight">
+          <div className="text-[22px] leading-tight font-semibold tabular-nums tracking-[-0.02em] text-foreground mt-1.5">
             {fmt(grandTotalCostValue)}
           </div>
-          <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono mt-1">
-            <span>{filtered.length !== products.length ? `Showing: ${filtered.length} of ${products.length} items` : `All ${products.length} products`}</span>
+          <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums mt-1">
+            <span>{filtered.length !== products.length ? `Showing ${filtered.length} of ${products.length} items`: `All ${products.length} products`}</span>
             {filtered.length !== products.length && (
-              <span className="text-foreground font-semibold">Filtered Val: {fmt(filteredCostValue)}</span>
+              <span className="text-foreground font-medium">Filtered: {fmt(filteredCostValue)}</span>
             )}
           </div>
         </div>
 
-        <div className="p-4 bg-card border border-border rounded-2xl shadow-xs">
+        <div className="p-3.5 bg-card border border-border rounded-lg">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-mono uppercase font-bold text-muted-foreground tracking-wider">
-              Total Stock On Hand
+            <span className="text-xs font-medium text-muted-foreground">
+              Total stock on hand
             </span>
-            <Package size={16} className="text-emerald-600" />
+            <Package size={15} className="text-muted-foreground"/>
           </div>
-          <div className="text-2xl font-black font-mono text-foreground mt-1.5 tracking-tight">
-            {grandTotalStockQty.toLocaleString()} <span className="text-xs font-semibold text-muted-foreground">units</span>
+          <div className="text-[22px] leading-tight font-semibold tabular-nums tracking-[-0.02em] text-foreground mt-1.5">
+            {grandTotalStockQty.toLocaleString()} <span className="text-xs font-normal text-muted-foreground">units</span>
           </div>
-          <div className="text-[11px] text-muted-foreground font-mono mt-1">
-            Weighted Avg Buy Rate: <strong className="text-foreground">{fmt(avgBuyRate)}</strong>
+          <div className="text-xs text-muted-foreground tabular-nums mt-1">
+            Weighted avg buy rate: <strong className="text-foreground font-medium">{fmt(avgBuyRate)}</strong>
           </div>
         </div>
 
-        <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl shadow-xs">
+        <div className="p-3.5 bg-card border border-border rounded-lg">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-mono uppercase font-bold text-emerald-700 dark:text-emerald-300 tracking-wider">
-              Closing Stock Valuation
+            <span className="text-xs font-medium text-muted-foreground">
+              Closing stock valuation
             </span>
-            <span className="flex h-2 w-2 relative">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-            </span>
+            <span className="inline-flex h-2 w-2 rounded-full bg-primary"aria-hidden="true"/>
           </div>
-          <div className="text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1.5 tracking-tight">
+          <div className="text-[22px] leading-tight font-semibold tabular-nums tracking-[-0.02em] text-primary mt-1.5">
             {fmt(grandTotalCostValue)}
           </div>
-          <div className="text-[11px] text-emerald-700/90 dark:text-emerald-300/90 font-mono mt-1 flex items-center justify-between">
-            <span>Linked to Closing Ledger</span>
+          <div className="text-xs text-muted-foreground mt-1 flex items-center justify-between">
+            <span>Linked to closing ledger</span>
             {setPage && (
               <button
                 type="button"
-                onClick={() => setPage("closing-stock-entry")}
-                className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
+                onClick={() =>setPage("closing-stock-entry")}
+                className="text-xs font-medium text-primary hover:underline"
               >
-                Reconcile ➜
+                Reconcile
               </button>
             )}
           </div>
         </div>
 
-        <div className="p-4 bg-secondary/40 border border-border rounded-2xl shadow-xs flex flex-col justify-between">
+        <div className="p-3.5 bg-card border border-border rounded-lg flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase font-bold text-muted-foreground tracking-wider">
-                Product Catalog
+              <span className="text-xs font-medium text-muted-foreground">
+                Product catalog
               </span>
-              <Boxes size={16} className="text-purple-600" />
+              <Boxes size={15} className="text-muted-foreground"/>
             </div>
-            <div className="text-2xl font-black font-mono text-foreground mt-1.5 tracking-tight">
-              {filtered.length} <span className="text-xs font-semibold text-muted-foreground">of {products.length} Products</span>
+            <div className="text-[22px] leading-tight font-semibold tabular-nums tracking-[-0.02em] text-foreground mt-1.5">
+              {filtered.length} <span className="text-xs font-normal text-muted-foreground">of {products.length} products</span>
             </div>
           </div>
-          <div className="text-[10px] text-muted-foreground font-mono mt-1 flex items-center justify-between pt-1 border-t border-border/40">
+          <div className="text-xs text-muted-foreground tabular-nums mt-1 flex items-center justify-between pt-1.5 border-t border-border/70">
             <span>Categories: {masterCategoriesList.length}</span>
             {setPage && (
               <button
                 type="button"
-                onClick={() => setPage("reports-closing-stock")}
-                className="font-bold text-primary hover:underline text-[10px]"
+                onClick={() =>setPage("reports-closing-stock")}
+                className="font-medium text-primary hover:underline text-xs"
               >
-                Audit Report ➜
+                Audit report
               </button>
             )}
           </div>
         </div>
       </div>
 
-      {/* Search Bar - Prominent & Full Width */}
-      <div className="relative w-full">
-        <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-        <input
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder="Search products by name (Use ↑ ↓ arrow keys to select, Press Enter for history)..."
-          className="w-full pl-10 pr-10 py-3 text-sm rounded-xl border border-border bg-input-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm font-mono"
-        />
-        {search && (
-          <button
-            type="button"
-            onClick={() => setSearch("")}
-            className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground rounded-md transition-colors"
-            title="Clear search"
-          >
-            <X size={16} />
-          </button>
-        )}
-      </div>
-
-      {/* Dynamic Master Category Pills Bar - Single Row In-Line & Deduplicated */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-        <span className="text-xs font-mono font-bold text-muted-foreground uppercase tracking-wider whitespace-nowrap mr-1 flex items-center gap-1">
-          <Filter size={13} /> Category:
-        </span>
-        <button
-          onClick={() => setFilterCat("All")}
-          className={`px-3.5 py-1.5 rounded-lg text-xs font-mono whitespace-nowrap transition-all ${
-            filterCat === "All"
-              ? "bg-primary text-primary-foreground font-bold shadow-sm"
-              : "bg-secondary/80 text-secondary-foreground hover:bg-secondary font-medium border border-border/40"
-          }`}
-        >
-          All ({products.length})
-        </button>
-        {masterCategoriesList.map(cat => {
-          const isSelected = filterCat.toLowerCase().trim() === cat.toLowerCase().trim();
-          const count = products.filter(p => p.category && p.category.toLowerCase().trim() === cat.toLowerCase().trim()).length;
-          return (
+      {/* Search & Category Filter Toolbar */}
+      <div className="bg-card border border-border rounded-lg p-3 space-y-3">
+        <div className="relative w-full">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
+          <input
+            value={search}
+            onChange={e =>setSearch(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Search products by name (use Up/Down keys to select, press Enter for 360 history)..."
+            className="w-full pl-9 pr-9 py-2 text-base sm:text-sm rounded-md border border-border bg-input-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+          />
+          {search && (
             <button
-              key={cat}
-              onClick={() => setFilterCat(cat)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-mono whitespace-nowrap transition-all ${
-                isSelected
-                  ? "bg-primary text-primary-foreground font-bold shadow-sm"
-                  : "bg-secondary/80 text-secondary-foreground hover:bg-secondary font-medium border border-border/40"
-              }`}
+              type="button"
+              onClick={() =>setSearch("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground rounded transition-colors"
+              title="Clear search"
             >
-              {cat} {count > 0 ? `(${count})` : ""}
+              <X size={15} />
             </button>
-          );
-        })}
+          )}
+        </div>
+
+        {/* Dynamic Master Category Filter Bar */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+          <span className="text-xs font-medium text-muted-foreground whitespace-nowrap mr-1 flex items-center gap-1">
+            <Filter size={13} />Category:
+          </span>
+          <button
+            onClick={() =>setFilterCat("All")}
+            className={`px-3 py-1 rounded-md text-xs tabular-nums whitespace-nowrap transition-colors ${
+              filterCat === "All"
+                ? "bg-primary text-primary-foreground font-medium"
+                : "bg-secondary/70 text-foreground hover:bg-secondary border border-border/70"
+            }`}
+          >
+            All ({products.length})
+          </button>
+          {masterCategoriesList.map(cat =>{
+            const isSelected = filterCat.toLowerCase().trim() === cat.toLowerCase().trim();
+            const count = products.filter(p =>p.category && p.category.toLowerCase().trim() === cat.toLowerCase().trim()).length;
+            return (
+              <button
+                key={cat}
+                onClick={() =>setFilterCat(cat)}
+                className={`px-3 py-1 rounded-md text-xs tabular-nums whitespace-nowrap transition-colors ${
+                  isSelected
+                    ? "bg-primary text-primary-foreground font-medium"
+                    : "bg-secondary/70 text-foreground hover:bg-secondary border border-border/70"
+                }`}
+              >
+                {cat} {count >0 ? `(${count})`: ""}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="bg-card rounded-xl border border-border overflow-hidden">
+      {/* Ledger Data Table */}
+      <div className="bg-card rounded-lg border border-border overflow-hidden">
         <div className="overflow-x-auto max-h-[calc(100dvh-16rem)] overflow-y-auto custom-scrollbar relative">
           <table className="w-full border-collapse">
-            <thead className="sticky top-0 z-20 bg-secondary border-b border-border shadow-xs">
-              <tr className="bg-secondary">
-                <th className="text-left px-4 py-3 text-xs font-mono uppercase tracking-widest text-muted-foreground bg-secondary">Product</th>
-                <th className="text-left px-4 py-3 text-xs font-mono uppercase tracking-widest text-muted-foreground bg-secondary">Packing Types</th>
-                <th className="text-left px-4 py-3 text-xs font-mono uppercase tracking-widest text-muted-foreground bg-secondary">Category</th>
-                <th className="text-left px-4 py-3 text-xs font-mono uppercase tracking-widest text-muted-foreground bg-secondary">Godown</th>
-                <th className="text-right px-4 py-3 text-xs font-mono uppercase tracking-widest text-muted-foreground bg-secondary">Total Stock</th>
-                <th className="text-right px-4 py-3 text-xs font-mono uppercase tracking-widest text-muted-foreground bg-secondary">Est Buy Rate</th>
-                <th className="text-right px-4 py-3 text-xs font-mono uppercase tracking-widest text-muted-foreground bg-secondary">Est Sell Rate</th>
-                <th className="text-right px-4 py-3 text-xs font-mono uppercase tracking-widest text-blue-600 dark:text-blue-400 font-bold bg-secondary">Total Stock Cost Value</th>
+            <thead className="sticky top-0 z-20 bg-secondary border-b border-border">
+              <tr>
+                <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Product</th>
+                <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Packing types</th>
+                <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Category</th>
+                <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Godown</th>
+                <th className="text-right px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Total stock</th>
+                <th className="text-right px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Est. buy rate</th>
+                <th className="text-right px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Est. sell rate</th>
+                <th className="text-right px-3.5 py-2.5 text-xs font-medium text-foreground bg-secondary">Total stock cost value</th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-8 text-muted-foreground text-xs font-mono">
-                    No products matching "{search}"
+                  <td colSpan={8} className="text-center py-10 px-4 text-muted-foreground text-xs">
+                    {search
+                      ? `No catalog products match "${search}". Clear the search query or switch category filters.`
+                      : "Branch stock catalog is empty. Press Ctrl+C or click Add product to register an item."}
                   </td>
                 </tr>
               ) : (
-                filtered.map((p, i) => {
+                filtered.map((p, i) =>{
                   const isSelected = i === selectedIndex;
                   return (
                     <tr
                       key={p.id}
-                      onClick={() => {
+                      onClick={() =>{
                         setSelectedIndex(i);
                         setSelectedProductForHistory(p);
                       }}
-                      className={`border-b border-border cursor-pointer transition-all ${
+                      className={`border-b border-border/70 cursor-pointer transition-colors ${
                         isSelected
-                          ? "bg-blue-600/15 border-l-4 border-l-blue-600 ring-2 ring-blue-500/40 text-blue-900 dark:text-blue-200 font-bold shadow-sm"
-                          : i % 2 === 0 ? "hover:bg-secondary/30" : "bg-secondary/10 hover:bg-secondary/30"
+                          ? "bg-primary/10 text-foreground"
+                          : "hover:bg-secondary/40"
                       }`}
                     >
-                      <td className="px-4 py-3">
-                        <div className={`font-semibold text-sm ${isSelected ? "text-blue-600 dark:text-blue-400 font-bold" : "text-foreground"}`}>
-                          {isSelected && <span className="mr-1.5 font-mono text-blue-600">▶</span>}
-                          {p.name}
+                      <td className="px-3.5 py-2.5">
+                        <div className="flex items-center gap-2">
+                          {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-primary shrink-0"aria-hidden="true"/>}
+                          <div>
+                            <div className={`text-sm ${isSelected ? "font-semibold text-primary": "font-medium text-foreground"}`}>
+                              {p.name}
+                            </div>
+                            <div className="text-xs text-muted-foreground">per {p.unit}</div>
+                          </div>
                         </div>
-                        <div className="text-[10px] text-muted-foreground font-mono">per {p.unit}</div>
                       </td>
-                      <td className="px-4 py-3">
-                        {p.packingTypes && p.packingTypes.length > 0 ? (
+                      <td className="px-3.5 py-2.5">
+                        {p.packingTypes && p.packingTypes.length >0 ? (
                           <div className="flex flex-wrap gap-1">
-                            {p.packingTypes.map((pt: string, idx: number) => {
+                            {p.packingTypes.map((pt: string, idx: number) =>{
                               const pPrice = (p as any).packingPrices?.[pt];
                               return (
-                                <span key={idx} className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-500/10 text-blue-600 border border-blue-500/30">
-                                  {pt} {pPrice ? `(MVR ${pPrice})` : ""}
+                                <span key={idx} className="px-1.5 py-0.5 rounded text-[11px] font-medium tabular-nums bg-secondary text-foreground border border-border">
+                                  {pt} {pPrice ? `(MVR ${pPrice})`: ""}
                                 </span>
                               );
                             })}
                           </div>
                         ) : (
-                          <span className="text-[10px] font-mono text-muted-foreground">{p.packingType || `per ${p.unit}`}</span>
+                          <span className="text-xs text-muted-foreground">{p.packingType || `per ${p.unit}`}</span>
                         )}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3.5 py-2.5">
                         <Badge label={p.category} color={CATEGORY_COLORS[p.category]} />
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3.5 py-2.5">
                         {renderGodownBadges(p)}
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        <span className={`font-mono text-sm font-semibold ${p.stock === 0 ? "text-muted-foreground" : "text-foreground"}`}>{p.stock}</span>
+                      <td className="px-3.5 py-2.5 text-right tabular-nums">
+                        <span className={`text-sm font-semibold ${p.stock === 0 ? "text-muted-foreground": "text-foreground"}`}>{p.stock}</span>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono text-sm text-muted-foreground">{fmt(p.buyPrice)}</td>
-                      <td className="px-4 py-3 text-right font-mono text-sm text-primary font-semibold">{fmt(p.sellPrice)}</td>
-                      <td className="px-4 py-3 text-right font-mono text-sm text-blue-600 dark:text-blue-400 font-bold bg-blue-500/5">
+                      <td className="px-3.5 py-2.5 text-right tabular-nums text-sm text-muted-foreground">{fmt(p.buyPrice)}</td>
+                      <td className="px-3.5 py-2.5 text-right tabular-nums text-sm text-primary font-medium">{fmt(p.sellPrice)}</td>
+                      <td className="px-3.5 py-2.5 text-right tabular-nums text-sm text-foreground font-semibold bg-secondary/25">
                         {fmt(p.stock * p.buyPrice)}
                       </td>
                     </tr>
@@ -399,36 +399,36 @@ function InventoryPage({
                 })
               )}
             </tbody>
-            <tfoot className="sticky bottom-0 z-20 bg-secondary/95 dark:bg-card border-t-2 border-border shadow-lg backdrop-blur-xs font-mono">
-              <tr className="bg-secondary/90">
-                <td colSpan={4} className="px-4 py-3.5 text-xs font-black uppercase tracking-wider text-foreground">
+            <tfoot className="sticky bottom-0 z-20 bg-secondary border-t border-border">
+              <tr>
+                <td colSpan={4} className="px-3.5 py-3 text-xs font-semibold text-foreground">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-black text-foreground">GRAND TOTAL (CLOSING STOCK)</span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 uppercase">
-                      LIVE CLOSING VALUATION
+                    <span className="text-sm font-semibold text-foreground">Grand total (Closing stock)</span>
+                    <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-primary/10 text-primary border border-primary/25">
+                      Live closing valuation
                     </span>
                     {filtered.length !== products.length && (
-                      <span className="text-[10px] text-muted-foreground font-normal">
-                        (Filtered {filtered.length} of {products.length} products • Full Total: {fmt(grandTotalCostValue)})
+                      <span className="text-xs text-muted-foreground font-normal tabular-nums">
+                        (Filtered {filtered.length} of {products.length} products; full total: {fmt(grandTotalCostValue)})
                       </span>
                     )}
                   </div>
                 </td>
-                <td className="px-4 py-3.5 text-right font-black text-sm text-foreground">
+                <td className="px-3.5 py-3 text-right tabular-nums font-semibold text-sm text-foreground">
                   {filteredStockQty.toLocaleString()}
                 </td>
-                <td className="px-4 py-3.5 text-right font-semibold text-xs text-muted-foreground">
-                  {filteredAvgBuyRate > 0 ? fmt(filteredAvgBuyRate) : "-"}
-                  <div className="text-[9px] font-normal text-muted-foreground">Avg Buy Rate</div>
+                <td className="px-3.5 py-3 text-right tabular-nums font-medium text-xs text-muted-foreground">
+                  {filteredAvgBuyRate >0 ? fmt(filteredAvgBuyRate) : "—"}
+                  <div className="text-[11px] font-normal text-muted-foreground">Avg buy rate</div>
                 </td>
-                <td className="px-4 py-3.5 text-right font-semibold text-xs text-muted-foreground">
+                <td className="px-3.5 py-3 text-right font-medium text-xs text-muted-foreground">
                   —
                 </td>
-                <td className="px-4 py-3.5 text-right font-mono text-base font-black text-blue-600 dark:text-blue-400 bg-blue-500/15 border-l border-blue-500/30">
-                  <div className="text-[9px] uppercase tracking-wider text-blue-500 font-bold leading-none mb-0.5">
-                    Grand Total Closing Stock
+                <td className="px-3.5 py-3 text-right tabular-nums font-semibold text-foreground bg-secondary border-l border-border">
+                  <div className="text-[11px] text-muted-foreground font-medium leading-none mb-0.5">
+                    Closing stock total
                   </div>
-                  <div className="text-lg">{fmt(filteredCostValue)}</div>
+                  <div className="text-base font-semibold text-primary">{fmt(filteredCostValue)}</div>
                 </td>
               </tr>
             </tfoot>
@@ -437,40 +437,37 @@ function InventoryPage({
       </div>
 
       {/* Keyboard helper bar */}
-      <div className="bg-secondary/20 border border-border p-3 rounded-lg flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground no-print mt-4">
-        <div className="flex items-center gap-3">
-          <Keyboard className="text-primary" size={16} />
-          <div>
-            <span className="font-semibold text-foreground">Shortcuts: </span>
-            <span className="font-mono">
-              [↑ / ↓ Arrow Keys] Select Row • [Enter] View Product 360° History • [Ctrl + C] Add Product
-            </span>
-          </div>
+      <div className="bg-card border border-border px-3.5 py-2.5 rounded-lg flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground no-print">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <Keyboard className="text-primary"size={15} />
+          <span className="font-medium text-foreground">Keyboard shortcuts:</span>
+          <span><kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] text-foreground">Up / Down</kbd>Select row</span>
+          <span className="border-l border-border pl-2.5"><kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] text-foreground">Enter</kbd>View product history</span>
+          <span className="border-l border-border pl-2.5"><kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[11px] text-foreground">Ctrl + C</kbd>Add product</span>
         </div>
 
         {filtered[selectedIndex] && (
           <button
             type="button"
-            onClick={() => setSelectedProductForHistory(filtered[selectedIndex])}
-            className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 shadow"
+            onClick={() =>setSelectedProductForHistory(filtered[selectedIndex])}
+            className="px-3 py-1.5 bg-card border border-border hover:bg-secondary text-foreground rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors"
           >
-            <span>View History of "{filtered[selectedIndex].name}"</span>
+            <span>View history of "{filtered[selectedIndex].name}"</span>
           </button>
         )}
       </div>
 
-      <AddProductModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} onSave={onAddProduct} />
+      <AddProductModal isOpen={isModalOpen} onClose={() =>setIsModalOpen(false)} onSave={onAddProduct} />
 
       {/* 360 Audit & History Modal */}
       <ProductHistoryModal
         product={selectedProductForHistory}
         entries={entries}
         isOpen={!!selectedProductForHistory}
-        onClose={() => setSelectedProductForHistory(null)}
+        onClose={() =>setSelectedProductForHistory(null)}
       />
     </div>
   );
 }
-
 
 export default InventoryPage;

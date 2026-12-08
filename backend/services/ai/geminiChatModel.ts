@@ -124,10 +124,38 @@ function convertMessagesToInteractionsPayload(messages: BaseMessage[]): {
   };
 }
 
+const sharedGenAIClients = new Map<string, GoogleGenAI>();
+
+function getSharedGenAIClient(apiKey: string): GoogleGenAI | null {
+  const cleanKey = (apiKey || "").trim();
+  if (cleanKey.length <= 10) return null;
+  let existing = sharedGenAIClients.get(cleanKey);
+  if (!existing) {
+    existing = new GoogleGenAI({ apiKey: cleanKey });
+    sharedGenAIClients.set(cleanKey, existing);
+  }
+  return existing;
+}
+
+function resetSharedGenAIClient(apiKey: string): GoogleGenAI {
+  const cleanKey = (apiKey || "").trim();
+  const fresh = new GoogleGenAI({ apiKey: cleanKey });
+  sharedGenAIClients.set(cleanKey, fresh);
+  return fresh;
+}
+
+export interface StreamTextResult {
+  text: string;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+}
+
 /**
  * LangChain `BaseChatModel` powered by the official `@google/genai` Interactions API
  * for `gemini-3.5-flash-lite`.
  *
+ * - Reuses a shared keep-alive `GoogleGenAI` client across turns and requests.
  * - Uses `store: false` for enterprise data-retention privacy (`ai-act-readiness`).
  * - Preserves Gemini 3.5 `thought` + `signature` steps across multi-turn LangGraph tool loops.
  * - Omits deprecated sampling params (`temperature`, `top_p`, `top_k`) per Gemini 3.5 spec.
@@ -152,10 +180,7 @@ export class GeminiInteractionsChatModel extends BaseChatModel<GeminiInteraction
     this.modelName = fields?.model ?? process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
     this.boundTools = fields?.boundTools ?? [];
     this.forceTextOnly = Boolean(fields?.forceTextOnly);
-    this.client =
-      this.apiKey && this.apiKey.trim().length > 10
-        ? new GoogleGenAI({ apiKey: this.apiKey })
-        : null;
+    this.client = getSharedGenAIClient(this.apiKey);
   }
 
   get isConfigured(): boolean {
@@ -211,14 +236,87 @@ export class GeminiInteractionsChatModel extends BaseChatModel<GeminiInteraction
       }
     }
 
-    let interaction: any;
-    try {
-      interaction = await this.client.interactions.create(requestBody);
-    } catch (err: any) {
-      // Retry once with a fresh client if Node undici pooled connection reset (`TypeError: unusable`)
-      const freshClient = new GoogleGenAI({ apiKey: this.apiKey });
-      interaction = await freshClient.interactions.create(requestBody);
-    }
+    const hedgeDelayMs = Math.max(
+      1500,
+      Number(process.env.AI_HEDGE_DELAY_MS ?? 3200)
+    );
+    const hardTimeoutMs = 25_000;
+
+    const runAttempt = async (sdkClient: GoogleGenAI, signal: AbortSignal) => {
+      return await sdkClient.interactions.create(requestBody, { signal } as any);
+    };
+
+    const interaction: any = await new Promise((resolve, reject) => {
+      let settled = false;
+      let activeCount = 1;
+      let lastErr: any = null;
+      const controllers: AbortController[] = [];
+
+      const cleanup = () => {
+        clearTimeout(hedgeTimer1);
+        clearTimeout(hedgeTimer2);
+        clearTimeout(timeoutTimer);
+      };
+
+      const finish = (winIdx: number, res: any) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        controllers.forEach((c, idx) => {
+          if (idx !== winIdx) {
+            try { c.abort(); } catch {}
+          }
+        });
+        resolve(res);
+      };
+
+      const launch = (idx: number, useFresh: boolean) => {
+        const ac = new AbortController();
+        controllers[idx] = ac;
+        const sdk = useFresh ? resetSharedGenAIClient(this.apiKey) : this.client!;
+        runAttempt(sdk, ac.signal)
+          .then((res) => finish(idx, res))
+          .catch((err) => {
+            if (!settled && err?.name !== "AbortError") {
+              lastErr = err;
+            }
+          })
+          .finally(() => {
+            activeCount--;
+            if (!settled && activeCount === 0) {
+              cleanup();
+              reject(lastErr || new Error("Gemini interaction failed"));
+            }
+          });
+      };
+
+      const hedgeTimer1 = setTimeout(() => {
+        if (!settled) {
+          activeCount++;
+          launch(1, true);
+        }
+      }, hedgeDelayMs);
+
+      const hedgeTimer2 = setTimeout(() => {
+        if (!settled) {
+          activeCount++;
+          launch(2, true);
+        }
+      }, hedgeDelayMs * 2);
+
+      const timeoutTimer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          controllers.forEach((c) => {
+            try { c.abort(); } catch {}
+          });
+          reject(new Error("Gemini interaction timed out"));
+        }
+      }, hardTimeoutMs);
+
+      launch(0, false);
+    });
 
     const responseSteps: any[] = Array.isArray(interaction.steps)
       ? JSON.parse(JSON.stringify(interaction.steps))
@@ -285,6 +383,164 @@ export class GeminiInteractionsChatModel extends BaseChatModel<GeminiInteraction
       },
     };
   }
+
+  /**
+   * Real-time streaming text synthesis via `@google/genai` `interactions.create({ stream: true })`.
+   * Emits text deltas live as Gemini generates them instead of buffering the full turn.
+   */
+  async streamText(
+    messages: BaseMessage[],
+    onDelta?: (delta: string) => void
+  ): Promise<StreamTextResult> {
+    if (!this.client) {
+      throw new Error("GEMINI_API_KEY is not configured.");
+    }
+
+    const { systemInstruction, steps } = convertMessagesToInteractionsPayload(messages);
+    const requestBody: any = {
+      model: this.modelName,
+      store: false,
+      stream: true,
+      input: steps,
+    };
+    if (systemInstruction) {
+      requestBody.system_instruction = systemInstruction;
+    }
+
+    const hedgeDelayMs = Math.max(
+      1500,
+      Number(process.env.AI_HEDGE_DELAY_MS ?? 2600)
+    );
+    const hardTimeoutMs = 25_000;
+
+    return await new Promise<StreamTextResult>((resolve, reject) => {
+      let settled = false;
+      let winnerId: number | null = null;
+      let activeCount = 1;
+      let lastErr: any = null;
+      const controllers: AbortController[] = [];
+
+      const clearTimers = () => {
+        clearTimeout(hedge1);
+        clearTimeout(hedge2);
+        clearTimeout(hardTimer);
+      };
+
+      const abortOthers = (keepIdx: number) => {
+        controllers.forEach((c, idx) => {
+          if (idx !== keepIdx) {
+            try { c.abort(); } catch {}
+          }
+        });
+      };
+
+      const launch = (id: number, useFresh: boolean) => {
+        const ac = new AbortController();
+        controllers[id] = ac;
+        const sdkClient = useFresh ? resetSharedGenAIClient(this.apiKey) : this.client!;
+
+        (async () => {
+          const stream: any = await sdkClient.interactions.create(requestBody, { signal: ac.signal } as any);
+          let fullText = "";
+          let inputTokens = 0;
+          let outputTokens = 0;
+          let cachedTokens = 0;
+
+          for await (const event of stream) {
+            if (settled || (winnerId !== null && winnerId !== id)) {
+              try { ac.abort(); } catch {}
+              return;
+            }
+            const evType = event?.event_type;
+            if (
+              (evType === "step.delta" || evType === "content.delta") &&
+              event?.delta?.type === "text" &&
+              typeof event.delta.text === "string" &&
+              event.delta.text.length > 0
+            ) {
+              if (winnerId === null) {
+                winnerId = id;
+                clearTimeout(hedge1);
+                clearTimeout(hedge2);
+                abortOthers(id);
+              }
+              fullText += event.delta.text;
+              onDelta?.(event.delta.text);
+            } else if (evType === "interaction.completed" || evType === "interaction.complete") {
+              const completed = event?.interaction || {};
+              const usage = completed.usage || event?.usage || {};
+              inputTokens = Number(usage.total_input_tokens || inputTokens);
+              outputTokens = Number(usage.total_output_tokens || outputTokens);
+              cachedTokens = Number(usage.total_cached_tokens || cachedTokens);
+              if (!fullText && typeof completed.output_text === "string" && completed.output_text.length > 0) {
+                if (winnerId === null) {
+                  winnerId = id;
+                  clearTimeout(hedge1);
+                  clearTimeout(hedge2);
+                  abortOthers(id);
+                }
+                fullText = completed.output_text;
+                onDelta?.(fullText);
+              }
+            }
+          }
+
+          if (!settled && (winnerId === id || winnerId === null)) {
+            settled = true;
+            winnerId = id;
+            clearTimers();
+            abortOthers(id);
+            resolve({ text: fullText, inputTokens, outputTokens, cachedTokens });
+          }
+        })()
+          .catch((err) => {
+            if (!settled && winnerId !== id && err?.name !== "AbortError") {
+              lastErr = err;
+            } else if (!settled && winnerId === id) {
+              settled = true;
+              clearTimers();
+              abortOthers(id);
+              reject(err);
+            }
+          })
+          .finally(() => {
+            activeCount--;
+            if (!settled && activeCount === 0 && winnerId === null) {
+              settled = true;
+              clearTimers();
+              reject(lastErr || new Error("Gemini streaming interaction failed"));
+            }
+          });
+      };
+
+      const hedge1 = setTimeout(() => {
+        if (!settled && winnerId === null) {
+          activeCount++;
+          launch(1, true);
+        }
+      }, hedgeDelayMs);
+
+      const hedge2 = setTimeout(() => {
+        if (!settled && winnerId === null) {
+          activeCount++;
+          launch(2, true);
+        }
+      }, hedgeDelayMs * 2);
+
+      const hardTimer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          clearTimers();
+          controllers.forEach((c) => {
+            try { c.abort(); } catch {}
+          });
+          reject(new Error("Gemini streaming interaction timed out"));
+        }
+      }, hardTimeoutMs);
+
+      launch(0, false);
+    });
+  }
 }
 
 /**
@@ -300,7 +556,8 @@ export async function generateStructuredJsonWithGemini<T = any>(params: {
   const apiKey = process.env.GEMINI_API_KEY || "";
   if (!apiKey || apiKey.trim().length < 10) return null;
 
-  const client = new GoogleGenAI({ apiKey });
+  const client = getSharedGenAIClient(apiKey);
+  if (!client) return null;
   const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
   const contentParts: any[] = [{ type: "text", text: params.prompt }];

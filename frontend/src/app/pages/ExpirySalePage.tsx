@@ -1,7 +1,5 @@
 import { useState, useMemo } from "react";
-import {
-  TrendingDown, Warehouse, Sparkles, Search, Check, AlertTriangle, Filter, MessageSquare, Send, ShoppingCart, Percent
-} from "lucide-react";
+import { TrendingDown, Warehouse, SlidersHorizontal, Search, CheckCheck, AlertTriangle, Filter, MessageSquare, Send, ShoppingCart, Percent } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, StockEntry } from "../types";
 import {
@@ -181,7 +179,7 @@ function ExpirySalePage({
 
   const handleCopyWhatsAppNotice = (item: typeof offerItems[0]) => {
     const activeCompName = (PRECONFIGURED_COMPANIES.find(c => c && c.id === (localStorage.getItem("active_company_id") || "fb_evening"))?.name || "F&B Evening Store Pvt Ltd").toUpperCase();
-    const msg = `🔥 *${activeCompName} - SPECIAL EXPIRY CLEARANCE SALE!* 🔥\n\nDear Valued Buyer,\n\nWe are offering a massive *${item.discountPercent}% DISCOUNT* on fresh stock approaching expiry date in Warehouse ${item.godown}:\n\n📦 *Product:* ${item.product.name}\n🏷️ *Original Price:* MVR ${item.originalPrice}/${item.product.unit}\n💥 *SPECIAL OFFER PRICE:* MVR ${item.offerPrice}/${item.product.unit} (Save MVR ${item.savings}/${item.product.unit}!)\n📅 *Days to Expiry:* ${item.daysRemaining} Days (${formatDDMMYYYY(item.expiryDate)})\n📊 *Available Stock:* ${item.stock} ${item.product.unit}\n\n*Hurry, limited stock remaining! Call or message us to place order now.*`;
+    const msg = `*${activeCompName} - SPECIAL EXPIRY CLEARANCE SALE!* \n\nDear Valued Buyer,\n\nWe are offering a massive *${item.discountPercent}% DISCOUNT* on fresh stock approaching expiry date in Warehouse ${item.godown}:\n\n*Product:* ${item.product.name}\n*Original Price:* MVR ${item.originalPrice}/${item.product.unit}\n*SPECIAL OFFER PRICE:* MVR ${item.offerPrice}/${item.product.unit} (Save MVR ${item.savings}/${item.product.unit}!)\n*Days to Expiry:* ${item.daysRemaining} Days (${formatDDMMYYYY(item.expiryDate)})\n*Available Stock:* ${item.stock} ${item.product.unit}\n\n*Hurry, limited stock remaining! Call or message us to place order now.*`;
     
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(msg);
@@ -193,7 +191,7 @@ function ExpirySalePage({
 
   const handleCopyViberNotice = (item: typeof offerItems[0]) => {
     const activeCompName = (PRECONFIGURED_COMPANIES.find(c => c && c.id === (localStorage.getItem("active_company_id") || "fb_evening"))?.name || "F&B Evening Store Pvt Ltd").toUpperCase();
-    const msg = `📱 *VIBER EXPIRY SALE ALERT - ${activeCompName}*\n\n*${item.discountPercent}% OFF CLEARANCE DEAL!*\nProduct: ${item.product.name}\nOffer Price: MVR ${item.offerPrice}/${item.product.unit} (Was MVR ${item.originalPrice})\nWarehouse: Godown ${item.godown} (${item.stock} ${item.product.unit} in stock)\nExpiry Date: ${formatDDMMYYYY(item.expiryDate)} (${item.daysRemaining} days left)\n\nReply to claim deal!`;
+    const msg = `*VIBER EXPIRY SALE ALERT - ${activeCompName}*\n\n*${item.discountPercent}% OFF CLEARANCE DEAL!*\nProduct: ${item.product.name}\nOffer Price: MVR ${item.offerPrice}/${item.product.unit} (Was MVR ${item.originalPrice})\nWarehouse: Godown ${item.godown} (${item.stock} ${item.product.unit} in stock)\nExpiry Date: ${formatDDMMYYYY(item.expiryDate)} (${item.daysRemaining} days left)\n\nReply to claim deal!`;
     
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(msg);
@@ -211,7 +209,7 @@ function ExpirySalePage({
           <h1 className="text-3xl font-semibold text-foreground font-serif flex items-center gap-2.5">
             <Percent className="text-amber-500" size={28} /> Dynamic Expiry Sale & Clearance Offers
           </h1>
-          <p className="text-xs text-muted-foreground font-mono mt-1">
+          <p className="text-xs text-muted-foreground tabular-nums mt-1">
             Automated dynamic discounting engine based on days to expiry date. Prevent inventory waste and boost clearance sales!
           </p>
         </div>
@@ -232,40 +230,40 @@ function ExpirySalePage({
 
       {/* KPI Cockpit Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-card border border-border p-4 rounded-xl space-y-1 shadow-sm">
-          <div className="text-[10px] font-mono uppercase text-muted-foreground font-bold flex items-center justify-between">
+        <div className="bg-card border border-border p-4 rounded-lg space-y-1 shadow-sm">
+          <div className="text-[10px] tabular-nums uppercase text-muted-foreground font-bold flex items-center justify-between">
             <span>Expiring Stock Items</span>
             <AlertTriangle size={14} className="text-amber-500" />
           </div>
           <div className="text-2xl font-bold font-mono text-foreground">{offerItems.length} Products</div>
-          <div className="text-[10px] text-red-500 font-mono font-semibold">{criticalItemsCount} Critical (≤7 days)</div>
+          <div className="text-[10px] text-red-500 tabular-nums font-semibold">{criticalItemsCount} Critical (≤7 days)</div>
         </div>
 
-        <div className="bg-card border border-border p-4 rounded-xl space-y-1 shadow-sm">
-          <div className="text-[10px] font-mono uppercase text-muted-foreground font-bold flex items-center justify-between">
+        <div className="bg-card border border-border p-4 rounded-lg space-y-1 shadow-sm">
+          <div className="text-[10px] tabular-nums uppercase text-muted-foreground font-bold flex items-center justify-between">
             <span>Clearance Stock Value</span>
             <ShoppingCart size={14} className="text-primary" />
           </div>
           <div className="text-2xl font-bold font-mono text-primary">{fmt(totalDiscountStockVal)}</div>
-          <div className="text-[10px] text-muted-foreground font-mono">At dynamic offer prices</div>
+          <div className="text-[10px] text-muted-foreground tabular-nums">At dynamic offer prices</div>
         </div>
 
-        <div className="bg-card border border-border p-4 rounded-xl space-y-1 shadow-sm">
-          <div className="text-[10px] font-mono uppercase text-muted-foreground font-bold flex items-center justify-between">
+        <div className="bg-card border border-border p-4 rounded-lg space-y-1 shadow-sm">
+          <div className="text-[10px] tabular-nums uppercase text-muted-foreground font-bold flex items-center justify-between">
             <span>Total Buyer Savings</span>
-            <TrendingDown size={14} className="text-emerald-500" />
+            <TrendingDown size={14} className="text-primary" />
           </div>
-          <div className="text-2xl font-bold font-mono text-emerald-600">{fmt(totalCustomerSavings)}</div>
-          <div className="text-[10px] text-emerald-600 font-mono">Discount incentives</div>
+          <div className="text-2xl font-bold font-mono text-primary">{fmt(totalCustomerSavings)}</div>
+          <div className="text-[10px] text-primary tabular-nums">Discount incentives</div>
         </div>
 
-        <div className="bg-card border border-border p-4 rounded-xl space-y-1 shadow-sm">
-          <div className="text-[10px] font-mono uppercase text-muted-foreground font-bold flex items-center justify-between">
+        <div className="bg-card border border-border p-4 rounded-lg space-y-1 shadow-sm">
+          <div className="text-[10px] tabular-nums uppercase text-muted-foreground font-bold flex items-center justify-between">
             <span>AI Discount Rule</span>
-            <Sparkles size={14} className="text-indigo-500" />
+            <SlidersHorizontal size={14} className="text-primary" />
           </div>
-          <div className="text-xs font-mono font-bold text-foreground">Dynamic Tiered</div>
-          <div className="text-[10px] text-muted-foreground font-mono">50% (7d) • 30% (15d) • 20% (30d)</div>
+          <div className="text-xs tabular-nums font-bold text-foreground">Dynamic Tiered</div>
+          <div className="text-[10px] text-muted-foreground tabular-nums">50% (7d) • 30% (15d) • 20% (30d)</div>
         </div>
       </div>
 
@@ -274,51 +272,51 @@ function ExpirySalePage({
         <button
           type="button"
           onClick={() => setFilterTier("all")}
-          className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-colors ${filterTier === "all" ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground hover:text-foreground"}`}
+          className={`px-3 py-1.5 rounded-lg text-xs tabular-nums font-bold transition-colors ${filterTier === "all" ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground hover:text-foreground"}`}
         >
           All Offers ({offerItems.length})
         </button>
         <button
           type="button"
           onClick={() => setFilterTier("critical")}
-          className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-colors ${filterTier === "critical" ? "bg-red-600 text-white" : "bg-red-500/10 text-red-600 border border-red-500/20"}`}
+          className={`px-3 py-1.5 rounded-lg text-xs tabular-nums font-bold transition-colors ${filterTier === "critical" ? "bg-red-600 text-white" : "bg-red-500/10 text-red-600 border border-red-500/20"}`}
         >
-          🚨 Critical ≤ 7 Days ({offerItems.filter(i => i.daysRemaining <= 7).length})
+          Critical ≤ 7 Days ({offerItems.filter(i => i.daysRemaining <= 7).length})
         </button>
         <button
           type="button"
           onClick={() => setFilterTier("urgent")}
-          className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-colors ${filterTier === "urgent" ? "bg-amber-600 text-white" : "bg-amber-500/10 text-amber-600 border border-amber-500/20"}`}
+          className={`px-3 py-1.5 rounded-lg text-xs tabular-nums font-bold transition-colors ${filterTier === "urgent" ? "bg-amber-600 text-white" : "bg-amber-500/10 text-amber-600 border border-amber-500/20"}`}
         >
-          🟠 Urgent ≤ 15 Days ({offerItems.filter(i => i.daysRemaining <= 15).length})
+          Urgent ≤ 15 Days ({offerItems.filter(i => i.daysRemaining <= 15).length})
         </button>
         <button
           type="button"
           onClick={() => setFilterTier("promo")}
-          className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-colors ${filterTier === "promo" ? "bg-indigo-600 text-white" : "bg-indigo-500/10 text-indigo-600 border border-indigo-500/20"}`}
+          className={`px-3 py-1.5 rounded-lg text-xs tabular-nums font-bold transition-colors ${filterTier === "promo" ? "bg-primary text-white" : "bg-primary/10 text-primary border border-border"}`}
         >
-          🟡 Promo ≤ 30 Days ({offerItems.filter(i => i.daysRemaining <= 30).length})
+          Promo ≤ 30 Days ({offerItems.filter(i => i.daysRemaining <= 30).length})
         </button>
       </div>
 
       {/* Offers Product Grid */}
       {filteredItems.length === 0 ? (
-        <div className="bg-card border border-border p-12 rounded-xl text-center text-muted-foreground space-y-2">
-          <Sparkles size={32} className="mx-auto text-primary opacity-60 animate-pulse" />
+        <div className="bg-card border border-border p-12 rounded-lg text-center text-muted-foreground space-y-2">
+          <SlidersHorizontal size={32} className="mx-auto text-primary opacity-60 animate-pulse" />
           <h3 className="font-semibold text-foreground text-sm">No Expiring Products Match Filter</h3>
-          <p className="text-xs font-mono">All inventory items are fresh and within standard shelf-life boundaries!</p>
+          <p className="text-xs tabular-nums">All inventory items are fresh and within standard shelf-life boundaries!</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredItems.map((item, idx) => (
-            <div key={idx} className="bg-card border border-border rounded-xl p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4">
+            <div key={idx} className="bg-card border border-border rounded-lg p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4">
               <div className="space-y-3">
                 {/* Header Badge */}
                 <div className="flex justify-between items-start gap-2">
-                  <span className={`px-2.5 py-1 rounded text-[10px] uppercase border tracking-wider font-mono ${item.badgeColor}`}>
+                  <span className={`px-2.5 py-1 rounded text-[10px] border tabular-nums ${item.badgeColor}`}>
                     {item.badgeText}
                   </span>
-                  <span className="text-xs font-mono font-bold px-2 py-0.5 bg-secondary border border-border rounded text-foreground">
+                  <span className="text-xs tabular-nums font-bold px-2 py-0.5 bg-secondary border border-border rounded text-foreground">
                     Godown {item.godown}
                   </span>
                 </div>
@@ -326,20 +324,20 @@ function ExpirySalePage({
                 {/* Product Title & Stock */}
                 <div>
                   <h3 className="font-bold text-foreground text-base font-serif">{item.product.name}</h3>
-                  <div className="text-xs text-muted-foreground font-mono mt-0.5">
+                  <div className="text-xs text-muted-foreground tabular-nums mt-0.5">
                     Category: <span className="font-semibold text-foreground">{item.product.category}</span> • Stock: <span className="font-bold text-foreground">{item.stock} {item.product.unit}</span>
                   </div>
                 </div>
 
                 {/* Expiry Progress Indicator */}
-                <div className="p-3 bg-secondary/20 rounded-lg border border-border/50 space-y-1.5 text-xs font-mono">
+                <div className="p-3 bg-secondary/20 rounded-lg border border-border/50 space-y-1.5 text-xs tabular-nums">
                   <div className="flex justify-between items-center">
                     <span className="text-muted-foreground">Expiry Date:</span>
                     <span className="font-bold text-foreground">{formatDDMMYYYY(item.expiryDate)}</span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-muted-foreground">Days Remaining:</span>
-                    <span className={`font-extrabold ${item.daysRemaining <= 7 ? "text-red-600" : item.daysRemaining <= 15 ? "text-amber-600" : "text-indigo-600"}`}>
+                    <span className={`font-extrabold ${item.daysRemaining <= 7 ? "text-red-600" : item.daysRemaining <= 15 ? "text-amber-600" : "text-primary"}`}>
                       {item.daysRemaining <= 0 ? "EXPIRED TODAY" : `${item.daysRemaining} Days Left`}
                     </span>
                   </div>
@@ -357,7 +355,7 @@ function ExpirySalePage({
                     <span className="text-xs font-extrabold text-amber-700 dark:text-amber-400 bg-amber-200 dark:bg-amber-950 px-2 py-0.5 rounded">
                       -{item.discountPercent}% OFF
                     </span>
-                    <div className="text-[10px] text-emerald-600 font-bold mt-1">Save MVR {item.savings}/{item.product.unit}</div>
+                    <div className="text-[10px] text-primary font-bold mt-1">Save MVR {item.savings}/{item.product.unit}</div>
                   </div>
                 </div>
               </div>
@@ -370,7 +368,7 @@ function ExpirySalePage({
                     onClick={() => {
                       if (onLoadClearancePromo) onLoadClearancePromo(item.product, item.godown, item.offerPrice, item.stock);
                     }}
-                    className="py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-mono text-[11px] font-bold rounded-lg flex items-center justify-center gap-1 transition-colors uppercase tracking-wider shadow-sm"
+                    className="py-2 bg-primary hover:bg-primary/90 text-white tabular-nums text-[11px] font-bold rounded-lg flex items-center justify-center gap-1 transition-colors shadow-sm"
                   >
                     <ShoppingCart size={13} /> Push to POS
                   </button>
@@ -378,7 +376,7 @@ function ExpirySalePage({
                   <button
                     type="button"
                     onClick={() => handleApplyToMasterCatalog(item)}
-                    className="py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-mono text-[11px] font-bold rounded-lg flex items-center justify-center gap-1 transition-colors uppercase tracking-wider shadow-sm"
+                    className="py-2 bg-primary hover:bg-primary/90 text-white tabular-nums text-[11px] font-bold rounded-lg flex items-center justify-center gap-1 transition-colors shadow-sm"
                   >
                     <Percent size={13} /> Set Catalog Price
                   </button>
@@ -388,18 +386,18 @@ function ExpirySalePage({
                   <button
                     type="button"
                     onClick={() => handleCopyWhatsAppNotice(item)}
-                    className="py-1.5 bg-green-700 hover:bg-green-800 text-white font-mono text-[10px] font-semibold rounded-lg flex items-center justify-center gap-1 transition-colors uppercase tracking-wider"
+                    className="py-1.5 bg-green-700 hover:bg-green-800 text-white tabular-nums text-[10px] font-semibold rounded-lg flex items-center justify-center gap-1 transition-colors"
                   >
-                    {copiedId === item.product.id + item.godown + "_wa" ? <Check size={12} /> : <Send size={12} />}
+                    {copiedId === item.product.id + item.godown + "_wa" ? <CheckCheck size={12} /> : <Send size={12} />}
                     {copiedId === item.product.id + item.godown + "_wa" ? "Copied!" : "WhatsApp Deal"}
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleCopyViberNotice(item)}
-                    className="py-1.5 bg-[#7360f2] hover:bg-[#5e4bd8] text-white font-mono text-[10px] font-semibold rounded-lg flex items-center justify-center gap-1 transition-colors uppercase tracking-wider"
+                    className="py-1.5 bg-[#7360f2] hover:bg-[#5e4bd8] text-white tabular-nums text-[10px] font-semibold rounded-lg flex items-center justify-center gap-1 transition-colors"
                   >
-                    {copiedId === item.product.id + item.godown + "_viber" ? <Check size={12} /> : <MessageSquare size={12} />}
+                    {copiedId === item.product.id + item.godown + "_viber" ? <CheckCheck size={12} /> : <MessageSquare size={12} />}
                     {copiedId === item.product.id + item.godown + "_viber" ? "Copied!" : "Viber Deal"}
                   </button>
                 </div>

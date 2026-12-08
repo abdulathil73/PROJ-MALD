@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  RefreshCw
+  RefreshCw, ClipboardList
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Product } from "../types";
@@ -39,13 +39,13 @@ function PhysicalStockPage({ products, onAddEntry, onRefresh }: {
     }
     const phyVal = parseFloat(physicalQty);
     if (isNaN(phyVal) || phyVal < 0) {
-      toast.error("Physical Quantity cannot be negative.");
+      toast.error("Physical quantity cannot be negative.");
       return;
     }
 
     const discrepancy = phyVal - currentStock;
     if (discrepancy === 0) {
-      toast.info("Stock matches exactly. No adjustment required.");
+      toast.info("Stock matches book balance. No adjustment required.");
       return;
     }
 
@@ -72,7 +72,7 @@ function PhysicalStockPage({ products, onAddEntry, onRefresh }: {
       });
 
       if (res) {
-        toast.success(`Physical stock adjustment of ${discrepancy > 0 ? "+" : "-"}${adjustQty} posted successfully!`);
+        toast.success(`Physical stock adjustment of ${discrepancy > 0 ? "+" : "-"}${adjustQty} posted.`);
         setPhysicalQty("");
         setNote("");
         await onRefresh();
@@ -84,51 +84,58 @@ function PhysicalStockPage({ products, onAddEntry, onRefresh }: {
     }
   };
 
+  const parsedPhysical = parseFloat(physicalQty);
+  const diffValue = selectedProduct && !isNaN(parsedPhysical) ? parsedPhysical - currentStock : null;
+
   return (
     <div className="space-y-4 max-w-xl mx-auto">
-      <div className="border-l-4 border-l-indigo-500 pl-3 py-1">
-        <h1 className="text-2xl font-bold text-foreground font-serif tracking-tight">Physical Stock Entry</h1>
-        <p className="text-muted-foreground text-[11px] mt-0.5">Adjust system stock levels to match physical audit findings</p>
+      <div className="pb-3 border-b border-border flex items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-semibold tracking-[-0.015em] text-foreground flex items-center gap-2">
+            <ClipboardList size={18} className="text-primary" /> Physical stock adjustment
+          </h1>
+          <p className="text-muted-foreground text-xs mt-0.5">Reconcile godown book stock against physical count findings</p>
+        </div>
       </div>
 
-      <div className="bg-card border border-border p-5 rounded-xl shadow-sm space-y-4 text-left">
-        <form onSubmit={handleSubmit} className="space-y-3">
+      <div className="bg-card border border-border p-4 rounded-lg text-left">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider">Product</label>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">Product</label>
             <select
               value={productId}
               onChange={e => setProductId(e.target.value)}
               required
-              className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
+              className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-ring font-medium"
             >
-              <option value="">-- Choose Product --</option>
+              <option value="">Choose product...</option>
               {products.map(p => (
-                <option key={p.id} value={p.id}>{p.name} (Current Stock: {p.stock} {p.unit})</option>
+                <option key={p.id} value={p.id}>{p.name} (Book stock: {p.stock} {p.unit})</option>
               ))}
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider">Godown</label>
+              <label className="block text-xs font-medium text-muted-foreground mb-1.5">Godown</label>
               <select
                 value={godown}
                 onChange={e => setGodown(e.target.value as Godown)}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 {companyGodowns.map(g => (
                   <option key={g} value={g}>Godown {g}</option>
                 ))}
               </select>
               {selectedProduct && (
-                <span className="text-[10px] text-muted-foreground font-mono mt-1 block">
-                  System Book Stock: {currentStock} {selectedProduct.unit}
+                <span className="text-xs text-muted-foreground tabular-nums mt-1 block">
+                  System book stock: <strong className="text-foreground font-medium">{currentStock} {selectedProduct.unit}</strong>
                 </span>
               )}
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider">Physical Counted Quantity</label>
+              <label className="block text-xs font-medium text-muted-foreground mb-1.5">Physical counted quantity</label>
               <input
                 type="number"
                 step="any"
@@ -136,31 +143,31 @@ function PhysicalStockPage({ products, onAddEntry, onRefresh }: {
                 placeholder="e.g. 150"
                 value={physicalQty}
                 onChange={e => setPhysicalQty(e.target.value)}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider">Verification Date</label>
+              <label className="block text-xs font-medium text-muted-foreground mb-1.5">Verification date</label>
               <input
                 type="date"
                 required
                 value={date}
                 onChange={e => setDate(e.target.value)}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none"
+                className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider">Expected Discrepancy</label>
-              <div className="w-full px-3 py-2 rounded-lg bg-secondary/30 text-xs font-mono font-semibold flex items-center justify-between">
-                <span>Diff:</span>
-                {selectedProduct && !isNaN(parseFloat(physicalQty)) ? (
-                  <span className={parseFloat(physicalQty) - currentStock >= 0 ? "text-emerald-500" : "text-red-500"}>
-                    {parseFloat(physicalQty) - currentStock > 0 ? "+" : ""}
-                    {parseFloat(physicalQty) - currentStock} {selectedProduct.unit}
+              <label className="block text-xs font-medium text-muted-foreground mb-1.5">Calculated discrepancy</label>
+              <div className="w-full px-3 py-2 rounded-md bg-secondary/60 border border-border text-sm tabular-nums font-medium flex items-center justify-between">
+                <span className="text-xs text-muted-foreground">Variance:</span>
+                {selectedProduct && diffValue !== null ? (
+                  <span className={diffValue >= 0 ? "text-primary font-semibold" : "text-destructive font-semibold"}>
+                    {diffValue > 0 ? "+" : ""}
+                    {diffValue} {selectedProduct.unit}
                   </span>
                 ) : (
                   <span className="text-muted-foreground">0</span>
@@ -170,29 +177,29 @@ function PhysicalStockPage({ products, onAddEntry, onRefresh }: {
           </div>
 
           <div>
-            <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider">Adjustment Narration</label>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">Adjustment narration</label>
             <input
               type="text"
-              placeholder="e.g. Shortage during annual audit or moisture loss..."
+              placeholder="e.g. Shortage during physical audit or moisture weight loss"
               value={note}
               onChange={e => setNote(e.target.value)}
-              className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+              className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-mono font-bold uppercase transition-all shadow-md mt-2 flex items-center justify-center gap-1.5"
-          >
-            {submitting ? <RefreshCw size={13} className="animate-spin" /> : "Post Physical Adjustment"}
-          </button>
+          <div className="pt-1">
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-2.5 px-4 bg-primary text-primary-foreground hover:opacity-95 disabled:opacity-50 rounded-md text-xs font-medium transition-opacity flex items-center justify-center gap-1.5"
+            >
+              {submitting ? <RefreshCw size={14} className="animate-spin" /> : "Post physical adjustment"}
+            </button>
+          </div>
         </form>
       </div>
     </div>
   );
 }
-
-// ─── Cargo Spoilage & Damaged Stock Entry Console ────────────────────────────
 
 export default PhysicalStockPage;

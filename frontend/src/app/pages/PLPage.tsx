@@ -2,9 +2,7 @@ import { useMemo } from "react";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell
 } from "recharts";
-import {
-  TrendingUp, TrendingDown, ArrowDownToLine
-} from "lucide-react";
+import { TrendingUp, TrendingDown, ArrowDownToLine } from "lucide-react";
 import type { Product, StockEntry, Analytics } from "../types";
 import {
   isFinancialEntry, fmt
@@ -94,16 +92,16 @@ function PLPage({ products, entries = [], analytics }: { products: Product[]; en
       })()}
 
       {/* P&L Breakdown Table */}
-      <div className="bg-card border border-border rounded-xl shadow-sm p-5 space-y-4">
+      <div className="bg-card border border-border rounded-lg shadow-sm p-5 space-y-4">
         <h3 className="font-serif font-bold text-lg text-foreground border-b border-border pb-2 flex items-center justify-between">
           <span>Profit & Loss Trading Statement</span>
-          <span className="text-xs font-mono font-normal text-muted-foreground">Live Financial Summary</span>
+          <span className="text-xs tabular-nums font-normal text-muted-foreground">Live Financial Summary</span>
         </h3>
         
-        <div className="space-y-3 font-mono text-xs">
+        <div className="space-y-3 tabular-nums text-xs">
           <div className="flex justify-between font-bold text-foreground bg-secondary/20 p-2.5 rounded-lg">
             <span>TRADING REVENUE (SALES OUTFLOW)</span>
-            <span className="text-emerald-600">{fmt(overall.revenue)}</span>
+            <span className="text-primary">{fmt(overall.revenue)}</span>
           </div>
           <div className="pl-4 space-y-1.5 text-muted-foreground">
             <div className="flex justify-between">
@@ -123,8 +121,8 @@ function PLPage({ products, entries = [], analytics }: { products: Product[]; en
             </div>
           </div>
 
-          <div className="flex justify-between font-black text-sm text-foreground bg-emerald-500/10 border border-emerald-500/30 p-3 rounded-xl mt-4">
-            <span className="uppercase tracking-wider">NET TRADING SURPLUS / PROFIT</span>
+          <div className="flex justify-between font-black text-sm text-foreground bg-primary/10 border border-primary/25 p-3 rounded-lg mt-4">
+            <span className="">NET TRADING SURPLUS / PROFIT</span>
             <span className={overall.profit >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500"}>
               {fmt(overall.profit)}
             </span>
@@ -133,10 +131,10 @@ function PLPage({ products, entries = [], analytics }: { products: Product[]; en
       </div>
 
       {perProduct.length > 0 && (
-        <div className="bg-card rounded-xl border border-border p-5 space-y-4 shadow-sm">
-          <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground">Product Level Profitability Breakdown</h3>
+        <div className="bg-card rounded-lg border border-border p-5 space-y-4 shadow-sm">
+          <h3 className="text-sm font-mono text-muted-foreground">Product Level Profitability Breakdown</h3>
           <div className="overflow-x-auto">
-            <table className="w-full text-left font-mono text-xs border-collapse">
+            <table className="w-full text-left tabular-nums text-xs border-collapse">
               <thead>
                 <tr className="bg-secondary/40 border-b border-border text-[10px] text-muted-foreground uppercase">
                   <th className="py-2.5 px-3">Product Name</th>
@@ -153,9 +151,9 @@ function PLPage({ products, entries = [], analytics }: { products: Product[]; en
                     <tr key={p.id} className="hover:bg-secondary/20">
                       <td className="py-2 px-3 font-bold">{p.name} <span className="text-muted-foreground font-normal">({p.category})</span></td>
                       <td className="py-2 px-2 text-right">{p.sold} {p.unit}</td>
-                      <td className="py-2 px-3 text-right text-emerald-600 font-bold">{fmt(p.revenue)}</td>
+                      <td className="py-2 px-3 text-right text-primary font-bold">{fmt(p.revenue)}</td>
                       <td className="py-2 px-3 text-right text-muted-foreground">{fmt(p.cost)}</td>
-                      <td className={`py-2 px-3 text-right font-bold ${p.profit >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
+                      <td className={`py-2 px-3 text-right font-bold ${p.profit >= 0 ? 'text-primary' : 'text-red-500'}`}>
                         {fmt(p.profit)} ({marginPct >= 0 ? '+' : ''}{marginPct.toFixed(1)}%)
                       </td>
                     </tr>
@@ -168,8 +166,8 @@ function PLPage({ products, entries = [], analytics }: { products: Product[]; en
       )}
 
       {chartData.length > 0 && (
-        <div className="bg-card rounded-xl border border-border p-5 shadow-sm">
-          <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-4">Profit Breakdown Chart</h3>
+        <div className="bg-card rounded-lg border border-border p-5 shadow-sm">
+          <h3 className="text-sm font-mono text-muted-foreground mb-4">Profit Breakdown Chart</h3>
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={chartData} layout="vertical" margin={{ left: 10 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
@@ -178,7 +176,7 @@ function PLPage({ products, entries = [], analytics }: { products: Product[]; en
               <Tooltip formatter={(v: any) => fmt(v)} contentStyle={{ fontFamily: "Inter", fontSize: 12, borderRadius: 8, border: "1px solid var(--border)" }} />
               <Bar dataKey="profit" radius={[0, 3, 3, 0]}>
                 {chartData.map((entry, index) => (
-                  <Cell key={index} fill={entry.profit >= 0 ? "#10b981" : "#ef4444"} />
+                  <Cell key={index} fill={entry.profit >= 0 ? "#1F543D" : "#ef4444"} />
                 ))}
               </Bar>
             </BarChart>

@@ -116,7 +116,7 @@ export default function CreditAutoRemindersPanel() {
 
   if (error && !settings) {
     return (
-      <div className="text-xs font-mono text-muted-foreground border border-border rounded-xl px-4 py-3">
+      <div className="text-xs tabular-nums text-muted-foreground border border-border rounded-lg px-4 py-3">
         Auto-reminder status unavailable ({error}).
       </div>
     );
@@ -127,14 +127,14 @@ export default function CreditAutoRemindersPanel() {
   const active = settings.enabled && anyChannel;
 
   return (
-    <div className="bg-card border border-border rounded-xl shadow-sm p-4 space-y-3">
+    <div className="bg-card border border-border rounded-lg shadow-sm p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <BellRing size={18} className={active ? "text-emerald-500" : "text-muted-foreground"} />
-          <h2 className="text-sm font-bold font-mono uppercase tracking-wider">Automatic Reminders</h2>
+          <h2 className="text-sm font-bold font-mono">Automatic Reminders</h2>
           <span
-            className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
-              active ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30" : "bg-red-500/10 text-red-600 border-red-500/30"
+            className={`text-[10px] tabular-nums font-bold px-2 py-0.5 rounded-full border ${
+              active ? "bg-primary/10 text-primary border-primary/25" : "bg-red-500/10 text-red-600 border-red-500/30"
             }`}
           >
             {!settings.enabled ? "OFF" : anyChannel ? "ACTIVE" : "NO CHANNEL SET UP"}
@@ -145,14 +145,14 @@ export default function CreditAutoRemindersPanel() {
             type="button"
             disabled={busy}
             onClick={() => preview("daily")}
-            className="px-3 py-1.5 text-[11px] font-mono font-bold border border-border rounded-lg hover:bg-muted flex items-center gap-1.5 disabled:opacity-60"
+            className="px-3 py-1.5 text-[11px] tabular-nums font-bold border border-border rounded-lg hover:bg-muted flex items-center gap-1.5 disabled:opacity-60"
           >
             <Eye size={13} /> Preview today
           </button>
           <button
             type="button"
             onClick={load}
-            className="px-2.5 py-1.5 text-[11px] font-mono border border-border rounded-lg hover:bg-muted"
+            className="px-2.5 py-1.5 text-[11px] tabular-nums border border-border rounded-lg hover:bg-muted"
             aria-label="Refresh reminder status"
           >
             <RefreshCw size={13} />
@@ -160,7 +160,7 @@ export default function CreditAutoRemindersPanel() {
         </div>
       </div>
 
-      <div className="grid gap-2 md:grid-cols-3 text-[11px] font-mono text-muted-foreground">
+      <div className="grid gap-2 md:grid-cols-3 text-[11px] tabular-nums text-muted-foreground">
         <div className="border border-border rounded-lg px-3 py-2">
           <b className="text-foreground">Start of the month</b>
           <br />Full statement to every customer with a balance, {cronToText(settings.monthlyCron)}.
@@ -183,8 +183,8 @@ export default function CreditAutoRemindersPanel() {
             <span
               key={c}
               title={on ? "Connected" : CHANNEL_META[c].hint}
-              className={`inline-flex items-center gap-1.5 text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg border ${
-                on ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30" : "bg-muted text-muted-foreground border-border"
+              className={`inline-flex items-center gap-1.5 text-[11px] tabular-nums font-bold px-2.5 py-1 rounded-lg border ${
+                on ? "bg-primary/10 text-primary border-primary/25" : "bg-muted text-muted-foreground border-border"
               }`}
             >
               <Icon size={12} /> {CHANNEL_META[c].label}: {on ? "connected" : "not set up"}
@@ -197,23 +197,23 @@ export default function CreditAutoRemindersPanel() {
         <button
           type="button"
           onClick={() => setShowLog((v) => !v)}
-          className="text-[11px] font-mono font-bold text-primary hover:underline"
+          className="text-[11px] tabular-nums font-bold text-primary hover:underline"
         >
           {showLog ? "Hide" : "Show"} send history ({log.length})
         </button>
         {showLog && (
           <div className="mt-2 overflow-x-auto border border-border rounded-lg">
-            <table className="w-full text-[11px] font-mono">
+            <table className="w-full text-[11px] tabular-nums">
               <thead className="bg-muted/60 text-muted-foreground">
                 <tr>
                   {["When", "Customer", "Type", "Channel", "Status", "Detail"].map((h) => (
-                    <th key={h} className="text-left px-2.5 py-1.5 font-bold uppercase tracking-wider">{h}</th>
+                    <th key={h} className="text-left px-2.5 py-1.5 font-bold">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {log.length === 0 && (
-                  <tr><td colSpan={6} className="px-2.5 py-3 text-muted-foreground">No reminders sent yet.</td></tr>
+                  <tr><td colSpan={6} className="px-2.5 py-3 text-muted-foreground">Dispatch history is empty. Run a reminder pass or trigger a manual notice to log delivery status.</td></tr>
                 )}
                 {log.slice(0, 50).map((r) => (
                   <tr key={r.id} className="border-t border-border">

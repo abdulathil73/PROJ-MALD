@@ -1,7 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import {
-  Upload, FileText, X, CheckCircle2, AlertTriangle, Loader2, Sparkles, Download, RotateCcw
-} from "lucide-react";
+import { Upload, FileText, X, CircleCheck, AlertTriangle, Loader2, SlidersHorizontal, Download, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import type { CompanyBranch } from "../types";
 import {
@@ -237,22 +235,22 @@ export function MasterFormUploadModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-[110] bg-[#0d1410]/70 flex items-center justify-center p-4"
       onClick={() => { if (!saving) onClose(); }}
     >
       <div
-        className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden"
+        className="bg-card border border-border rounded-lg shadow-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-muted/30 shrink-0">
           <div className="flex items-center gap-2.5">
-            <Sparkles className="text-emerald-500 shrink-0" size={20} />
+            <SlidersHorizontal className="text-primary shrink-0" size={20} />
             <div>
-              <h2 className="text-sm sm:text-base font-mono font-bold uppercase tracking-wider text-foreground">
+              <h2 className="text-sm sm:text-base font-mono font-bold text-foreground">
                 {TITLE_MAP[formType]}
               </h2>
-              <p className="text-[11px] font-mono text-muted-foreground">
+              <p className="text-[11px] tabular-nums text-muted-foreground">
                 {company?.name || "Active Company"} • Supports Digital Form (.html/.json), PDF, Photo (JPG/PNG), or CSV
               </p>
             </div>
@@ -272,7 +270,7 @@ export function MasterFormUploadModal({
           {stage === "upload" && (
             <div className="space-y-4">
               {errorMsg && (
-                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive text-xs font-mono">
+                <div className="flex items-start gap-2.5 p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-destructive text-xs tabular-nums">
                   <AlertTriangle size={16} className="shrink-0 mt-0.5" />
                   <span>{errorMsg}</span>
                 </div>
@@ -283,10 +281,10 @@ export function MasterFormUploadModal({
                 onDragLeave={() => setDragOver(false)}
                 onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
-                className={`border-2 border-dashed rounded-2xl p-10 text-center cursor-pointer transition-all ${
+                className={`border-2 border-dashed rounded-lg p-10 text-center cursor-pointer transition-all ${
                   dragOver
-                    ? "border-emerald-500 bg-emerald-500/10"
-                    : "border-border hover:border-emerald-500/60 hover:bg-muted/20"
+                    ? "border-primary/25 bg-primary/10"
+                    : "border-border hover:border-primary/40 hover:bg-muted/20"
                 }`}
               >
                 <input
@@ -296,18 +294,18 @@ export function MasterFormUploadModal({
                   className="hidden"
                   onChange={handleFileChange}
                 />
-                <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center mx-auto mb-3">
+                <div className="w-12 h-12 rounded-lg bg-primary/15 text-primary flex items-center justify-center mx-auto mb-3">
                   <Upload size={24} />
                 </div>
                 <p className="text-sm font-mono font-bold text-foreground">
                   Drop filled digital form here or click to browse
                 </p>
-                <p className="text-xs font-mono text-muted-foreground mt-1">
+                <p className="text-xs tabular-nums text-muted-foreground mt-1">
                   Accepts filled Digital Form (.html / .json), PDF, phone photo (JPG/PNG), or CSV
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-muted/25 border border-border/60 text-xs font-mono">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-muted/25 border border-border/60 text-xs tabular-nums">
                 <span className="text-muted-foreground">
                   Download interactive blank digital form (type answers like Google Forms):
                 </span>
@@ -361,9 +359,9 @@ export function MasterFormUploadModal({
 
           {stage === "parsing" && (
             <div className="py-16 flex flex-col items-center justify-center text-center gap-3">
-              <Loader2 size={36} className="text-emerald-500 animate-spin" />
+              <Loader2 size={36} className="text-primary animate-spin" />
               <div className="text-sm font-mono font-bold text-foreground">{statusText || "Processing..."}</div>
-              <div className="text-xs font-mono text-muted-foreground flex items-center gap-1.5">
+              <div className="text-xs tabular-nums text-muted-foreground flex items-center gap-1.5">
                 <FileText size={13} /> {fileName}
               </div>
               <button
@@ -372,7 +370,7 @@ export function MasterFormUploadModal({
                   abortRef.current?.abort();
                   setStage("upload");
                 }}
-                className="mt-2 px-3 py-1.5 rounded-lg bg-muted hover:bg-muted/80 text-xs font-mono font-semibold text-foreground cursor-pointer"
+                className="mt-2 px-3 py-1.5 rounded-lg bg-muted hover:bg-muted/80 text-xs tabular-nums font-semibold text-foreground cursor-pointer"
               >
                 Cancel
               </button>
@@ -381,9 +379,9 @@ export function MasterFormUploadModal({
 
           {stage === "review" && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-mono">
-                <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold">
-                  <CheckCircle2 size={16} /> Extracted from {fileName}
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-primary/10 border border-primary/25 text-xs tabular-nums">
+                <div className="flex items-center gap-2 text-primary font-bold">
+                  <CircleCheck size={16} /> Extracted from {fileName}
                 </div>
                 <div className="flex items-center gap-2">
                   {modelMeta && <span className="text-[10px] text-muted-foreground">{modelMeta}</span>}
@@ -398,7 +396,7 @@ export function MasterFormUploadModal({
               </div>
 
               {isDuplicate && (
-                <div className="flex items-center gap-2 p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-600 dark:text-amber-400 text-xs font-mono font-semibold">
+                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-600 dark:text-amber-400 text-xs tabular-nums font-semibold">
                   <AlertTriangle size={15} className="shrink-0" />
                   Warning: "{primaryName}" already exists in this company's Master list.
                 </div>
@@ -415,14 +413,14 @@ export function MasterFormUploadModal({
                     );
                     return (
                       <div
-                        className={`flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border text-xs font-mono ${
+                        className={`flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border text-xs tabular-nums ${
                           isCredit
                             ? "bg-amber-500/10 border-amber-500/40 text-amber-700 dark:text-amber-300"
                             : "bg-blue-500/10 border-blue-500/40 text-blue-700 dark:text-blue-300"
                         }`}
                       >
                         <div>
-                          <div className="font-bold uppercase tracking-wide">
+                          <div className="font-bold">
                             {isCredit
                               ? "Detected: CREDIT USABLE CUSTOMER"
                               : "Detected: CASH / NON-CREDIT CUSTOMER"}
@@ -456,7 +454,7 @@ export function MasterFormUploadModal({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       {formType === "customer" ? "Customer Name *" : "Supplier Name *"}
                     </label>
                     <input
@@ -467,7 +465,7 @@ export function MasterFormUploadModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Phone / Mobile
                     </label>
                     <input
@@ -478,7 +476,7 @@ export function MasterFormUploadModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Email
                     </label>
                     <input
@@ -489,7 +487,7 @@ export function MasterFormUploadModal({
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Address
                     </label>
                     <input
@@ -500,7 +498,7 @@ export function MasterFormUploadModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       GST / TIN No
                     </label>
                     <input
@@ -512,7 +510,7 @@ export function MasterFormUploadModal({
                   </div>
                   {formType === "supplier" && (
                     <div>
-                      <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                      <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                         Currency
                       </label>
                       <select
@@ -532,7 +530,7 @@ export function MasterFormUploadModal({
                     )) && (
                     <>
                       <div>
-                        <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                        <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                           Credit Limit Days
                         </label>
                         <input
@@ -544,7 +542,7 @@ export function MasterFormUploadModal({
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                        <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                           Credit Limit Amount (MVR)
                         </label>
                         <input
@@ -565,7 +563,7 @@ export function MasterFormUploadModal({
               {formType === "user" && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Employee Full Name *
                     </label>
                     <input
@@ -576,7 +574,7 @@ export function MasterFormUploadModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Employee ID
                     </label>
                     <input
@@ -588,7 +586,7 @@ export function MasterFormUploadModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Role
                     </label>
                     <input
@@ -599,7 +597,7 @@ export function MasterFormUploadModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Username
                     </label>
                     <input
@@ -611,7 +609,7 @@ export function MasterFormUploadModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Login Password
                     </label>
                     <input
@@ -622,7 +620,7 @@ export function MasterFormUploadModal({
                     />
                   </div>
                   <div className="sm:col-span-3">
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Responsibility / Department
                     </label>
                     <input
@@ -633,7 +631,7 @@ export function MasterFormUploadModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Date of Birth
                     </label>
                     <input
@@ -644,7 +642,7 @@ export function MasterFormUploadModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Date of Join
                     </label>
                     <input
@@ -655,7 +653,7 @@ export function MasterFormUploadModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Date of Rejoin
                     </label>
                     <input
@@ -676,36 +674,36 @@ export function MasterFormUploadModal({
                   ].map(([label, numKey, issKey, expKey]) => (
                     <React.Fragment key={numKey}>
                       <div>
-                        <label className="block text-[10px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                        <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                           {label} No
                         </label>
                         <input
                           type="text"
                           value={formData[numKey] || ""}
                           onChange={(e) => updateField(numKey, e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-border text-xs font-mono text-foreground"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-border text-xs tabular-nums text-foreground"
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                        <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                           {label} Issue
                         </label>
                         <input
                           type="date"
                           value={formData[issKey] || ""}
                           onChange={(e) => updateField(issKey, e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-border text-xs font-mono text-foreground"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-border text-xs tabular-nums text-foreground"
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                        <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                           {label} Expiry
                         </label>
                         <input
                           type="date"
                           value={formData[expKey] || ""}
                           onChange={(e) => updateField(expKey, e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-border text-xs font-mono text-foreground"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-border text-xs tabular-nums text-foreground"
                         />
                       </div>
                     </React.Fragment>
@@ -713,7 +711,7 @@ export function MasterFormUploadModal({
 
                   {/* Payroll */}
                   <div>
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Basic Salary
                     </label>
                     <input
@@ -725,7 +723,7 @@ export function MasterFormUploadModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Allowances
                     </label>
                     <input
@@ -737,7 +735,7 @@ export function MasterFormUploadModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-mono font-bold text-muted-foreground uppercase mb-1">
+                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Overtime (Total: {((Number(formData.basicSalary) || 0) + (Number(formData.allowances) || 0) + (Number(formData.overtime) || 0)).toLocaleString()})
                     </label>
                     <input
@@ -761,7 +759,7 @@ export function MasterFormUploadModal({
               type="button"
               disabled={saving}
               onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-muted hover:bg-muted/80 text-xs font-mono font-bold text-foreground cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-muted hover:bg-muted/80 text-xs tabular-nums font-bold text-foreground cursor-pointer"
             >
               Cancel
             </button>
@@ -769,9 +767,9 @@ export function MasterFormUploadModal({
               type="button"
               disabled={saving}
               onClick={handleConfirm}
-              className="flex items-center gap-2 px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold shadow cursor-pointer disabled:opacity-60"
+              className="flex items-center gap-2 px-5 py-2 rounded-lg bg-primary hover:bg-primary/90 text-white text-xs tabular-nums font-bold shadow cursor-pointer disabled:opacity-60"
             >
-              {saving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
+              {saving ? <Loader2 size={14} className="animate-spin" /> : <CircleCheck size={14} />}
               {saving ? "Creating..." : CREATE_LABEL_MAP[formType]}
             </button>
           </div>

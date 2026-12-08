@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import {
-  Warehouse, Search, Plus, AlertCircle, BoxIcon, RefreshCw, AlertTriangle, X, PlusCircle, Trash2, Lock, Eye, Download, Filter, ShieldAlert, History, FileSpreadsheet
-} from "lucide-react";
+import { Warehouse, Search, Plus, AlertCircle, BoxIcon, RefreshCw, AlertTriangle, X, PlusCircle, Trash2, Lock, Eye, Download, Filter, ShieldAlert, History, FileSpreadsheet } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Product, Voucher, SpoilageRecord } from "../types";
 import { getProductRecordedBuyPrice } from "../packingUtils";
@@ -61,7 +59,7 @@ function PurchaseSpoilagePage({
     const handleOpenHistory = () => { setViewMode("history"); };
     const handleOpenNewEntry = () => {
       if (activeCompanyId === "all") {
-        toast.warning("🔒 All Companies view is READ-ONLY. Switch to a specific company branch to log spoilage.");
+        toast.warning("All Companies view is READ-ONLY. Switch to a specific company branch to log spoilage.");
         return;
       }
       setViewMode("new");
@@ -270,7 +268,7 @@ function PurchaseSpoilagePage({
   const handleSubmitSpoilageBill = async (e: React.FormEvent) => {
     e.preventDefault();
     if (activeCompanyId === "all") {
-      toast.warning("🔒 All Companies view is READ-ONLY. Switch to a specific company branch to log spoilage.");
+      toast.warning("All Companies view is READ-ONLY. Switch to a specific company branch to log spoilage.");
       return;
     }
     if (cartItems.length === 0) {
@@ -434,7 +432,7 @@ function PurchaseSpoilagePage({
   return (
     <div className="space-y-6 max-w-6xl mx-auto font-mono">
       {/* Title & Mode Switcher Bar */}
-      <div className="border-l-4 border-l-red-500 pl-3 py-1 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="pl-3 py-1 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground font-serif tracking-tight flex items-center gap-2">
             <AlertTriangle className="text-red-500" size={24} /> Cargo Spoilage & Wastage Entry
@@ -444,16 +442,16 @@ function PurchaseSpoilagePage({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           {activeCompanyId === "all" ? (
-            <div className="px-3 py-1.5 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-mono text-xs font-bold">
+            <div className="px-3 py-1.5 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center gap-1.5 text-amber-700 dark:text-amber-400 tabular-nums text-xs font-bold">
               <Lock size={14} /> READ-ONLY VIEW (ALL COMPANIES)
             </div>
           ) : (
             <button
               type="button"
               onClick={() => setViewMode("new")}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-sm ${
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all shadow-sm ${
                 viewMode === "new"
                   ? "bg-red-600 text-white"
                   : "bg-card border border-border text-foreground hover:bg-secondary/40"
@@ -465,7 +463,7 @@ function PurchaseSpoilagePage({
           <button
             type="button"
             onClick={() => setViewMode("history")}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-sm ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all shadow-sm ${
               viewMode === "history" || activeCompanyId === "all"
                 ? "bg-red-600 text-white"
                 : "bg-card border border-border text-foreground hover:bg-secondary/40"
@@ -476,7 +474,7 @@ function PurchaseSpoilagePage({
           <button
             type="button"
             onClick={onRefresh}
-            className="p-2 border border-border bg-card hover:bg-secondary/30 rounded-xl text-muted-foreground hover:text-foreground transition-colors"
+            className="p-2 border border-border bg-card hover:bg-secondary/30 rounded-lg text-muted-foreground hover:text-foreground transition-colors"
             title="Refresh Data"
           >
             <RefreshCw size={16} />
@@ -488,9 +486,9 @@ function PurchaseSpoilagePage({
       {viewMode === "new" && activeCompanyId !== "all" ? (
         <form onSubmit={handleSubmitSpoilageBill} className="space-y-6">
           {/* Header Metadata Panel (Purchase Billing Header) */}
-          <div className="bg-card border border-border p-5 rounded-2xl shadow-sm space-y-4">
+          <div className="bg-card border border-border p-5 rounded-lg shadow-sm space-y-4">
             <div className="border-b border-border pb-3 flex items-center justify-between">
-              <h3 className="font-bold text-foreground text-xs uppercase tracking-wider flex items-center gap-2">
+              <h3 className="font-bold text-foreground text-xs flex items-center gap-2">
                 <ShieldAlert className="text-red-500" size={16} /> Spoilage Incident Header & Audit Information
               </h3>
               <span className="text-xs text-red-600 font-bold bg-red-500/10 border border-red-500/20 px-2.5 py-0.5 rounded-full">
@@ -501,7 +499,7 @@ function PurchaseSpoilagePage({
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
               {/* Voucher Ref # */}
               <div>
-                <label className="block text-[10px] text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                <label className="block text-[10px] text-muted-foreground mb-1 font-bold">
                   Spoilage Ref No <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -518,13 +516,13 @@ function PurchaseSpoilagePage({
                     }
                   }}
                   onChange={e => setSpoilageNo(e.target.value)}
-                  className="w-full px-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-bold"
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
                 />
               </div>
 
               {/* Date */}
               <div>
-                <label className="block text-[10px] text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                <label className="block text-[10px] text-muted-foreground mb-1 font-bold">
                   Incident Date <span className="text-red-500">*</span>
                 </label>
                 <DDMMYYYYDateInput
@@ -540,13 +538,13 @@ function PurchaseSpoilagePage({
                       setTimeout(() => reasonRef.current?.focus(), 0);
                     }
                   }}
-                  className="w-full px-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-bold"
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
                 />
               </div>
 
               {/* Spoilage Cause Reason */}
               <div>
-                <label className="block text-[10px] text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                <label className="block text-[10px] text-muted-foreground mb-1 font-bold">
                   Primary Spoilage Cause <span className="text-red-500">*</span>
                 </label>
                 <select
@@ -561,7 +559,7 @@ function PurchaseSpoilagePage({
                     }
                   }}
                   onChange={e => setReason(e.target.value)}
-                  className="w-full px-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-semibold"
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
                 >
                   <option value="Moisture Damage & Rot">Moisture Damage & Rot</option>
                   <option value="Expired / Perished Cargo">Expired / Perished Cargo</option>
@@ -575,7 +573,7 @@ function PurchaseSpoilagePage({
 
               {/* Inspector / Logged By */}
               <div>
-                <label className="block text-[10px] text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                <label className="block text-[10px] text-muted-foreground mb-1 font-bold">
                   Inspector / Logged By
                 </label>
                 <input
@@ -592,14 +590,14 @@ function PurchaseSpoilagePage({
                     }
                   }}
                   onChange={e => setLoggedBy(e.target.value)}
-                  className="w-full px-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-semibold"
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
                 />
               </div>
             </div>
 
             {/* Audit Notes */}
             <div>
-              <label className="block text-[10px] text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+              <label className="block text-[10px] text-muted-foreground mb-1 font-bold">
                 Detailed Audit & Physical Condition Remarks
               </label>
               <input
@@ -618,16 +616,16 @@ function PurchaseSpoilagePage({
                 }}
                 onChange={e => setNotes(e.target.value)}
                 placeholder="Enter batch details, damage notes, container # or disposal authorization..."
-                className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs"
+                className="w-full px-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs"
               />
             </div>
           </div>
 
           {/* ITEM INPUT BAR (Godown-First Spoilage Entry) */}
-          <div className="bg-card border border-border p-5 rounded-2xl shadow-sm space-y-4">
+          <div className="bg-card border border-border p-5 rounded-lg shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-border pb-3 gap-2">
               <div>
-                <h3 className="font-bold text-foreground text-xs uppercase tracking-wider flex items-center gap-2">
+                <h3 className="font-bold text-foreground text-xs flex items-center gap-2">
                   <BoxIcon className="text-red-500" size={15} /> Add Products To Spoilage Entry
                 </h3>
                 <p className="text-[10px] text-muted-foreground mt-0.5">
@@ -640,14 +638,14 @@ function PurchaseSpoilagePage({
             </div>
 
             {/* STEP 1: PRIMARY GODOWN SELECTION (MAIN INPUT) */}
-            <div className="p-3.5 bg-red-500/5 dark:bg-red-950/20 border-2 border-red-500/30 rounded-xl space-y-2.5">
+            <div className="p-3.5 bg-red-500/5 dark:bg-red-950/20 border-2 border-red-500/30 rounded-lg space-y-2.5">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2 bg-red-500 text-white rounded-lg shadow-sm">
                     <Warehouse size={18} />
                   </div>
                   <div>
-                    <label className="block text-xs font-extrabold text-foreground uppercase tracking-wider">
+                    <label className="block text-xs font-extrabold text-foreground">
                       Step 1: Select Godown Hub <span className="text-red-500 font-bold">(Main Input)</span>
                     </label>
                     <p className="text-[11px] text-muted-foreground">
@@ -656,7 +654,7 @@ function PurchaseSpoilagePage({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 w-full md:w-auto min-w-0">
                   <select
                     value={godown}
                     ref={godownRef}
@@ -670,7 +668,7 @@ function PurchaseSpoilagePage({
                       }
                     }}
                     onChange={e => handleGodownChange(e.target.value as Godown)}
-                    className="px-4 py-2 border-2 border-red-500/40 focus:border-red-500 rounded-xl bg-input-background text-foreground text-xs font-bold shadow-sm focus:outline-none"
+                    className="w-full md:w-auto max-w-full min-w-0 px-3 sm:px-4 py-2 border-2 border-red-500/40 focus:border-red-500 rounded-lg bg-input-background text-foreground text-xs font-bold shadow-sm focus:outline-none"
                   >
                     {availableGodowns.map(g => {
                       const count = safeProducts.filter(p => (p && (p.godownStocks?.[g] || 0) > 0)).length;
@@ -695,7 +693,7 @@ function PurchaseSpoilagePage({
                       key={g}
                       type="button"
                       onClick={() => handleGodownChange(g)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1 ${
+                      className={`px-2.5 py-1 rounded-lg text-xs tabular-nums font-bold transition-all flex items-center gap-1 ${
                         isSelected
                           ? "bg-red-600 text-white shadow-sm ring-2 ring-red-400"
                           : "bg-secondary/60 hover:bg-secondary text-foreground border border-border"
@@ -717,7 +715,7 @@ function PurchaseSpoilagePage({
               <div className="md:col-span-5 relative">
                 <label className="block text-[10px] text-muted-foreground mb-1 uppercase font-bold flex items-center justify-between">
                   <span>Step 2: Product in Godown {godown}</span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-bold">{productsInGodown.length} available</span>
+                  <span className="text-primary font-bold">{productsInGodown.length} available</span>
                 </label>
                 <div className="relative">
                   <input
@@ -763,15 +761,15 @@ function PurchaseSpoilagePage({
                         setTimeout(() => quantityRef.current?.focus(), 0);
                       }
                     }}
-                    className="w-full pl-8 pr-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full pl-8 pr-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                   <Search size={14} className="absolute left-2.5 top-2.5 text-muted-foreground" />
                 </div>
 
                 {/* Dropdown Suggestions */}
                 {showSuggestions && filteredProducts.length > 0 && (
-                  <div className="absolute z-30 left-0 right-0 mt-1 bg-card border border-border rounded-xl shadow-xl max-h-56 overflow-y-auto divide-y divide-border">
-                    <div className="px-3 py-1.5 bg-secondary/50 text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+                  <div className="absolute z-30 left-0 right-0 mt-1 bg-card border border-border rounded-lg shadow-xl max-h-56 overflow-y-auto divide-y divide-border">
+                    <div className="px-3 py-1.5 bg-secondary/50 text-[10px] font-bold text-muted-foreground flex items-center justify-between">
                       <span>Products in Godown {godown}</span>
                       <span>Stock / Rate</span>
                     </div>
@@ -789,12 +787,12 @@ function PurchaseSpoilagePage({
                             setShowSuggestions(false);
                             setTimeout(() => quantityRef.current?.focus(), 0);
                           }}
-                          className={`p-2.5 cursor-pointer flex items-center justify-between text-xs ${isActive ? 'bg-primary/15 font-bold border-l-4 border-l-primary' : 'hover:bg-secondary/40'}`}
+                          className={`p-2.5 cursor-pointer flex items-center justify-between text-xs ${isActive ? 'bg-primary/15 font-bold' : 'hover:bg-secondary/40'}`}
                         >
                           <div>
                             <div className="font-bold text-foreground">
                               {parts.map((pt, i) => pt.match ? (
-                                <span key={i} className="text-emerald-600 font-extrabold">{pt.text}</span>
+                                <span key={i} className="text-primary font-extrabold">{pt.text}</span>
                               ) : (
                                 <span key={i}>{pt.text}</span>
                               ))}
@@ -802,7 +800,7 @@ function PurchaseSpoilagePage({
                             <span className="text-[10px] text-muted-foreground">{p.category || "General"}</span>
                           </div>
                           <div className="text-right font-mono">
-                            <span className={`text-xs font-bold block ${gStock > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-500"}`}>
+                            <span className={`text-xs font-bold block ${gStock > 0 ? "text-primary" : "text-amber-500"}`}>
                               Godown {godown}: {gStock} {p.unit}
                             </span>
                             <span className="text-[10px] text-muted-foreground">Buy: MVR {p.buyPrice}</span>
@@ -819,7 +817,7 @@ function PurchaseSpoilagePage({
                 <label className="block text-[10px] text-muted-foreground mb-1 uppercase font-bold flex items-center justify-between">
                   <span>Step 3: Spoiled Qty ({unit || "units"})</span>
                   {activeProduct && (
-                    <span className="text-emerald-600 dark:text-emerald-400 font-bold">Max: {currentStockInGodown}</span>
+                    <span className="text-primary font-bold">Max: {currentStockInGodown}</span>
                   )}
                 </label>
                 <input
@@ -838,7 +836,7 @@ function PurchaseSpoilagePage({
                       setTimeout(() => unitCostRef.current?.focus(), 0);
                     }
                   }}
-                  className="w-full px-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-bold"
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
                 />
               </div>
 
@@ -867,7 +865,7 @@ function PurchaseSpoilagePage({
                       }, 50);
                     }
                   }}
-                  className="w-full px-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-bold"
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
                 />
               </div>
 
@@ -876,7 +874,7 @@ function PurchaseSpoilagePage({
                 <button
                   type="button"
                   onClick={handleAddItemRow}
-                  className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow transition-all"
+                  className="w-full py-2 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow transition-all"
                 >
                   <Plus size={14} /> ADD ITEM ROW
                 </button>
@@ -885,8 +883,8 @@ function PurchaseSpoilagePage({
 
             {/* Selected Product Stock Pill Indicator */}
             {activeProduct && (
-              <div className="p-2.5 bg-secondary/30 border border-border rounded-xl flex items-center justify-between text-xs font-mono">
-                <div className="flex items-center gap-2">
+              <div className="p-2.5 bg-secondary/30 border border-border rounded-lg flex items-center justify-between text-xs tabular-nums">
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                   <span className="font-bold text-foreground">{activeProduct.name}</span>
                   <span className="px-2 py-0.5 bg-primary/10 border border-primary/20 text-primary rounded-full text-[10px] font-bold">
                     {activeProduct.category}
@@ -894,7 +892,7 @@ function PurchaseSpoilagePage({
                 </div>
                 <div className="flex items-center gap-4 text-[11px]">
                   <span>Total Enterprise Stock: <strong className="text-foreground">{currentTotalStock} {activeProduct.unit}</strong></span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                  <span className="text-primary font-bold">
                     Godown {godown} Stock: <strong>{currentStockInGodown} {activeProduct.unit}</strong>
                   </span>
                   <span>Buy Price: <strong>MVR {activeProduct.buyPrice}</strong></span>
@@ -904,9 +902,9 @@ function PurchaseSpoilagePage({
           </div>
 
           {/* MULTI-ITEM BILL TABLE (Purchase Billing Item Cart) */}
-          <div className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-4">
+          <div className="bg-card border border-border rounded-lg p-5 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-foreground text-xs uppercase tracking-wider flex items-center gap-2">
+              <h3 className="font-bold text-foreground text-xs flex items-center gap-2">
                 <FileSpreadsheet className="text-red-500" size={15} /> Spoilage Entry Product Items ({cartItems.length})
               </h3>
               {cartItems.length > 0 && (
@@ -921,14 +919,14 @@ function PurchaseSpoilagePage({
             </div>
 
             {cartItems.length === 0 ? (
-              <div className="p-10 text-center border-2 border-dashed border-border rounded-2xl text-muted-foreground text-xs space-y-2">
+              <div className="p-10 text-center border-2 border-dashed border-border rounded-lg text-muted-foreground text-xs space-y-2">
                 <AlertCircle className="mx-auto text-muted-foreground" size={28} />
                 <p className="font-bold text-foreground">No spoiled products added to this entry yet.</p>
                 <p className="text-[11px]">Search and select a product using the bar above and click "ADD ITEM ROW".</p>
               </div>
             ) : (
-              <div className="overflow-x-auto border border-border rounded-xl">
-                <table className="w-full text-left text-xs border-collapse font-mono">
+              <div className="overflow-x-auto border border-border rounded-lg">
+                <table className="w-full text-left text-xs border-collapse tabular-nums">
                   <thead>
                     <tr className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
                       <th className="p-3 w-10">#</th>
@@ -980,23 +978,23 @@ function PurchaseSpoilagePage({
 
             {/* BILL SUMMARY & SUBMIT FOOTER */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-              <div className="bg-secondary/30 border border-border p-3.5 rounded-xl space-y-1">
+              <div className="bg-secondary/30 border border-border p-3.5 rounded-lg space-y-1">
                 <span className="text-[10px] text-muted-foreground uppercase font-bold">Total Product Items</span>
                 <div className="text-xl font-extrabold text-foreground">{totalItemsCount} Line Items</div>
                 <span className="text-[10px] text-muted-foreground">{totalSpoiledQty} total units damaged</span>
               </div>
 
-              <div className="bg-red-500/10 border border-red-500/30 p-3.5 rounded-xl space-y-1">
-                <span className="text-[10px] text-red-600 dark:text-red-400 uppercase font-bold">Total Financial Cost Loss</span>
-                <div className="text-xl font-extrabold text-red-600 dark:text-red-400">{fmt(totalFinancialLoss)}</div>
-                <span className="text-[10px] text-red-600/80">Acquisition stock loss</span>
+              <div className="bg-red-500/10 border border-red-500/30 p-3.5 rounded-lg space-y-1">
+                <span className="text-xs text-red-700 dark:text-red-400 font-semibold">Total Financial Cost Loss</span>
+                <div className="text-xl font-bold font-mono tabular-nums text-red-700 dark:text-red-400">{fmt(totalFinancialLoss)}</div>
+                <span className="text-[11px] text-red-700 dark:text-red-300">Acquisition stock loss</span>
               </div>
 
               <div className="flex items-center">
                 <button
                   type="submit"
                   disabled={submitting || cartItems.length === 0}
-                  className="w-full py-3.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-lg uppercase tracking-wider transition-all"
+                  className="w-full py-3.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 shadow-lg transition-all"
                 >
                   {submitting ? <RefreshCw size={16} className="animate-spin" /> : <AlertTriangle size={16} />}
                   {submitting ? "RECORDING SPOILAGE..." : "RECORD SPOILAGE ENTRY & DEDUCT STOCK"}
@@ -1010,19 +1008,19 @@ function PurchaseSpoilagePage({
         <div className="space-y-5 font-mono">
           {/* History Cockpit Bar */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-card border border-border p-4 rounded-xl space-y-1 shadow-sm">
+            <div className="bg-card border border-border p-4 rounded-lg space-y-1 shadow-sm">
               <span className="text-[10px] text-muted-foreground uppercase font-bold">Total Spoilage Incidents</span>
               <div className="text-2xl font-extrabold text-foreground">{filteredHistory.length} Voucher Records</div>
               <span className="text-[10px] text-muted-foreground">Historical damaged cargo entries</span>
             </div>
 
-            <div className="bg-card border border-border p-4 rounded-xl space-y-1 shadow-sm">
+            <div className="bg-card border border-border p-4 rounded-lg space-y-1 shadow-sm">
               <span className="text-[10px] text-red-600 uppercase font-bold">Total Financial Cost Loss</span>
               <div className="text-2xl font-extrabold text-red-600">{fmt(historyTotalLoss)}</div>
               <span className="text-[10px] text-red-600/80">Aggregated inventory cost loss</span>
             </div>
 
-            <div className="bg-card border border-border p-4 rounded-xl space-y-1 shadow-sm flex flex-col justify-between">
+            <div className="bg-card border border-border p-4 rounded-lg space-y-1 shadow-sm flex flex-col justify-between">
               <span className="text-[10px] text-muted-foreground uppercase font-bold">Actions & Filters</span>
               <button
                 type="button"
@@ -1035,7 +1033,7 @@ function PurchaseSpoilagePage({
           </div>
 
           {/* Search & Filter Bar */}
-          <div className="bg-card border border-border p-4 rounded-xl flex flex-wrap items-center gap-3">
+          <div className="bg-card border border-border p-4 rounded-lg flex flex-wrap items-center gap-3">
             <div className="flex-1 min-w-[220px]">
               <input
                 type="text"
@@ -1059,7 +1057,7 @@ function PurchaseSpoilagePage({
           </div>
 
           {/* History Log Table */}
-          <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
+          <div className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
@@ -1125,10 +1123,10 @@ function PurchaseSpoilagePage({
 
       {/* SPOILAGE VOUCHER SLIP MODAL */}
       {selectedVoucher && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto font-mono">
+        <div className="fixed inset-0 z-[110] bg-[#0d1410]/60 flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-lg shadow-2xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto font-mono">
             <div className="flex items-center justify-between border-b border-border pb-3">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 <AlertTriangle className="text-red-500" size={20} />
                 <h3 className="font-bold text-foreground text-sm font-serif">
                   Cargo Spoilage Voucher #{selectedVoucher.spoilageNo}
@@ -1143,7 +1141,7 @@ function PurchaseSpoilagePage({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-4 text-xs bg-secondary/30 p-3 rounded-xl border border-border">
+            <div className="grid grid-cols-2 gap-4 text-xs bg-secondary/30 p-3 rounded-lg border border-border">
               <div>
                 <span className="text-[10px] text-muted-foreground uppercase font-bold block">Voucher Reference</span>
                 <span className="font-bold text-red-600">{selectedVoucher.spoilageNo}</span>
@@ -1164,8 +1162,8 @@ function PurchaseSpoilagePage({
 
             {/* Items Breakdown */}
             <div className="space-y-2">
-              <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">Spoiled Item Breakdown</h4>
-              <div className="border border-border rounded-xl overflow-hidden text-xs">
+              <h4 className="text-xs font-bold text-foreground">Spoiled Item Breakdown</h4>
+              <div className="border border-border rounded-lg overflow-hidden text-xs">
                 <table className="w-full text-left border-collapse font-mono">
                   <thead>
                     <tr className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
@@ -1202,7 +1200,7 @@ function PurchaseSpoilagePage({
             </div>
 
             {selectedVoucher.notes && (
-              <div className="p-3 bg-secondary/20 border border-border rounded-xl text-xs space-y-1">
+              <div className="p-3 bg-secondary/20 border border-border rounded-lg text-xs space-y-1">
                 <span className="text-[10px] text-muted-foreground uppercase font-bold block">Audit Remarks & Notes</span>
                 <p className="text-foreground italic">{selectedVoucher.notes}</p>
               </div>
@@ -1214,18 +1212,18 @@ function PurchaseSpoilagePage({
                 <span className="text-lg font-extrabold text-red-600">{fmt(selectedVoucher.totalLoss)}</span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => exportVoucherPdf(selectedVoucher)}
-                  className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow"
+                  className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow"
                 >
                   <Download size={14} /> Export Voucher PDF
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedVoucher(null)}
-                  className="px-4 py-2 bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-xl text-xs font-bold"
+                  className="px-4 py-2 bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs font-bold"
                 >
                   Close
                 </button>

@@ -1,8 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import {
-  Upload, Image as ImageIcon, Sparkles, X, CheckCircle2, AlertCircle, Plus, Trash2,
-  ZoomIn, ZoomOut, RotateCw, RefreshCw, FileText, Check, ShieldCheck, HelpCircle
-} from "lucide-react";
+import { Upload, Image as ImageIcon, SlidersHorizontal, X, CircleCheck, AlertCircle, Plus, Trash2, ZoomIn, ZoomOut, RotateCw, RefreshCw, FileText, CheckCheck, ShieldCheck, HelpCircle } from "lucide-react";
 import { toast } from "sonner";
 import { formatPackedStock } from "../packingUtils";
 
@@ -73,7 +70,7 @@ export default function AIOrderSlipScannerModal({
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [isScanning, setIsScanning] = useState(false);
-  const [scanProgressMessage, setScanProgressMessage] = useState("🤖 AI Reading order slip & matching against product stock...");
+  const [scanProgressMessage, setScanProgressMessage] = useState("AI Reading order slip & matching against product stock...");
 
   // Zoom & Pan state
   const [zoomLevel, setZoomLevel] = useState(1);
@@ -106,7 +103,7 @@ export default function AIOrderSlipScannerModal({
           const file = item.getAsFile();
           if (file) {
             processImageFile(file);
-            toast.success("📸 Image pasted from clipboard!");
+            toast.success("Image pasted from clipboard!");
             break;
           }
         }
@@ -180,7 +177,7 @@ export default function AIOrderSlipScannerModal({
   };
 
   const runLocalTesseractOCR = async (base64Data: string) => {
-    setScanProgressMessage("🔍 Running High-Accuracy OCR on image pixels...");
+    setScanProgressMessage("Running High-Accuracy OCR on image pixels...");
     try {
       const { createWorker } = await import("tesseract.js");
       const worker = await createWorker("eng");
@@ -274,7 +271,7 @@ export default function AIOrderSlipScannerModal({
 
   const triggerAIScan = async (base64Data: string, mimeType: string) => {
     setIsScanning(true);
-    setScanProgressMessage("🤖 AI Vision Reading Order Slip & Extracting Items...");
+    setScanProgressMessage("AI Vision Reading Order Slip & Extracting Items...");
 
     let extractedLines: Array<{ rawName: string; quantity: number; unit?: string; rate?: number }> = [];
 
@@ -339,7 +336,7 @@ export default function AIOrderSlipScannerModal({
       });
 
       setItems(verifiedList);
-      toast.success(`✅ Extracted ${verifiedList.length} products from order slip image! Please review & verify.`);
+      toast.success(`Extracted ${verifiedList.length} products from order slip image! Please review & verify.`);
     } else {
       toast.error("Could not read text from image. Please ensure image is clear or add items manually.");
       setItems([]);
@@ -445,31 +442,26 @@ export default function AIOrderSlipScannerModal({
       items: formattedCartItems,
     });
 
-    toast.success(`✅ 100% Verified! Loaded ${formattedCartItems.length} products into Sales Billing Cart.`);
+    toast.success(`100% Verified! Loaded ${formattedCartItems.length} products into Sales Billing Cart.`);
     onClose();
   };
 
   const totalAmount = items.reduce((acc, it) => acc + (it.quantity * it.pricePerUnit), 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4 animate-in fade-in duration-200">
-      <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-6xl h-[92vh] flex flex-col overflow-hidden font-sans text-foreground">
+    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-[#0d1410]/75 p-4 animate-in fade-in duration-200">
+      <div className="bg-card border border-border rounded-lg shadow-2xl w-full max-w-6xl h-[92vh] flex flex-col overflow-hidden font-sans text-foreground">
         
-        {/* Header Ribbon */}
-        <div className="px-6 py-4 border-b border-border bg-gradient-to-r from-emerald-500/10 via-secondary to-primary/10 flex items-center justify-between flex-shrink-0">
+        {/* Header */}
+        <div className="px-5 py-3.5 border-b border-border bg-card flex items-center justify-between flex-shrink-0">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 rounded-xl border border-emerald-500/30">
-              <Sparkles size={22} className="animate-pulse" />
-            </div>
+            <SlidersHorizontal size={18} className="text-primary shrink-0" />
             <div>
-              <h2 className="text-base font-bold flex items-center gap-2 text-foreground">
-                AI WhatsApp & Order Slip Scanner
-                <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-500/30 font-bold uppercase">
-                  100% Accuracy Verified
-                </span>
+              <h2 className="text-base font-semibold text-foreground">
+                Order Slip Scanner
               </h2>
               <p className="text-xs text-muted-foreground">
-                Paste screenshot (<kbd className="font-mono bg-muted px-1 rounded text-[10px]">Ctrl+V</kbd>) or upload slip photo to auto-fill the bill
+                Paste a screenshot (<kbd className="font-mono bg-secondary border border-border px-1 rounded text-[10px]">Ctrl+V</kbd>) or upload a slip image to populate line items
               </p>
             </div>
           </div>
@@ -488,8 +480,8 @@ export default function AIOrderSlipScannerModal({
           {/* LEFT COLUMN: Image Viewer & Upload Drag Zone (5 Cols) */}
           <div className="lg:col-span-5 border-r border-border bg-secondary/15 flex flex-col overflow-hidden p-4">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-mono font-bold text-muted-foreground uppercase flex items-center gap-1.5">
-                <ImageIcon size={14} className="text-emerald-500" /> ORDER SLIP DOCUMENT / PHOTO
+              <span className="text-xs tabular-nums font-bold text-muted-foreground uppercase flex items-center gap-1.5">
+                <ImageIcon size={14} className="text-primary" /> ORDER SLIP DOCUMENT / PHOTO
               </span>
               {imagePreview && (
                 <div className="flex items-center gap-1 bg-card border border-border rounded-lg p-1 text-xs">
@@ -531,8 +523,8 @@ export default function AIOrderSlipScannerModal({
 
             {/* Drop / Preview Area */}
             <div
-              className={`flex-1 border-2 border-dashed rounded-xl overflow-hidden relative flex flex-col items-center justify-center transition-all ${
-                imagePreview ? "border-emerald-500/40 bg-black/40" : "border-border hover:border-emerald-500/60 bg-card/50"
+              className={`flex-1 border-2 border-dashed rounded-lg overflow-hidden relative flex flex-col items-center justify-center transition-all ${
+                imagePreview ? "border-primary/25 bg-[#0d1410]/40" : "border-border hover:border-primary/40 bg-card/50"
               }`}
               onDragOver={e => e.preventDefault()}
               onDrop={e => {
@@ -553,16 +545,16 @@ export default function AIOrderSlipScannerModal({
                     }}
                   />
                   {isScanning && (
-                    <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center text-white space-y-3 z-20 p-4 text-center">
-                      <RefreshCw size={36} className="animate-spin text-emerald-400" />
+                    <div className="absolute inset-0 bg-[#0d1410]/60 flex flex-col items-center justify-center text-white space-y-3 z-20 p-4 text-center">
+                      <RefreshCw size={36} className="animate-spin text-primary" />
                       <p className="text-sm font-bold tracking-wide">{scanProgressMessage}</p>
-                      <p className="text-xs text-emerald-300 font-mono">Matching against company stock items</p>
+                      <p className="text-xs text-primary tabular-nums">Matching against company stock items</p>
                     </div>
                   )}
                 </div>
               ) : (
                 <div className="text-center p-6 space-y-4">
-                  <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto border border-emerald-500/30 shadow-inner">
+                  <div className="w-16 h-16 rounded-lg bg-primary/10 text-primary flex items-center justify-center mx-auto border border-primary/25 shadow-inner">
                     <Upload size={30} />
                   </div>
                   <div>
@@ -570,13 +562,13 @@ export default function AIOrderSlipScannerModal({
                       Drag & Drop WhatsApp screenshot or slip photo
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      or press <kbd className="bg-muted px-1.5 py-0.5 rounded font-mono text-[11px] text-foreground">Ctrl + V</kbd> to paste directly from clipboard
+                      or press <kbd className="bg-muted px-1.5 py-0.5 rounded tabular-nums text-[11px] text-foreground">Ctrl + V</kbd> to paste directly from clipboard
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow transition-all flex items-center gap-2 mx-auto"
+                    className="px-4 py-2 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center gap-2 mx-auto"
                   >
                     <FileText size={16} /> Select Photo / Image
                   </button>
@@ -594,8 +586,8 @@ export default function AIOrderSlipScannerModal({
               )}
             </div>
 
-            <div className="mt-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-2.5 text-[11px] text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
-              <ShieldCheck size={16} className="flex-shrink-0 mt-0.5 text-emerald-500" />
+            <div className="mt-3 bg-primary/10 border border-primary/25 rounded-lg p-2.5 text-[11px] text-primary flex items-start gap-2">
+              <ShieldCheck size={16} className="flex-shrink-0 mt-0.5 text-primary" />
               <span>
                 <strong>100% Accuracy Guarantee:</strong> AI reads real handwritten lists or screenshots and maps them to your registered catalog. Unmatched items require picking a stock item before loading.
               </span>
@@ -606,10 +598,10 @@ export default function AIOrderSlipScannerModal({
           <div className="lg:col-span-7 flex flex-col overflow-hidden p-4 gap-3 bg-card">
             
             {/* Header Extracted Fields */}
-            <div className="bg-secondary/30 border border-border rounded-xl p-3 grid grid-cols-2 sm:grid-cols-4 gap-2.5 flex-shrink-0">
+            <div className="bg-secondary/30 border border-border rounded-lg p-3 grid grid-cols-2 sm:grid-cols-4 gap-2.5 flex-shrink-0">
               {/* Customer Account */}
               <div className="col-span-2">
-                <label className="block text-[10px] font-mono font-bold text-muted-foreground uppercase mb-0.5">
+                <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
                   CUSTOMER ACCOUNT
                 </label>
                 <select
@@ -618,7 +610,7 @@ export default function AIOrderSlipScannerModal({
                     setSelectedCustomerId(e.target.value);
                     setGuestCustomerName("");
                   }}
-                  className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-emerald-500"
+                  className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
                 >
                   <option value="">-- Guest Customer / Cash Sale --</option>
                   {customers.map(c => (
@@ -631,22 +623,22 @@ export default function AIOrderSlipScannerModal({
 
               {/* Payment Method */}
               <div>
-                <label className="block text-[10px] font-mono font-bold text-muted-foreground uppercase mb-0.5">
+                <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
                   PAYMENT TYPE
                 </label>
                 <select
                   value={paymentType}
                   onChange={e => setPaymentType(e.target.value as "cash" | "credit")}
-                  className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-emerald-500"
+                  className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
                 >
-                  <option value="cash">💵 Cash Sale</option>
-                  <option value="credit">📝 Credit Sale</option>
+                  <option value="cash">Cash Sale</option>
+                  <option value="credit">Credit Sale</option>
                 </select>
               </div>
 
               {/* Staff / Salesperson */}
               <div>
-                <label className="block text-[10px] font-mono font-bold text-muted-foreground uppercase mb-0.5">
+                <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
                   STAFF / AGENT
                 </label>
                 <input
@@ -654,36 +646,36 @@ export default function AIOrderSlipScannerModal({
                   value={salesPerson}
                   onChange={e => setSalesPerson(e.target.value)}
                   placeholder="Sales staff..."
-                  className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-emerald-500"
+                  className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
                 />
               </div>
             </div>
 
             {/* Verification Table Title */}
             <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-mono font-bold text-foreground flex items-center gap-1.5 uppercase">
-                <CheckCircle2 size={14} className="text-emerald-500" /> VERIFIED PRODUCT ITEMS ({items.length})
+              <span className="text-xs tabular-nums font-bold text-foreground flex items-center gap-1.5 uppercase">
+                <CircleCheck size={14} className="text-primary" /> VERIFIED PRODUCT ITEMS ({items.length})
               </span>
               <button
                 type="button"
                 onClick={handleAddNewItem}
-                className="px-2.5 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 rounded-lg text-xs font-bold flex items-center gap-1 transition-all"
+                className="px-2.5 py-1 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 rounded-lg text-xs font-bold flex items-center gap-1 transition-all"
               >
                 <Plus size={14} /> Add Extra Line
               </button>
             </div>
 
             {/* Items Table Container */}
-            <div className="flex-1 overflow-y-auto border border-border rounded-xl bg-background shadow-inner">
+            <div className="flex-1 overflow-y-auto border border-border rounded-lg bg-background shadow-inner">
               {items.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center p-8 text-center text-muted-foreground space-y-2">
-                  <HelpCircle size={32} className="text-muted-foreground/50" />
-                  <p className="text-xs font-bold">No items parsed yet.</p>
-                  <p className="text-[11px]">Upload or paste an order slip photo on the left to extract items automatically.</p>
+                <div className="h-full flex flex-col items-center justify-center p-8 text-center text-muted-foreground space-y-1.5">
+                  <HelpCircle size={28} className="text-muted-foreground/50" />
+                  <p className="text-xs font-medium text-foreground">Awaiting order slip image</p>
+                  <p className="text-[11px]">Upload or paste an order slip photo on the left to extract line items.</p>
                 </div>
               ) : (
                 <table className="w-full text-left text-xs border-collapse font-sans">
-                  <thead className="bg-secondary/60 sticky top-0 z-10 text-[10px] font-mono uppercase text-muted-foreground border-b border-border">
+                  <thead className="bg-secondary/60 sticky top-0 z-10 text-[10px] tabular-nums uppercase text-muted-foreground border-b border-border">
                     <tr>
                       <th className="p-2 pl-3">Status</th>
                       <th className="p-2">Product in Stock</th>
@@ -705,15 +697,15 @@ export default function AIOrderSlipScannerModal({
                           {/* Confidence Status Badge */}
                           <td className="p-2 pl-3 whitespace-nowrap">
                             {isHighConf ? (
-                              <span className="text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">
-                                <Check size={10} /> 100%
+                              <span className="text-[9px] tabular-nums font-bold bg-primary/20 text-primary px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">
+                                <CheckCheck size={10} /> 100%
                               </span>
                             ) : isMedConf ? (
-                              <span className="text-[9px] font-mono font-bold bg-amber-500/20 text-amber-600 dark:text-amber-300 px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">
+                              <span className="text-[9px] tabular-nums font-bold bg-amber-500/20 text-amber-600 dark:text-amber-300 px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">
                                 <AlertCircle size={10} /> Verify
                               </span>
                             ) : (
-                              <span className="text-[9px] font-mono font-bold bg-rose-500/20 text-rose-600 dark:text-rose-300 px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">
+                              <span className="text-[9px] tabular-nums font-bold bg-rose-500/20 text-rose-600 dark:text-rose-300 px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">
                                 Select
                               </span>
                             )}
@@ -724,7 +716,7 @@ export default function AIOrderSlipScannerModal({
                             <select
                               value={it.productId}
                               onChange={e => handleProductChange(it.id, e.target.value)}
-                              className={`w-full px-2 py-1 border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-emerald-500 truncate ${
+                              className={`w-full px-2 py-1 border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary truncate ${
                                 !it.productId ? "border-rose-500/60 bg-rose-500/5 text-rose-600 dark:text-rose-300 font-bold" : "border-border"
                               }`}
                             >
@@ -736,7 +728,7 @@ export default function AIOrderSlipScannerModal({
                               ))}
                             </select>
                             {it.rawName && (
-                              <span className="block text-[9px] font-mono text-muted-foreground truncate mt-0.5">
+                              <span className="block text-[9px] tabular-nums text-muted-foreground truncate mt-0.5">
                                 Original slip text: "{it.rawName}"
                               </span>
                             )}
@@ -749,7 +741,7 @@ export default function AIOrderSlipScannerModal({
                               min="1"
                               value={it.quantity}
                               onChange={e => handleItemUpdate(it.id, "quantity", Math.max(1, Number(e.target.value)))}
-                              className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold text-center focus:outline-none focus:border-emerald-500"
+                              className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold text-center focus:outline-none focus:border-primary"
                             />
                           </td>
 
@@ -759,7 +751,7 @@ export default function AIOrderSlipScannerModal({
                               type="text"
                               value={it.packingType}
                               onChange={e => handleItemUpdate(it.id, "packingType", e.target.value)}
-                              className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-emerald-500"
+                              className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
                             />
                           </td>
 
@@ -771,7 +763,7 @@ export default function AIOrderSlipScannerModal({
                               step="any"
                               value={it.pricePerUnit}
                               onChange={e => handleItemUpdate(it.id, "pricePerUnit", Number(e.target.value))}
-                              className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold text-right focus:outline-none focus:border-emerald-500 font-mono"
+                              className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold text-right focus:outline-none focus:border-primary tabular-nums"
                             />
                           </td>
 
@@ -800,10 +792,10 @@ export default function AIOrderSlipScannerModal({
             </div>
 
             {/* Footer Summary & Confirm Button */}
-            <div className="bg-secondary/20 border border-border rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
+            <div className="bg-secondary/20 border border-border rounded-lg p-3 flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
               <div>
-                <span className="block text-[10px] font-mono text-muted-foreground uppercase font-bold">TOTAL ESTIMATED BILL</span>
-                <span className="text-base font-bold font-mono text-emerald-600 dark:text-emerald-400">
+                <span className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold">TOTAL ESTIMATED BILL</span>
+                <span className="text-base font-bold font-mono text-primary">
                   MVR {totalAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
@@ -812,7 +804,7 @@ export default function AIOrderSlipScannerModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 border border-border bg-secondary hover:bg-secondary/80 text-foreground font-bold text-xs rounded-xl transition-all"
+                  className="px-4 py-2 border border-border bg-secondary hover:bg-secondary/80 text-foreground font-bold text-xs rounded-lg transition-all"
                 >
                   Cancel
                 </button>
@@ -820,9 +812,9 @@ export default function AIOrderSlipScannerModal({
                   type="button"
                   onClick={handleConfirm}
                   disabled={items.length === 0}
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-lg transition-all flex items-center gap-2 cursor-pointer"
+                  className="px-5 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white font-bold text-xs rounded-lg shadow-lg transition-all flex items-center gap-2 cursor-pointer"
                 >
-                  <CheckCircle2 size={16} /> CONFIRM & LOAD TO BILLING CART <span className="text-[9px] font-mono bg-black/20 px-1.5 py-0.5 rounded text-white">[CTRL+ENTER]</span>
+                  <CircleCheck size={16} /> CONFIRM & LOAD TO BILLING CART <span className="text-[9px] tabular-nums bg-[#0d1410]/20 px-1.5 py-0.5 rounded text-white">[CTRL+ENTER]</span>
                 </button>
               </div>
             </div>

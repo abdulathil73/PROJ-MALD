@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { getActiveCompanyId } from "../../db/index.js";
 import { governancePolicy } from "./guardrails.js";
 import type { AccessRole } from "./vectorStore.js";
 
@@ -84,13 +85,13 @@ const RESPONSE_CACHE_MAX = 100;
 let cacheHits = 0;
 let cacheMisses = 0;
 
-export function makeResponseCacheKey(question: string, role: AccessRole): string {
+export function makeResponseCacheKey(question: string, role: AccessRole, companyId = getActiveCompanyId()): string {
   const norm = question.trim().toLowerCase().replace(/\s+/g, " ");
-  return crypto.createHash("sha256").update(`${role}:${norm}`).digest("hex");
+  return crypto.createHash("sha256").update(`${companyId}:${role}:${norm}`).digest("hex");
 }
 
 export function getCachedAgentResponse<T>(question: string, role: AccessRole): T | null {
-  const ttl = Number(process.env.AI_CACHE_TTL_MS ?? 60_000);
+  const ttl = Number(process.env.AI_CACHE_TTL_MS ?? 120_000);
   if (ttl <= 0) return null;
   const key = makeResponseCacheKey(question, role);
   const hit = responseCache.get(key);
@@ -104,7 +105,7 @@ export function getCachedAgentResponse<T>(question: string, role: AccessRole): T
 }
 
 export function setCachedAgentResponse<T>(question: string, role: AccessRole, value: T): void {
-  const ttl = Number(process.env.AI_CACHE_TTL_MS ?? 60_000);
+  const ttl = Number(process.env.AI_CACHE_TTL_MS ?? 120_000);
   if (ttl <= 0) return;
   if (responseCache.size >= RESPONSE_CACHE_MAX) {
     const firstKey = responseCache.keys().next().value;

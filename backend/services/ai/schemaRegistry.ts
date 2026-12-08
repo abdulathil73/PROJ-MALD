@@ -1,4 +1,4 @@
-import { executeReadOnlyQuery } from "../../db/index.js";
+import { executeReadOnlyQuery, getActiveCompanyId, type CompanyId } from "../../db/index.js";
 
 export interface TableSchemaInfo {
   tableName: string;
@@ -35,8 +35,8 @@ const CORE_KNOWN_TABLES = new Set([
   "v_ai_supplier_summary",
 ]);
 
-const SCHEMA_TTL_MS = 60_000;
-let cachedSnapshot: { snapshot: LiveSchemaSnapshot; expiresAt: number } | null = null;
+const SCHEMA_TTL_MS = 300_000;
+const cachedSnapshots = new Map<CompanyId, { snapshot: LiveSchemaSnapshot; expiresAt: number }>();
 
 /**
  * Introspects PostgreSQL `information_schema` so when the database team adds new tables
@@ -44,8 +44,10 @@ let cachedSnapshot: { snapshot: LiveSchemaSnapshot; expiresAt: number } | null =
  * the Agentic RAG discovers and queries them without rewriting orchestrator code.
  */
 export async function getLiveSchemaSnapshot(forceRefresh = false): Promise<LiveSchemaSnapshot> {
-  if (!forceRefresh && cachedSnapshot && cachedSnapshot.expiresAt > Date.now()) {
-    return cachedSnapshot.snapshot;
+  const companyId = getActiveCompanyId();
+  const cached = cachedSnapshots.get(companyId);
+  if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
+    return cached.snapshot;
   }
 
   const rows = await executeReadOnlyQuery<{
@@ -102,16 +104,32 @@ export async function getLiveSchemaSnapshot(forceRefresh = false): Promise<LiveS
     customTables,
   };
 
-  cachedSnapshot = {
+  cachedSnapshots.set(companyId, {
     snapshot,
     expiresAt: Date.now() + SCHEMA_TTL_MS,
-  };
+  });
   return snapshot;
 }
 
 export function invalidateSchemaSnapshot(): void {
-  cachedSnapshot = null;
+  cachedSnapshots.clear();
 }
+
+const COMPACT_SECONDARY_TABLES = new Set([
+  "ai_chat_history",
+  "entry_payments",
+  "invoice_items",
+  "account_groups",
+  "account_ledgers",
+  "categories",
+  "units",
+  "packing_types",
+  "godowns",
+  "credit_reminder_settings",
+  "credit_reminder_logs",
+  "attendance_records",
+  "salary_sheets",
+]);
 
 /** Compact schema digest injected into the read-only SQL explorer tool description. */
 export function formatCompactSchemaDigest(snapshot: LiveSchemaSnapshot): string {
@@ -120,23 +138,24 @@ export function formatCompactSchemaDigest(snapshot: LiveSchemaSnapshot): string 
     "v_ai_customer_credit",
     "v_ai_supplier_summary",
     "v_ai_stock_movements",
-    ...snapshot.customTables,
     "products",
     "customers",
     "suppliers",
     "stock_entries",
     "vouchers",
     "spoilages",
+    "users",
+    ...snapshot.customTables.filter((t) => !COMPACT_SECONDARY_TABLES.has(t)),
   ];
 
   const seen = new Set<string>();
   const lines: string[] = [];
 
-  for (const name of [...priorityOrder, ...Object.keys(snapshot.tables)]) {
+  for (const name of priorityOrder) {
     if (seen.has(name) || !snapshot.tables[name]) continue;
     seen.add(name);
     const info = snapshot.tables[name];
-    const cols = info.columns.map((c) => c.name).join(", ");
+    const cols = info.columns.map((c) => c.name).slice(0, 14).join(", ");
     lines.push(`- ${info.tableName} (${info.tableType === "VIEW" ? "view" : "table"}): [${cols}]`);
   }
 

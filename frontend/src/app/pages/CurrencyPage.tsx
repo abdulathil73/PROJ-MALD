@@ -1,7 +1,5 @@
 import { useState, useMemo } from "react";
-import {
-  RefreshCw, Coins, Calculator
-} from "lucide-react";
+import { ArrowLeftRight, Coins, RefreshCw } from "lucide-react";
 
 // ─── Currency & FX Exchange Rates Console ────────────────────────────────────
 
@@ -18,6 +16,8 @@ export function CurrencyPage({
   const [fromCurr, setFromCurr] = useState<"MVR" | "USD" | "EUR">("USD");
   const [toCurr, setToCurr] = useState<"MVR" | "USD" | "EUR">("MVR");
 
+  const parsedAmount = parseFloat(calcAmount) || 0;
+
   // Calculate conversion
   const convertedResult = useMemo(() => {
     const amt = parseFloat(calcAmount) || 0;
@@ -30,177 +30,221 @@ export function CurrencyPage({
 
     // Convert from MVR base to target currency
     if (toCurr === "MVR") return mvrVal;
-    if (toCurr === "USD") return mvrVal / usdRate;
-    if (toCurr === "EUR") return mvrVal / eurRate;
+    if (toCurr === "USD") return usdRate > 0 ? mvrVal / usdRate : 0;
+    if (toCurr === "EUR") return eurRate > 0 ? mvrVal / eurRate : 0;
 
     return mvrVal;
   }, [calcAmount, fromCurr, toCurr, usdRate, eurRate]);
 
+  const effectiveUnitRate = useMemo(() => {
+    if (fromCurr === toCurr) return 1;
+    let oneInMvr = 1;
+    if (fromCurr === "USD") oneInMvr = usdRate;
+    else if (fromCurr === "EUR") oneInMvr = eurRate;
+    if (toCurr === "MVR") return oneInMvr;
+    if (toCurr === "USD") return usdRate > 0 ? oneInMvr / usdRate : 0;
+    if (toCurr === "EUR") return eurRate > 0 ? oneInMvr / eurRate : 0;
+    return oneInMvr;
+  }, [fromCurr, toCurr, usdRate, eurRate]);
+
+  const formatSymbol = (curr: "MVR" | "USD" | "EUR") =>
+    curr === "USD" ? "$" : curr === "EUR" ? "€" : "MVR ";
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card border border-border p-5 rounded-2xl shadow-sm">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-card border border-border px-4 py-3.5 rounded-lg">
         <div>
-          <h1 className="text-2xl font-bold text-foreground font-serif tracking-tight flex items-center gap-2.5">
-            <Coins className="text-emerald-600" size={26} /> Currency & FX Exchange Rates Engine
-          </h1>
-          <p className="text-xs text-muted-foreground font-mono mt-0.5">
-            Live money conversions between Maldives Rufiyaa (MVR), US Dollar ($ USD), and Euro (€ EUR) for Sales & Purchase billing
+          <h2 className="text-base font-semibold text-foreground tracking-tight flex items-center gap-2">
+            <Coins className="text-primary shrink-0" size={18} />
+            <span>Currency &amp; FX Exchange Rates</span>
+          </h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Live conversions between Maldivian Rufiyaa (MVR), US Dollar (USD), and Euro (EUR) for sales and purchase billing
           </p>
         </div>
 
-        <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/30 px-3.5 py-1.5 rounded-xl text-xs font-mono text-emerald-800 dark:text-emerald-300 font-bold">
-          <span>Central Bank Reference: MMA 2026</span>
+        <div className="flex items-center gap-2 bg-secondary border border-border px-3 py-1.5 rounded-md text-xs text-foreground font-medium shrink-0">
+          <span>Reference: MMA Official Standard</span>
         </div>
       </div>
 
       {/* Exchange Rates Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
         {/* USD Card */}
-        <div className="bg-card border border-border p-5 rounded-2xl shadow-sm space-y-3 border-t-4 border-t-emerald-500">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-xl">🇺🇸</span>
-              <div>
-                <h3 className="font-bold text-foreground text-sm font-mono">US Dollar (USD)</h3>
-                <span className="text-[10px] text-muted-foreground font-mono">USD → MVR</span>
+        <div className="bg-card border border-border p-4 rounded-lg space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="px-2 py-1 rounded bg-secondary border border-border text-xs font-mono font-semibold text-foreground shrink-0">
+                USD
+              </span>
+              <div className="min-w-0">
+                <h3 className="font-semibold text-foreground text-sm truncate">US Dollar</h3>
+                <span className="text-[11px] text-muted-foreground">USD to MVR</span>
               </div>
             </div>
-            <span className="px-2 py-0.5 bg-emerald-500/10 text-emerald-600 font-mono font-bold text-[10px] rounded border border-emerald-500/20">$ USD</span>
+            <span className="px-2 py-0.5 bg-primary/10 text-primary font-medium text-[11px] rounded border border-primary/20 shrink-0">
+              $ USD
+            </span>
           </div>
 
-          <div className="p-3 bg-secondary/30 rounded-xl border border-border space-y-1">
-            <span className="text-[10px] font-mono text-muted-foreground uppercase font-bold block">1 USD to MVR Rate</span>
+          <div className="p-3 bg-secondary/40 rounded-md border border-border space-y-1.5">
+            <label htmlFor="fx-usd-rate" className="text-xs text-muted-foreground font-medium block">
+              1 USD to MVR rate
+            </label>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-xs text-muted-foreground font-bold">MVR</span>
+              <span className="text-xs text-muted-foreground font-medium shrink-0">MVR</span>
               <input
+                id="fx-usd-rate"
                 type="number"
                 step="0.01"
+                min="0"
                 value={usdRate}
                 onChange={e => setUsdRate(parseFloat(e.target.value) || 0)}
-                className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-sm font-mono font-extrabold focus:outline-none focus:ring-2 focus:ring-emerald-500 text-right"
+                className="w-full px-3 py-1.5 border border-border rounded-md bg-card text-foreground text-sm font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30 text-right tabular-nums"
               />
             </div>
           </div>
 
-          <div className="text-[11px] font-mono text-muted-foreground flex justify-between pt-1">
-            <span>$100 USD =</span>
-            <span className="font-bold text-foreground">MVR {(100 * usdRate).toFixed(2)}</span>
+          <div className="text-xs text-muted-foreground flex justify-between pt-0.5 tabular-nums">
+            <span>$100.00 USD</span>
+            <span className="font-semibold text-foreground">MVR {(100 * usdRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
           </div>
         </div>
 
         {/* EUR Card */}
-        <div className="bg-card border border-border p-5 rounded-2xl shadow-sm space-y-3 border-t-4 border-t-blue-500">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-xl">🇪🇺</span>
-              <div>
-                <h3 className="font-bold text-foreground text-sm font-mono">Euro (EUR)</h3>
-                <span className="text-[10px] text-muted-foreground font-mono">EUR → MVR</span>
+        <div className="bg-card border border-border p-4 rounded-lg space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="px-2 py-1 rounded bg-secondary border border-border text-xs font-mono font-semibold text-foreground shrink-0">
+                EUR
+              </span>
+              <div className="min-w-0">
+                <h3 className="font-semibold text-foreground text-sm truncate">Euro</h3>
+                <span className="text-[11px] text-muted-foreground">EUR to MVR</span>
               </div>
             </div>
-            <span className="px-2 py-0.5 bg-blue-500/10 text-blue-600 font-mono font-bold text-[10px] rounded border border-blue-500/20">€ EUR</span>
+            <span className="px-2 py-0.5 bg-sky-700/10 text-sky-800 dark:text-sky-300 font-medium text-[11px] rounded border border-sky-700/20 shrink-0">
+              € EUR
+            </span>
           </div>
 
-          <div className="p-3 bg-secondary/30 rounded-xl border border-border space-y-1">
-            <span className="text-[10px] font-mono text-muted-foreground uppercase font-bold block">1 EUR to MVR Rate</span>
+          <div className="p-3 bg-secondary/40 rounded-md border border-border space-y-1.5">
+            <label htmlFor="fx-eur-rate" className="text-xs text-muted-foreground font-medium block">
+              1 EUR to MVR rate
+            </label>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-xs text-muted-foreground font-bold">MVR</span>
+              <span className="text-xs text-muted-foreground font-medium shrink-0">MVR</span>
               <input
+                id="fx-eur-rate"
                 type="number"
                 step="0.01"
+                min="0"
                 value={eurRate}
                 onChange={e => setEurRate(parseFloat(e.target.value) || 0)}
-                className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-sm font-mono font-extrabold focus:outline-none focus:ring-2 focus:ring-blue-500 text-right"
+                className="w-full px-3 py-1.5 border border-border rounded-md bg-card text-foreground text-sm font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30 text-right tabular-nums"
               />
             </div>
           </div>
 
-          <div className="text-[11px] font-mono text-muted-foreground flex justify-between pt-1">
-            <span>€100 EUR =</span>
-            <span className="font-bold text-foreground">MVR {(100 * eurRate).toFixed(2)}</span>
+          <div className="text-xs text-muted-foreground flex justify-between pt-0.5 tabular-nums">
+            <span>€100.00 EUR</span>
+            <span className="font-semibold text-foreground">MVR {(100 * eurRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
           </div>
         </div>
 
         {/* MVR Base Card */}
-        <div className="bg-card border border-border p-5 rounded-2xl shadow-sm space-y-3 border-t-4 border-t-amber-500">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-xl">🇲🇻</span>
-              <div>
-                <h3 className="font-bold text-foreground text-sm font-mono">Maldives Rufiyaa (MVR)</h3>
-                <span className="text-[10px] text-muted-foreground font-mono">Base Currency</span>
+        <div className="bg-card border border-border p-4 rounded-lg space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="px-2 py-1 rounded bg-secondary border border-border text-xs font-mono font-semibold text-foreground shrink-0">
+                MVR
+              </span>
+              <div className="min-w-0">
+                <h3 className="font-semibold text-foreground text-sm truncate">Maldivian Rufiyaa</h3>
+                <span className="text-[11px] text-muted-foreground">Base ledger currency</span>
               </div>
             </div>
-            <span className="px-2 py-0.5 bg-amber-500/10 text-amber-600 font-mono font-bold text-[10px] rounded border border-amber-500/20">MVR</span>
+            <span className="px-2 py-0.5 bg-amber-600/10 text-amber-800 dark:text-amber-300 font-medium text-[11px] rounded border border-amber-600/20 shrink-0">
+              MVR
+            </span>
           </div>
 
-          <div className="p-3 bg-secondary/30 rounded-xl border border-border space-y-1">
-            <span className="text-[10px] font-mono text-muted-foreground uppercase font-bold block">Domestic Reference</span>
-            <div className="text-sm font-extrabold text-foreground font-mono text-right py-1">
-              1 MVR = 1.00 MVR
+          <div className="p-3 bg-secondary/40 rounded-md border border-border space-y-1.5">
+            <span className="text-xs text-muted-foreground font-medium block">Domestic reference</span>
+            <div className="text-sm font-semibold text-foreground font-mono text-right py-1.5 tabular-nums">
+              1.00 MVR = 1.00 MVR
             </div>
           </div>
 
-          <div className="text-[11px] font-mono text-muted-foreground flex justify-between pt-1">
-            <span>MVR 1,000 =</span>
-            <span className="font-bold text-foreground">${(1000 / usdRate).toFixed(2)} USD</span>
+          <div className="text-xs text-muted-foreground flex justify-between pt-0.5 tabular-nums">
+            <span>MVR 1,000.00</span>
+            <span className="font-semibold text-foreground">${usdRate > 0 ? (1000 / usdRate).toFixed(2) : "0.00"} USD</span>
           </div>
         </div>
       </div>
 
       {/* Interactive FX Calculator Console */}
-      <div className="bg-card border border-border p-6 rounded-2xl shadow-sm space-y-5">
+      <div className="bg-card border border-border p-4 sm:p-5 rounded-lg space-y-4">
         <div className="border-b border-border pb-3">
-          <h2 className="text-base font-bold text-foreground font-mono uppercase tracking-wider flex items-center gap-2">
-            <RefreshCw size={18} className="text-emerald-600" />
-            <span>Interactive Multi-Currency Money Converter</span>
-          </h2>
-          <p className="text-xs text-muted-foreground font-mono mt-0.5">
-            Convert any amount between MVR, USD, and EUR in real-time
+          <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <RefreshCw size={15} className="text-primary shrink-0" />
+            <span>Multi-Currency Converter</span>
+          </h3>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Convert any billing amount between MVR, USD, and EUR using the rates above
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
           {/* Amount Input */}
           <div className="md:col-span-4">
-            <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold">Enter Amount</label>
+            <label htmlFor="fx-calc-amount" className="block text-xs text-muted-foreground mb-1 font-medium">
+              Amount
+            </label>
             <input
+              id="fx-calc-amount"
               type="number"
               step="0.01"
               min="0"
               value={calcAmount}
               onChange={e => setCalcAmount(e.target.value)}
               placeholder="100.00"
-              className="w-full px-4 py-2.5 border border-border rounded-xl bg-input-background text-foreground text-base font-mono font-extrabold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full min-h-[40px] px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-sm font-mono font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary/30"
             />
           </div>
 
           {/* From Currency */}
           <div className="md:col-span-3">
-            <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold">From Currency</label>
+            <label htmlFor="fx-from-curr" className="block text-xs text-muted-foreground mb-1 font-medium">
+              From currency
+            </label>
             <select
+              id="fx-from-curr"
               value={fromCurr}
-              onChange={e => setFromCurr(e.target.value as any)}
-              className="w-full px-3 py-2.5 border border-border rounded-xl bg-card text-foreground text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
+              onChange={e => setFromCurr(e.target.value as "MVR" | "USD" | "EUR")}
+              className="w-full min-h-[40px] px-3 py-2 border border-border rounded-md bg-card text-foreground text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer"
             >
-              <option value="MVR">🇲🇻 MVR (Maldives Rufiyaa)</option>
-              <option value="USD">🇺🇸 USD (US Dollars $)</option>
-              <option value="EUR">🇪🇺 EUR (Euro €)</option>
+              <option value="MVR">MVR — Maldivian Rufiyaa</option>
+              <option value="USD">USD — US Dollar ($)</option>
+              <option value="EUR">EUR — Euro (€)</option>
             </select>
           </div>
 
           {/* To Currency */}
           <div className="md:col-span-3">
-            <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold">To Currency</label>
+            <label htmlFor="fx-to-curr" className="block text-xs text-muted-foreground mb-1 font-medium">
+              To currency
+            </label>
             <select
+              id="fx-to-curr"
               value={toCurr}
-              onChange={e => setToCurr(e.target.value as any)}
-              className="w-full px-3 py-2.5 border border-border rounded-xl bg-card text-foreground text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
+              onChange={e => setToCurr(e.target.value as "MVR" | "USD" | "EUR")}
+              className="w-full min-h-[40px] px-3 py-2 border border-border rounded-md bg-card text-foreground text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer"
             >
-              <option value="MVR">🇲🇻 MVR (Maldives Rufiyaa)</option>
-              <option value="USD">🇺🇸 USD (US Dollars $)</option>
-              <option value="EUR">🇪🇺 EUR (Euro €)</option>
+              <option value="MVR">MVR — Maldivian Rufiyaa</option>
+              <option value="USD">USD — US Dollar ($)</option>
+              <option value="EUR">EUR — Euro (€)</option>
             </select>
           </div>
 
@@ -213,28 +257,31 @@ export function CurrencyPage({
                 setFromCurr(toCurr);
                 setToCurr(temp);
               }}
-              className="w-full py-2.5 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-xl text-xs font-mono font-bold flex items-center justify-center gap-1.5 shadow-sm"
+              className="w-full min-h-[40px] px-3 py-2 bg-card hover:bg-secondary border border-border text-foreground rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
-              <RefreshCw size={14} /> Swap ⇄
+              <ArrowLeftRight size={14} aria-hidden="true" /> Swap
             </button>
           </div>
         </div>
 
-        {/* Calculation Result Banner */}
-        <div className="p-5 bg-gradient-to-r from-emerald-950 to-teal-900 text-white rounded-2xl flex flex-col md:flex-row items-center justify-between gap-4 shadow-lg border border-emerald-500/30">
-          <div>
-            <span className="text-[11px] font-mono text-emerald-400 uppercase tracking-widest block font-bold">
-              CONVERTED EQUIVALENT RESULT
+        {/* High-Contrast Calculation Result Panel */}
+        <div className="p-4 sm:p-5 bg-primary text-primary-foreground rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <span className="text-xs font-medium text-primary-foreground/80 block">
+              Converted equivalent
             </span>
-            <span className="text-xs text-emerald-200 font-mono">
-              {calcAmount} {fromCurr} = {convertedResult.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {toCurr}
+            <span className="text-xs text-primary-foreground/90 tabular-nums block">
+              {parsedAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {fromCurr} ={" "}
+              {convertedResult.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {toCurr}
+              {" "}(1 {fromCurr} = {effectiveUnitRate.toFixed(4)} {toCurr})
             </span>
           </div>
 
-          <div className="text-right font-mono">
-            <div className="text-3xl font-extrabold text-emerald-300">
-              {toCurr === "USD" ? "$" : toCurr === "EUR" ? "€" : "MVR "}
-              {convertedResult.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {toCurr}
+          <div className="sm:text-right font-mono tabular-nums">
+            <div className="text-2xl sm:text-3xl font-semibold text-primary-foreground tracking-tight">
+              {formatSymbol(toCurr)}
+              {convertedResult.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {toCurr !== "MVR" ? ` ${toCurr}` : ""}
             </div>
           </div>
         </div>
@@ -247,6 +294,5 @@ export function CurrencyPage({
 export function CurrencyConvertPage({ products = [], entries = [] }: { products?: any[]; entries?: any[] }) {
   return <CurrencyPage rates={{ USD: 15.42, EUR: 16.75, INR: 0.185 }} />;
 }
-
 
 export default CurrencyConvertPage;

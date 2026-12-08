@@ -1,7 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
-import {
-  Plus, X, Tag, Gift, Boxes
-} from "lucide-react";
+import { Plus, X, Tag, Gift, Boxes } from "lucide-react";
 import { toast } from "sonner";
 import { formatPackedStock } from "../packingUtils";
 import {
@@ -66,7 +64,7 @@ function OffersPage({
         offers.push({
           id: `dyn-clr-${p.id}`,
           code,
-          title: `🏷️ ${p.name} Near-Expiry Clearance Offer`,
+          title: `${p.name} Near-Expiry Clearance Offer`,
           type: "Clearance Promo",
           discountValue: "20% Flat Discount",
           minOrderQty: packedQtyStr || `1 ${p.unit || 'kg'}`,
@@ -83,7 +81,7 @@ function OffersPage({
       offers.push({
         id: "default-website-scheme",
         code: `${cat.replace(/[^a-zA-Z0-9]/g, '').substring(0, 5).toUpperCase()}-PROMO-2026`,
-        title: `👑 Wholesale ${cat} Bulk Order Incentive`,
+        title: `Wholesale ${cat} Bulk Order Incentive`,
         type: "Percentage Discount",
         discountValue: "10% OFF",
         minOrderQty: "50 kg / 5 Boxes",
@@ -169,12 +167,12 @@ function OffersPage({
   return (
     <div className="space-y-6 text-foreground font-sans">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card border border-border p-5 rounded-3xl shadow-sm">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card border border-border p-5 rounded-lg shadow-sm">
         <div>
           <h1 className="text-2xl font-bold font-serif flex items-center gap-2.5">
-            <Tag className="text-emerald-600" size={26} /> Promotional Offers & Discount Schemes
+            <Tag className="text-primary" size={26} /> Promotional Offers & Discount Schemes
           </h1>
-          <p className="text-xs text-muted-foreground font-mono mt-0.5">
+          <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
             Manage seasonal promotional codes, BOGO wholesale schemes, volume tier discounts & cash rebates
           </p>
         </div>
@@ -182,7 +180,7 @@ function OffersPage({
         <button
           type="button"
           onClick={() => setIsModalOpen(true)}
-          className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-mono font-bold text-xs rounded-xl flex items-center gap-2 shadow-md transition-all cursor-pointer"
+          className="px-4 py-2.5 bg-primary hover:bg-primary/90 text-white tabular-nums font-bold text-xs rounded-lg flex items-center gap-2 shadow-md transition-all cursor-pointer"
         >
           <Plus size={16} /> Create New Offer Scheme
         </button>
@@ -191,25 +189,25 @@ function OffersPage({
       {/* Offers Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {allOffers.map(o => (
-          <div key={o.id} className="bg-card border border-border p-5 rounded-3xl shadow-sm space-y-4 hover:border-emerald-500/50 transition-all relative overflow-hidden">
+          <div key={o.id} className="bg-card border border-border p-5 rounded-lg shadow-sm space-y-4 hover:border-primary/40 transition-all relative overflow-hidden">
             <div className="flex items-center justify-between">
-              <span className="px-3 py-1 bg-emerald-500/10 text-emerald-600 border border-emerald-500/30 rounded-xl font-mono font-extrabold text-xs">
-                🏷️ {o.code}
+              <span className="px-3 py-1 bg-primary/10 text-primary border border-primary/25 rounded-lg tabular-nums font-extrabold text-xs">
+                {o.code}
               </span>
-              <span className="px-2.5 py-0.5 bg-secondary text-foreground text-[10px] font-mono font-bold rounded-full border border-border">
+              <span className="px-2.5 py-0.5 bg-secondary text-foreground text-[10px] tabular-nums font-bold rounded-full border border-border">
                 {o.status}
               </span>
             </div>
 
             <div>
               <h3 className="text-base font-bold text-foreground font-serif">{o.title}</h3>
-              <p className="text-xs text-muted-foreground font-mono mt-0.5">{o.type} • {o.category}</p>
+              <p className="text-xs text-muted-foreground tabular-nums mt-0.5">{o.type} • {o.category}</p>
             </div>
 
-            <div className="p-3 bg-secondary/30 rounded-2xl border border-border font-mono text-xs space-y-1">
+            <div className="p-3 bg-secondary/30 rounded-lg border border-border tabular-nums text-xs space-y-1">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Discount Rate:</span>
-                <span className="font-extrabold text-emerald-600">{o.discountValue}</span>
+                <span className="font-extrabold text-primary">{o.discountValue}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Min Order Qty:</span>
@@ -221,7 +219,7 @@ function OffersPage({
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] font-mono text-muted-foreground pt-1 border-t border-border/50">
+            <div className="flex items-center justify-between text-[11px] tabular-nums text-muted-foreground pt-1 border-t border-border/50">
               <span>Applied to {o.usageCount} invoices</span>
               {o.id.startsWith("off-") ? (
                 <button
@@ -232,7 +230,7 @@ function OffersPage({
                   Deactivate
                 </button>
               ) : (
-                <span className="text-[10px] text-emerald-600 font-bold">Auto System Promo</span>
+                <span className="text-[10px] text-primary font-bold">Auto System Promo</span>
               )}
             </div>
           </div>
@@ -240,11 +238,11 @@ function OffersPage({
       </div>
       {/* Modal for Creating New Offer */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-card border border-border rounded-3xl p-6 max-w-md w-full space-y-5 shadow-2xl text-foreground font-sans relative">
+        <div className="fixed inset-0 bg-[#0d1410]/60 flex items-center justify-center p-4 z-[110]">
+          <div className="bg-card border border-border rounded-lg p-6 max-w-md w-full space-y-5 shadow-2xl text-foreground font-sans relative">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <h2 className="text-lg font-bold font-serif flex items-center gap-2">
-                <Gift className="text-emerald-600" size={20} /> Create Promotional Scheme
+                <Gift className="text-primary" size={20} /> Create Promotional Scheme
               </h2>
               <button
                 type="button"
@@ -255,7 +253,7 @@ function OffersPage({
               </button>
             </div>
 
-            <form onSubmit={handleCreateOffer} className="space-y-4 font-mono text-xs">
+            <form onSubmit={handleCreateOffer} className="space-y-4 tabular-nums text-xs">
               <div>
                 <label className="block text-[10px] text-muted-foreground uppercase font-bold mb-1">Offer Scheme Code *</label>
                 <input
@@ -264,7 +262,7 @@ function OffersPage({
                   placeholder="e.g. SPICE-2026"
                   value={newCode}
                   onChange={e => setNewCode(e.target.value)}
-                  className="w-full px-3 py-2 border border-border rounded-xl bg-input-background font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>
 
@@ -276,7 +274,7 @@ function OffersPage({
                   placeholder="e.g. Cardamom Festive Discount"
                   value={newTitle}
                   onChange={e => setNewTitle(e.target.value)}
-                  className="w-full px-3 py-2 border border-border rounded-xl bg-input-background focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>
 
@@ -286,7 +284,7 @@ function OffersPage({
                   <select
                     value={newType}
                     onChange={e => setNewType(e.target.value)}
-                    className="w-full px-3 py-2 border border-border rounded-xl bg-card focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full px-3 py-2 border border-border rounded-lg bg-card focus:outline-none focus:ring-2 focus:ring-primary/30"
                   >
                     <option value="Percentage Discount">Percentage %</option>
                     <option value="Free Goods (BOGO)">BOGO / Free Goods</option>
@@ -301,7 +299,7 @@ function OffersPage({
                     placeholder="e.g. 15% OFF"
                     value={newDiscount}
                     onChange={e => setNewDiscount(e.target.value)}
-                    className="w-full px-3 py-2 border border-border rounded-xl bg-input-background font-bold text-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full px-3 py-2 border border-border rounded-lg bg-input-background font-bold text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
                   />
                 </div>
               </div>
@@ -312,7 +310,7 @@ function OffersPage({
                   type="date"
                   value={newValidTill}
                   onChange={e => setNewValidTill(e.target.value)}
-                  className="w-full px-3 py-2 border border-border rounded-xl bg-input-background focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>
 
@@ -320,13 +318,13 @@ function OffersPage({
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="flex-1 py-2.5 bg-secondary text-foreground rounded-xl font-bold cursor-pointer"
+                  className="flex-1 py-2.5 bg-secondary text-foreground rounded-lg font-bold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-md cursor-pointer"
+                  className="flex-1 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-lg font-bold shadow-md cursor-pointer"
                 >
                   Publish Offer
                 </button>

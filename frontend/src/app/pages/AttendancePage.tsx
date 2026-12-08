@@ -1,7 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import {
-  Search, Check, Calendar, User, Download, Filter, CheckCircle2
-} from "lucide-react";
+import { Search, CheckCheck, Calendar, User, Download, Filter, CircleCheck } from "lucide-react";
 import { toast } from "sonner";
 import type { UserItem } from "./MasterConsoleView";
 import {
@@ -199,10 +197,10 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
   return (
     <div className="space-y-5 max-w-6xl mx-auto font-mono">
       {/* Title Header Bar */}
-      <div className="border-l-4 border-l-emerald-500 pl-3.5 py-1.5 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-card border border-border p-4 rounded-2xl shadow-sm">
+      <div className="pl-3.5 py-1.5 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-card border border-border p-4 rounded-lg shadow-sm">
         <div>
           <h1 className="text-2xl font-bold text-foreground font-serif tracking-tight flex items-center gap-2.5">
-            <Calendar className="text-emerald-500" size={24} /> Staff Attendance Register & Ledger
+            <Calendar className="text-primary" size={24} /> Staff Attendance Register & Ledger
           </h1>
           <p className="text-muted-foreground text-xs mt-0.5">
             Daily employee attendance logging, duty presence, half-day leaves, and staff muster ledger
@@ -214,8 +212,8 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
           <button
             type="button"
             onClick={() => setDate(todayStr)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-              date === todayStr ? "bg-emerald-600 text-white shadow" : "bg-secondary text-foreground hover:bg-secondary/70 border border-border"
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              date === todayStr ? "bg-primary text-white shadow" : "bg-secondary text-foreground hover:bg-secondary/70 border border-border"
             }`}
           >
             Today
@@ -223,8 +221,8 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
           <button
             type="button"
             onClick={() => setDate(yesterdayStr)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-              date === yesterdayStr ? "bg-emerald-600 text-white shadow" : "bg-secondary text-foreground hover:bg-secondary/70 border border-border"
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              date === yesterdayStr ? "bg-primary text-white shadow" : "bg-secondary text-foreground hover:bg-secondary/70 border border-border"
             }`}
           >
             Yesterday
@@ -233,56 +231,56 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
             type="date"
             value={date}
             onChange={e => setDate(e.target.value)}
-            className="px-3 py-1.5 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
           />
         </div>
       </div>
 
       {/* Stats Cockpit Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="bg-card border border-border p-3.5 rounded-xl text-center shadow-sm">
-          <span className="text-[10px] text-muted-foreground block uppercase font-mono font-bold tracking-wider">Total Staff</span>
+        <div className="bg-card border border-border p-3.5 rounded-lg text-center shadow-sm">
+          <span className="text-[10px] text-muted-foreground block tabular-nums font-bold">Total Staff</span>
           <span className="text-2xl font-extrabold font-mono text-foreground mt-0.5 block">{stats.total}</span>
           <span className="text-[10px] text-muted-foreground">Active Employees</span>
         </div>
 
-        <div className="bg-emerald-500/10 border border-emerald-500/30 p-3.5 rounded-xl text-center shadow-sm">
-          <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block uppercase font-mono font-bold tracking-wider">Present</span>
-          <span className="text-2xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 block">{stats.present}</span>
-          <span className="text-[10px] text-emerald-600/80">Full Day On-Duty</span>
+        <div className="bg-primary/10 border border-primary/25 p-3.5 rounded-lg text-center shadow-sm">
+          <span className="text-[10px] text-primary block tabular-nums font-bold">Present</span>
+          <span className="text-2xl font-extrabold font-mono text-primary mt-0.5 block">{stats.present}</span>
+          <span className="text-[10px] text-primary">Full Day On-Duty</span>
         </div>
 
-        <div className="bg-red-500/10 border border-red-500/30 p-3.5 rounded-xl text-center shadow-sm">
-          <span className="text-[10px] text-red-600 dark:text-red-400 block uppercase font-mono font-bold tracking-wider">Absent</span>
-          <span className="text-2xl font-extrabold font-mono text-red-600 dark:text-red-400 mt-0.5 block">{stats.absent}</span>
-          <span className="text-[10px] text-red-600/80">Unapproved Leave</span>
+        <div className="bg-red-500/10 border border-red-500/30 p-3.5 rounded-lg text-center">
+          <span className="text-[11px] text-red-700 dark:text-red-400 block tabular-nums font-semibold">Absent</span>
+          <span className="text-2xl font-bold font-mono text-red-700 dark:text-red-400 mt-0.5 block">{stats.absent}</span>
+          <span className="text-[11px] text-red-700 dark:text-red-300">Unapproved Leave</span>
         </div>
 
-        <div className="bg-blue-500/10 border border-blue-500/30 p-3.5 rounded-xl text-center shadow-sm">
-          <span className="text-[10px] text-blue-600 dark:text-blue-400 block uppercase font-mono font-bold tracking-wider">Half Day</span>
-          <span className="text-2xl font-extrabold font-mono text-blue-600 dark:text-blue-400 mt-0.5 block">{stats.half}</span>
-          <span className="text-[10px] text-blue-600/80">0.5 Day Duty</span>
+        <div className="bg-sky-600/10 border border-sky-600/25 p-3.5 rounded-lg text-center">
+          <span className="text-[11px] text-sky-800 dark:text-sky-300 block tabular-nums font-semibold">Half Day</span>
+          <span className="text-2xl font-bold font-mono text-sky-800 dark:text-sky-300 mt-0.5 block">{stats.half}</span>
+          <span className="text-[11px] text-sky-800 dark:text-sky-300">0.5 Day Duty</span>
         </div>
 
-        <div className="bg-amber-500/10 border border-amber-500/30 p-3.5 rounded-xl text-center shadow-sm">
-          <span className="text-[10px] text-amber-600 dark:text-amber-400 block uppercase font-mono font-bold tracking-wider">Paid Leave</span>
-          <span className="text-2xl font-extrabold font-mono text-amber-600 dark:text-amber-400 mt-0.5 block">{stats.leave}</span>
-          <span className="text-[10px] text-amber-600/80">Approved Off</span>
+        <div className="bg-amber-500/10 border border-amber-500/30 p-3.5 rounded-lg text-center">
+          <span className="text-[11px] text-amber-800 dark:text-amber-300 block tabular-nums font-semibold">Paid Leave</span>
+          <span className="text-2xl font-bold font-mono text-amber-800 dark:text-amber-300 mt-0.5 block">{stats.leave}</span>
+          <span className="text-[11px] text-amber-800 dark:text-amber-300">Approved Off</span>
         </div>
 
-        <div className="bg-purple-500/10 border border-purple-500/30 p-3.5 rounded-xl text-center shadow-sm">
-          <span className="text-[10px] text-purple-600 dark:text-purple-400 block uppercase font-mono font-bold tracking-wider">Attendance Rate</span>
-          <span className="text-2xl font-extrabold font-mono text-purple-600 dark:text-purple-400 mt-0.5 block">{stats.rate}%</span>
-          <span className="text-[10px] text-purple-600/80">Daily Muster Rate</span>
+        <div className="bg-primary/10 border border-border p-3.5 rounded-lg text-center shadow-sm">
+          <span className="text-[10px] text-primary block tabular-nums font-bold">Attendance Rate</span>
+          <span className="text-2xl font-extrabold font-mono text-primary mt-0.5 block">{stats.rate}%</span>
+          <span className="text-[10px] text-primary/80">Daily Muster Rate</span>
         </div>
       </div>
 
       {/* Main Ledger Table Card */}
-      <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden space-y-3 p-5">
+      <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden space-y-3 p-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
           <div className="flex items-center gap-2">
-            <h3 className="font-bold text-foreground text-xs uppercase tracking-wider flex items-center gap-2">
-              <User size={15} className="text-emerald-500" /> Employee Daily Attendance Roster
+            <h3 className="font-bold text-foreground text-xs flex items-center gap-2">
+              <User size={15} className="text-primary" /> Employee Daily Attendance Roster
             </h3>
             <span className="text-xs text-muted-foreground">({filteredEmployees.length} of {employees.length} Staff)</span>
           </div>
@@ -295,27 +293,27 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
                 value={searchFilter}
                 onChange={e => setSearchFilter(e.target.value)}
                 placeholder="Filter staff by name or role..."
-                className="pl-8 pr-3 py-1.5 border border-border rounded-xl bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 w-52 sm:w-64"
+                className="pl-8 pr-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 w-52 sm:w-64"
               />
             </div>
             <button
               type="button"
               onClick={handleMarkAllPresent}
-              className="px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5"
+              className="px-3 py-1.5 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5"
             >
-              <Check size={14} /> Mark All Present
+              <CheckCheck size={14} /> Mark All Present
             </button>
             <button
               type="button"
               onClick={handleExportCsv}
-              className="px-3 py-1.5 bg-secondary hover:bg-secondary/70 border border-border rounded-xl text-xs font-bold text-foreground transition-all flex items-center gap-1.5"
+              className="px-3 py-1.5 bg-secondary hover:bg-secondary/70 border border-border rounded-lg text-xs font-bold text-foreground transition-all flex items-center gap-1.5"
             >
               <Download size={14} /> Export CSV
             </button>
           </div>
         </div>
 
-        <div className="overflow-x-auto border border-border rounded-xl">
+        <div className="overflow-x-auto border border-border rounded-lg">
           <table className="w-full text-xs text-left border-collapse">
             <thead>
               <tr className="bg-secondary/40 border-b border-border text-muted-foreground uppercase text-[10px] font-bold">
@@ -331,7 +329,7 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
               {filteredEmployees.map((emp, idx) => (
                 <tr key={emp.id} className="hover:bg-secondary/20 transition-colors">
                   <td className="py-3 px-4 text-center font-bold text-muted-foreground">{idx + 1}</td>
-                  <td className="py-3 px-3 font-mono font-bold text-emerald-600 dark:text-emerald-400">{emp.employeeId}</td>
+                  <td className="py-3 px-3 font-mono font-bold text-primary">{emp.employeeId}</td>
                   <td className="py-3 px-3 font-bold text-foreground">
                     <div>{emp.employeeName}</div>
                     <div className="text-[10px] text-muted-foreground font-normal">{emp.responsibility || "Staff"}</div>
@@ -373,7 +371,7 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
                       placeholder="e.g. On-site audit, sick leave..."
                       value={remarks[emp.id] || ""}
                       onChange={e => handleRemarkChange(emp.id, e.target.value)}
-                      className="w-full px-2.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="w-full px-2.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] focus:outline-none focus:ring-1 focus:ring-primary/30"
                     />
                   </td>
                 </tr>
@@ -383,17 +381,17 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
         </div>
 
         {/* Footer with Save Action */}
-        <div className="bg-secondary/20 border border-border p-4 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 pt-3">
+        <div className="bg-secondary/20 border border-border p-4 rounded-lg flex flex-col sm:flex-row items-center justify-between gap-3 pt-3">
           <div className="text-xs text-muted-foreground">
-            Current Date: <strong className="text-foreground">{date}</strong> • Present: <strong className="text-emerald-600">{stats.present}</strong> • Absent: <strong className="text-red-500">{stats.absent}</strong>
+            Current Date: <strong className="text-foreground">{date}</strong> • Present: <strong className="text-primary">{stats.present}</strong> • Absent: <strong className="text-red-500">{stats.absent}</strong>
           </div>
           <button
             type="button"
             id="btn-save-attendance"
             onClick={handleSave}
-            className="w-full sm:w-auto px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-md uppercase tracking-wider transition-all flex items-center justify-center gap-2"
+            className="w-full sm:w-auto px-6 py-2.5 bg-primary hover:bg-primary/90 text-white text-xs font-bold rounded-lg shadow-md transition-all flex items-center justify-center gap-2"
           >
-            <CheckCircle2 size={16} /> Save Attendance Ledger [Ctrl + S]
+            <CircleCheck size={16} /> Save Attendance Ledger [Ctrl + S]
           </button>
         </div>
       </div>

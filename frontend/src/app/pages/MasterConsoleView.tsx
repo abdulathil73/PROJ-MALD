@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { Sparkles, AlertTriangle, Eye, Edit, Trash2, Plus, PlusCircle, Tag, Lock, User, Globe, ShieldCheck, Heart, DollarSign, Calendar, FileText, Download, Upload } from "lucide-react";
+import { SlidersHorizontal, AlertTriangle, Eye, Edit, Trash2, Plus, PlusCircle, Tag, Lock, User, Globe, ShieldCheck, Heart, DollarSign, Calendar, FileText, Download, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { getPackingMultiplier, getProductRecordedBuyPrice } from "../packingUtils";
 import { isRemovedProduct } from "../utils/storageBootstrap";
@@ -112,65 +112,65 @@ export interface FeaturePermissionOption {
 }
 
 export const ALL_WEBSITE_FEATURES: FeaturePermissionOption[] = [
-  // ── 📊 DASHBOARD OVERVIEW ────────────────
-  { id: "dashboard", name: "Dashboard & Executive Analytics", category: "DASHBOARD OVERVIEW", icon: "📊", description: "Multi-company metrics, live revenue & stock KPIs" },
+  // ── DASHBOARD OVERVIEW ────────────────
+  { id: "dashboard", name: "Dashboard & Executive Analytics", category: "DASHBOARD OVERVIEW", icon: "", description: "Multi-company metrics, live revenue & stock KPIs" },
   
-  // ── 🧾 SALES COCKPIT ─────────────────────
-  { id: "sales-billing", name: "Sales Billing / Tax Invoice (Cash & Credit)", category: "SALES COCKPIT", icon: "🧾", description: "Create tax invoices & print sales bills" },
-  { id: "sales-quotation", name: "Sales Quotation Console", category: "SALES COCKPIT", icon: "📝", description: "Create price estimates & client quotations" },
-  { id: "sales-proforma", name: "Proforma Invoice", category: "SALES COCKPIT", icon: "📄", description: "Generate proforma billing bills" },
-  { id: "sales-delivery", name: "Delivery Note / Chalan", category: "SALES COCKPIT", icon: "🚚", description: "Issue stock dispatch delivery notes" },
-  { id: "sales-transfer", name: "Stock Transfer", category: "SALES COCKPIT", icon: "🔄", description: "Inter-company & Godown stock transfers" },
-  { id: "sales-credit-note", name: "Credit Note", category: "SALES COCKPIT", icon: "🔴", description: "Issue sales return credit notes" },
-  { id: "sales-pos", name: "Quick POS Billing", category: "SALES COCKPIT", icon: "⚡", description: "Rapid point-of-sale cash checkout" },
+  // ── SALES COCKPIT ─────────────────────
+  { id: "sales-billing", name: "Sales Billing / Tax Invoice (Cash & Credit)", category: "SALES COCKPIT", icon: "", description: "Create tax invoices & print sales bills" },
+  { id: "sales-quotation", name: "Sales Quotation Console", category: "SALES COCKPIT", icon: "", description: "Create price estimates & client quotations" },
+  { id: "sales-proforma", name: "Proforma Invoice", category: "SALES COCKPIT", icon: "", description: "Generate proforma billing bills" },
+  { id: "sales-delivery", name: "Delivery Note / Chalan", category: "SALES COCKPIT", icon: "", description: "Issue stock dispatch delivery notes" },
+  { id: "sales-transfer", name: "Stock Transfer", category: "SALES COCKPIT", icon: "", description: "Inter-company & Godown stock transfers" },
+  { id: "sales-credit-note", name: "Credit Note", category: "SALES COCKPIT", icon: "", description: "Issue sales return credit notes" },
+  { id: "sales-pos", name: "Quick POS Billing", category: "SALES COCKPIT", icon: "", description: "Rapid point-of-sale cash checkout" },
 
-  // ── 🛒 PURCHASE MANAGEMENT ────────────────
-  { id: "purchase-order", name: "Purchase Order (PO)", category: "PURCHASE MANAGEMENT", icon: "🛍️", description: "Create supplier procurement POs" },
-  { id: "purchase-grn", name: "GRN (Receipt Note)", category: "PURCHASE MANAGEMENT", icon: "📜", description: "Inward goods receipt notes" },
-  { id: "purchase-bill", name: "Purchase Invoices / Bills", category: "PURCHASE MANAGEMENT", icon: "📦", description: "Record inward supplier purchase invoices" },
-  { id: "sales-debit-note", name: "Debit Note", category: "PURCHASE MANAGEMENT", icon: "🟢", description: "Issue supplier return debit notes" },
-  { id: "purchase-spoilage", name: "Spoilage & Damage Entry", category: "PURCHASE MANAGEMENT", icon: "⚠️", description: "Log damaged goods & cargo adjustments" },
+  // ── PURCHASE MANAGEMENT ────────────────
+  { id: "purchase-order", name: "Purchase Order (PO)", category: "PURCHASE MANAGEMENT", icon: "", description: "Create supplier procurement POs" },
+  { id: "purchase-grn", name: "GRN (Receipt Note)", category: "PURCHASE MANAGEMENT", icon: "", description: "Inward goods receipt notes" },
+  { id: "purchase-bill", name: "Purchase Invoices / Bills", category: "PURCHASE MANAGEMENT", icon: "", description: "Record inward supplier purchase invoices" },
+  { id: "sales-debit-note", name: "Debit Note", category: "PURCHASE MANAGEMENT", icon: "", description: "Issue supplier return debit notes" },
+  { id: "purchase-spoilage", name: "Spoilage & Damage Entry", category: "PURCHASE MANAGEMENT", icon: "", description: "Log damaged goods & cargo adjustments" },
 
-  // ── 📦 STOCK INVENTORY ────────────────────
-  { id: "inventory-items", name: "Inventory Catalog & Prices", category: "STOCK INVENTORY", icon: "📋", description: "Item rates, buying/selling price lists" },
-  { id: "logistics", name: "Logistics & Upcoming Deliveries", category: "STOCK INVENTORY", icon: "🚚", description: "Track upcoming purchase deliveries & expected shipment dates" },
-  { id: "inventory-godowns", name: "Godown & Warehouse Tracker", category: "STOCK INVENTORY", icon: "🏬", description: "Track stocks across Godowns A through R" },
-  { id: "inventory-spoilage", name: "Spoilage & Wastage Entry", category: "STOCK INVENTORY", icon: "⚠️", description: "Log damaged goods & inventory adjustments" },
+  // ── STOCK INVENTORY ────────────────────
+  { id: "inventory-items", name: "Inventory Catalog & Prices", category: "STOCK INVENTORY", icon: "", description: "Item rates, buying/selling price lists" },
+  { id: "logistics", name: "Logistics & Upcoming Deliveries", category: "STOCK INVENTORY", icon: "", description: "Track upcoming purchase deliveries & expected shipment dates" },
+  { id: "inventory-godowns", name: "Godown & Warehouse Tracker", category: "STOCK INVENTORY", icon: "", description: "Track stocks across Godowns A through R" },
+  { id: "inventory-spoilage", name: "Spoilage & Wastage Entry", category: "STOCK INVENTORY", icon: "", description: "Log damaged goods & inventory adjustments" },
 
-  // ── 🧮 COSTING & MARGINS ──────────────────
-  { id: "costing", name: "Costing & Margins Analysis", category: "COSTING & MARGINS", icon: "🧮", description: "Landed cost breakdown, freight allocation & margin calculator" },
-  { id: "currency-convert", name: "Multi-Currency Converter", category: "COSTING & MARGINS", icon: "💱", description: "Live conversion table (MVR, INR, USD, AED, EUR) & trade pricer" },
-  { id: "expiry", name: "Expiry & Shelf Life Tracker", category: "COSTING & MARGINS", icon: "⏳", description: "Batch expiry dates, near-expiry alerts & spoilage prevention" },
-  { id: "offers", name: "Offers & Promotional Schemes", category: "COSTING & MARGINS", icon: "🏷️", description: "BOGO offers, volume discounts & festive spice deals" },
+  // ── COSTING & MARGINS ──────────────────
+  { id: "costing", name: "Costing & Margins Analysis", category: "COSTING & MARGINS", icon: "", description: "Landed cost breakdown, freight allocation & margin calculator" },
+  { id: "currency-convert", name: "Multi-Currency Converter", category: "COSTING & MARGINS", icon: "", description: "Live conversion table (MVR, INR, USD, AED, EUR) & trade pricer" },
+  { id: "expiry", name: "Expiry & Shelf Life Tracker", category: "COSTING & MARGINS", icon: "", description: "Batch expiry dates, near-expiry alerts & spoilage prevention" },
+  { id: "offers", name: "Offers & Promotional Schemes", category: "COSTING & MARGINS", icon: "", description: "BOGO offers, volume discounts & festive spice deals" },
 
-  // ── 💸 VOUCHERS & CASH RECOVERY ──────────
-  { id: "vouchers-receipt", name: "Receipt Vouchers", category: "VOUCHERS & CASH", icon: "💰", description: "Log customer cash/bank payment receipts" },
-  { id: "vouchers-payment", name: "Payment Vouchers", category: "VOUCHERS & CASH", icon: "💸", description: "Log supplier & expense payments" },
-  { id: "vouchers-journal", name: "Journal Vouchers", category: "VOUCHERS & CASH", icon: "📘", description: "Post adjustment & transfer journals" },
-  { id: "vouchers-contra", name: "Contra Vouchers", category: "VOUCHERS & CASH", icon: "🏦", description: "Bank deposit & cash withdrawal vouchers" },
-  { id: "credit-recovery", name: "Credit Recovery & Reminders", category: "VOUCHERS & CASH", icon: "🔔", description: "Debtors ledger & 1-click WhatsApp/Email reminders" },
+  // ── VOUCHERS & CASH RECOVERY ──────────
+  { id: "vouchers-receipt", name: "Receipt Vouchers", category: "VOUCHERS & CASH", icon: "", description: "Log customer cash/bank payment receipts" },
+  { id: "vouchers-payment", name: "Payment Vouchers", category: "VOUCHERS & CASH", icon: "", description: "Log supplier & expense payments" },
+  { id: "vouchers-journal", name: "Journal Vouchers", category: "VOUCHERS & CASH", icon: "", description: "Post adjustment & transfer journals" },
+  { id: "vouchers-contra", name: "Contra Vouchers", category: "VOUCHERS & CASH", icon: "", description: "Bank deposit & cash withdrawal vouchers" },
+  { id: "credit-recovery", name: "Credit Recovery & Reminders", category: "VOUCHERS & CASH", icon: "", description: "Debtors ledger & 1-click WhatsApp/Email reminders" },
 
-  // ── 📈 FINANCIAL REPORTS ──────────────────
-  { id: "reports-pnl", name: "Profit & Loss Account", category: "FINANCIAL REPORTS", icon: "📈", description: "Income, Cost of Sales & Net Margin Report" },
-  { id: "reports-bs", name: "Balance Sheet", category: "FINANCIAL REPORTS", icon: "⚖️", description: "Assets, Liabilities & Capital Statement" },
-  { id: "reports-trial", name: "Trial Balance", category: "FINANCIAL REPORTS", icon: "📊", description: "Debit & Credit ledger balances verification" },
-  { id: "reports-ledger", name: "Ledger Books & Statements", category: "FINANCIAL REPORTS", icon: "📖", description: "Detailed customer/supplier ledger accounts" },
-  { id: "reports-daybook", name: "Daybook & Cash Flow", category: "FINANCIAL REPORTS", icon: "📅", description: "Daily transactional cash/bank activity" },
-  { id: "reports-sales-person", name: "Sales Person Performance Report", category: "FINANCIAL REPORTS", icon: "👤", description: "Sales representative invoice totals, payments & revenue breakdown" },
-  { id: "reports-purchase-person", name: "Purchase Person Procurement Report", category: "FINANCIAL REPORTS", icon: "🛍️", description: "Purchasing officer GRN bills count, supplier payments & order totals" },
-  { id: "reports-under-cost", name: "Under-Cost Sales Report", category: "FINANCIAL REPORTS", icon: "🔻", description: "Log of products sold below actual buying price (selling rate < buying rate)" },
-  { id: "reports-gst-submission", name: "GST Submission Report & Tax Return", category: "FINANCIAL REPORTS", icon: "🏛️", description: "Output GST collected, Input Tax Credit (ITC) paid, and net tax payable statement" },
+  // ── FINANCIAL REPORTS ──────────────────
+  { id: "reports-pnl", name: "Profit & Loss Account", category: "FINANCIAL REPORTS", icon: "", description: "Income, Cost of Sales & Net Margin Report" },
+  { id: "reports-bs", name: "Balance Sheet", category: "FINANCIAL REPORTS", icon: "", description: "Assets, Liabilities & Capital Statement" },
+  { id: "reports-trial", name: "Trial Balance", category: "FINANCIAL REPORTS", icon: "", description: "Debit & Credit ledger balances verification" },
+  { id: "reports-ledger", name: "Ledger Books & Statements", category: "FINANCIAL REPORTS", icon: "", description: "Detailed customer/supplier ledger accounts" },
+  { id: "reports-daybook", name: "Daybook & Cash Flow", category: "FINANCIAL REPORTS", icon: "", description: "Daily transactional cash/bank activity" },
+  { id: "reports-sales-person", name: "Sales Person Performance Report", category: "FINANCIAL REPORTS", icon: "", description: "Sales representative invoice totals, payments & revenue breakdown" },
+  { id: "reports-purchase-person", name: "Purchase Person Procurement Report", category: "FINANCIAL REPORTS", icon: "", description: "Purchasing officer GRN bills count, supplier payments & order totals" },
+  { id: "reports-under-cost", name: "Under-Cost Sales Report", category: "FINANCIAL REPORTS", icon: "", description: "Log of products sold below actual buying price (selling rate < buying rate)" },
+  { id: "reports-gst-submission", name: "GST Submission Report & Tax Return", category: "FINANCIAL REPORTS", icon: "", description: "Output GST collected, Input Tax Credit (ITC) paid, and net tax payable statement" },
 
-  // ── 🏛️ MASTER CONSOLE ─────────────────────
-  { id: "master-accounts-groups", name: "Accounting Groups Master", category: "MASTER CONSOLE", icon: "📁", description: "Define parent asset, liability & income groups" },
-  { id: "master-accounts-ledger", name: "Accounting Ledgers Master", category: "MASTER CONSOLE", icon: "📒", description: "Create financial ledger chart of accounts" },
-  { id: "master-accounts-customer", name: "Customer Master", category: "MASTER CONSOLE", icon: "👤", description: "Client contact, GST, address & credit limits" },
-  { id: "master-accounts-supplier", name: "Supplier Master", category: "MASTER CONSOLE", icon: "🏭", description: "Vendor catalog, payment terms & address" },
-  { id: "master-inventory-categories", name: "Categories & HSN Master", category: "MASTER CONSOLE", icon: "🏷️", description: "Spice categories, HSN & GST tax rates" },
-  { id: "master-inventory-unit", name: "Units of Measure Master", category: "MASTER CONSOLE", icon: "📏", description: "Measurement units (kg, g, ton, bag)" },
-  { id: "master-inventory-packing", name: "Packing Types Master", category: "MASTER CONSOLE", icon: "🎒", description: "Bag sizes, jute, carton & tin packings" },
-  { id: "master-godowns", name: "Godown Creation Master", category: "MASTER CONSOLE", icon: "🏬", description: "Create, edit & manage Godowns A to R" },
-  { id: "master-users", name: "Employee Creation & User Master", category: "MASTER CONSOLE", icon: "👥", description: "HR payroll, user ID/password & feature permissions" },
+  // ── MASTER CONSOLE ─────────────────────
+  { id: "master-accounts-groups", name: "Accounting Groups Master", category: "MASTER CONSOLE", icon: "", description: "Define parent asset, liability & income groups" },
+  { id: "master-accounts-ledger", name: "Accounting Ledgers Master", category: "MASTER CONSOLE", icon: "", description: "Create financial ledger chart of accounts" },
+  { id: "master-accounts-customer", name: "Customer Master", category: "MASTER CONSOLE", icon: "", description: "Client contact, GST, address & credit limits" },
+  { id: "master-accounts-supplier", name: "Supplier Master", category: "MASTER CONSOLE", icon: "", description: "Vendor catalog, payment terms & address" },
+  { id: "master-inventory-categories", name: "Categories & HSN Master", category: "MASTER CONSOLE", icon: "", description: "Spice categories, HSN & GST tax rates" },
+  { id: "master-inventory-unit", name: "Units of Measure Master", category: "MASTER CONSOLE", icon: "", description: "Measurement units (kg, g, ton, bag)" },
+  { id: "master-inventory-packing", name: "Packing Types Master", category: "MASTER CONSOLE", icon: "", description: "Bag sizes, jute, carton & tin packings" },
+  { id: "master-godowns", name: "Godown Creation Master", category: "MASTER CONSOLE", icon: "", description: "Create, edit & manage Godowns A to R" },
+  { id: "master-users", name: "Employee Creation & User Master", category: "MASTER CONSOLE", icon: "", description: "HR payroll, user ID/password & feature permissions" },
 ];
 
 const initialGroups: GroupItem[] = [];
@@ -940,7 +940,7 @@ export default function MasterConsoleView({
     }
 
     if (activeCompanyId === "all") {
-      toast.error("🔒 Read-Only Mode: Creating, editing, or deleting master records is disabled in All Companies combined view. Switch to a specific company branch to make changes.");
+      toast.error("Read-Only Mode: Creating, editing, or deleting master records is disabled in All Companies combined view. Switch to a specific company branch to make changes.");
       return;
     }
 
@@ -1363,7 +1363,7 @@ export default function MasterConsoleView({
 
   const handleDeleteRecord = async () => {
     if (activeCompanyId === "all") {
-      toast.error("🔒 Read-Only Mode: Deleting master records is disabled in All Companies combined view. Switch to a specific company branch to make changes.");
+      toast.error("Read-Only Mode: Deleting master records is disabled in All Companies combined view. Switch to a specific company branch to make changes.");
       return;
     }
     if (!selectedId) {
@@ -1557,7 +1557,7 @@ export default function MasterConsoleView({
   return (
     <div className="space-y-4 px-2">
       {activeCompanyId === "all" && (
-        <div className="bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 p-3 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono shadow-sm">
+        <div className="bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 p-3 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs tabular-nums shadow-sm">
           <div className="flex items-center gap-2 font-bold">
             <Lock size={16} /> READ-ONLY DISPLAY MODE (ALL COMPANIES COMBINED)
           </div>
@@ -1569,7 +1569,7 @@ export default function MasterConsoleView({
 
       {/* Internal Tabs Nav Bar */}
       {page.startsWith("master-accounts") && (
-        <div className="flex gap-2 bg-card border border-border rounded-xl p-2 shadow-sm overflow-x-auto">
+        <div className="flex gap-2 bg-card border border-border rounded-lg p-2 shadow-sm overflow-x-auto">
           {[
             { id: "groups", label: "Groups" },
             { id: "ledger", label: "Ledger" },
@@ -1580,7 +1580,7 @@ export default function MasterConsoleView({
               key={tab.id}
               type="button"
               onClick={() => setActiveSubTab(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs tabular-nums font-semibold transition-all ${
                 activeSubTab === tab.id
                   ? "bg-primary text-primary-foreground shadow"
                   : "text-muted-foreground hover:bg-secondary/40 hover:text-foreground"
@@ -1593,7 +1593,7 @@ export default function MasterConsoleView({
       )}
 
       {(page.startsWith("master-inventory") || page.startsWith("master-godowns")) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-card border border-border rounded-xl p-2 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-card border border-border rounded-lg p-2 shadow-sm">
           <div className="flex gap-2 overflow-x-auto">
             {[
               { id: "items", label: "Items Catalog" },
@@ -1606,7 +1606,7 @@ export default function MasterConsoleView({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveSubTab(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs tabular-nums font-semibold transition-all ${
                   activeSubTab === tab.id
                     ? "bg-primary text-primary-foreground shadow"
                     : "text-muted-foreground hover:bg-secondary/40 hover:text-foreground"
@@ -1619,81 +1619,81 @@ export default function MasterConsoleView({
 
           {/* PERMANENTLY FIXED 5-BUTTON UI MODE SWITCHER */}
           {false && (
-            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border shadow-inner">
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border shadow-inner">
               <button
                 type="button"
                 onClick={() => {
                   setItemsUiMode("ui_5");
                   localStorage.setItem("master_items_ui_mode", "ui_5");
-                  toast.success("🤖 Switched to UI 5: AI Smart Dispatch & Profit Intelligence!");
+                  toast.success("Switched to UI 5: AI Smart Dispatch & Profit Intelligence!");
                 }}
-                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1 ${
+                className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all flex items-center gap-1 ${
                   itemsUiMode === "ui_5"
-                    ? "bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 text-white shadow-md font-black ring-2 ring-emerald-400/40"
+                    ? "bg-primary text-white shadow-md font-black ring-2 ring-primary/30"
                     : "text-muted-foreground hover:bg-secondary/70"
                 }`}
               >
-                🤖 UI 5 (AI SMART)
+                UI 5 (AI SMART)
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setItemsUiMode("ui_4");
                   localStorage.setItem("master_items_ui_mode", "ui_4");
-                  toast.info("⚡ Switched to UI 4: 4-Quadrant Command Center");
+                  toast.info("Switched to UI 4: 4-Quadrant Command Center");
                 }}
-                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1 ${
+                className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all flex items-center gap-1 ${
                   itemsUiMode === "ui_4"
-                    ? "bg-purple-600 text-white shadow-md font-black ring-2 ring-purple-400/40"
+                    ? "bg-primary text-white shadow-md font-black ring-2 ring-primary/30"
                     : "text-muted-foreground hover:bg-secondary/70"
                 }`}
               >
-                ⚡ UI 4 (4-QUAD)
+                UI 4 (4-QUAD)
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setItemsUiMode("ui_3");
                   localStorage.setItem("master_items_ui_mode", "ui_3");
-                  toast.info("🚀 Switched to UI 3: 3-Column Matrix");
+                  toast.info("Switched to UI 3: 3-Column Matrix");
                 }}
-                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1 ${
+                className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all flex items-center gap-1 ${
                   itemsUiMode === "ui_3"
-                    ? "bg-emerald-600 text-white shadow-md font-black ring-2 ring-emerald-400/40"
+                    ? "bg-primary text-white shadow-md font-black ring-2 ring-primary/30"
                     : "text-muted-foreground hover:bg-secondary/70"
                 }`}
               >
-                🚀 UI 3 (3-COL)
+                UI 3 (3-COL)
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setItemsUiMode("ui_2");
                   localStorage.setItem("master_items_ui_mode", "ui_2");
-                  toast.info("⚡ Switched to UI 2: Compact Grid Layout");
+                  toast.info("Switched to UI 2: Compact Grid Layout");
                 }}
-                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1 ${
+                className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all flex items-center gap-1 ${
                   itemsUiMode === "ui_2"
-                    ? "bg-emerald-600 text-white shadow-md font-black ring-2 ring-emerald-400/40"
+                    ? "bg-primary text-white shadow-md font-black ring-2 ring-primary/30"
                     : "text-muted-foreground hover:bg-secondary/70"
                 }`}
               >
-                ⚡ UI 2 (GRID)
+                UI 2 (GRID)
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setItemsUiMode("standard");
                   localStorage.setItem("master_items_ui_mode", "standard");
-                  toast.info("📋 Switched to UI 1: Standard Full Page");
+                  toast.info("Switched to UI 1: Standard Full Page");
                 }}
-                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1 ${
+                className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all flex items-center gap-1 ${
                   itemsUiMode === "standard"
                     ? "bg-primary text-primary-foreground shadow-md font-black ring-2 ring-primary/40"
                     : "text-muted-foreground hover:bg-secondary/70"
                 }`}
               >
-                📋 UI 1 (FULL)
+                UI 1 (FULL)
               </button>
             </div>
           )}
@@ -1701,7 +1701,7 @@ export default function MasterConsoleView({
       )}
 
       {page.startsWith("master-users") && (
-        <div className="flex gap-2 bg-card border border-border rounded-xl p-2 shadow-sm overflow-x-auto">
+        <div className="flex gap-2 bg-card border border-border rounded-lg p-2 shadow-sm overflow-x-auto">
           {[
             { id: "status", label: "Employee Status" },
             { id: "creation", label: "Employee Creation" }
@@ -1717,7 +1717,7 @@ export default function MasterConsoleView({
                   setActiveAction("display");
                 }
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs tabular-nums font-semibold transition-all ${
                 activeSubTab === tab.id
                   ? "bg-primary text-primary-foreground shadow"
                   : "text-muted-foreground hover:bg-secondary/40 hover:text-foreground"
@@ -1747,11 +1747,11 @@ export default function MasterConsoleView({
             : "Employee / User";
 
         return (
-          <div className="flex flex-wrap items-center justify-between gap-2.5 bg-card border border-border rounded-xl px-3.5 py-2.5 shadow-sm">
-            <div className="flex items-center gap-2 text-xs font-mono">
-              <FileText size={16} className="text-emerald-500 shrink-0" />
+          <div className="flex flex-wrap items-center justify-between gap-2.5 bg-card border border-border rounded-lg px-3.5 py-2.5 shadow-sm">
+            <div className="flex items-center gap-2 text-xs tabular-nums">
+              <FileText size={16} className="text-primary shrink-0" />
               <div>
-                <span className="font-bold text-foreground uppercase tracking-wide">
+                <span className="font-bold text-foreground">
                   Digital {entityLabel} Blank Form
                 </span>
                 <span className="hidden sm:inline text-muted-foreground ml-2">
@@ -1769,7 +1769,7 @@ export default function MasterConsoleView({
                       downloadBlankDigitalFormHtml("customer", activeCompanyBranch, "cash");
                       toast.success("Downloaded Cash Customer Digital Form (.html)");
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/15 text-blue-600 dark:text-blue-400 hover:bg-blue-500/25 border border-blue-500/30 text-xs font-mono font-bold transition-colors cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/15 text-blue-600 dark:text-blue-400 hover:bg-blue-500/25 border border-blue-500/30 text-xs tabular-nums font-bold transition-colors cursor-pointer"
                   >
                     <Download size={14} /> Blank Cash Form
                   </button>
@@ -1779,7 +1779,7 @@ export default function MasterConsoleView({
                       downloadBlankDigitalFormHtml("customer", activeCompanyBranch, "credit");
                       toast.success("Downloaded Credit Customer Digital Form (.html)");
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-400 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-mono font-bold transition-colors cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-400 hover:bg-amber-500/25 border border-amber-500/30 text-xs tabular-nums font-bold transition-colors cursor-pointer"
                   >
                     <Download size={14} /> Blank Credit Form
                   </button>
@@ -1791,7 +1791,7 @@ export default function MasterConsoleView({
                     downloadBlankDigitalFormHtml(currentFormType, activeCompanyBranch);
                     toast.success(`Downloaded ${entityLabel} Digital Form (.html)`);
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 border border-primary/30 text-xs font-mono font-bold transition-colors cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 border border-primary/30 text-xs tabular-nums font-bold transition-colors cursor-pointer"
                 >
                   <Download size={14} /> Download Blank Digital Form
                 </button>
@@ -1801,7 +1801,7 @@ export default function MasterConsoleView({
                 <button
                   type="button"
                   onClick={() => setFormUploadModalType(currentFormType)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-mono font-bold shadow-sm transition-colors cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white text-xs tabular-nums font-bold shadow-sm transition-colors cursor-pointer"
                 >
                   <Upload size={14} /> Upload Filled Form
                 </button>
@@ -1818,19 +1818,19 @@ export default function MasterConsoleView({
 
       {/* ── 1. CATEGORIES WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
       {effectiveSubPage === "master-inventory-categories" && masterUiMode !== "standard" && (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
-          <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+          <div className="bg-secondary/50 border border-primary/25 p-2 rounded-lg flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-emerald-500 animate-pulse" />
-              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                <span>🏷️ CATEGORIES & HSN MASTER WORKSTATION ({masterUiMode.toUpperCase()})</span>
-                <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-500/20 text-emerald-600 rounded font-bold">SINGLE FRAME</span>
+              <SlidersHorizontal size={16} className="text-primary animate-pulse" />
+              <span className="text-xs tabular-nums font-black text-foreground flex items-center gap-1.5">
+                <span>CATEGORIES & HSN MASTER WORKSTATION ({masterUiMode.toUpperCase()})</span>
+                <span className="text-[9px] tabular-nums px-1.5 py-0.2 bg-primary/20 text-primary rounded font-bold">SINGLE FRAME</span>
               </span>
             </div>
-            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border">
               {[
                 { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
-                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20" },
                 { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
                 { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
               ].map(opt => (
@@ -1844,7 +1844,7 @@ export default function MasterConsoleView({
                       setCategoryForm({ name: "", hsnCode: "", gstRate: 12, description: "" });
                     }
                   }}
-                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"}`}
+                  className={`py-0.5 px-2 rounded text-xs tabular-nums font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-primary/30 border-primary/25 shadow font-black" : "border-border/60"}`}
                 >
                   {opt.label}
                 </button>
@@ -1853,13 +1853,13 @@ export default function MasterConsoleView({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
-            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-lg flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
               <div className="space-y-2.5">
-                <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">🏷️ CATEGORY SPECIFICATIONS</span>
+                <span className="text-[11px] tabular-nums font-extrabold text-foreground uppercase block border-b border-border pb-1">CATEGORY SPECIFICATIONS</span>
 
                 {activeAction !== "create" && (
                   <div className="bg-card border border-border p-2 rounded-lg space-y-1">
-                    <label className="block text-[9px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                    <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT CATEGORY TO {activeAction.toUpperCase()}
                     </label>
                     <select
@@ -1879,67 +1879,67 @@ export default function MasterConsoleView({
                   (() => {
                     const cat = categories.find(x => x.id === selectedId);
                     return cat ? (
-                      <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                      <div className="p-3 bg-card border border-border rounded-lg space-y-2 text-xs tabular-nums">
                         <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
-                          <span>🏷️ {cat.name}</span>
-                          <span className="text-[10px] text-emerald-600 font-bold">{cat.gstRate}% GST</span>
+                          <span>{cat.name}</span>
+                          <span className="text-[10px] text-primary font-bold">{cat.gstRate}% GST</span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
                           <div><span className="text-muted-foreground">HSN CODE:</span> <span className="font-bold">{cat.hsnCode || "N/A"}</span></div>
-                          <div><span className="text-muted-foreground">GST RATE:</span> <span className="font-bold text-emerald-600">{cat.gstRate}%</span></div>
+                          <div><span className="text-muted-foreground">GST RATE:</span> <span className="font-bold text-primary">{cat.gstRate}%</span></div>
                           <div className="col-span-2"><span className="text-muted-foreground">DESCRIPTION:</span> <span className="font-semibold">{cat.description || "No notes"}</span></div>
                         </div>
                       </div>
                     ) : (
-                      <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select a category to view specifications.</div>
+                      <div className="p-4 text-center text-muted-foreground text-xs tabular-nums">Select a category to view specifications.</div>
                     );
                   })()
                 ) : activeAction === "delete" ? (
-                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
-                    <span className="font-bold text-red-600 block">⚠️ Delete Category Confirmation</span>
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg space-y-2 text-xs tabular-nums text-center">
+                    <span className="font-bold text-red-600 block">Delete Category Confirmation</span>
                     <span className="text-[11px] text-muted-foreground block">Removing category "{categories.find(x => x.id === selectedId)?.name || 'selected'}" from registry.</span>
                   </div>
                 ) : (
                   <>
                     {masterUiMode === "ui_5" && activeAction === "create" && (
-                      <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl space-y-1">
-                        <span className="text-[9px] font-mono text-emerald-600 font-black block">🤖 AI 1-CLICK CATEGORY PRESETS:</span>
+                      <div className="bg-primary/10 border border-primary/25 p-2 rounded-lg space-y-1">
+                        <span className="text-[9px] tabular-nums text-primary font-black block">AI 1-CLICK CATEGORY PRESETS:</span>
                         <div className="flex items-center gap-1 flex-wrap">
                           {[
                             { name: "Spices & Whole Herbs", hsn: "0910", gst: 5, desc: "Cardamom, Cloves, Pepper" },
                             { name: "Dry Fruits & Nuts", hsn: "0801", gst: 12, desc: "Cashew, Almonds, Pista" },
                             { name: "Grains & Pulses", hsn: "1001", gst: 0, desc: "Rice, Wheat, Dal" }
                           ].map((preset, idx) => (
-                            <button key={idx} type="button" onClick={() => setCategoryForm({ name: preset.name, hsnCode: preset.hsn, gstRate: preset.gst, description: preset.desc })} className="text-[9px] font-mono font-bold px-2 py-0.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded border border-emerald-400/40 shadow-sm">+ {preset.name.split(" ")[0]}</button>
+                            <button key={idx} type="button" onClick={() => setCategoryForm({ name: preset.name, hsnCode: preset.hsn, gstRate: preset.gst, description: preset.desc })} className="text-[9px] tabular-nums font-bold px-2 py-0.5 bg-primary text-white rounded border border-primary/25 shadow-sm">+ {preset.name.split(" ")[0]}</button>
                           ))}
                         </div>
                       </div>
                     )}
 
-                    <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Category Name *</label><input type="text" required value={categoryForm.name} onChange={e => setCategoryForm(prev => ({ ...prev, name: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
+                    <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Category Name *</label><input type="text" required value={categoryForm.name} onChange={e => setCategoryForm(prev => ({ ...prev, name: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
                     <div className="grid grid-cols-2 gap-2">
-                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">HSN Code</label><input type="text" value={categoryForm.hsnCode} onChange={e => setCategoryForm(prev => ({ ...prev, hsnCode: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-mono font-bold" /></div>
-                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">GST Rate (%)</label><select value={categoryForm.gstRate} onChange={e => setCategoryForm(prev => ({ ...prev, gstRate: parseFloat(e.target.value) || 0 }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-emerald-600"><option value={0}>0%</option><option value={5}>5%</option><option value={12}>12%</option><option value={18}>18%</option></select></div>
+                      <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">HSN Code</label><input type="text" value={categoryForm.hsnCode} onChange={e => setCategoryForm(prev => ({ ...prev, hsnCode: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs tabular-nums font-bold" /></div>
+                      <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">GST Rate (%)</label><select value={categoryForm.gstRate} onChange={e => setCategoryForm(prev => ({ ...prev, gstRate: parseFloat(e.target.value) || 0 }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-primary"><option value={0}>0% GST</option><option value={5}>5% GST</option><option value={12}>12% GST</option><option value={18}>18% GST</option></select></div>
                     </div>
                   </>
                 )}
               </div>
 
               {activeAction === "delete" ? (
-                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer">
-                  🗑️ CONFIRM DELETE CATEGORY
+                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white tabular-nums text-xs font-bold rounded-lg transition-all cursor-pointer">
+                  CONFIRM DELETE CATEGORY
                 </button>
               ) : activeAction !== "display" && (
-                <button type="submit" className="w-full py-2 bg-emerald-600 text-white font-mono text-xs font-black rounded-lg shadow">
+                <button type="submit" className="w-full py-2 bg-primary text-white tabular-nums text-xs font-black rounded-lg shadow">
                   {activeAction === "edit" ? "SAVE CATEGORY EDITS" : `SAVE CATEGORY (${masterUiMode.toUpperCase()})`} [ENTER]
                 </button>
               )}
             </form>
 
-            <div className="lg:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
-              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED CATEGORIES ({categories.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
+            <div className="lg:col-span-7 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] tabular-nums font-black text-foreground uppercase">REGISTERED CATEGORIES ({categories.length})</span><span className="text-[9px] tabular-nums text-primary font-bold bg-primary/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
               <div className="flex-1 overflow-auto p-1">
-                <table className="w-full text-left font-mono text-xs">
+                <table className="w-full text-left tabular-nums text-xs">
                   <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
                     <tr>
                       <th className="py-1.5 px-2">CATEGORY</th>
@@ -1950,13 +1950,13 @@ export default function MasterConsoleView({
                   </thead>
                   <tbody className="divide-y divide-border/40">
                     {categories.map(c => (
-                      <tr key={c.id} className={`hover:bg-secondary/20 ${selectedId === c.id ? "bg-emerald-500/10" : ""}`}>
+                      <tr key={c.id} className={`hover:bg-secondary/20 ${selectedId === c.id ? "bg-primary/10" : ""}`}>
                         <td className="py-1.5 px-2 font-bold">{c.name}</td>
                         <td className="py-1.5 px-2">{c.hsnCode}</td>
-                        <td className="py-1.5 px-2 text-right font-bold text-emerald-600">{c.gstRate}%</td>
+                        <td className="py-1.5 px-2 text-right font-bold text-primary">{c.gstRate}%</td>
                         <td className="py-1.5 px-2 text-center flex items-center justify-center gap-1">
                           <button type="button" onClick={() => { setSelectedId(c.id); setActiveAction("edit"); }} className="text-amber-500 hover:text-amber-600 p-0.5 hover:bg-amber-500/10 rounded" title="Edit Category"><Edit size={12} /></button>
-                          <button type="button" onClick={() => { setSelectedId(c.id); setActiveAction("display"); }} className="text-emerald-500 hover:text-emerald-600 p-0.5 hover:bg-emerald-500/10 rounded" title="Display Specs"><Eye size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(c.id); setActiveAction("display"); }} className="text-primary hover:text-primary p-0.5 hover:bg-primary/10 rounded" title="Display Specs"><Eye size={12} /></button>
                           <button type="button" onClick={() => { setSelectedId(c.id); setActiveAction("delete"); }} className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded" title="Delete Category"><Trash2 size={12} /></button>
                         </td>
                       </tr>
@@ -1971,19 +1971,19 @@ export default function MasterConsoleView({
 
       {/* ── 2. UNIT MASTER WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
       {effectiveSubPage === "master-inventory-unit" && masterUiMode !== "standard" && (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
-          <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+          <div className="bg-secondary/50 border border-primary/25 p-2 rounded-lg flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-emerald-500 animate-pulse" />
-              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                <span>📏 UNIT MASTER WORKSTATION ({masterUiMode.toUpperCase()})</span>
-                <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-500/20 text-emerald-600 rounded font-bold">SINGLE FRAME</span>
+              <SlidersHorizontal size={16} className="text-primary animate-pulse" />
+              <span className="text-xs tabular-nums font-black text-foreground flex items-center gap-1.5">
+                <span>UNIT MASTER WORKSTATION ({masterUiMode.toUpperCase()})</span>
+                <span className="text-[9px] tabular-nums px-1.5 py-0.2 bg-primary/20 text-primary rounded font-bold">SINGLE FRAME</span>
               </span>
             </div>
-            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border">
               {[
                 { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
-                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20" },
                 { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
                 { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
               ].map(opt => (
@@ -1997,7 +1997,7 @@ export default function MasterConsoleView({
                       setUnitForm({ shortName: "", fullName: "", decimalPlaces: 2 });
                     }
                   }}
-                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"}`}
+                  className={`py-0.5 px-2 rounded text-xs tabular-nums font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-primary/30 border-primary/25 shadow font-black" : "border-border/60"}`}
                 >
                   {opt.label}
                 </button>
@@ -2006,13 +2006,13 @@ export default function MasterConsoleView({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
-            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-lg flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
               <div className="space-y-2.5">
-                <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">📏 UNIT SPECIFICATIONS & PRECISION</span>
+                <span className="text-[11px] tabular-nums font-extrabold text-foreground uppercase block border-b border-border pb-1">UNIT SPECIFICATIONS & PRECISION</span>
                 
                 {activeAction !== "create" && (
                   <div className="bg-card border border-border p-2 rounded-lg space-y-1">
-                    <label className="block text-[9px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                    <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT UNIT TO {activeAction.toUpperCase()}
                     </label>
                     <select
@@ -2032,30 +2032,30 @@ export default function MasterConsoleView({
                   (() => {
                     const u = units.find(x => x.id === selectedId);
                     return u ? (
-                      <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                      <div className="p-3 bg-card border border-border rounded-lg space-y-2 text-xs tabular-nums">
                         <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
-                          <span>📏 {u.fullName}</span>
-                          <span className="text-[10px] text-emerald-600 font-bold">{u.shortName}</span>
+                          <span>{u.fullName}</span>
+                          <span className="text-[10px] text-primary font-bold">{u.shortName}</span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
-                          <div><span className="text-muted-foreground">SHORT CODE:</span> <span className="font-bold text-emerald-600">{u.shortName}</span></div>
+                          <div><span className="text-muted-foreground">SHORT CODE:</span> <span className="font-bold text-primary">{u.shortName}</span></div>
                           <div><span className="text-muted-foreground">DECIMALS:</span> <span className="font-bold">{u.decimalPlaces} Places</span></div>
                         </div>
                       </div>
                     ) : (
-                      <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select a unit to view details.</div>
+                      <div className="p-4 text-center text-muted-foreground text-xs tabular-nums">Select a unit to view details.</div>
                     );
                   })()
                 ) : activeAction === "delete" ? (
-                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
-                    <span className="font-bold text-red-600 block">⚠️ Delete Unit Confirmation</span>
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg space-y-2 text-xs tabular-nums text-center">
+                    <span className="font-bold text-red-600 block">Delete Unit Confirmation</span>
                     <span className="text-[11px] text-muted-foreground block">Removing unit "{units.find(x => x.id === selectedId)?.fullName || 'selected'}" from registry.</span>
                   </div>
                 ) : (
                   <>
                     {masterUiMode === "ui_5" && activeAction === "create" && (
-                      <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl space-y-1">
-                        <span className="text-[9px] font-mono text-emerald-600 font-black block">🤖 1-CLICK UNIT AI PRESETS:</span>
+                      <div className="bg-primary/10 border border-primary/25 p-2 rounded-lg space-y-1">
+                        <span className="text-[9px] tabular-nums text-primary font-black block">1-CLICK UNIT AI PRESETS:</span>
                         <div className="flex items-center gap-1 flex-wrap">
                           {[
                             { short: "kg", full: "Kilogram", decimals: 3 },
@@ -2063,36 +2063,36 @@ export default function MasterConsoleView({
                             { short: "MT", full: "Metric Ton", decimals: 3 },
                             { short: "pcs", full: "Pieces", decimals: 0 }
                           ].map((preset, idx) => (
-                            <button key={idx} type="button" onClick={() => setUnitForm({ shortName: preset.short, fullName: preset.full, decimalPlaces: preset.decimals })} className="text-[9px] font-mono font-bold px-2 py-0.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded border border-emerald-400/40 shadow-sm">+ {preset.short}</button>
+                            <button key={idx} type="button" onClick={() => setUnitForm({ shortName: preset.short, fullName: preset.full, decimalPlaces: preset.decimals })} className="text-[9px] tabular-nums font-bold px-2 py-0.5 bg-primary text-white rounded border border-primary/25 shadow-sm">+ {preset.short}</button>
                           ))}
                         </div>
                       </div>
                     )}
 
                     <div className="grid grid-cols-2 gap-2">
-                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Short Symbol *</label><input type="text" required value={unitForm.shortName} onChange={e => setUnitForm(prev => ({ ...prev, shortName: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-mono font-bold" /></div>
-                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Full Name *</label><input type="text" required value={unitForm.fullName} onChange={e => setUnitForm(prev => ({ ...prev, fullName: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
+                      <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Short Symbol *</label><input type="text" required value={unitForm.shortName} onChange={e => setUnitForm(prev => ({ ...prev, shortName: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs tabular-nums font-bold" /></div>
+                      <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Full Name *</label><input type="text" required value={unitForm.fullName} onChange={e => setUnitForm(prev => ({ ...prev, fullName: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
                     </div>
-                    <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Decimal Precision</label><select value={unitForm.decimalPlaces} onChange={e => setUnitForm(prev => ({ ...prev, decimalPlaces: parseInt(e.target.value) || 0 }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-emerald-600"><option value={0}>0 Decimals (10 pcs)</option><option value={2}>2 Decimals (10.50 kg)</option><option value={3}>3 Decimals (1.250 MT)</option></select></div>
+                    <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Decimal Precision</label><select value={unitForm.decimalPlaces} onChange={e => setUnitForm(prev => ({ ...prev, decimalPlaces: parseInt(e.target.value) || 0 }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-primary"><option value={0}>0 Decimals (10 pcs)</option><option value={2}>2 Decimals (10.50 kg)</option><option value={3}>3 Decimals (1.250 MT)</option></select></div>
                   </>
                 )}
               </div>
 
               {activeAction === "delete" ? (
-                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer">
-                  🗑️ CONFIRM DELETE UNIT
+                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white tabular-nums text-xs font-bold rounded-lg transition-all cursor-pointer">
+                  CONFIRM DELETE UNIT
                 </button>
               ) : activeAction !== "display" && (
-                <button type="submit" className="w-full py-2 bg-emerald-600 text-white font-mono text-xs font-black rounded-lg shadow">
+                <button type="submit" className="w-full py-2 bg-primary text-white tabular-nums text-xs font-black rounded-lg shadow">
                   {activeAction === "edit" ? "SAVE UNIT EDITS" : `SAVE UNIT (${masterUiMode.toUpperCase()})`} [ENTER]
                 </button>
               )}
             </form>
 
-            <div className="lg:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
-              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED UNITS ({units.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
+            <div className="lg:col-span-7 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] tabular-nums font-black text-foreground uppercase">REGISTERED UNITS ({units.length})</span><span className="text-[9px] tabular-nums text-primary font-bold bg-primary/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
               <div className="flex-1 overflow-auto p-1">
-                <table className="w-full text-left font-mono text-xs">
+                <table className="w-full text-left tabular-nums text-xs">
                   <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
                     <tr>
                       <th className="py-1.5 px-3">SYMBOL</th>
@@ -2103,13 +2103,13 @@ export default function MasterConsoleView({
                   </thead>
                   <tbody className="divide-y divide-border/40">
                     {units.map(u => (
-                      <tr key={u.id} className={`hover:bg-secondary/20 ${selectedId === u.id ? "bg-emerald-500/10" : ""}`}>
-                        <td className="py-1.5 px-3 font-bold text-emerald-600">{u.shortName}</td>
+                      <tr key={u.id} className={`hover:bg-secondary/20 ${selectedId === u.id ? "bg-primary/10" : ""}`}>
+                        <td className="py-1.5 px-3 font-bold text-primary">{u.shortName}</td>
                         <td className="py-1.5 px-3 font-bold">{u.fullName}</td>
                         <td className="py-1.5 px-2 text-right">{u.decimalPlaces} Places</td>
                         <td className="py-1.5 px-2 text-center flex items-center justify-center gap-1">
                           <button type="button" onClick={() => { setSelectedId(u.id); setActiveAction("edit"); }} className="text-amber-500 hover:text-amber-600 p-0.5 hover:bg-amber-500/10 rounded" title="Edit Unit"><Edit size={12} /></button>
-                          <button type="button" onClick={() => { setSelectedId(u.id); setActiveAction("display"); }} className="text-emerald-500 hover:text-emerald-600 p-0.5 hover:bg-emerald-500/10 rounded" title="Display Specs"><Eye size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(u.id); setActiveAction("display"); }} className="text-primary hover:text-primary p-0.5 hover:bg-primary/10 rounded" title="Display Specs"><Eye size={12} /></button>
                           <button type="button" onClick={() => { setSelectedId(u.id); setActiveAction("delete"); }} className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded" title="Delete Unit"><Trash2 size={12} /></button>
                         </td>
                       </tr>
@@ -2124,19 +2124,19 @@ export default function MasterConsoleView({
 
       {/* ── 3. PACKING TYPE WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
       {effectiveSubPage === "master-inventory-packing" && masterUiMode !== "standard" && (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
-          <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+          <div className="bg-secondary/50 border border-primary/25 p-2 rounded-lg flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-emerald-500 animate-pulse" />
-              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                <span>📦 PACKING TYPE WORKSTATION ({masterUiMode.toUpperCase()})</span>
-                <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-500/20 text-emerald-600 rounded font-bold">SINGLE FRAME</span>
+              <SlidersHorizontal size={16} className="text-primary animate-pulse" />
+              <span className="text-xs tabular-nums font-black text-foreground flex items-center gap-1.5">
+                <span>PACKING TYPE WORKSTATION ({masterUiMode.toUpperCase()})</span>
+                <span className="text-[9px] tabular-nums px-1.5 py-0.2 bg-primary/20 text-primary rounded font-bold">SINGLE FRAME</span>
               </span>
             </div>
-            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border">
               {[
                 { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
-                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20" },
                 { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
                 { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
               ].map(opt => (
@@ -2150,7 +2150,7 @@ export default function MasterConsoleView({
                       setPackingForm({ name: "", capacityKg: 50, capacityUnit: "kg", material: "", notes: "" });
                     }
                   }}
-                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"}`}
+                  className={`py-0.5 px-2 rounded text-xs tabular-nums font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-primary/30 border-primary/25 shadow font-black" : "border-border/60"}`}
                 >
                   {opt.label}
                 </button>
@@ -2159,13 +2159,13 @@ export default function MasterConsoleView({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
-            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-lg flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
               <div className="space-y-2.5">
-                <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">📦 PACKING PROFILE SPECIFICATIONS</span>
+                <span className="text-[11px] tabular-nums font-extrabold text-foreground uppercase block border-b border-border pb-1">PACKING PROFILE SPECIFICATIONS</span>
 
                 {activeAction !== "create" && (
                   <div className="bg-card border border-border p-2 rounded-lg space-y-1">
-                    <label className="block text-[9px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                    <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT PACKING TO {activeAction.toUpperCase()}
                     </label>
                     <select
@@ -2185,67 +2185,67 @@ export default function MasterConsoleView({
                   (() => {
                     const p = packings.find(x => x.id === selectedId);
                     return p ? (
-                      <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                      <div className="p-3 bg-card border border-border rounded-lg space-y-2 text-xs tabular-nums">
                         <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
-                          <span>📦 {p.name}</span>
-                          <span className="text-[10px] text-emerald-600 font-bold">{p.capacityKg} kg</span>
+                          <span>{p.name}</span>
+                          <span className="text-[10px] text-primary font-bold">{p.capacityKg} kg</span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
-                          <div><span className="text-muted-foreground">CAPACITY:</span> <span className="font-bold text-emerald-600">{p.capacityKg} {p.capacityUnit || "kg"}</span></div>
+                          <div><span className="text-muted-foreground">CAPACITY:</span> <span className="font-bold text-primary">{p.capacityKg} {p.capacityUnit || "kg"}</span></div>
                           <div><span className="text-muted-foreground">MATERIAL:</span> <span className="font-bold">{p.material || "N/A"}</span></div>
                           <div className="col-span-2"><span className="text-muted-foreground">NOTES:</span> <span className="font-semibold">{p.notes || "Standard packing profile"}</span></div>
                         </div>
                       </div>
                     ) : (
-                      <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select a packing profile to view details.</div>
+                      <div className="p-4 text-center text-muted-foreground text-xs tabular-nums">Select a packing profile to view details.</div>
                     );
                   })()
                 ) : activeAction === "delete" ? (
-                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
-                    <span className="font-bold text-red-600 block">⚠️ Delete Packing Confirmation</span>
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg space-y-2 text-xs tabular-nums text-center">
+                    <span className="font-bold text-red-600 block">Delete Packing Confirmation</span>
                     <span className="text-[11px] text-muted-foreground block">Removing packing profile "{packings.find(x => x.id === selectedId)?.name || 'selected'}" from registry.</span>
                   </div>
                 ) : (
                   <>
                     {masterUiMode === "ui_5" && activeAction === "create" && (
-                      <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl space-y-1">
-                        <span className="text-[9px] font-mono text-emerald-600 font-black block">🤖 1-CLICK PACKING AI PRESETS:</span>
+                      <div className="bg-primary/10 border border-primary/25 p-2 rounded-lg space-y-1">
+                        <span className="text-[9px] tabular-nums text-primary font-black block">1-CLICK PACKING AI PRESETS:</span>
                         <div className="flex items-center gap-1 flex-wrap">
                           {[
                             { name: "50kg Jute Sack", cap: 50, mat: "Jute" },
                             { name: "25kg HDPE Bag", cap: 25, mat: "HDPE Plastic" },
                             { name: "10kg Carton Box", cap: 10, mat: "Corrugated" }
                           ].map((preset, idx) => (
-                            <button key={idx} type="button" onClick={() => setPackingForm({ name: preset.name, capacityKg: preset.cap, capacityUnit: "kg", material: preset.mat, notes: "" })} className="text-[9px] font-mono font-bold px-2 py-0.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded border border-emerald-400/40 shadow-sm">+ {preset.name}</button>
+                            <button key={idx} type="button" onClick={() => setPackingForm({ name: preset.name, capacityKg: preset.cap, capacityUnit: "kg", material: preset.mat, notes: "" })} className="text-[9px] tabular-nums font-bold px-2 py-0.5 bg-primary text-white rounded border border-primary/25 shadow-sm">+ {preset.name}</button>
                           ))}
                         </div>
                       </div>
                     )}
 
-                    <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Profile Name *</label><input type="text" required value={packingForm.name} onChange={e => setPackingForm(prev => ({ ...prev, name: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
+                    <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Profile Name *</label><input type="text" required value={packingForm.name} onChange={e => setPackingForm(prev => ({ ...prev, name: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
                     <div className="grid grid-cols-2 gap-2">
-                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Capacity (kg)</label><input type="number" value={packingForm.capacityKg} onChange={e => setPackingForm(prev => ({ ...prev, capacityKg: parseFloat(e.target.value) || 0 }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-mono font-bold" /></div>
-                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Material</label><input type="text" value={packingForm.material} onChange={e => setPackingForm(prev => ({ ...prev, material: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
+                      <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Capacity (kg)</label><input type="number" value={packingForm.capacityKg} onChange={e => setPackingForm(prev => ({ ...prev, capacityKg: parseFloat(e.target.value) || 0 }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs tabular-nums font-bold" /></div>
+                      <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Material</label><input type="text" value={packingForm.material} onChange={e => setPackingForm(prev => ({ ...prev, material: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
                     </div>
                   </>
                 )}
               </div>
 
               {activeAction === "delete" ? (
-                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer">
-                  🗑️ CONFIRM DELETE PACKING
+                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white tabular-nums text-xs font-bold rounded-lg transition-all cursor-pointer">
+                  CONFIRM DELETE PACKING
                 </button>
               ) : activeAction !== "display" && (
-                <button type="submit" className="w-full py-2 bg-emerald-600 text-white font-mono text-xs font-black rounded-lg shadow">
+                <button type="submit" className="w-full py-2 bg-primary text-white tabular-nums text-xs font-black rounded-lg shadow">
                   {activeAction === "edit" ? "SAVE PACKING EDITS" : `SAVE PACKING PROFILE (${masterUiMode.toUpperCase()})`} [ENTER]
                 </button>
               )}
             </form>
 
-            <div className="lg:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
-              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED PACKINGS ({packings.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
+            <div className="lg:col-span-7 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] tabular-nums font-black text-foreground uppercase">REGISTERED PACKINGS ({packings.length})</span><span className="text-[9px] tabular-nums text-primary font-bold bg-primary/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
               <div className="flex-1 overflow-auto p-1">
-                <table className="w-full text-left font-mono text-xs">
+                <table className="w-full text-left tabular-nums text-xs">
                   <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
                     <tr>
                       <th className="py-1.5 px-3">NAME</th>
@@ -2256,13 +2256,13 @@ export default function MasterConsoleView({
                   </thead>
                   <tbody className="divide-y divide-border/40">
                     {packings.map(p => (
-                      <tr key={p.id} className={`hover:bg-secondary/20 ${selectedId === p.id ? "bg-emerald-500/10" : ""}`}>
+                      <tr key={p.id} className={`hover:bg-secondary/20 ${selectedId === p.id ? "bg-primary/10" : ""}`}>
                         <td className="py-1.5 px-3 font-bold">{p.name}</td>
-                        <td className="py-1.5 px-2 text-right font-bold text-emerald-600">{p.capacityKg} kg</td>
+                        <td className="py-1.5 px-2 text-right font-bold text-primary">{p.capacityKg} kg</td>
                         <td className="py-1.5 px-3 text-muted-foreground">{p.material}</td>
                         <td className="py-1.5 px-2 text-center flex items-center justify-center gap-1">
                           <button type="button" onClick={() => { setSelectedId(p.id); setActiveAction("edit"); }} className="text-amber-500 hover:text-amber-600 p-0.5 hover:bg-amber-500/10 rounded" title="Edit Packing"><Edit size={12} /></button>
-                          <button type="button" onClick={() => { setSelectedId(p.id); setActiveAction("display"); }} className="text-emerald-500 hover:text-emerald-600 p-0.5 hover:bg-emerald-500/10 rounded" title="Display Specs"><Eye size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(p.id); setActiveAction("display"); }} className="text-primary hover:text-primary p-0.5 hover:bg-primary/10 rounded" title="Display Specs"><Eye size={12} /></button>
                           <button type="button" onClick={() => { setSelectedId(p.id); setActiveAction("delete"); }} className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded" title="Delete Packing"><Trash2 size={12} /></button>
                         </td>
                       </tr>
@@ -2277,19 +2277,19 @@ export default function MasterConsoleView({
 
       {/* ── 4. GODOWN / WAREHOUSE MASTER WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
       {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && masterUiMode !== "standard" && (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
-          <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+          <div className="bg-secondary/50 border border-primary/25 p-2 rounded-lg flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-emerald-500 animate-pulse" />
-              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                <span>🏢 WAREHOUSE MASTER WORKSTATION ({masterUiMode.toUpperCase()})</span>
-                <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-500/20 text-emerald-600 rounded font-bold">SINGLE FRAME</span>
+              <SlidersHorizontal size={16} className="text-primary animate-pulse" />
+              <span className="text-xs tabular-nums font-black text-foreground flex items-center gap-1.5">
+                <span>WAREHOUSE MASTER WORKSTATION ({masterUiMode.toUpperCase()})</span>
+                <span className="text-[9px] tabular-nums px-1.5 py-0.2 bg-primary/20 text-primary rounded font-bold">SINGLE FRAME</span>
               </span>
             </div>
-            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border">
               {[
                 { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
-                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20" },
                 { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
                 { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
               ].map(opt => (
@@ -2303,7 +2303,7 @@ export default function MasterConsoleView({
                       setGodownForm({ code: "", name: "", location: "", temperature: "Ambient", capacityKg: 50000, managerName: "", status: "Active", notes: "" });
                     }
                   }}
-                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"}`}
+                  className={`py-0.5 px-2 rounded text-xs tabular-nums font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-primary/30 border-primary/25 shadow font-black" : "border-border/60"}`}
                 >
                   {opt.label}
                 </button>
@@ -2312,13 +2312,13 @@ export default function MasterConsoleView({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
-            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-lg flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
               <div className="space-y-2.5">
-                <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">🏢 WAREHOUSE SPECIFICATIONS</span>
+                <span className="text-[11px] tabular-nums font-extrabold text-foreground uppercase block border-b border-border pb-1">WAREHOUSE SPECIFICATIONS</span>
                 
                 {activeAction !== "create" && (
                   <div className="bg-card border border-border p-2 rounded-lg space-y-1">
-                    <label className="block text-[9px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                    <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT GODOWN TO {activeAction.toUpperCase()}
                     </label>
                     <select
@@ -2338,67 +2338,67 @@ export default function MasterConsoleView({
                   (() => {
                     const g = godowns.find(x => x.id === selectedId);
                     return g ? (
-                      <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                      <div className="p-3 bg-card border border-border rounded-lg space-y-2 text-xs tabular-nums">
                         <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
-                          <span>🏢 {g.name}</span>
-                          <span className="text-[10px] text-emerald-600 font-bold">CODE: {g.code}</span>
+                          <span>{g.name}</span>
+                          <span className="text-[10px] text-primary font-bold">CODE: {g.code}</span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
                           <div><span className="text-muted-foreground">LOCATION:</span> <span className="font-bold">{g.location || "Default Yard"}</span></div>
-                          <div><span className="text-muted-foreground">TEMP:</span> <span className="font-bold text-emerald-600">{g.temperature || "Ambient"}</span></div>
+                          <div><span className="text-muted-foreground">TEMP:</span> <span className="font-bold text-primary">{g.temperature || "Ambient"}</span></div>
                           <div><span className="text-muted-foreground">CAPACITY:</span> <span className="font-bold">{g.capacityKg ? `${g.capacityKg} kg` : "Standard"}</span></div>
                           <div><span className="text-muted-foreground">STATUS:</span> <span className="font-bold text-blue-500">{g.status}</span></div>
                         </div>
                       </div>
                     ) : (
-                      <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select a warehouse to inspect details.</div>
+                      <div className="p-4 text-center text-muted-foreground text-xs tabular-nums">Select a warehouse to inspect details.</div>
                     );
                   })()
                 ) : activeAction === "delete" ? (
-                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
-                    <span className="font-bold text-red-600 block">⚠️ Delete Warehouse Confirmation</span>
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg space-y-2 text-xs tabular-nums text-center">
+                    <span className="font-bold text-red-600 block">Delete Warehouse Confirmation</span>
                     <span className="text-[11px] text-muted-foreground block">Removing godown "{godowns.find(x => x.id === selectedId)?.name || 'selected'}" from registry.</span>
                   </div>
                 ) : (
                   <>
                     {masterUiMode === "ui_5" && activeAction === "create" && (
-                      <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl space-y-1">
-                        <span className="text-[9px] font-mono text-emerald-600 font-black block">🤖 1-CLICK GODOWN AI PRESETS:</span>
+                      <div className="bg-primary/10 border border-primary/25 p-2 rounded-lg space-y-1">
+                        <span className="text-[9px] tabular-nums text-primary font-black block">1-CLICK GODOWN AI PRESETS:</span>
                         <div className="flex items-center gap-1 flex-wrap">
                           {[
                             { code: "GW-MAIN", name: "Main Central Depot", loc: "Sector A Zone 1" },
                             { code: "GW-COLD", name: "Cold Storage Hub", loc: "Block C Zone 4" }
                           ].map((preset, idx) => (
-                            <button key={idx} type="button" onClick={() => setGodownForm({ code: preset.code, name: preset.name, location: preset.loc, temperature: "Ambient", capacityKg: 50000, managerName: "", status: "Active", notes: "" })} className="text-[9px] font-mono font-bold px-2 py-0.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded border border-emerald-400/40 shadow-sm">+ {preset.name.split(" ")[0]}</button>
+                            <button key={idx} type="button" onClick={() => setGodownForm({ code: preset.code, name: preset.name, location: preset.loc, temperature: "Ambient", capacityKg: 50000, managerName: "", status: "Active", notes: "" })} className="text-[9px] tabular-nums font-bold px-2 py-0.5 bg-primary text-white rounded border border-primary/25 shadow-sm">+ {preset.name.split(" ")[0]}</button>
                           ))}
                         </div>
                       </div>
                     )}
 
                     <div className="grid grid-cols-2 gap-2">
-                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Godown Code *</label><input type="text" required value={godownForm.code} onChange={e => setGodownForm(prev => ({ ...prev, code: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-mono font-bold" /></div>
-                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Warehouse Name *</label><input type="text" required value={godownForm.name} onChange={e => setGodownForm(prev => ({ ...prev, name: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
+                      <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Godown Code *</label><input type="text" required value={godownForm.code} onChange={e => setGodownForm(prev => ({ ...prev, code: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs tabular-nums font-bold" /></div>
+                      <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Warehouse Name *</label><input type="text" required value={godownForm.name} onChange={e => setGodownForm(prev => ({ ...prev, name: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
                     </div>
-                    <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Location Address</label><input type="text" value={godownForm.location} onChange={e => setGodownForm(prev => ({ ...prev, location: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-semibold" /></div>
+                    <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Location Address</label><input type="text" value={godownForm.location} onChange={e => setGodownForm(prev => ({ ...prev, location: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-semibold" /></div>
                   </>
                 )}
               </div>
 
               {activeAction === "delete" ? (
-                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer">
-                  🗑️ CONFIRM DELETE WAREHOUSE
+                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white tabular-nums text-xs font-bold rounded-lg transition-all cursor-pointer">
+                  CONFIRM DELETE WAREHOUSE
                 </button>
               ) : activeAction !== "display" && (
-                <button type="submit" className="w-full py-2 bg-emerald-600 text-white font-mono text-xs font-black rounded-lg shadow">
+                <button type="submit" className="w-full py-2 bg-primary text-white tabular-nums text-xs font-black rounded-lg shadow">
                   {activeAction === "edit" ? "SAVE WAREHOUSE EDITS" : `SAVE WAREHOUSE HUB (${masterUiMode.toUpperCase()})`} [ENTER]
                 </button>
               )}
             </form>
 
-            <div className="lg:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
-              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED WAREHOUSES ({godowns.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
+            <div className="lg:col-span-7 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] tabular-nums font-black text-foreground uppercase">REGISTERED WAREHOUSES ({godowns.length})</span><span className="text-[9px] tabular-nums text-primary font-bold bg-primary/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
               <div className="flex-1 overflow-auto p-1">
-                <table className="w-full text-left font-mono text-xs">
+                <table className="w-full text-left tabular-nums text-xs">
                   <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
                     <tr>
                       <th className="py-1.5 px-3">CODE</th>
@@ -2409,13 +2409,13 @@ export default function MasterConsoleView({
                   </thead>
                   <tbody className="divide-y divide-border/40">
                     {godowns.map(g => (
-                      <tr key={g.id} className={`hover:bg-secondary/20 ${selectedId === g.id ? "bg-emerald-500/10" : ""}`}>
-                        <td className="py-1.5 px-3 font-bold text-emerald-600">{g.code}</td>
+                      <tr key={g.id} className={`hover:bg-secondary/20 ${selectedId === g.id ? "bg-primary/10" : ""}`}>
+                        <td className="py-1.5 px-3 font-bold text-primary">{g.code}</td>
                         <td className="py-1.5 px-3 font-bold">{g.name}</td>
                         <td className="py-1.5 px-3 text-muted-foreground">{g.location}</td>
                         <td className="py-1.5 px-2 text-center flex items-center justify-center gap-1">
                           <button type="button" onClick={() => { setSelectedId(g.id); setActiveAction("edit"); }} className="text-amber-500 hover:text-amber-600 p-0.5 hover:bg-amber-500/10 rounded" title="Edit Warehouse"><Edit size={12} /></button>
-                          <button type="button" onClick={() => { setSelectedId(g.id); setActiveAction("display"); }} className="text-emerald-500 hover:text-emerald-600 p-0.5 hover:bg-emerald-500/10 rounded" title="Display Specs"><Eye size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(g.id); setActiveAction("display"); }} className="text-primary hover:text-primary p-0.5 hover:bg-primary/10 rounded" title="Display Specs"><Eye size={12} /></button>
                           <button type="button" onClick={() => { setSelectedId(g.id); setActiveAction("delete"); }} className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded" title="Delete Warehouse"><Trash2 size={12} /></button>
                         </td>
                       </tr>
@@ -2430,19 +2430,19 @@ export default function MasterConsoleView({
 
       {/* ── 5. ACCOUNTS MASTER WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
       {page.startsWith("master-accounts") && masterUiMode !== "standard" && (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
-          <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+          <div className="bg-secondary/50 border border-primary/25 p-2 rounded-lg flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-emerald-500 animate-pulse" />
-              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                <span>💰 ACCOUNTS & LEDGER MASTER WORKSTATION ({masterUiMode.toUpperCase()} - {activeSubTab.toUpperCase()})</span>
-                <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-500/20 text-emerald-600 rounded font-bold">SINGLE FRAME</span>
+              <SlidersHorizontal size={16} className="text-primary animate-pulse" />
+              <span className="text-xs tabular-nums font-black text-foreground flex items-center gap-1.5">
+                <span>ACCOUNTS & LEDGER MASTER WORKSTATION ({masterUiMode.toUpperCase()} - {activeSubTab.toUpperCase()})</span>
+                <span className="text-[9px] tabular-nums px-1.5 py-0.2 bg-primary/20 text-primary rounded font-bold">SINGLE FRAME</span>
               </span>
             </div>
-            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border">
               {[
                 { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
-                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20" },
                 { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
                 { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
               ].map(opt => (
@@ -2457,7 +2457,7 @@ export default function MasterConsoleView({
                       else setLedgerForm({ code: "", name: "", group: "Current Assets", openingBalance: 0, description: "" });
                     }
                   }}
-                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"}`}
+                  className={`py-0.5 px-2 rounded text-xs tabular-nums font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-primary/30 border-primary/25 shadow font-black" : "border-border/60"}`}
                 >
                   {opt.label}
                 </button>
@@ -2466,13 +2466,13 @@ export default function MasterConsoleView({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
-            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-lg flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
               <div className="space-y-2.5">
-                <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">💰 {activeSubTab.toUpperCase()} SPECIFICATIONS</span>
+                <span className="text-[11px] tabular-nums font-extrabold text-foreground uppercase block border-b border-border pb-1">{activeSubTab.toUpperCase()} SPECIFICATIONS</span>
                 
                 {activeAction !== "create" && (
                   <div className="bg-card border border-border p-2 rounded-lg space-y-1">
-                    <label className="block text-[9px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                    <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT RECORD TO {activeAction.toUpperCase()}
                     </label>
                     <select
@@ -2493,43 +2493,43 @@ export default function MasterConsoleView({
                     if (activeSubTab === "groups") {
                       const g = groups.find(x => x.id === selectedId);
                       return g ? (
-                        <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                        <div className="p-3 bg-card border border-border rounded-lg space-y-2 text-xs tabular-nums">
                           <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
-                            <span>📂 {g.name}</span>
-                            <span className="text-[10px] text-emerald-600 font-bold">{g.type}</span>
+                            <span>{g.name}</span>
+                            <span className="text-[10px] text-primary font-bold">{g.type}</span>
                           </div>
                           <div className="grid grid-cols-2 gap-2 text-[11px]">
                             <div><span className="text-muted-foreground">GROUP CODE:</span> <span className="font-bold">{g.code || "N/A"}</span></div>
-                            <div><span className="text-muted-foreground">TYPE:</span> <span className="font-bold text-emerald-600">{g.type}</span></div>
+                            <div><span className="text-muted-foreground">TYPE:</span> <span className="font-bold text-primary">{g.type}</span></div>
                           </div>
                         </div>
-                      ) : <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select a group to display specs.</div>;
+                      ) : <div className="p-4 text-center text-muted-foreground text-xs tabular-nums">Select a group to display specs.</div>;
                     } else {
                       const l = ledgers.find(x => x.id === selectedId);
                       return l ? (
-                        <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                        <div className="p-3 bg-card border border-border rounded-lg space-y-2 text-xs tabular-nums">
                           <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
-                            <span>📒 {l.name}</span>
-                            <span className="text-[10px] text-emerald-600 font-bold">UNDER: {l.group}</span>
+                            <span>{l.name}</span>
+                            <span className="text-[10px] text-primary font-bold">UNDER: {l.group}</span>
                           </div>
                           <div className="grid grid-cols-2 gap-2 text-[11px]">
-                            <div><span className="text-muted-foreground">OPENING BAL:</span> <span className="font-bold text-emerald-600">MVR {l.openingBalance}</span></div>
+                            <div><span className="text-muted-foreground">OPENING BAL:</span> <span className="font-bold text-primary">MVR {l.openingBalance}</span></div>
                             <div><span className="text-muted-foreground">LEDGER CODE:</span> <span className="font-bold">{l.code || "N/A"}</span></div>
                           </div>
                         </div>
-                      ) : <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select a ledger to display specs.</div>;
+                      ) : <div className="p-4 text-center text-muted-foreground text-xs tabular-nums">Select a ledger to display specs.</div>;
                     }
                   })()
                 ) : activeAction === "delete" ? (
-                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
-                    <span className="font-bold text-red-600 block">⚠️ Delete Record Confirmation</span>
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg space-y-2 text-xs tabular-nums text-center">
+                    <span className="font-bold text-red-600 block">Delete Record Confirmation</span>
                     <span className="text-[11px] text-muted-foreground block">Removing selected record from account ledger registry.</span>
                   </div>
                 ) : (
                   <>
                     {masterUiMode === "ui_5" && activeAction === "create" && (
-                      <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl space-y-1">
-                        <span className="text-[9px] font-mono text-emerald-600 font-black block">🤖 1-CLICK ACCOUNTS AI PRESETS:</span>
+                      <div className="bg-primary/10 border border-primary/25 p-2 rounded-lg space-y-1">
+                        <span className="text-[9px] tabular-nums text-primary font-black block">1-CLICK ACCOUNTS AI PRESETS:</span>
                         <div className="flex items-center gap-1 flex-wrap">
                           {[
                             { name: "Sales Account", group: "Sales Accounts" },
@@ -2540,7 +2540,7 @@ export default function MasterConsoleView({
                             <button key={idx} type="button" onClick={() => {
                               if (activeSubTab === "groups") setGroupForm(prev => ({ ...prev, name: preset.group }));
                               else setLedgerForm(prev => ({ ...prev, name: preset.name, group: preset.group }));
-                            }} className="text-[9px] font-mono font-bold px-2 py-0.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded border border-emerald-400/40 shadow-sm">+ {preset.name}</button>
+                            }} className="text-[9px] tabular-nums font-bold px-2 py-0.5 bg-primary text-white rounded border border-primary/25 shadow-sm">+ {preset.name}</button>
                           ))}
                         </div>
                       </div>
@@ -2549,11 +2549,11 @@ export default function MasterConsoleView({
                     {activeSubTab === "groups" ? (
                       <div className="space-y-2">
                         <div>
-                          <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Account Group Name *</label>
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Account Group Name *</label>
                           <input type="text" required value={groupForm.name} onChange={e => setGroupForm(prev => ({ ...prev, name: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" />
                         </div>
                         <div>
-                          <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Financial Classification / Parent Group</label>
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Financial Classification / Parent Group</label>
                           <select
                             value={groupForm.type}
                             onChange={e => setGroupForm(prev => ({ ...prev, type: e.target.value }))}
@@ -2570,7 +2570,7 @@ export default function MasterConsoleView({
                               <optgroup label="Created Master Groups">
                                 {groups.map(g => (
                                   <option key={g.id} value={g.name}>
-                                    📂 {g.name} ({g.type || "Group"})
+                                    {g.name} ({g.type || "Group"})
                                   </option>
                                 ))}
                               </optgroup>
@@ -2581,11 +2581,11 @@ export default function MasterConsoleView({
                     ) : (
                       <>
                         <div>
-                          <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Ledger Name *</label>
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Ledger Name *</label>
                           <input type="text" required value={ledgerForm.name} onChange={e => setLedgerForm(prev => ({ ...prev, name: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" />
                         </div>
                         <div>
-                          <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Under Group</label>
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Under Group</label>
                           <select value={ledgerForm.group} onChange={e => setLedgerForm(prev => ({ ...prev, group: e.target.value }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold">
                             {groups.map(g => <option key={g.id} value={g.name}>{g.name}</option>)}
                           </select>
@@ -2597,20 +2597,20 @@ export default function MasterConsoleView({
               </div>
 
               {activeAction === "delete" ? (
-                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer">
-                  🗑️ CONFIRM DELETE RECORD
+                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white tabular-nums text-xs font-bold rounded-lg transition-all cursor-pointer">
+                  CONFIRM DELETE RECORD
                 </button>
               ) : activeAction !== "display" && (
-                <button type="submit" className="w-full py-2 bg-emerald-600 text-white font-mono text-xs font-black rounded-lg shadow">
+                <button type="submit" className="w-full py-2 bg-primary text-white tabular-nums text-xs font-black rounded-lg shadow">
                   {activeAction === "edit" ? "SAVE ACCOUNT EDITS" : `SAVE ACCOUNTS RECORD (${masterUiMode.toUpperCase()})`} [ENTER]
                 </button>
               )}
             </form>
 
-            <div className="lg:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
-              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED ACCOUNTS ({activeSubTab === "groups" ? groups.length : ledgers.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
+            <div className="lg:col-span-7 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] tabular-nums font-black text-foreground uppercase">REGISTERED ACCOUNTS ({activeSubTab === "groups" ? groups.length : ledgers.length})</span><span className="text-[9px] tabular-nums text-primary font-bold bg-primary/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
               <div className="flex-1 overflow-auto p-1">
-                <table className="w-full text-left font-mono text-xs">
+                <table className="w-full text-left tabular-nums text-xs">
                   <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
                     <tr>
                       <th className="py-1.5 px-3">NAME</th>
@@ -2621,23 +2621,23 @@ export default function MasterConsoleView({
                   <tbody className="divide-y divide-border/40">
                     {activeSubTab === "groups"
                       ? groups.map(g => (
-                          <tr key={g.id} className={`hover:bg-secondary/20 ${selectedId === g.id ? "bg-emerald-500/10" : ""}`}>
+                          <tr key={g.id} className={`hover:bg-secondary/20 ${selectedId === g.id ? "bg-primary/10" : ""}`}>
                             <td className="py-1.5 px-3 font-bold">{g.name}</td>
                             <td className="py-1.5 px-3 text-muted-foreground">{g.type || g.nature}</td>
                             <td className="py-1.5 px-2 text-center flex items-center justify-center gap-1">
                               <button type="button" onClick={() => { setSelectedId(g.id); setActiveAction("edit"); }} className="text-amber-500 hover:text-amber-600 p-0.5 hover:bg-amber-500/10 rounded" title="Edit Group"><Edit size={12} /></button>
-                              <button type="button" onClick={() => { setSelectedId(g.id); setActiveAction("display"); }} className="text-emerald-500 hover:text-emerald-600 p-0.5 hover:bg-emerald-500/10 rounded" title="Display Specs"><Eye size={12} /></button>
+                              <button type="button" onClick={() => { setSelectedId(g.id); setActiveAction("display"); }} className="text-primary hover:text-primary p-0.5 hover:bg-primary/10 rounded" title="Display Specs"><Eye size={12} /></button>
                               <button type="button" onClick={() => { setSelectedId(g.id); setActiveAction("delete"); }} className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded" title="Delete Group"><Trash2 size={12} /></button>
                             </td>
                           </tr>
                         ))
                       : ledgers.map(l => (
-                          <tr key={l.id} className={`hover:bg-secondary/20 ${selectedId === l.id ? "bg-emerald-500/10" : ""}`}>
+                          <tr key={l.id} className={`hover:bg-secondary/20 ${selectedId === l.id ? "bg-primary/10" : ""}`}>
                             <td className="py-1.5 px-3 font-bold">{l.name}</td>
-                            <td className="py-1.5 px-3 font-bold text-emerald-600">{l.group}</td>
+                            <td className="py-1.5 px-3 font-bold text-primary">{l.group}</td>
                             <td className="py-1.5 px-2 text-center flex items-center justify-center gap-1">
                               <button type="button" onClick={() => { setSelectedId(l.id); setActiveAction("edit"); }} className="text-amber-500 hover:text-amber-600 p-0.5 hover:bg-amber-500/10 rounded" title="Edit Ledger"><Edit size={12} /></button>
-                              <button type="button" onClick={() => { setSelectedId(l.id); setActiveAction("display"); }} className="text-emerald-500 hover:text-emerald-600 p-0.5 hover:bg-emerald-500/10 rounded" title="Display Specs"><Eye size={12} /></button>
+                              <button type="button" onClick={() => { setSelectedId(l.id); setActiveAction("display"); }} className="text-primary hover:text-primary p-0.5 hover:bg-primary/10 rounded" title="Display Specs"><Eye size={12} /></button>
                               <button type="button" onClick={() => { setSelectedId(l.id); setActiveAction("delete"); }} className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded" title="Delete Ledger"><Trash2 size={12} /></button>
                             </td>
                           </tr>
@@ -2652,19 +2652,19 @@ export default function MasterConsoleView({
 
       {/* ── 6. USERS & EMPLOYEES WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
       {page.startsWith("master-users") && masterUiMode !== "standard" && (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
-          <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+          <div className="bg-secondary/50 border border-primary/25 p-2 rounded-lg flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-emerald-500 animate-pulse" />
-              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                <span>👥 USERS & EMPLOYEE MASTER WORKSTATION ({masterUiMode.toUpperCase()})</span>
-                <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-500/20 text-emerald-600 rounded font-bold">SINGLE FRAME</span>
+              <SlidersHorizontal size={16} className="text-primary animate-pulse" />
+              <span className="text-xs tabular-nums font-black text-foreground flex items-center gap-1.5">
+                <span>USERS & EMPLOYEE MASTER WORKSTATION ({masterUiMode.toUpperCase()})</span>
+                <span className="text-[9px] tabular-nums px-1.5 py-0.2 bg-primary/20 text-primary rounded font-bold">SINGLE FRAME</span>
               </span>
             </div>
-            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border">
               {[
                 { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
-                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20" },
                 { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
                 { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
               ].map(opt => (
@@ -2684,7 +2684,7 @@ export default function MasterConsoleView({
                       });
                     }
                   }}
-                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"}`}
+                  className={`py-0.5 px-2 rounded text-xs tabular-nums font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-primary/30 border-primary/25 shadow font-black" : "border-border/60"}`}
                 >
                   {opt.label}
                 </button>
@@ -2693,13 +2693,13 @@ export default function MasterConsoleView({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
-            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-lg flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
               <div className="space-y-2.5">
-                <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">👥 EMPLOYEE PROFILE & ROLE</span>
+                <span className="text-[11px] tabular-nums font-extrabold text-foreground uppercase block border-b border-border pb-1">EMPLOYEE PROFILE & ROLE</span>
                 
                 {activeAction !== "create" && (
                   <div className="bg-card border border-border p-2 rounded-lg space-y-1">
-                    <label className="block text-[9px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                    <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT EMPLOYEE TO {activeAction.toUpperCase()}
                     </label>
                     <select
@@ -2719,13 +2719,13 @@ export default function MasterConsoleView({
                   (() => {
                     const u = users.find(x => x.id === selectedId);
                     return u ? (
-                      <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                      <div className="p-3 bg-card border border-border rounded-lg space-y-2 text-xs tabular-nums">
                         <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
-                          <span>👤 {u.employeeName}</span>
-                          <span className="text-[10px] text-emerald-600 font-bold">{u.role}</span>
+                          <span>{u.employeeName}</span>
+                          <span className="text-[10px] text-primary font-bold">{u.role}</span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
-                          <div><span className="text-muted-foreground">EMP ID:</span> <span className="font-bold text-emerald-600">{u.employeeId}</span></div>
+                          <div><span className="text-muted-foreground">EMP ID:</span> <span className="font-bold text-primary">{u.employeeId}</span></div>
                           <div><span className="text-muted-foreground">USERNAME:</span> <span className="font-bold">{u.username || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">SALARY:</span> <span className="font-bold">MVR {u.totalSalary || u.basicSalary || 0}</span></div>
                           <div><span className="text-muted-foreground">PASSPORT:</span> <span className="font-semibold">{u.passportNumber || "N/A"}</span></div>
@@ -2734,55 +2734,55 @@ export default function MasterConsoleView({
                         </div>
                       </div>
                     ) : (
-                      <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select an employee to view details.</div>
+                      <div className="p-4 text-center text-muted-foreground text-xs tabular-nums">Select an employee to view details.</div>
                     );
                   })()
                 ) : activeAction === "delete" ? (
-                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
-                    <span className="font-bold text-red-600 block">⚠️ Delete Employee Confirmation</span>
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg space-y-2 text-xs tabular-nums text-center">
+                    <span className="font-bold text-red-600 block">Delete Employee Confirmation</span>
                     <span className="text-[11px] text-muted-foreground block">Removing employee "{users.find(x => x.id === selectedId)?.employeeName || 'selected'}" from system.</span>
                   </div>
                 ) : (
                   <>
                     {masterUiMode === "ui_5" && activeAction === "create" && (
-                      <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl space-y-1">
-                        <span className="text-[9px] font-mono text-emerald-600 font-black block">🤖 1-CLICK EMPLOYEE AI PRESETS:</span>
+                      <div className="bg-primary/10 border border-primary/25 p-2 rounded-lg space-y-1">
+                        <span className="text-[9px] tabular-nums text-primary font-black block">1-CLICK EMPLOYEE AI PRESETS:</span>
                         <div className="flex items-center gap-1 flex-wrap">
                           {[
                             { id: "EMP-001", name: "Rahul Sharma", role: "Sales Manager" },
                             { id: "EMP-002", name: "Priya Patel", role: "Cashier" },
                             { id: "EMP-003", name: "Vikram Singh", role: "Store Manager" }
                           ].map((preset, idx) => (
-                            <button key={idx} type="button" onClick={() => setUserForm(prev => ({ ...prev, employeeId: preset.id, employeeName: preset.name, role: preset.role, username: preset.name.toLowerCase().replace(/\s+/g, "") }))} className="text-[9px] font-mono font-bold px-2 py-0.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded border border-emerald-400/40 shadow-sm">+ {preset.name}</button>
+                            <button key={idx} type="button" onClick={() => setUserForm(prev => ({ ...prev, employeeId: preset.id, employeeName: preset.name, role: preset.role, username: preset.name.toLowerCase().replace(/\s+/g, "") }))} className="text-[9px] tabular-nums font-bold px-2 py-0.5 bg-primary text-white rounded border border-primary/25 shadow-sm">+ {preset.name}</button>
                           ))}
                         </div>
                       </div>
                     )}
 
                     <div className="grid grid-cols-2 gap-2">
-                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Emp ID *</label><input type="text" required value={userForm.employeeId} onChange={e => setUserForm(prev => ({ ...prev, employeeId: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-mono font-bold" /></div>
-                      <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Full Name *</label><input type="text" required value={userForm.employeeName} onChange={e => setUserForm(prev => ({ ...prev, employeeName: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
+                      <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Emp ID *</label><input type="text" required value={userForm.employeeId} onChange={e => setUserForm(prev => ({ ...prev, employeeId: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs tabular-nums font-bold" /></div>
+                      <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Full Name *</label><input type="text" required value={userForm.employeeName} onChange={e => setUserForm(prev => ({ ...prev, employeeName: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
                     </div>
-                    <div><label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Assigned Role</label><select value={userForm.role} onChange={e => setUserForm(prev => ({ ...prev, role: e.target.value }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-emerald-600">{availableRoles.map(r => <option key={r} value={r}>{r}</option>)}</select></div>
+                    <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Assigned Role</label><select value={userForm.role} onChange={e => setUserForm(prev => ({ ...prev, role: e.target.value }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-primary">{availableRoles.map(r => <option key={r} value={r}>{r}</option>)}</select></div>
                   </>
                 )}
               </div>
 
               {activeAction === "delete" ? (
-                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer">
-                  🗑️ CONFIRM DELETE EMPLOYEE
+                <button type="button" onClick={handleDeleteRecord} disabled={!selectedId} className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white tabular-nums text-xs font-bold rounded-lg transition-all cursor-pointer">
+                  CONFIRM DELETE EMPLOYEE
                 </button>
               ) : activeAction !== "display" && (
-                <button type="submit" className="w-full py-2 bg-emerald-600 text-white font-mono text-xs font-black rounded-lg shadow">
+                <button type="submit" className="w-full py-2 bg-primary text-white tabular-nums text-xs font-black rounded-lg shadow">
                   {activeAction === "edit" ? "SAVE EMPLOYEE EDITS" : `REGISTER EMPLOYEE PROFILE (${masterUiMode.toUpperCase()})`} [ENTER]
                 </button>
               )}
             </form>
 
-            <div className="lg:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
-              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED EMPLOYEES ({users.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
+            <div className="lg:col-span-7 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+              <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] tabular-nums font-black text-foreground uppercase">REGISTERED EMPLOYEES ({users.length})</span><span className="text-[9px] tabular-nums text-primary font-bold bg-primary/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
               <div className="flex-1 overflow-auto p-1">
-                <table className="w-full text-left font-mono text-xs">
+                <table className="w-full text-left tabular-nums text-xs">
                   <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
                     <tr>
                       <th className="py-1.5 px-3">EMP ID</th>
@@ -2793,13 +2793,13 @@ export default function MasterConsoleView({
                   </thead>
                   <tbody className="divide-y divide-border/40">
                     {users.map(u => (
-                      <tr key={u.id} className={`hover:bg-secondary/20 ${selectedId === u.id ? "bg-emerald-500/10" : ""}`}>
-                        <td className="py-1.5 px-3 font-bold text-emerald-600">{u.employeeId}</td>
+                      <tr key={u.id} className={`hover:bg-secondary/20 ${selectedId === u.id ? "bg-primary/10" : ""}`}>
+                        <td className="py-1.5 px-3 font-bold text-primary">{u.employeeId}</td>
                         <td className="py-1.5 px-3 font-bold">{u.employeeName}</td>
                         <td className="py-1.5 px-3 text-muted-foreground">{u.role}</td>
                         <td className="py-1.5 px-2 text-center flex items-center justify-center gap-1">
                           <button type="button" onClick={() => { setSelectedId(u.id); setActiveAction("edit"); }} className="text-amber-500 hover:text-amber-600 p-0.5 hover:bg-amber-500/10 rounded" title="Edit Employee"><Edit size={12} /></button>
-                          <button type="button" onClick={() => { setSelectedId(u.id); setActiveAction("display"); }} className="text-emerald-500 hover:text-emerald-600 p-0.5 hover:bg-emerald-500/10 rounded" title="Display Specs"><Eye size={12} /></button>
+                          <button type="button" onClick={() => { setSelectedId(u.id); setActiveAction("display"); }} className="text-primary hover:text-primary p-0.5 hover:bg-primary/10 rounded" title="Display Specs"><Eye size={12} /></button>
                           <button type="button" onClick={() => { setSelectedId(u.id); setActiveAction("delete"); }} className="text-red-500 hover:text-red-700 p-0.5 hover:bg-red-500/10 rounded" title="Delete Employee"><Trash2 size={12} /></button>
                         </td>
                       </tr>
@@ -2814,23 +2814,23 @@ export default function MasterConsoleView({
 
 
       {effectiveSubPage === "master-inventory-items" && itemsUiMode === "ui_5" ? (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-md p-2.5 gap-2 font-sans text-foreground relative">
           
           {/* Header Ribbon with AI Title, Action Modes & Switcher */}
-          <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+          <div className="bg-secondary/50 border border-primary/25 p-2 rounded-lg flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-emerald-500 animate-pulse" />
-              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                <span>🤖 MASTER INVENTORY AI DISPATCH & PROFIT INTELLIGENCE (UI 5)</span>
-                <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-500/20 text-emerald-600 rounded font-bold">SMART COCKPIT</span>
+              <SlidersHorizontal size={16} className="text-primary animate-pulse" />
+              <span className="text-xs tabular-nums font-black text-foreground flex items-center gap-1.5">
+                <span>MASTER INVENTORY AI DISPATCH & PROFIT INTELLIGENCE (UI 5)</span>
+                <span className="text-[9px] tabular-nums px-1.5 py-0.2 bg-primary/20 text-primary rounded font-bold">SMART COCKPIT</span>
               </span>
             </div>
 
             {/* ACTION MODE CONTROLS */}
-            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border">
               {[
                 { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
-                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20" },
                 { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
                 { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
               ].map(opt => (
@@ -2844,8 +2844,8 @@ export default function MasterConsoleView({
                       setItemForm({ name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", buyPrice: 0, sellPrice: 0 });
                     }
                   }}
-                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold transition-all border ${opt.color} ${
-                    activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"
+                  className={`py-0.5 px-2 rounded text-xs tabular-nums font-bold transition-all border ${opt.color} ${
+                    activeAction === opt.id ? "ring-2 ring-primary/30 border-primary/25 shadow font-black" : "border-border/60"
                   }`}
                 >
                   {opt.label}
@@ -2858,31 +2858,31 @@ export default function MasterConsoleView({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
             
             {/* QUADRANT 1 (Top Left 50% width - 6 cols) */}
-            <div className="lg:col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
+            <div className="lg:col-span-6 bg-secondary/15 border border-border p-2.5 rounded-lg flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
               <div className="space-y-2">
                 <div className="border-b border-border pb-1 flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    📌 Q1: PRODUCT IDENTITY & FAST AI PRESETS
+                  <span className="text-[11px] tabular-nums font-extrabold text-foreground flex items-center gap-1.5">
+                    Q1: PRODUCT IDENTITY & FAST AI PRESETS
                   </span>
-                  <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.2 rounded border border-border">[ENTER = NEXT]</span>
+                  <span className="text-[9px] tabular-nums text-muted-foreground bg-secondary px-1.5 py-0.2 rounded border border-border">[ENTER = NEXT]</span>
                 </div>
 
-                {/* 🤖 HIGH-VISIBILITY AI FAST PRESET FILL BUTTONS */}
-                <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl space-y-1.5 shadow-sm">
+                {/* HIGH-VISIBILITY AI FAST PRESET FILL BUTTONS */}
+                <div className="bg-primary/10 border border-primary/25 p-2 rounded-lg space-y-1.5 shadow-sm">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black tracking-wider flex items-center gap-1">
-                      <Sparkles size={13} className="animate-spin text-emerald-500" />
-                      🤖 AI 1-CLICK FAST PRODUCT PRESETS:
+                    <span className="text-[10px] tabular-nums text-primary font-black flex items-center gap-1">
+                      <SlidersHorizontal size={13} className="animate-spin text-primary" />
+                      AI 1-CLICK FAST PRODUCT PRESETS:
                     </span>
-                    <span className="text-[8px] font-mono bg-emerald-600 text-white px-1.5 py-0.2 rounded font-black">AUTO-FILL FORM</span>
+                    <span className="text-[8px] tabular-nums bg-primary text-white px-1.5 py-0.2 rounded font-black">AUTO-FILL FORM</span>
                   </div>
 
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {[
-                      { icon: "🌾", label: "Cardamom 8mm", name: "Cardamom Bold 8mm", category: "Spices", unit: "kg", buyPrice: 2800, packing1: "50kg Sack", price1: "3400", packing2: "25kg Bag", price2: "3500", packing3: "10kg Box", price3: "3600" },
-                      { icon: "🫘", label: "Cashew W320", name: "Cashew W320 King", category: "Dry Fruits", unit: "kg", buyPrice: 750, packing1: "20kg Box", price1: "920", packing2: "10kg Bag", price2: "950", packing3: "1kg Pouch", price3: "980" },
-                      { icon: "🥜", label: "Almond Cali", name: "Almond California Top", category: "Dry Fruits", unit: "kg", buyPrice: 620, packing1: "50kg Bag", price1: "780", packing2: "25kg Bag", price2: "800", packing3: "5kg Box", price3: "820" },
-                      { icon: "🫚", label: "Cloves Ceylon", name: "Cloves Ceylon Extra", category: "Spices", unit: "kg", buyPrice: 850, packing1: "25kg Bag", price1: "1100", packing2: "10kg Box", price2: "1150", packing3: "1kg Bag", price3: "1200" }
+                      { icon: "", label: "Cardamom 8mm", name: "Cardamom Bold 8mm", category: "Spices", unit: "kg", buyPrice: 2800, packing1: "50kg Sack", price1: "3400", packing2: "25kg Bag", price2: "3500", packing3: "10kg Box", price3: "3600" },
+                      { icon: "", label: "Cashew W320", name: "Cashew W320 King", category: "Dry Fruits", unit: "kg", buyPrice: 750, packing1: "20kg Box", price1: "920", packing2: "10kg Bag", price2: "950", packing3: "1kg Pouch", price3: "980" },
+                      { icon: "", label: "Almond Cali", name: "Almond California Top", category: "Dry Fruits", unit: "kg", buyPrice: 620, packing1: "50kg Bag", price1: "780", packing2: "25kg Bag", price2: "800", packing3: "5kg Box", price3: "820" },
+                      { icon: "", label: "Cloves Ceylon", name: "Cloves Ceylon Extra", category: "Spices", unit: "kg", buyPrice: 850, packing1: "25kg Bag", price1: "1100", packing2: "10kg Box", price2: "1150", packing3: "1kg Bag", price3: "1200" }
                     ].map((preset, idx) => (
                       <button
                         key={idx}
@@ -2902,9 +2902,9 @@ export default function MasterConsoleView({
                             packing3: preset.packing3,
                             price3: preset.price3
                           });
-                          toast.success(`⚡ AI Auto-filled ${preset.name} preset!`);
+                          toast.success(`AI Auto-filled ${preset.name} preset!`);
                         }}
-                        className="text-[10px] font-mono font-bold px-2.5 py-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-lg border border-emerald-400/40 shadow-sm transition-all transform active:scale-95 cursor-pointer flex items-center gap-1"
+                        className="text-[10px] tabular-nums font-bold px-2.5 py-1 bg-primary text-white rounded-lg border border-primary/25 shadow-sm transition-all transform active:scale-95 cursor-pointer flex items-center gap-1"
                       >
                         <span>{preset.icon}</span> <span>+ {preset.label}</span>
                       </button>
@@ -2915,7 +2915,7 @@ export default function MasterConsoleView({
                 {/* Dropdown Selector when in Edit, Delete, or Display Mode */}
                 {activeAction !== "create" && (
                   <div className="bg-card border border-border p-2 rounded-lg space-y-1">
-                    <label className="block text-[9px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                    <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT ITEM TO {activeAction.toUpperCase()}
                     </label>
                     <select
@@ -2935,39 +2935,39 @@ export default function MasterConsoleView({
                   (() => {
                     const item = products.find(x => x.id === selectedId);
                     return item ? (
-                      <div className="p-2.5 bg-card border border-border rounded-lg space-y-1 text-xs font-mono">
+                      <div className="p-2.5 bg-card border border-border rounded-lg space-y-1 text-xs tabular-nums">
                         <div className="font-bold text-foreground border-b border-border pb-1 flex items-center justify-between">
-                          <span>📦 {item.name}</span>
-                          <span className="text-[10px] text-emerald-600 font-bold">{item.category}</span>
+                          <span>{item.name}</span>
+                          <span className="text-[10px] text-primary font-bold">{item.category}</span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
                           <div><span className="text-muted-foreground">UNIT:</span> <span className="font-bold">{item.unit}</span></div>
                           <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">MVR {item.buyPrice}</span></div>
-                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-emerald-600">MVR {item.sellPrice}</span></div>
-                          <div><span className="text-muted-foreground">GST TAX:</span> <span className="font-bold text-emerald-600 dark:text-emerald-400">{item.gstPercent ?? 0}%</span></div>
+                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-primary">MVR {item.sellPrice}</span></div>
+                          <div><span className="text-muted-foreground">GST TAX:</span> <span className="font-bold text-primary">{item.gstPercent ?? 0}%</span></div>
                         </div>
                       </div>
                     ) : (
-                      <div className="p-3 text-center text-muted-foreground text-xs font-mono">Select item to display full specs.</div>
+                      <div className="p-3 text-center text-muted-foreground text-xs tabular-nums">Select item to display full specs.</div>
                     );
                   })()
                 ) : (
                   <>
                     <div>
-                      <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Product Catalog Name *</label>
+                      <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Product Catalog Name *</label>
                       <input
                         type="text"
                         required
                         placeholder="e.g. Cardamom Bold 8mm"
                         value={itemForm.name}
                         onChange={e => setItemForm(prev => ({ ...prev, name: e.target.value }))}
-                        className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                        className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-primary/30"
                       />
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Category Group</label>
+                        <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Category Group</label>
                         <select
                           value={itemForm.category}
                           onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
@@ -2988,7 +2988,7 @@ export default function MasterConsoleView({
                       </div>
 
                       <div>
-                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Billing Unit</label>
+                        <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Billing Unit</label>
                         <select
                           value={itemForm.unit}
                           onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
@@ -3004,23 +3004,23 @@ export default function MasterConsoleView({
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Standard Purchase Cost (Inward Unit Rate)</label>
+                        <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Standard Purchase Cost (Inward Unit Rate)</label>
                         <input
                           type="number"
                           required
                           placeholder="Purchase cost..."
                           value={itemForm.buyPrice || ""}
                           onChange={e => setItemForm(prev => ({ ...prev, buyPrice: parseFloat(e.target.value) || 0 }))}
-                          className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-1 focus:ring-primary/30"
                         />
                       </div>
                       <div>
-                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">GST Rate (%)</label>
+                        <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">GST Rate (%)</label>
                         <select
                           value={itemForm.gstPercent ?? 0}
                           onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
                           onFocus={e => e.target.showPicker?.()}
-                          className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold cursor-pointer"
+                          className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold cursor-pointer"
                         >
                           <option value="0">0% (GST Free)</option>
                           <option value="5">5% GST</option>
@@ -3035,24 +3035,24 @@ export default function MasterConsoleView({
                 )}
               </div>
 
-              <div className="p-1.5 bg-emerald-500/10 border border-emerald-500/30 rounded text-[9px] font-mono text-emerald-600 text-center font-bold">
+              <div className="p-1.5 bg-primary/10 border border-primary/25 rounded text-[9px] tabular-nums text-primary text-center font-bold">
                 Q1 AI Smart Identity & Fast Preset Desk
               </div>
             </div>
 
             {/* QUADRANT 2 (Top Right 50% width - 6 cols) */}
-            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="lg:col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
+            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="lg:col-span-6 bg-secondary/15 border border-border p-2.5 rounded-lg flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
               <div className="space-y-2">
                 <div className="border-b border-border pb-1 flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    📦 Q2: 3 PACKING TYPES & LIVE PROFIT MARGINS
+                  <span className="text-[11px] tabular-nums font-extrabold text-foreground flex items-center gap-1.5">
+                    Q2: 3 PACKING TYPES & LIVE PROFIT MARGINS
                   </span>
-                  <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.2 rounded border border-border">[ENTER = NEXT]</span>
+                  <span className="text-[9px] tabular-nums text-muted-foreground bg-secondary px-1.5 py-0.2 rounded border border-border">[ENTER = NEXT]</span>
                 </div>
 
                 {activeAction === "delete" ? (
-                  <div className="p-2.5 bg-red-500/10 border border-red-500/30 rounded-lg space-y-1.5 text-xs font-mono text-center">
-                    <span className="font-bold text-red-600 block">⚠️ Delete Confirmation</span>
+                  <div className="p-2.5 bg-red-500/10 border border-red-500/30 rounded-lg space-y-1.5 text-xs tabular-nums text-center">
+                    <span className="font-bold text-red-600 block">Delete Confirmation</span>
                     <span className="text-[10px] text-muted-foreground block">Select item in Q1 and confirm delete below.</span>
                   </div>
                 ) : (
@@ -3066,9 +3066,9 @@ export default function MasterConsoleView({
                       return (
                         <div className="bg-card p-2 rounded-lg border border-border space-y-1">
                           <div className="flex items-center justify-between">
-                            <span className="text-[9px] font-mono font-bold text-emerald-600 uppercase">Pack 1</span>
+                            <span className="text-[9px] tabular-nums font-bold text-primary uppercase">Pack 1</span>
                             {price > 0 && (
-                              <span className={`text-[8px] font-mono font-bold px-1 rounded ${profit > 0 ? "bg-emerald-500/20 text-emerald-600" : "bg-red-500/20 text-red-600"}`}>
+                              <span className={`text-[8px] tabular-nums font-bold px-1 rounded ${profit > 0 ? "bg-primary/20 text-primary" : "bg-red-500/20 text-red-600"}`}>
                                 {profit >= 0 ? `+${margin}%` : `${margin}%`}
                               </span>
                             )}
@@ -3078,9 +3078,9 @@ export default function MasterConsoleView({
                             placeholder="e.g. 50kg Sack"
                             value={itemForm.packing1 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, packing1: e.target.value }))}
-                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                           />
-                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                          <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
                             <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
                           </div>
@@ -3090,7 +3090,7 @@ export default function MasterConsoleView({
                             placeholder="Price (MVR)"
                             value={itemForm.price1 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
-                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                           />
                         </div>
                       );
@@ -3105,9 +3105,9 @@ export default function MasterConsoleView({
                       return (
                         <div className="bg-card p-2 rounded-lg border border-border space-y-1">
                           <div className="flex items-center justify-between">
-                            <span className="text-[9px] font-mono font-bold text-indigo-500 uppercase">Pack 2</span>
+                            <span className="text-[9px] tabular-nums font-bold text-primary uppercase">Pack 2</span>
                             {price > 0 && (
-                              <span className={`text-[8px] font-mono font-bold px-1 rounded ${profit > 0 ? "bg-emerald-500/20 text-emerald-600" : "bg-red-500/20 text-red-600"}`}>
+                              <span className={`text-[8px] tabular-nums font-bold px-1 rounded ${profit > 0 ? "bg-primary/20 text-primary" : "bg-red-500/20 text-red-600"}`}>
                                 {profit >= 0 ? `+${margin}%` : `${margin}%`}
                               </span>
                             )}
@@ -3117,9 +3117,9 @@ export default function MasterConsoleView({
                             placeholder="e.g. 25kg Bag"
                             value={itemForm.packing2 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, packing2: e.target.value }))}
-                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                           />
-                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                          <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
                             <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
                           </div>
@@ -3129,7 +3129,7 @@ export default function MasterConsoleView({
                             placeholder="Price (MVR)"
                             value={itemForm.price2 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
-                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                           />
                         </div>
                       );
@@ -3144,9 +3144,9 @@ export default function MasterConsoleView({
                       return (
                         <div className="bg-card p-2 rounded-lg border border-border space-y-1">
                           <div className="flex items-center justify-between">
-                            <span className="text-[9px] font-mono font-bold text-purple-500 uppercase">Pack 3</span>
+                            <span className="text-[9px] tabular-nums font-bold text-primary uppercase">Pack 3</span>
                             {price > 0 && (
-                              <span className={`text-[8px] font-mono font-bold px-1 rounded ${profit > 0 ? "bg-emerald-500/20 text-emerald-600" : "bg-red-500/20 text-red-600"}`}>
+                              <span className={`text-[8px] tabular-nums font-bold px-1 rounded ${profit > 0 ? "bg-primary/20 text-primary" : "bg-red-500/20 text-red-600"}`}>
                                 {profit >= 0 ? `+${margin}%` : `${margin}%`}
                               </span>
                             )}
@@ -3156,9 +3156,9 @@ export default function MasterConsoleView({
                             placeholder="e.g. 10kg Box"
                             value={itemForm.packing3 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, packing3: e.target.value }))}
-                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                           />
-                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                          <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
                             <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
                           </div>
@@ -3168,7 +3168,7 @@ export default function MasterConsoleView({
                             placeholder="Price (MVR)"
                             value={itemForm.price3 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}
-                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                           />
                         </div>
                       );
@@ -3182,58 +3182,58 @@ export default function MasterConsoleView({
                   type="button"
                   onClick={handleDeleteRecord}
                   disabled={!selectedId}
-                  className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer"
+                  className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white tabular-nums text-xs font-bold rounded-lg transition-all cursor-pointer"
                 >
-                  🗑️ CONFIRM DELETE PRODUCT
+                  CONFIRM DELETE PRODUCT
                 </button>
               ) : activeAction !== "display" && (
                 <button
                   type="submit"
-                  className="w-full py-2 bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:opacity-95 text-white font-mono text-xs font-black rounded-lg shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer"
+                  className="w-full py-2 bg-primary hover:opacity-95 text-white tabular-nums text-xs font-black rounded-lg shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer"
                 >
-                  <PlusCircle size={15} /> {activeAction === "edit" ? "SAVE PRODUCT EDITS" : "REGISTER INVENTORY ITEM"} <span className="text-[9px] opacity-90 font-mono bg-emerald-950/80 px-1.5 py-0.2 rounded text-white">[PRESS ENTER]</span>
+                  <PlusCircle size={15} /> {activeAction === "edit" ? "SAVE PRODUCT EDITS" : "REGISTER INVENTORY ITEM"} <span className="text-[9px] opacity-90 tabular-nums bg-primary/10 px-1.5 py-0.2 rounded text-white">[PRESS ENTER]</span>
                 </button>
               )}
             </form>
 
             {/* QUADRANT 3 (Bottom Left 35% width - 4 cols) */}
-            <div className="col-span-4 bg-card border border-border p-2.5 rounded-xl flex flex-col justify-between space-y-2 shadow-sm">
+            <div className="col-span-4 bg-card border border-border p-2.5 rounded-lg flex flex-col justify-between space-y-2 shadow-sm">
               <div className="space-y-1.5">
                 <div className="border-b border-border pb-1 flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    🤖 Q3: AI PROFIT INTELLIGENCE HUD
+                  <span className="text-[11px] tabular-nums font-extrabold text-foreground flex items-center gap-1.5">
+                    Q3: AI PROFIT INTELLIGENCE HUD
                   </span>
-                  <span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-1.5 py-0.2 rounded">LIVE AI</span>
+                  <span className="text-[9px] tabular-nums text-primary font-bold bg-primary/10 px-1.5 py-0.2 rounded">LIVE AI</span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
                   <div className="p-2 bg-secondary/30 rounded-lg border border-border">
                     <div className="text-[9px] text-muted-foreground uppercase font-bold">TOTAL ITEMS</div>
                     <div className="text-base font-black text-foreground">{products.length}</div>
                   </div>
                   <div className="p-2 bg-secondary/30 rounded-lg border border-border">
                     <div className="text-[9px] text-muted-foreground uppercase font-bold">CATEGORIES</div>
-                    <div className="text-base font-black text-emerald-600">{Array.from(new Set(products.map(p => p.category))).length}</div>
+                    <div className="text-base font-black text-primary">{Array.from(new Set(products.map(p => p.category))).length}</div>
                   </div>
                 </div>
 
-                <div className="p-2 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-xs font-mono text-emerald-600 font-bold flex items-center justify-between">
+                <div className="p-2 bg-primary/10 border border-primary/25 rounded-lg text-xs tabular-nums text-primary font-bold flex items-center justify-between">
                   <span>AVG ITEM COST:</span>
                   <span>MVR {products.length ? (products.reduce((acc, p) => acc + (p.buyPrice || 0), 0) / products.length).toFixed(2) : "0.00"}</span>
                 </div>
               </div>
 
-              <div className="text-[9px] font-mono text-muted-foreground text-center">
+              <div className="text-[9px] tabular-nums text-muted-foreground text-center">
                 Q3 AI Profit Intelligence & Margins HUD
               </div>
             </div>
 
             {/* QUADRANT 4 (Bottom Right 65% width - 8 cols) */}
-            <div className="col-span-8 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+            <div className="col-span-8 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
               <div className="px-3 py-1.5 bg-secondary/40 border-b border-border flex items-center justify-between flex-shrink-0 gap-2">
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <Tag size={14} className="text-emerald-600" />
-                  <span className="text-[10px] font-mono font-black text-foreground uppercase tracking-wider">
+                  <Tag size={14} className="text-primary" />
+                  <span className="text-[10px] tabular-nums font-black text-foreground">
                     Q4: LIVE DATA FEED ({products.length})
                   </span>
                 </div>
@@ -3243,14 +3243,14 @@ export default function MasterConsoleView({
                     type="text"
                     value={itemSearchQuery}
                     onChange={e => setItemSearchQuery(e.target.value)}
-                    placeholder="🔍 Search item..."
-                    className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    placeholder="Search item..."
+                    className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-primary/30"
                   />
                 </div>
               </div>
 
               <div className="flex-1 overflow-auto p-1">
-                <table className="w-full text-left font-mono text-xs border-collapse">
+                <table className="w-full text-left tabular-nums text-xs border-collapse">
                   <thead className="bg-secondary/50 text-muted-foreground text-[9px] uppercase border-b border-border sticky top-0 z-10">
                     <tr>
                       <th className="py-1 px-2 font-black">ITEM NAME</th>
@@ -3268,11 +3268,11 @@ export default function MasterConsoleView({
                       .map(p => (
                         <tr key={p.id} className="hover:bg-secondary/20 transition-colors">
                           <td className="py-1.5 px-2 font-bold text-foreground">{p.name}</td>
-                          <td className="py-1.5 px-2 text-emerald-600 font-semibold">{p.category}</td>
+                          <td className="py-1.5 px-2 text-primary font-semibold">{p.category}</td>
                           <td className="py-1.5 px-2 text-muted-foreground">{p.unit}</td>
                           <td className="py-1.5 px-2 text-right text-muted-foreground font-bold">MVR {p.buyPrice}</td>
-                          <td className="py-1.5 px-2 text-right font-bold text-emerald-600">MVR {p.sellPrice}</td>
-                          <td className="py-1.5 px-2 text-right font-bold text-emerald-600 dark:text-emerald-400">{p.gstPercent ?? 0}%</td>
+                          <td className="py-1.5 px-2 text-right font-bold text-primary">MVR {p.sellPrice}</td>
+                          <td className="py-1.5 px-2 text-right font-bold text-primary">{p.gstPercent ?? 0}%</td>
                           <td className="py-1.5 px-1 text-center">
                             {onDeleteProduct && (
                               <button
@@ -3296,22 +3296,22 @@ export default function MasterConsoleView({
 
         </div>
       ) : effectiveSubPage === "master-inventory-items" && itemsUiMode === "ui_4" ? (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-md p-2.5 gap-2 font-sans text-foreground relative">
           
           {/* Header Ribbon with Title, Action Modes & Switcher */}
-          <div className="bg-secondary/30 border border-border p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+          <div className="bg-secondary/30 border border-border p-2 rounded-lg flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-purple-500 animate-pulse" />
-              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider">
-                ⚡ MASTER INVENTORY 4-QUADRANT COMMAND CENTER (UI 4)
+              <SlidersHorizontal size={16} className="text-primary animate-pulse" />
+              <span className="text-xs tabular-nums font-black text-foreground">
+                MASTER INVENTORY 4-QUADRANT COMMAND CENTER (UI 4)
               </span>
             </div>
 
             {/* ACTION MODE CONTROLS */}
-            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border">
               {[
                 { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
-                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20" },
                 { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
                 { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
               ].map(opt => (
@@ -3325,8 +3325,8 @@ export default function MasterConsoleView({
                       setItemForm({ name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", buyPrice: 0, sellPrice: 0 });
                     }
                   }}
-                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold transition-all border ${opt.color} ${
-                    activeAction === opt.id ? "ring-2 ring-purple-500 border-purple-500 shadow font-black" : "border-border/60"
+                  className={`py-0.5 px-2 rounded text-xs tabular-nums font-bold transition-all border ${opt.color} ${
+                    activeAction === opt.id ? "ring-2 ring-primary/30 border-border shadow font-black" : "border-border/60"
                   }`}
                 >
                   {opt.label}
@@ -3335,7 +3335,7 @@ export default function MasterConsoleView({
             </div>
 
             {/* Switcher Bar */}
-            <div className="flex items-center gap-1 bg-secondary/70 p-0.5 rounded-xl border border-border shadow-inner">
+            <div className="flex items-center gap-1 bg-secondary/70 p-0.5 rounded-lg border border-border shadow-inner">
               <button
                 type="button"
                 onClick={() => {
@@ -3343,11 +3343,11 @@ export default function MasterConsoleView({
                   localStorage.setItem("master_items_ui_mode", "ui_5");
                   toast.success("Switched to UI 5: AI Smart Dispatch & Profit Intelligence!");
                 }}
-                className={`px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold transition-all ${
-                  itemsUiMode === "ui_5" ? "bg-emerald-600 text-white font-black" : "text-muted-foreground hover:bg-secondary/70"
+                className={`px-2.5 py-0.5 rounded-lg text-xs tabular-nums font-bold transition-all ${
+                  itemsUiMode === "ui_5" ? "bg-primary text-white font-black" : "text-muted-foreground hover:bg-secondary/70"
                 }`}
               >
-                🤖 UI 5 (AI SMART)
+                UI 5 (AI SMART)
               </button>
               <button
                 type="button"
@@ -3356,9 +3356,9 @@ export default function MasterConsoleView({
                   localStorage.setItem("master_items_ui_mode", "ui_4");
                   toast.success("Switched to UI 4: 4-Quadrant Command Center!");
                 }}
-                className="px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md font-black"
+                className="px-2.5 py-0.5 rounded-lg text-xs tabular-nums font-bold bg-primary text-white shadow-md font-black"
               >
-                ⚡ UI 4 (4-QUAD)
+                UI 4 (4-QUAD)
               </button>
               <button
                 type="button"
@@ -3367,9 +3367,9 @@ export default function MasterConsoleView({
                   localStorage.setItem("master_items_ui_mode", "ui_3");
                   toast.info("Switched to UI 3: 3-Column Matrix");
                 }}
-                className="px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold text-muted-foreground hover:bg-secondary/70"
+                className="px-2.5 py-0.5 rounded-lg text-xs tabular-nums font-bold text-muted-foreground hover:bg-secondary/70"
               >
-                🚀 UI 3 (3-COL)
+                UI 3 (3-COL)
               </button>
               <button
                 type="button"
@@ -3378,9 +3378,9 @@ export default function MasterConsoleView({
                   localStorage.setItem("master_items_ui_mode", "ui_2");
                   toast.info("Switched to UI 2: Compact Grid Layout");
                 }}
-                className="px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold text-muted-foreground hover:bg-secondary/70"
+                className="px-2.5 py-0.5 rounded-lg text-xs tabular-nums font-bold text-muted-foreground hover:bg-secondary/70"
               >
-                ⚡ UI 2 (GRID)
+                UI 2 (GRID)
               </button>
               <button
                 type="button"
@@ -3389,9 +3389,9 @@ export default function MasterConsoleView({
                   localStorage.setItem("master_items_ui_mode", "standard");
                   toast.info("Switched to UI 1: Standard Full Page");
                 }}
-                className="px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold text-muted-foreground hover:bg-secondary/70"
+                className="px-2.5 py-0.5 rounded-lg text-xs tabular-nums font-bold text-muted-foreground hover:bg-secondary/70"
               >
-                📋 UI 1 (FULL)
+                UI 1 (FULL)
               </button>
             </div>
           </div>
@@ -3400,19 +3400,19 @@ export default function MasterConsoleView({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
             
             {/* QUADRANT 1 (Top Left 50% width, 55% height - 6 cols) */}
-            <div className="lg:col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
+            <div className="lg:col-span-6 bg-secondary/15 border border-border p-2.5 rounded-lg flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
               <div className="space-y-2">
                 <div className="border-b border-border pb-1 flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    📌 Q1: PRODUCT IDENTITY & PURCHASE COST
+                  <span className="text-[11px] tabular-nums font-extrabold text-foreground flex items-center gap-1.5">
+                    Q1: PRODUCT IDENTITY & PURCHASE COST
                   </span>
-                  <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.2 rounded border border-border">[ENTER = NEXT]</span>
+                  <span className="text-[9px] tabular-nums text-muted-foreground bg-secondary px-1.5 py-0.2 rounded border border-border">[ENTER = NEXT]</span>
                 </div>
 
                 {/* Dropdown Selector when in Edit, Delete, or Display Mode */}
                 {activeAction !== "create" && (
                   <div className="bg-card border border-border p-2 rounded-lg space-y-1">
-                    <label className="block text-[9px] font-mono text-purple-600 dark:text-purple-400 uppercase font-black">
+                    <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT ITEM TO {activeAction.toUpperCase()}
                     </label>
                     <select
@@ -3432,39 +3432,39 @@ export default function MasterConsoleView({
                   (() => {
                     const item = products.find(x => x.id === selectedId);
                     return item ? (
-                      <div className="p-2.5 bg-card border border-border rounded-lg space-y-1 text-xs font-mono">
+                      <div className="p-2.5 bg-card border border-border rounded-lg space-y-1 text-xs tabular-nums">
                         <div className="font-bold text-foreground border-b border-border pb-1 flex items-center justify-between">
-                          <span>📦 {item.name}</span>
-                          <span className="text-[10px] text-purple-600 font-bold">{item.category}</span>
+                          <span>{item.name}</span>
+                          <span className="text-[10px] text-primary font-bold">{item.category}</span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
                           <div><span className="text-muted-foreground">UNIT:</span> <span className="font-bold">{item.unit}</span></div>
                           <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">MVR {item.buyPrice}</span></div>
-                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-emerald-600">MVR {item.sellPrice}</span></div>
-                          <div><span className="text-muted-foreground">GST TAX:</span> <span className="font-bold text-emerald-600 dark:text-emerald-400">{item.gstPercent ?? 0}%</span></div>
+                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-primary">MVR {item.sellPrice}</span></div>
+                          <div><span className="text-muted-foreground">GST TAX:</span> <span className="font-bold text-primary">{item.gstPercent ?? 0}%</span></div>
                         </div>
                       </div>
                     ) : (
-                      <div className="p-3 text-center text-muted-foreground text-xs font-mono">Select item to display full specs.</div>
+                      <div className="p-3 text-center text-muted-foreground text-xs tabular-nums">Select item to display full specs.</div>
                     );
                   })()
                 ) : (
                   <>
                     <div>
-                      <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Product Catalog Name *</label>
+                      <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Product Catalog Name *</label>
                       <input
                         type="text"
                         required
                         placeholder="e.g. Cardamom Bold 8mm"
                         value={itemForm.name}
                         onChange={e => setItemForm(prev => ({ ...prev, name: e.target.value }))}
-                        className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-purple-500"
+                        className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-primary/30"
                       />
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Category Group</label>
+                        <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Category Group</label>
                         <select
                           value={itemForm.category}
                           onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
@@ -3484,7 +3484,7 @@ export default function MasterConsoleView({
                       </div>
 
                       <div>
-                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Billing Unit</label>
+                        <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Billing Unit</label>
                         <select
                           value={itemForm.unit}
                           onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
@@ -3499,22 +3499,22 @@ export default function MasterConsoleView({
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">Standard Purchase Cost (Inward Unit Rate)</label>
+                        <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Standard Purchase Cost (Inward Unit Rate)</label>
                         <input
                           type="number"
                           required
                           placeholder="Purchase cost..."
                           value={itemForm.buyPrice || ""}
                           onChange={e => setItemForm(prev => ({ ...prev, buyPrice: parseFloat(e.target.value) || 0 }))}
-                          className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-purple-500"
+                          className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-1 focus:ring-primary/30"
                         />
                       </div>
                       <div>
-                        <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-0.5">GST Rate (%)</label>
+                        <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">GST Rate (%)</label>
                         <select
                           value={itemForm.gstPercent ?? 0}
                           onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
-                          className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                          className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                         >
                           <option value="0">0% (GST Free)</option>
                           <option value="5">5% GST</option>
@@ -3529,24 +3529,24 @@ export default function MasterConsoleView({
                 )}
               </div>
 
-              <div className="p-1.5 bg-purple-500/10 border border-purple-500/30 rounded text-[9px] font-mono text-purple-600 text-center font-bold">
+              <div className="p-1.5 bg-primary/10 border border-border rounded text-[9px] tabular-nums text-primary text-center font-bold">
                 Q1 Identity & Cost Desk
               </div>
             </div>
 
             {/* QUADRANT 2 (Top Right 50% width, 55% height - 6 cols) */}
-            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="lg:col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
+            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="lg:col-span-6 bg-secondary/15 border border-border p-2.5 rounded-lg flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
               <div className="space-y-2">
                 <div className="border-b border-border pb-1 flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    📦 Q2: 3 PACKING TYPES & SELLING PRICES
+                  <span className="text-[11px] tabular-nums font-extrabold text-foreground flex items-center gap-1.5">
+                    Q2: 3 PACKING TYPES & SELLING PRICES
                   </span>
-                  <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.2 rounded border border-border">[ENTER = NEXT]</span>
+                  <span className="text-[9px] tabular-nums text-muted-foreground bg-secondary px-1.5 py-0.2 rounded border border-border">[ENTER = NEXT]</span>
                 </div>
 
                 {activeAction === "delete" ? (
-                  <div className="p-2.5 bg-red-500/10 border border-red-500/30 rounded-lg space-y-1.5 text-xs font-mono text-center">
-                    <span className="font-bold text-red-600 block">⚠️ Delete Confirmation</span>
+                  <div className="p-2.5 bg-red-500/10 border border-red-500/30 rounded-lg space-y-1.5 text-xs tabular-nums text-center">
+                    <span className="font-bold text-red-600 block">Delete Confirmation</span>
                     <span className="text-[10px] text-muted-foreground block">Select item in Q1 and confirm delete below.</span>
                   </div>
                 ) : (
@@ -3556,15 +3556,15 @@ export default function MasterConsoleView({
                       const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing1);
                       return (
                         <div className="bg-card p-2 rounded-lg border border-border space-y-1">
-                          <span className="text-[9px] font-mono font-bold text-emerald-600 uppercase block">Pack 1</span>
+                          <span className="text-[9px] tabular-nums font-bold text-primary uppercase block">Pack 1</span>
                           <input
                             type="text"
                             placeholder="e.g. 50kg Sack"
                             value={itemForm.packing1 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, packing1: e.target.value }))}
-                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                           />
-                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                          <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
                             <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
                           </div>
@@ -3574,7 +3574,7 @@ export default function MasterConsoleView({
                             placeholder="Price (MVR)"
                             value={itemForm.price1 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
-                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                           />
                         </div>
                       );
@@ -3585,15 +3585,15 @@ export default function MasterConsoleView({
                       const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing2);
                       return (
                         <div className="bg-card p-2 rounded-lg border border-border space-y-1">
-                          <span className="text-[9px] font-mono font-bold text-indigo-500 uppercase block">Pack 2</span>
+                          <span className="text-[9px] tabular-nums font-bold text-primary uppercase block">Pack 2</span>
                           <input
                             type="text"
                             placeholder="e.g. 25kg Bag"
                             value={itemForm.packing2 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, packing2: e.target.value }))}
-                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                           />
-                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                          <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
                             <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
                           </div>
@@ -3603,7 +3603,7 @@ export default function MasterConsoleView({
                             placeholder="Price (MVR)"
                             value={itemForm.price2 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
-                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                           />
                         </div>
                       );
@@ -3614,15 +3614,15 @@ export default function MasterConsoleView({
                       const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing3);
                       return (
                         <div className="bg-card p-2 rounded-lg border border-border space-y-1">
-                          <span className="text-[9px] font-mono font-bold text-purple-500 uppercase block">Pack 3</span>
+                          <span className="text-[9px] tabular-nums font-bold text-primary uppercase block">Pack 3</span>
                           <input
                             type="text"
                             placeholder="e.g. 10kg Box"
                             value={itemForm.packing3 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, packing3: e.target.value }))}
-                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                           />
-                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                          <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
                             <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
                           </div>
@@ -3632,7 +3632,7 @@ export default function MasterConsoleView({
                             placeholder="Price (MVR)"
                             value={itemForm.price3 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}
-                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                            className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                           />
                         </div>
                       );
@@ -3646,58 +3646,58 @@ export default function MasterConsoleView({
                   type="button"
                   onClick={handleDeleteRecord}
                   disabled={!selectedId}
-                  className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all cursor-pointer"
+                  className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white tabular-nums text-xs font-bold rounded-lg transition-all cursor-pointer"
                 >
-                  🗑️ CONFIRM DELETE PRODUCT
+                  CONFIRM DELETE PRODUCT
                 </button>
               ) : activeAction !== "display" && (
                 <button
                   type="submit"
-                  className="w-full py-2 bg-purple-600 hover:bg-purple-700 text-white font-mono text-xs font-black rounded-lg shadow flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer"
+                  className="w-full py-2 bg-primary hover:bg-primary/90 text-white tabular-nums text-xs font-black rounded-lg shadow flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer"
                 >
-                  <PlusCircle size={15} /> {activeAction === "edit" ? "SAVE PRODUCT EDITS" : "REGISTER INVENTORY ITEM"} <span className="text-[9px] opacity-90 font-mono bg-purple-800 px-1.5 py-0.2 rounded text-white">[PRESS ENTER]</span>
+                  <PlusCircle size={15} /> {activeAction === "edit" ? "SAVE PRODUCT EDITS" : "REGISTER INVENTORY ITEM"} <span className="text-[9px] opacity-90 tabular-nums bg-purple-800 px-1.5 py-0.2 rounded text-white">[PRESS ENTER]</span>
                 </button>
               )}
             </form>
 
             {/* QUADRANT 3 (Bottom Left 35% width, 45% height - 4 cols) */}
-            <div className="col-span-4 bg-card border border-border p-2.5 rounded-xl flex flex-col justify-between space-y-2 shadow-sm">
+            <div className="col-span-4 bg-card border border-border p-2.5 rounded-lg flex flex-col justify-between space-y-2 shadow-sm">
               <div className="space-y-1.5">
                 <div className="border-b border-border pb-1 flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    📊 Q3: CATALOG METRICS HUD
+                  <span className="text-[11px] tabular-nums font-extrabold text-foreground flex items-center gap-1.5">
+                    Q3: CATALOG METRICS HUD
                   </span>
-                  <span className="text-[9px] font-mono text-purple-600 font-bold bg-purple-500/10 px-1.5 py-0.2 rounded">LIVE</span>
+                  <span className="text-[9px] tabular-nums text-primary font-bold bg-primary/10 px-1.5 py-0.2 rounded">LIVE</span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
                   <div className="p-2 bg-secondary/30 rounded-lg border border-border">
                     <div className="text-[9px] text-muted-foreground uppercase font-bold">TOTAL ITEMS</div>
                     <div className="text-base font-black text-foreground">{products.length}</div>
                   </div>
                   <div className="p-2 bg-secondary/30 rounded-lg border border-border">
                     <div className="text-[9px] text-muted-foreground uppercase font-bold">CATEGORIES</div>
-                    <div className="text-base font-black text-purple-600">{Array.from(new Set(products.map(p => p.category))).length}</div>
+                    <div className="text-base font-black text-primary">{Array.from(new Set(products.map(p => p.category))).length}</div>
                   </div>
                 </div>
 
-                <div className="p-2 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-xs font-mono text-emerald-600 font-bold flex items-center justify-between">
+                <div className="p-2 bg-primary/10 border border-primary/25 rounded-lg text-xs tabular-nums text-primary font-bold flex items-center justify-between">
                   <span>AVG ITEM BUY COST:</span>
                   <span>MVR {products.length ? (products.reduce((acc, p) => acc + (p.buyPrice || 0), 0) / products.length).toFixed(2) : "0.00"}</span>
                 </div>
               </div>
 
-              <div className="text-[9px] font-mono text-muted-foreground text-center">
+              <div className="text-[9px] tabular-nums text-muted-foreground text-center">
                 Q3 High-Density Inventory Analytics HUD
               </div>
             </div>
 
             {/* QUADRANT 4 (Bottom Right 65% width, 45% height - 8 cols) */}
-            <div className="col-span-8 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+            <div className="col-span-8 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
               <div className="px-3 py-1.5 bg-secondary/40 border-b border-border flex items-center justify-between flex-shrink-0 gap-2">
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <Tag size={14} className="text-purple-600" />
-                  <span className="text-[10px] font-mono font-black text-foreground uppercase tracking-wider">
+                  <Tag size={14} className="text-primary" />
+                  <span className="text-[10px] tabular-nums font-black text-foreground">
                     Q4: LIVE DATA FEED ({products.length})
                   </span>
                 </div>
@@ -3707,14 +3707,14 @@ export default function MasterConsoleView({
                     type="text"
                     value={itemSearchQuery}
                     onChange={e => setItemSearchQuery(e.target.value)}
-                    placeholder="🔍 Search item..."
-                    className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-purple-500"
+                    placeholder="Search item..."
+                    className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-primary/30"
                   />
                 </div>
               </div>
 
               <div className="flex-1 overflow-auto p-1">
-                <table className="w-full text-left font-mono text-xs border-collapse">
+                <table className="w-full text-left tabular-nums text-xs border-collapse">
                   <thead className="bg-secondary/50 text-muted-foreground text-[9px] uppercase border-b border-border sticky top-0 z-10">
                     <tr>
                       <th className="py-1 px-2 font-black">ITEM NAME</th>
@@ -3732,11 +3732,11 @@ export default function MasterConsoleView({
                       .map(p => (
                         <tr key={p.id} className="hover:bg-secondary/20 transition-colors">
                           <td className="py-1.5 px-2 font-bold text-foreground">{p.name}</td>
-                          <td className="py-1.5 px-2 text-purple-600 font-semibold">{p.category}</td>
+                          <td className="py-1.5 px-2 text-primary font-semibold">{p.category}</td>
                           <td className="py-1.5 px-2 text-muted-foreground">{p.unit}</td>
                           <td className="py-1.5 px-2 text-right text-muted-foreground font-bold">MVR {p.buyPrice}</td>
-                          <td className="py-1.5 px-2 text-right font-bold text-emerald-600">MVR {p.sellPrice}</td>
-                          <td className="py-1.5 px-2 text-right font-bold text-emerald-600 dark:text-emerald-400">{p.gstPercent ?? 0}%</td>
+                          <td className="py-1.5 px-2 text-right font-bold text-primary">MVR {p.sellPrice}</td>
+                          <td className="py-1.5 px-2 text-right font-bold text-primary">{p.gstPercent ?? 0}%</td>
                           <td className="py-1.5 px-1 text-center">
                             {onDeleteProduct && (
                               <button
@@ -3760,22 +3760,22 @@ export default function MasterConsoleView({
 
         </div>
       ) : effectiveSubPage === "master-inventory-items" && itemsUiMode === "ui_3" ? (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-3 gap-2.5 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-md p-3 gap-2.5 font-sans text-foreground relative">
           
           {/* Header Bar with Title, Action Modes & UI Switcher */}
-          <div className="bg-secondary/30 border border-border p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
+          <div className="bg-secondary/30 border border-border p-2 rounded-lg flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-emerald-600 dark:text-emerald-400 animate-pulse" />
-              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider">
-                📦 MASTER INVENTORY 3-COLUMN EXECUTIVE COCKPIT (UI 3)
+              <SlidersHorizontal size={16} className="text-primary animate-pulse" />
+              <span className="text-xs tabular-nums font-black text-foreground">
+                MASTER INVENTORY 3-COLUMN EXECUTIVE COCKPIT (UI 3)
               </span>
             </div>
 
             {/* ACTION MODE CONTROLS */}
-            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border">
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border">
               {[
                 { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
-                { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                { id: "edit", label: "EDIT", color: "text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20" },
                 { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
                 { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
               ].map(opt => (
@@ -3789,8 +3789,8 @@ export default function MasterConsoleView({
                       setItemForm({ name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", buyPrice: 0, sellPrice: 0 });
                     }
                   }}
-                  className={`py-0.5 px-2 rounded text-xs font-mono font-bold transition-all border ${opt.color} ${
-                    activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"
+                  className={`py-0.5 px-2 rounded text-xs tabular-nums font-bold transition-all border ${opt.color} ${
+                    activeAction === opt.id ? "ring-2 ring-primary/30 border-primary/25 shadow font-black" : "border-border/60"
                   }`}
                 >
                   {opt.label}
@@ -3803,19 +3803,19 @@ export default function MasterConsoleView({
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 flex-1 min-h-0 overflow-hidden">
             
             {/* COL 1: Product Identification & Costing (30% - 4 cols) */}
-            <div className="md:col-span-4 bg-secondary/15 border border-border p-3.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-3 shadow-sm">
+            <div className="md:col-span-4 bg-secondary/15 border border-border p-3.5 rounded-lg flex flex-col justify-between overflow-y-auto space-y-3 shadow-sm">
               <div className="space-y-3">
                 <div className="border-b border-border pb-1.5 flex items-center justify-between">
-                  <span className="text-xs font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    <User size={14} className="text-emerald-600" /> ITEM SPECIFICATIONS
+                  <span className="text-xs tabular-nums font-extrabold text-foreground flex items-center gap-1.5">
+                    <User size={14} className="text-primary" /> ITEM SPECIFICATIONS
                   </span>
-                  <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.5 rounded border border-border">[ENTER = NEXT]</span>
+                  <span className="text-[9px] tabular-nums text-muted-foreground bg-secondary px-1.5 py-0.5 rounded border border-border">[ENTER = NEXT]</span>
                 </div>
 
                 {/* Dropdown Selector when in Edit, Delete, or Display Mode */}
                 {activeAction !== "create" && (
-                  <div className="bg-card border border-border p-2.5 rounded-xl space-y-1">
-                    <label className="block text-[10px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                  <div className="bg-card border border-border p-2.5 rounded-lg space-y-1">
+                    <label className="block text-[10px] tabular-nums text-primary uppercase font-black">
                       SELECT ITEM TO {activeAction.toUpperCase()}
                     </label>
                     <select
@@ -3835,40 +3835,40 @@ export default function MasterConsoleView({
                   (() => {
                     const item = products.find(x => x.id === selectedId);
                     return item ? (
-                      <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                      <div className="p-3 bg-card border border-border rounded-lg space-y-2 text-xs tabular-nums">
                         <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
-                          <span>📦 {item.name}</span>
-                          <span className="text-[10px] text-emerald-600 font-bold">{item.category}</span>
+                          <span>{item.name}</span>
+                          <span className="text-[10px] text-primary font-bold">{item.category}</span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
                           <div><span className="text-muted-foreground">UNIT:</span> <span className="font-bold">{item.unit}</span></div>
                           <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">MVR {item.buyPrice}</span></div>
-                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-emerald-600">MVR {item.sellPrice}</span></div>
+                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-primary">MVR {item.sellPrice}</span></div>
                           <div><span className="text-muted-foreground">PACKING:</span> <span className="font-bold">{item.packingType || "Standard"}</span></div>
                         </div>
                       </div>
                     ) : (
-                      <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select an item above to display full specifications.</div>
+                      <div className="p-4 text-center text-muted-foreground text-xs tabular-nums">Select an item above to display full specifications.</div>
                     );
                   })()
                 ) : (
                   <>
                     {/* Product Name */}
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Product Catalog Name *</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Product Catalog Name *</label>
                       <input
                         type="text"
                         required
                         placeholder="e.g. Cardamom Bold 8mm"
                         value={itemForm.name}
                         onChange={e => setItemForm(prev => ({ ...prev, name: e.target.value }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
                       />
                     </div>
 
                     {/* Category Group */}
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Category Group</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Category Group</label>
                       <select
                         value={itemForm.category}
                         onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
@@ -3889,7 +3889,7 @@ export default function MasterConsoleView({
 
                     {/* Billing Unit */}
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Billing Unit</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Billing Unit</label>
                       <select
                         value={itemForm.unit}
                         onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
@@ -3903,22 +3903,22 @@ export default function MasterConsoleView({
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Standard Purchase Cost</label>
+                        <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Standard Purchase Cost</label>
                         <input
                           type="number"
                           required
                           placeholder="Purchase cost..."
                           value={itemForm.buyPrice || ""}
                           onChange={e => setItemForm(prev => ({ ...prev, buyPrice: parseFloat(e.target.value) || 0 }))}
-                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">GST Rate (%)</label>
+                        <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">GST Rate (%)</label>
                         <select
                           value={itemForm.gstPercent ?? 0}
                           onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
-                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold"
+                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                         >
                           <option value="0">0% (GST Free)</option>
                           <option value="5">5% GST</option>
@@ -3933,24 +3933,24 @@ export default function MasterConsoleView({
                 )}
               </div>
 
-              <div className="p-2 bg-secondary/40 border border-border rounded-lg text-[10px] font-mono text-muted-foreground text-center">
+              <div className="p-2 bg-secondary/40 border border-border rounded-lg text-[10px] tabular-nums text-muted-foreground text-center">
                 3-Column Executive Matrix Terminal
               </div>
             </div>
 
             {/* COL 2: 3 Packing Types & 3 Individual Selling Prices + Action Button (35% - 4 cols) */}
-            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="md:col-span-4 bg-secondary/15 border border-border p-3.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-3 shadow-sm">
+            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="md:col-span-4 bg-secondary/15 border border-border p-3.5 rounded-lg flex flex-col justify-between overflow-y-auto space-y-3 shadow-sm">
               <div className="space-y-3">
                 <div className="border-b border-border pb-1.5 flex items-center justify-between">
-                  <span className="text-xs font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    <Sparkles size={14} className="text-emerald-600" /> PACKING & SELLING PRICES
+                  <span className="text-xs tabular-nums font-extrabold text-foreground flex items-center gap-1.5">
+                    <SlidersHorizontal size={14} className="text-primary" /> PACKING & SELLING PRICES
                   </span>
-                  <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.5 rounded border border-border">[ENTER = NEXT]</span>
+                  <span className="text-[9px] tabular-nums text-muted-foreground bg-secondary px-1.5 py-0.5 rounded border border-border">[ENTER = NEXT]</span>
                 </div>
 
                 {activeAction === "delete" ? (
-                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
-                    <span className="font-bold text-red-600 block">⚠️ Delete Item Confirmation</span>
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg space-y-2 text-xs tabular-nums text-center">
+                    <span className="font-bold text-red-600 block">Delete Item Confirmation</span>
                     <span className="text-[11px] text-muted-foreground block">Select item in left panel and click delete below.</span>
                   </div>
                 ) : (
@@ -3959,16 +3959,16 @@ export default function MasterConsoleView({
                     {(() => {
                       const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing1);
                       return (
-                        <div className="bg-card p-2.5 rounded-xl border border-border space-y-1.5">
-                          <span className="text-[10px] font-mono font-bold text-emerald-600 uppercase block">Packing Option 1</span>
+                        <div className="bg-card p-2.5 rounded-lg border border-border space-y-1.5">
+                          <span className="text-[10px] tabular-nums font-bold text-primary uppercase block">Packing Option 1</span>
                           <input
                             type="text"
                             placeholder="Pack 1 (e.g. 50kg Sack)"
                             value={itemForm.packing1 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, packing1: e.target.value }))}
-                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                           />
-                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                          <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
                             <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
                           </div>
@@ -3978,7 +3978,7 @@ export default function MasterConsoleView({
                             placeholder="Price 1 (MVR)"
                             value={itemForm.price1 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
-                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                           />
                         </div>
                       );
@@ -3988,16 +3988,16 @@ export default function MasterConsoleView({
                     {(() => {
                       const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing2);
                       return (
-                        <div className="bg-card p-2.5 rounded-xl border border-border space-y-1.5">
-                          <span className="text-[10px] font-mono font-bold text-indigo-500 uppercase block">Packing Option 2</span>
+                        <div className="bg-card p-2.5 rounded-lg border border-border space-y-1.5">
+                          <span className="text-[10px] tabular-nums font-bold text-primary uppercase block">Packing Option 2</span>
                           <input
                             type="text"
                             placeholder="Pack 2 (e.g. 25kg Bag)"
                             value={itemForm.packing2 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, packing2: e.target.value }))}
-                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                           />
-                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                          <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
                             <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
                           </div>
@@ -4007,7 +4007,7 @@ export default function MasterConsoleView({
                             placeholder="Price 2 (MVR)"
                             value={itemForm.price2 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
-                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                           />
                         </div>
                       );
@@ -4017,16 +4017,16 @@ export default function MasterConsoleView({
                     {(() => {
                       const cost = getProductRecordedBuyPrice({ buyPrice: itemForm.buyPrice, unit: itemForm.unit }, itemForm.packing3);
                       return (
-                        <div className="bg-card p-2.5 rounded-xl border border-border space-y-1.5">
-                          <span className="text-[10px] font-mono font-bold text-purple-500 uppercase block">Packing Option 3</span>
+                        <div className="bg-card p-2.5 rounded-lg border border-border space-y-1.5">
+                          <span className="text-[10px] tabular-nums font-bold text-primary uppercase block">Packing Option 3</span>
                           <input
                             type="text"
                             placeholder="Pack 3 (e.g. 10kg Box)"
                             value={itemForm.packing3 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, packing3: e.target.value }))}
-                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                           />
-                          <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                          <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
                             <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
                           </div>
@@ -4036,7 +4036,7 @@ export default function MasterConsoleView({
                             placeholder="Price 3 (MVR)"
                             value={itemForm.price3 || ""}
                             onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}
-                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                            className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                           />
                         </div>
                       );
@@ -4050,26 +4050,26 @@ export default function MasterConsoleView({
                   type="button"
                   onClick={handleDeleteRecord}
                   disabled={!selectedId}
-                  className="w-full py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer mt-2"
+                  className="w-full py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white tabular-nums text-xs font-bold rounded-lg shadow-md transition-all cursor-pointer mt-2"
                 >
-                  🗑️ CONFIRM DELETE PRODUCT
+                  CONFIRM DELETE PRODUCT
                 </button>
               ) : activeAction !== "display" && (
                 <button
                   type="submit"
-                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-mono text-xs font-black rounded-xl shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer mt-2"
+                  className="w-full py-2.5 bg-primary hover:bg-primary/90 text-white tabular-nums text-xs font-black rounded-lg shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer mt-2"
                 >
-                  <PlusCircle size={16} /> {activeAction === "edit" ? "SAVE PRODUCT CHANGES" : "REGISTER INVENTORY ITEM"} <span className="text-[9px] opacity-90 font-mono bg-emerald-800/80 px-1.5 py-0.5 rounded text-white">[PRESS ENTER]</span>
+                  <PlusCircle size={16} /> {activeAction === "edit" ? "SAVE PRODUCT CHANGES" : "REGISTER INVENTORY ITEM"} <span className="text-[9px] opacity-90 tabular-nums bg-primary/80 px-1.5 py-0.5 rounded text-white">[PRESS ENTER]</span>
                 </button>
               )}
             </form>
 
             {/* COL 3: Live Inventory Catalog Table Panel (35% - 4 cols) */}
-            <div className="md:col-span-4 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+            <div className="md:col-span-4 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
               <div className="px-3.5 py-2.5 bg-secondary/40 border-b border-border flex items-center justify-between flex-shrink-0 gap-2">
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <Tag size={15} className="text-emerald-600" />
-                  <span className="text-[11px] font-mono font-black text-foreground uppercase tracking-wider">
+                  <Tag size={15} className="text-primary" />
+                  <span className="text-[11px] tabular-nums font-black text-foreground">
                     CATALOG ({products.length})
                   </span>
                 </div>
@@ -4079,14 +4079,14 @@ export default function MasterConsoleView({
                     type="text"
                     value={itemSearchQuery}
                     onChange={e => setItemSearchQuery(e.target.value)}
-                    placeholder="🔍 Search..."
-                    className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    placeholder="Search..."
+                    className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-primary/30"
                   />
                 </div>
               </div>
 
               <div className="flex-1 overflow-y-auto p-1.5">
-                <table className="w-full text-left font-mono text-xs border-collapse">
+                <table className="w-full text-left tabular-nums text-xs border-collapse">
                   <thead className="bg-secondary/50 text-muted-foreground text-[10px] uppercase border-b border-border sticky top-0 z-10">
                     <tr>
                       <th className="py-2 px-2 font-black">ITEM NAME</th>
@@ -4103,11 +4103,11 @@ export default function MasterConsoleView({
                         <tr key={p.id} className="hover:bg-secondary/20 transition-colors">
                           <td className="py-2 px-2 font-bold text-foreground">
                             <div>{p.name}</div>
-                            <div className="text-[9px] text-emerald-600 font-semibold">{p.category} ({p.unit})</div>
+                            <div className="text-[9px] text-primary font-semibold">{p.category} ({p.unit})</div>
                           </td>
                           <td className="py-2 px-2 text-right text-muted-foreground font-bold">MVR {p.buyPrice}</td>
-                          <td className="py-2 px-2 text-right font-bold text-emerald-600">MVR {p.sellPrice}</td>
-                          <td className="py-2 px-2 text-right font-bold text-emerald-600 dark:text-emerald-400">{p.gstPercent ?? 0}%</td>
+                          <td className="py-2 px-2 text-right font-bold text-primary">MVR {p.sellPrice}</td>
+                          <td className="py-2 px-2 text-right font-bold text-primary">{p.gstPercent ?? 0}%</td>
                           <td className="py-2 px-1 text-center">
                             {onDeleteProduct && (
                               <button
@@ -4131,14 +4131,14 @@ export default function MasterConsoleView({
 
         </div>
       ) : effectiveSubPage === "master-inventory-items" && itemsUiMode === "ui_2" ? (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-3 gap-2.5 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-md p-3 gap-2.5 font-sans text-foreground relative">
           
           {/* Header Bar with Title & UI Switcher */}
-          <div className="bg-secondary/40 border border-border p-2 rounded-xl flex items-center justify-between gap-3 flex-shrink-0 shadow-sm">
+          <div className="bg-secondary/40 border border-border p-2 rounded-lg flex items-center justify-between gap-3 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-emerald-600 dark:text-emerald-400 animate-pulse" />
-              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider">
-                📦 MASTER INVENTORY CATALOG & PRICES (UI 2 COMPACT WORKSTATION)
+              <SlidersHorizontal size={16} className="text-primary animate-pulse" />
+              <span className="text-xs tabular-nums font-black text-foreground">
+                MASTER INVENTORY CATALOG & PRICES (UI 2 COMPACT WORKSTATION)
               </span>
             </div>
           </div>
@@ -4147,16 +4147,16 @@ export default function MasterConsoleView({
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 flex-1 min-h-0 overflow-hidden">
             
             {/* Left Form Panel (40% - 5 cols) */}
-            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="md:col-span-5 bg-secondary/15 border border-border p-3.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-3 shadow-sm">
+            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="md:col-span-5 bg-secondary/15 border border-border p-3.5 rounded-lg flex flex-col justify-between overflow-y-auto space-y-3 shadow-sm">
               <div className="space-y-3">
                 
                 {/* CREATE - EDIT - DELETE - DISPLAY Controls for UI 2 */}
                 <div className="space-y-1.5 border-b border-border pb-2.5">
-                  <span className="text-[10px] font-mono text-muted-foreground uppercase font-bold tracking-wider block">ACTION MODE</span>
+                  <span className="text-[10px] tabular-nums text-muted-foreground font-bold block">ACTION MODE</span>
                   <div className="grid grid-cols-4 gap-1.5">
                     {[
                       { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
-                      { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/10 hover:bg-amber-500/20" },
+                      { id: "edit", label: "EDIT", color: "text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20" },
                       { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/10 hover:bg-red-500/20" },
                       { id: "display", label: "DISPLAY", color: "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" }
                     ].map(opt => (
@@ -4170,8 +4170,8 @@ export default function MasterConsoleView({
                             setItemForm({ name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", buyPrice: 0, sellPrice: 0 });
                           }
                         }}
-                        className={`py-1.5 px-2 rounded-lg text-xs font-mono font-bold transition-all border ${opt.color} ${
-                          activeAction === opt.id ? "ring-2 ring-emerald-500 border-emerald-500 shadow font-black" : "border-border/60"
+                        className={`py-1.5 px-2 rounded-lg text-xs tabular-nums font-bold transition-all border ${opt.color} ${
+                          activeAction === opt.id ? "ring-2 ring-primary/30 border-primary/25 shadow font-black" : "border-border/60"
                         }`}
                       >
                         {opt.label}
@@ -4182,8 +4182,8 @@ export default function MasterConsoleView({
 
                 {/* Dropdown Selector when in Edit, Delete, or Display Mode */}
                 {activeAction !== "create" && (
-                  <div className="bg-card border border-border p-2.5 rounded-xl space-y-1">
-                    <label className="block text-[10px] font-mono text-emerald-600 dark:text-emerald-400 uppercase font-black">
+                  <div className="bg-card border border-border p-2.5 rounded-lg space-y-1">
+                    <label className="block text-[10px] tabular-nums text-primary uppercase font-black">
                       SELECT ITEM TO {activeAction.toUpperCase()}
                     </label>
                     <select
@@ -4204,61 +4204,61 @@ export default function MasterConsoleView({
                   (() => {
                     const item = products.find(x => x.id === selectedId);
                     return item ? (
-                      <div className="p-3 bg-card border border-border rounded-xl space-y-2 text-xs font-mono">
+                      <div className="p-3 bg-card border border-border rounded-lg space-y-2 text-xs tabular-nums">
                         <div className="font-bold text-foreground border-b border-border pb-1 text-sm flex items-center justify-between">
-                          <span>📦 {item.name}</span>
-                          <span className="text-[10px] text-emerald-600 font-bold">{item.category}</span>
+                          <span>{item.name}</span>
+                          <span className="text-[10px] text-primary font-bold">{item.category}</span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
                           <div><span className="text-muted-foreground">UNIT:</span> <span className="font-bold">{item.unit}</span></div>
                           <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">MVR {item.buyPrice}</span></div>
-                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-emerald-600">MVR {item.sellPrice}</span></div>
+                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-primary">MVR {item.sellPrice}</span></div>
                           <div><span className="text-muted-foreground">PACKING:</span> <span className="font-bold">{item.packingType || "Standard"}</span></div>
                         </div>
                       </div>
                     ) : (
-                      <div className="p-4 text-center text-muted-foreground text-xs font-mono">Select an item above to display full specifications.</div>
+                      <div className="p-4 text-center text-muted-foreground text-xs tabular-nums">Select an item above to display full specifications.</div>
                     );
                   })()
                 ) : activeAction === "delete" ? (
-                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl space-y-2 text-xs font-mono text-center">
-                    <span className="font-bold text-red-600 block">⚠️ Delete Item Confirmation</span>
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg space-y-2 text-xs tabular-nums text-center">
+                    <span className="font-bold text-red-600 block">Delete Item Confirmation</span>
                     <span className="text-[11px] text-muted-foreground block">Select item above and click delete to permanently remove from catalog.</span>
                     <button
                       type="button"
                       onClick={handleDeleteRecord}
                       disabled={!selectedId}
-                      className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-mono text-xs font-bold rounded-lg transition-all"
+                      className="w-full py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white tabular-nums text-xs font-bold rounded-lg transition-all"
                     >
-                      🗑️ CONFIRM DELETE PRODUCT
+                      CONFIRM DELETE PRODUCT
                     </button>
                   </div>
                 ) : (
                   <>
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                        <PlusCircle size={14} className="text-emerald-600" /> {activeAction === "edit" ? "EDIT ITEM SPECIFICATIONS" : "REGISTER NEW INVENTORY ITEM"}
+                      <span className="text-xs tabular-nums font-extrabold text-foreground flex items-center gap-1.5">
+                        <PlusCircle size={14} className="text-primary" /> {activeAction === "edit" ? "EDIT ITEM SPECIFICATIONS" : "REGISTER NEW INVENTORY ITEM"}
                       </span>
-                      <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.5 rounded border border-border">[ENTER = NEXT]</span>
+                      <span className="text-[9px] tabular-nums text-muted-foreground bg-secondary px-1.5 py-0.5 rounded border border-border">[ENTER = NEXT]</span>
                     </div>
 
                 {/* Product Name */}
                 <div>
-                  <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Product Catalog Name *</label>
+                  <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Product Catalog Name *</label>
                   <input
                     type="text"
                     required
                     placeholder="e.g. Cardamom Bold 8mm"
                     value={itemForm.name}
                     onChange={e => setItemForm(prev => ({ ...prev, name: e.target.value }))}
-                    className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                    className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
                   />
                 </div>
 
                 {/* Category & Billing Unit */}
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Category Group</label>
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Category Group</label>
                     <select
                       value={itemForm.category}
                       onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
@@ -4278,7 +4278,7 @@ export default function MasterConsoleView({
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Billing Unit</label>
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Billing Unit</label>
                     <select
                       value={itemForm.unit}
                       onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
@@ -4293,22 +4293,22 @@ export default function MasterConsoleView({
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Standard Purchase Cost</label>
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Standard Purchase Cost</label>
                     <input
                       type="number"
                       required
                       placeholder="Purchase cost..."
                       value={itemForm.buyPrice || ""}
                       onChange={e => setItemForm(prev => ({ ...prev, buyPrice: parseFloat(e.target.value) || 0 }))}
-                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">GST Rate (%)</label>
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">GST Rate (%)</label>
                     <select
                       value={itemForm.gstPercent ?? 0}
                       onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
-                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold"
+                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                     >
                       <option value="0">0% (GST Free)</option>
                       <option value="5">5% GST</option>
@@ -4321,9 +4321,9 @@ export default function MasterConsoleView({
                 </div>
 
                 {/* 3 Packing Types & 3 Selling Prices */}
-                <div className="border border-border bg-card p-3 rounded-xl space-y-2.5">
-                  <span className="text-[10px] font-mono font-bold text-foreground uppercase tracking-wider block border-b border-border pb-1">
-                    📦 3 Packing Types & 3 Individual Selling Prices
+                <div className="border border-border bg-card p-3 rounded-lg space-y-2.5">
+                  <span className="text-[10px] tabular-nums font-bold text-foreground block border-b border-border pb-1">
+                    3 Packing Types & 3 Individual Selling Prices
                   </span>
 
                   <div className="space-y-2 text-xs">
@@ -4334,7 +4334,7 @@ export default function MasterConsoleView({
                         placeholder="Pack 1 (e.g. 50kg Sack)"
                         value={itemForm.packing1 || ""}
                         onChange={e => setItemForm(prev => ({ ...prev, packing1: e.target.value }))}
-                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                       />
                       <input
                         type="number"
@@ -4342,7 +4342,7 @@ export default function MasterConsoleView({
                         placeholder="Price 1 (MVR)"
                         value={itemForm.price1 || ""}
                         onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
-                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                       />
                     </div>
 
@@ -4353,7 +4353,7 @@ export default function MasterConsoleView({
                         placeholder="Pack 2 (e.g. 25kg Bag)"
                         value={itemForm.packing2 || ""}
                         onChange={e => setItemForm(prev => ({ ...prev, packing2: e.target.value }))}
-                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                       />
                       <input
                         type="number"
@@ -4361,7 +4361,7 @@ export default function MasterConsoleView({
                         placeholder="Price 2 (MVR)"
                         value={itemForm.price2 || ""}
                         onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
-                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                       />
                     </div>
 
@@ -4372,7 +4372,7 @@ export default function MasterConsoleView({
                         placeholder="Pack 3 (e.g. 10kg Box)"
                         value={itemForm.packing3 || ""}
                         onChange={e => setItemForm(prev => ({ ...prev, packing3: e.target.value }))}
-                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                       />
                       <input
                         type="number"
@@ -4380,7 +4380,7 @@ export default function MasterConsoleView({
                         placeholder="Price 3 (MVR)"
                         value={itemForm.price3 || ""}
                         onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}
-                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                       />
                     </div>
                   </div>
@@ -4392,19 +4392,19 @@ export default function MasterConsoleView({
               {activeAction !== "display" && activeAction !== "delete" && (
                 <button
                   type="submit"
-                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-mono text-xs font-black rounded-xl shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer mt-2"
+                  className="w-full py-2.5 bg-primary hover:bg-primary/90 text-white tabular-nums text-xs font-black rounded-lg shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer mt-2"
                 >
-                  <PlusCircle size={16} /> {activeAction === "edit" ? "SAVE PRODUCT CHANGES" : "REGISTER INVENTORY ITEM"} <span className="text-[9px] opacity-90 font-mono bg-emerald-800/80 px-1.5 py-0.5 rounded text-white">[PRESS ENTER]</span>
+                  <PlusCircle size={16} /> {activeAction === "edit" ? "SAVE PRODUCT CHANGES" : "REGISTER INVENTORY ITEM"} <span className="text-[9px] opacity-90 tabular-nums bg-primary/80 px-1.5 py-0.5 rounded text-white">[PRESS ENTER]</span>
                 </button>
               )}
             </form>
 
             {/* Right Live Catalog Table Panel (60% - 7 cols) */}
-            <div className="md:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+            <div className="md:col-span-7 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
               <div className="px-4 py-2.5 bg-secondary/40 border-b border-border flex items-center justify-between flex-shrink-0 gap-3">
                 <div className="flex items-center gap-2 shrink-0">
-                  <Tag size={16} className="text-emerald-600" />
-                  <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider">
+                  <Tag size={16} className="text-primary" />
+                  <span className="text-xs tabular-nums font-black text-foreground">
                     LIVE INVENTORY CATALOG ({products.length} ITEMS)
                   </span>
                 </div>
@@ -4414,14 +4414,14 @@ export default function MasterConsoleView({
                     type="text"
                     value={itemSearchQuery}
                     onChange={e => setItemSearchQuery(e.target.value)}
-                    placeholder="🔍 Search catalog item..."
-                    className="w-full px-2.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    placeholder="Search catalog item..."
+                    className="w-full px-2.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-primary/30"
                   />
                 </div>
               </div>
 
               <div className="flex-1 overflow-y-auto p-1.5">
-                <table className="w-full text-left font-mono text-xs border-collapse">
+                <table className="w-full text-left tabular-nums text-xs border-collapse">
                   <thead className="bg-secondary/50 text-muted-foreground text-[10px] uppercase border-b border-border sticky top-0 z-10">
                     <tr>
                       <th className="py-2 px-3 font-black">ITEM NAME</th>
@@ -4440,7 +4440,7 @@ export default function MasterConsoleView({
                       .map(p => (
                         <tr key={p.id} className="hover:bg-secondary/20 transition-colors">
                           <td className="py-2 px-3 font-bold text-foreground">{p.name}</td>
-                          <td className="py-2 px-2 text-emerald-600 dark:text-emerald-400 font-semibold">{p.category}</td>
+                          <td className="py-2 px-2 text-primary font-semibold">{p.category}</td>
                           <td className="py-2 px-2 text-muted-foreground">{p.unit}</td>
                           <td className="py-2 px-2 font-semibold">
                             {p.packingTypes && p.packingTypes.length > 0 ? (
@@ -4448,7 +4448,7 @@ export default function MasterConsoleView({
                                 {p.packingTypes.map((pt, idx) => {
                                   const priceVal = (p as any).packingPrices?.[pt];
                                   return (
-                                    <span key={idx} className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/30">
+                                    <span key={idx} className="px-1.5 py-0.5 rounded text-[9px] tabular-nums font-bold bg-primary/10 text-primary border border-primary/25">
                                       {pt} {priceVal ? `(MVR ${priceVal})` : ""}
                                     </span>
                                   );
@@ -4459,8 +4459,8 @@ export default function MasterConsoleView({
                             )}
                           </td>
                           <td className="py-2 px-3 text-right text-muted-foreground font-bold">MVR {p.buyPrice}</td>
-                          <td className="py-2 px-3 text-right font-bold text-emerald-600">MVR {p.sellPrice}</td>
-                          <td className="py-2 px-3 text-right font-bold text-emerald-600 dark:text-emerald-400">{p.gstPercent ?? 0}%</td>
+                          <td className="py-2 px-3 text-right font-bold text-primary">MVR {p.sellPrice}</td>
+                          <td className="py-2 px-3 text-right font-bold text-primary">{p.gstPercent ?? 0}%</td>
                           <td className="py-2 px-2 text-center">
                             {onDeleteProduct && (
                               <button
@@ -4486,16 +4486,16 @@ export default function MasterConsoleView({
       ) : null}
 
       {effectiveSubPage === "master-users-creation" && (
-        <div className="bg-card border border-border rounded-xl shadow-sm p-4 space-y-3">
+        <div className="bg-card border border-border rounded-lg shadow-sm p-4 space-y-3">
           {/* Header Banner */}
           <div className="flex items-center justify-between border-b border-border pb-2">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-primary animate-pulse" />
-              <span className="text-[10px] font-mono font-bold text-foreground uppercase tracking-widest">
+              <SlidersHorizontal size={16} className="text-primary animate-pulse" />
+              <span className="text-[10px] tabular-nums font-bold text-foreground">
                 Create Employee Registration Sheet (No Scroll Layout)
               </span>
             </div>
-            <span className="text-[9px] font-mono font-bold bg-secondary/50 px-2 py-0.5 rounded border border-border text-muted-foreground">
+            <span className="text-[9px] tabular-nums font-bold bg-secondary/50 px-2 py-0.5 rounded border border-border text-muted-foreground">
               28 SPECIFICATIONS
             </span>
           </div>
@@ -4505,19 +4505,19 @@ export default function MasterConsoleView({
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-x-3 gap-y-2">
               
               {/* Row 1: Bio & Credentials */}
-              <div className="border-l-2 border-l-blue-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Employee ID</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Employee ID</label>
                 <input
                   type="text"
                   placeholder="e.g. EMP-001 (Auto)"
                   value={userForm.employeeId}
                   onChange={e => setUserForm(prev => ({ ...prev, employeeId: e.target.value }))}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all font-mono font-semibold"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all tabular-nums font-semibold"
                 />
               </div>
 
-              <div className="border-l-2 border-l-blue-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Employee Name *</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Employee Name *</label>
                 <input
                   type="text"
                   required
@@ -4528,8 +4528,8 @@ export default function MasterConsoleView({
                 />
               </div>
 
-              <div className="border-l-2 border-l-blue-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Date of Birth</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Date of Birth</label>
                 <input
                   type="date"
                   value={userForm.dateOfBirth}
@@ -4538,30 +4538,30 @@ export default function MasterConsoleView({
                 />
               </div>
 
-              <div className="border-l-2 border-l-blue-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Username</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Username</label>
                 <input
                   type="text"
                   placeholder="Username (Auto)"
                   value={userForm.username}
                   onChange={e => setUserForm(prev => ({ ...prev, username: e.target.value.toLowerCase().replace(/\s+/g, "") }))}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all font-mono font-semibold"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all tabular-nums font-semibold"
                 />
               </div>
 
-              <div className="border-l-2 border-l-blue-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Password</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Password</label>
                 <input
                   type="password"
                   placeholder="Password (Default 123)"
                   value={userForm.password}
                   onChange={e => setUserForm(prev => ({ ...prev, password: e.target.value }))}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all font-mono font-semibold"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all tabular-nums font-semibold"
                 />
               </div>
 
-              <div className="border-l-2 border-l-blue-500 pl-2 space-y-0.5 relative">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Role Assignment</label>
+              <div className="pl-2 space-y-0.5 relative">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Role Assignment</label>
                 <div className="flex gap-1">
                   <select
                     value={userForm.role}
@@ -4583,8 +4583,8 @@ export default function MasterConsoleView({
                   </select>
                 </div>
                 {isAddingRole && (
-                  <div className="absolute left-2 top-[32px] right-2 bg-popover border border-border rounded p-1.5 shadow-lg z-50 space-y-1">
-                    <div className="text-[8px] font-bold text-muted-foreground uppercase font-mono">Create New Role</div>
+                  <div className="absolute left-2 top-[32px] right-2 bg-popover border border-border rounded p-1.5 shadow-lg z-30 space-y-1">
+                    <div className="text-[8px] font-bold text-muted-foreground uppercase tabular-nums">Create New Role</div>
                     <input
                       type="text"
                       placeholder="e.g. Sales Executive"
@@ -4626,28 +4626,28 @@ export default function MasterConsoleView({
               </div>
 
               {/* Row 2: Timeline & Compensation */}
-              <div className="border-l-2 border-l-emerald-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Date of Join</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Date of Join</label>
                 <input
                   type="date"
                   value={userForm.dateOfJoin}
                   onChange={e => setUserForm(prev => ({ ...prev, dateOfJoin: e.target.value }))}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 transition-all"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                 />
               </div>
 
-              <div className="border-l-2 border-l-emerald-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Date of Rejoin</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Date of Rejoin</label>
                 <input
                   type="date"
                   value={userForm.dateOfRejoin}
                   onChange={e => setUserForm(prev => ({ ...prev, dateOfRejoin: e.target.value }))}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 transition-all"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                 />
               </div>
 
-              <div className="border-l-2 border-l-emerald-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Basic Salary</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Basic Salary</label>
                 <input
                   type="number"
                   placeholder="Basic Pay"
@@ -4656,12 +4656,12 @@ export default function MasterConsoleView({
                     const val = parseFloat(e.target.value) || 0;
                     setUserForm(prev => ({ ...prev, basicSalary: val, totalSalary: val + prev.allowances + prev.overtime }));
                   }}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 transition-all font-mono font-semibold"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all tabular-nums font-semibold"
                 />
               </div>
 
-              <div className="border-l-2 border-l-emerald-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Allowances</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Allowances</label>
                 <input
                   type="number"
                   placeholder="Allowances"
@@ -4670,12 +4670,12 @@ export default function MasterConsoleView({
                     const val = parseFloat(e.target.value) || 0;
                     setUserForm(prev => ({ ...prev, allowances: val, totalSalary: prev.basicSalary + val + prev.overtime }));
                   }}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 transition-all font-mono font-semibold"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all tabular-nums font-semibold"
                 />
               </div>
 
-              <div className="border-l-2 border-l-emerald-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Overtime Pay</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Overtime Pay</label>
                 <input
                   type="number"
                   placeholder="Overtime"
@@ -4684,94 +4684,94 @@ export default function MasterConsoleView({
                     const val = parseFloat(e.target.value) || 0;
                     setUserForm(prev => ({ ...prev, overtime: val, totalSalary: prev.basicSalary + prev.allowances + val }));
                   }}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 transition-all font-mono font-semibold"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all tabular-nums font-semibold"
                 />
               </div>
 
-              <div className="border-l-2 border-l-emerald-500 pl-2 space-y-0.5 bg-emerald-500/5 rounded px-1.5 py-0.5 border border-emerald-500/20">
-                <label className="block text-[7px] font-mono text-emerald-600 uppercase font-bold tracking-wider">Gross Calculated</label>
-                <div className="text-xs font-mono font-bold text-emerald-500 pt-0.5">
+              <div className="pl-2 space-y-0.5 bg-primary/5 rounded px-1.5 py-0.5 border border-primary/25">
+                <label className="block text-[7px] tabular-nums text-primary font-bold">Gross Calculated</label>
+                <div className="text-xs tabular-nums font-bold text-primary pt-0.5">
                   MVR {(userForm.basicSalary + userForm.allowances + userForm.overtime).toLocaleString("en-US")}
                 </div>
               </div>
 
               {/* Row 3: Passport & Work Permit */}
-              <div className="border-l-2 border-l-indigo-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Passport Number</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Passport Number</label>
                 <input
                   type="text"
                   placeholder="Passport No."
                   value={userForm.passportNumber}
                   onChange={e => setUserForm(prev => ({ ...prev, passportNumber: e.target.value }))}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-all font-mono font-semibold"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all tabular-nums font-semibold"
                 />
               </div>
 
-              <div className="border-l-2 border-l-indigo-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Passport Issue</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Passport Issue</label>
                 <input
                   type="date"
                   value={userForm.passportIssue}
                   onChange={e => setUserForm(prev => ({ ...prev, passportIssue: e.target.value }))}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-all"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                 />
               </div>
 
-              <div className="border-l-2 border-l-indigo-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Passport Expiry</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Passport Expiry</label>
                 <input
                   type="date"
                   value={userForm.passportExpiry}
                   onChange={e => setUserForm(prev => ({ ...prev, passportExpiry: e.target.value }))}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-all font-semibold"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all font-semibold"
                 />
               </div>
 
-              <div className="border-l-2 border-l-indigo-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Work Permit Number</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Work Permit Number</label>
                 <input
                   type="text"
                   placeholder="WP-XXXXXXXX"
                   value={userForm.workPermitNumber}
                   onChange={e => setUserForm(prev => ({ ...prev, workPermitNumber: e.target.value }))}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-all font-mono font-semibold"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all tabular-nums font-semibold"
                 />
               </div>
 
-              <div className="border-l-2 border-l-indigo-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Work Permit Issue</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Work Permit Issue</label>
                 <input
                   type="date"
                   value={userForm.workPermitIssue}
                   onChange={e => setUserForm(prev => ({ ...prev, workPermitIssue: e.target.value }))}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-all"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                 />
               </div>
 
-              <div className="border-l-2 border-l-indigo-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Work Permit Expiry</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Work Permit Expiry</label>
                 <input
                   type="date"
                   value={userForm.workPermitExpiry}
                   onChange={e => setUserForm(prev => ({ ...prev, workPermitExpiry: e.target.value }))}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-all font-semibold"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all font-semibold"
                 />
               </div>
 
               {/* Row 4: Visa & Insurance */}
-              <div className="border-l-2 border-l-amber-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Visa Number</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Visa Number</label>
                 <input
                   type="text"
                   placeholder="Visa No."
                   value={userForm.visaNumber}
                   onChange={e => setUserForm(prev => ({ ...prev, visaNumber: e.target.value }))}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all font-mono font-semibold"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all tabular-nums font-semibold"
                 />
               </div>
 
-              <div className="border-l-2 border-l-amber-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Visa Issue</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Visa Issue</label>
                 <input
                   type="date"
                   value={userForm.visaIssue}
@@ -4780,8 +4780,8 @@ export default function MasterConsoleView({
                 />
               </div>
 
-              <div className="border-l-2 border-l-amber-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Visa Expiry</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Visa Expiry</label>
                 <input
                   type="date"
                   value={userForm.visaExpiry}
@@ -4790,19 +4790,19 @@ export default function MasterConsoleView({
                 />
               </div>
 
-              <div className="border-l-2 border-l-amber-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Insurance Number</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Insurance Number</label>
                 <input
                   type="text"
                   placeholder="Policy No."
                   value={userForm.insuranceNumber}
                   onChange={e => setUserForm(prev => ({ ...prev, insuranceNumber: e.target.value }))}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all font-mono font-semibold"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all tabular-nums font-semibold"
                 />
               </div>
 
-              <div className="border-l-2 border-l-amber-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Insurance Issue</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Insurance Issue</label>
                 <input
                   type="date"
                   value={userForm.insuranceIssue}
@@ -4811,8 +4811,8 @@ export default function MasterConsoleView({
                 />
               </div>
 
-              <div className="border-l-2 border-l-amber-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Insurance Expiry</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Insurance Expiry</label>
                 <input
                   type="date"
                   value={userForm.insuranceExpiry}
@@ -4822,19 +4822,19 @@ export default function MasterConsoleView({
               </div>
 
               {/* Row 5: Health & Scope */}
-              <div className="border-l-2 border-l-rose-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Health Card Number</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Health Card Number</label>
                 <input
                   type="text"
                   placeholder="Medical ID No."
                   value={userForm.healthMedicalNumber}
                   onChange={e => setUserForm(prev => ({ ...prev, healthMedicalNumber: e.target.value }))}
-                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-rose-500 transition-all font-mono font-semibold"
+                  className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-rose-500 transition-all tabular-nums font-semibold"
                 />
               </div>
 
-              <div className="border-l-2 border-l-rose-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Health Card Issue</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Health Card Issue</label>
                 <input
                   type="date"
                   value={userForm.healthMedicalIssue}
@@ -4843,8 +4843,8 @@ export default function MasterConsoleView({
                 />
               </div>
 
-              <div className="border-l-2 border-l-rose-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Health Card Expiry</label>
+              <div className="pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Health Card Expiry</label>
                 <input
                   type="date"
                   value={userForm.healthMedicalExpiry}
@@ -4853,8 +4853,8 @@ export default function MasterConsoleView({
                 />
               </div>
 
-              <div className="lg:col-span-3 border-l-2 border-l-rose-500 pl-2 space-y-0.5">
-                <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Job Responsibilities & Scope</label>
+              <div className="lg:col-span-3 pl-2 space-y-0.5">
+                <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Job Responsibilities & Scope</label>
                 <input
                   type="text"
                   placeholder="Describe duties, departments, and specific permissions..."
@@ -4871,7 +4871,7 @@ export default function MasterConsoleView({
               <button
                 type="submit"
                 onClick={(e) => handleActionSubmit(e)}
-                className="px-6 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-mono font-bold transition-all shadow hover:scale-[1.01] active:scale-95 duration-200 cursor-pointer flex items-center gap-1.5"
+                className="px-6 py-2 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow hover:scale-[1.01] active:scale-95 duration-200 cursor-pointer flex items-center gap-1.5"
               >
                 <span>Create & Register Employee</span>
               </button>
@@ -4881,17 +4881,17 @@ export default function MasterConsoleView({
       )}
 
       {effectiveSubPage === "master-users-status" && (
-        <div className="bg-card border border-border rounded-xl shadow-sm p-4 space-y-3">
-          <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest font-bold border-b border-border pb-1.5">
+        <div className="bg-card border border-border rounded-lg shadow-sm p-4 space-y-3">
+          <div className="text-[10px] tabular-nums text-muted-foreground font-bold border-b border-border pb-1.5">
             Employee Actions & Inspections
           </div>
           
           {/* Options selectors */}
           <div className="grid grid-cols-3 gap-2">
             {[
-              { id: "edit", label: "EDIT PROFILE", color: "text-amber-500 bg-amber-500/5 hover:bg-amber-500/10" },
+              { id: "edit", label: "EDIT PROFILE", color: "text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20" },
               { id: "delete", label: "DELETE PROFILE", color: "text-red-500 bg-red-500/5 hover:bg-red-500/10" },
-              { id: "display", label: "DISPLAY PROFILE", color: "text-green-500 bg-green-500/5 hover:bg-green-500/10" }
+              { id: "display", label: "DISPLAY PROFILE", color: "text-primary bg-primary/10 hover:bg-primary/20" }
             ].map(opt => (
               <button
                 key={opt.id}
@@ -4900,7 +4900,7 @@ export default function MasterConsoleView({
                   setActiveAction(opt.id as any);
                   setSelectedId("");
                 }}
-                className={`py-2 px-3 rounded-lg text-xs font-mono font-bold transition-all border border-border/60 ${opt.color} ${activeAction === opt.id ? "ring-2 ring-primary border-primary" : ""}`}
+                className={`py-2 px-3 rounded-lg text-xs tabular-nums font-bold transition-all border border-border/60 ${opt.color} ${activeAction === opt.id ? "ring-2 ring-primary border-primary" : ""}`}
               >
                 {opt.label}
               </button>
@@ -4908,9 +4908,9 @@ export default function MasterConsoleView({
           </div>
 
           {/* Dynamic Action Forms Panel */}
-          <div className="bg-secondary/10 border border-border/40 p-4 rounded-xl space-y-4">
+          <div className="bg-secondary/10 border border-border/40 p-4 rounded-lg space-y-4">
             {/* Action Header Banner */}
-            <div className="text-[10px] font-mono font-bold text-muted-foreground uppercase flex items-center gap-1.5">
+            <div className="text-[10px] tabular-nums font-bold text-muted-foreground uppercase flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-primary" />
               Active Option: {activeAction.toUpperCase()}
             </div>
@@ -4918,7 +4918,7 @@ export default function MasterConsoleView({
             {/* DISPLAY MODE PANEL */}
             {activeAction === "display" && (
               <div className="space-y-3 text-left">
-                <label className="block text-[10px] font-mono text-muted-foreground uppercase">Select Employee to View</label>
+                <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Employee to View</label>
                 <select
                   value={selectedId}
                   onChange={e => setSelectedId(e.target.value)}
@@ -4932,14 +4932,14 @@ export default function MasterConsoleView({
                   (() => {
                     const item = users.find(x => x.id === selectedId);
                     return item ? (
-                      <div className="space-y-4 border border-border bg-card/60 p-4 rounded-xl relative overflow-hidden text-xs">
+                      <div className="space-y-4 border border-border bg-card/60 p-4 rounded-lg relative overflow-hidden text-xs">
                         <div className="flex justify-between items-center border-b border-border pb-2">
                           <div>
-                            <span className="text-[10px] font-mono text-muted-foreground uppercase">Employee ID:</span>
+                            <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Employee ID:</span>
                             <div className="text-sm font-bold text-primary font-mono">{item.employeeId}</div>
                           </div>
                           <div className="text-right">
-                            <span className="text-[10px] font-mono text-muted-foreground uppercase">System Role:</span>
+                            <span className="text-[10px] tabular-nums text-muted-foreground uppercase">System Role:</span>
                             <div className="font-bold text-foreground font-mono">{item.role}</div>
                           </div>
                         </div>
@@ -4947,7 +4947,7 @@ export default function MasterConsoleView({
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           {/* Personal & Info */}
                           <div className="space-y-1 bg-secondary/10 p-2.5 rounded-lg">
-                            <div className="font-bold text-primary mb-1 uppercase text-[9px] font-mono tracking-wider border-b border-border/40">General Info</div>
+                            <div className="font-bold text-primary mb-1 text-[9px] tabular-nums border-b border-border/40">General Info</div>
                             <div><span className="text-muted-foreground">NAME:</span> <span className="font-bold text-foreground">{item.employeeName}</span></div>
                             <div><span className="text-muted-foreground">DATE OF BIRTH:</span> <span className="text-foreground">{item.dateOfBirth || "N/A"}</span></div>
                             <div><span className="text-muted-foreground">DATE OF JOIN:</span> <span className="text-foreground">{item.dateOfJoin || "N/A"}</span></div>
@@ -4956,7 +4956,7 @@ export default function MasterConsoleView({
 
                           {/* Credentials */}
                           <div className="space-y-1 bg-secondary/10 p-2.5 rounded-lg">
-                            <div className="font-bold text-primary mb-1 uppercase text-[9px] font-mono tracking-wider border-b border-border/40">System Credentials</div>
+                            <div className="font-bold text-primary mb-1 text-[9px] tabular-nums border-b border-border/40">System Credentials</div>
                             <div><span className="text-muted-foreground">USER NAME:</span> <span className="font-mono text-foreground">@{item.username}</span></div>
                             <div><span className="text-muted-foreground">PASSWORD:</span> <span className="font-mono text-foreground">{item.password || "••••••••"}</span></div>
                             <div><span className="text-muted-foreground">RESPONSIBILITIES:</span> <span className="text-foreground block mt-0.5 max-h-[40px] overflow-y-auto">{item.responsibility || "None defined"}</span></div>
@@ -4964,7 +4964,7 @@ export default function MasterConsoleView({
 
                           {/* Passport & Visa */}
                           <div className="space-y-1 bg-secondary/10 p-2.5 rounded-lg md:col-span-2">
-                            <div className="font-bold text-primary mb-1 uppercase text-[9px] font-mono tracking-wider border-b border-border/40">Document Status</div>
+                            <div className="font-bold text-primary mb-1 text-[9px] tabular-nums border-b border-border/40">Document Status</div>
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
                               <div>
                                 <div className="text-muted-foreground font-bold uppercase text-[9px]">Passport Details</div>
@@ -4989,7 +4989,7 @@ export default function MasterConsoleView({
 
                           {/* Insurance & Medical */}
                           <div className="space-y-1 bg-secondary/10 p-2.5 rounded-lg md:col-span-2">
-                            <div className="font-bold text-primary mb-1 uppercase text-[9px] font-mono tracking-wider border-b border-border/40">Health & Insurance</div>
+                            <div className="font-bold text-primary mb-1 text-[9px] tabular-nums border-b border-border/40">Health & Insurance</div>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
                               <div>
                                 <div className="text-muted-foreground font-bold uppercase text-[9px]">Insurance Details</div>
@@ -5007,9 +5007,9 @@ export default function MasterConsoleView({
                           </div>
 
                           {/* Salary Info */}
-                          <div className="space-y-1 bg-emerald-500/5 border border-emerald-500/20 p-2.5 rounded-lg md:col-span-2">
-                            <div className="font-bold text-emerald-500 mb-1 uppercase text-[9px] font-mono tracking-wider border-b border-emerald-500/20">Compensation Details</div>
-                            <div className="grid grid-cols-4 gap-2 text-center text-xs font-mono font-semibold">
+                          <div className="space-y-1 bg-primary/5 border border-primary/25 p-2.5 rounded-lg md:col-span-2">
+                            <div className="font-bold text-primary mb-1 text-[9px] tabular-nums border-b border-primary/25">Compensation Details</div>
+                            <div className="grid grid-cols-4 gap-2 text-center text-xs tabular-nums font-semibold">
                               <div className="bg-secondary/20 p-1.5 rounded">
                                 <div className="text-[8px] text-muted-foreground uppercase">Basic</div>
                                 <div className="text-foreground">MVR {item.basicSalary ? item.basicSalary.toLocaleString("en-US") : "0"}</div>
@@ -5022,9 +5022,9 @@ export default function MasterConsoleView({
                                 <div className="text-[8px] text-muted-foreground uppercase">Overtime</div>
                                 <div className="text-foreground">MVR {item.overtime ? item.overtime.toLocaleString("en-US") : "0"}</div>
                               </div>
-                              <div className="bg-emerald-500/20 p-1.5 rounded border border-emerald-500/30">
-                                <div className="text-[8px] text-emerald-600 uppercase font-bold">Total Gross</div>
-                                <div className="text-emerald-500 font-bold">MVR {item.totalSalary ? item.totalSalary.toLocaleString("en-US") : "0"}</div>
+                              <div className="bg-primary/20 p-1.5 rounded border border-primary/25">
+                                <div className="text-[8px] text-primary uppercase font-bold">Total Gross</div>
+                                <div className="text-primary font-bold">MVR {item.totalSalary ? item.totalSalary.toLocaleString("en-US") : "0"}</div>
                               </div>
                             </div>
                           </div>
@@ -5033,7 +5033,7 @@ export default function MasterConsoleView({
                     ) : null;
                   })()
                 ) : (
-                  <div className="text-center py-6 text-muted-foreground italic font-mono text-xs bg-card border border-border rounded-lg">
+                  <div className="text-center py-6 text-muted-foreground italic tabular-nums text-xs bg-card border border-border rounded-lg">
                     Select an employee above to display specifications.
                   </div>
                 )}
@@ -5042,8 +5042,8 @@ export default function MasterConsoleView({
 
             {/* DELETE MODE PANEL */}
             {activeAction === "delete" && (
-              <div className="space-y-3 text-left font-mono text-xs">
-                <label className="block text-[10px] font-mono text-muted-foreground uppercase">Select Employee to Delete</label>
+              <div className="space-y-3 text-left tabular-nums text-xs">
+                <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Employee to Delete</label>
                 <select
                   value={selectedId}
                   onChange={e => setSelectedId(e.target.value)}
@@ -5054,7 +5054,7 @@ export default function MasterConsoleView({
                 </select>
 
                 {selectedId ? (
-                  <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg space-y-3 text-xs text-center font-mono">
+                  <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg space-y-3 text-xs text-center tabular-nums">
                     <AlertTriangle className="text-red-500 mx-auto" size={32} />
                     <p className="font-bold text-red-600">WARNING: THIS IS AN IRREVERSIBLE OPERATION!</p>
                     <p className="text-muted-foreground">Deleting this employee profile will permanently erase their personal, payroll, and visa records.</p>
@@ -5067,7 +5067,7 @@ export default function MasterConsoleView({
                     </button>
                   </div>
                 ) : (
-                  <div className="text-center py-6 text-muted-foreground italic font-mono text-xs bg-card border border-border rounded-lg">
+                  <div className="text-center py-6 text-muted-foreground italic tabular-nums text-xs bg-card border border-border rounded-lg">
                     Select an employee above to prepare for deletion.
                   </div>
                 )}
@@ -5079,7 +5079,7 @@ export default function MasterConsoleView({
               <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="space-y-4 text-left">
                 {activeAction === "edit" && (
                   <div className="space-y-1 mb-3">
-                    <label className="block text-[10px] font-mono text-muted-foreground uppercase">Select Employee to Edit</label>
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Employee to Edit</label>
                     <select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
@@ -5097,19 +5097,19 @@ export default function MasterConsoleView({
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-x-3 gap-y-2 text-left mt-3">
                       
                       {/* Row 1: Bio & Credentials */}
-                      <div className="border-l-2 border-l-blue-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Employee ID</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Employee ID</label>
                         <input
                           type="text"
                           placeholder="e.g. EMP-001 (Auto)"
                           value={userForm.employeeId}
                           onChange={e => setUserForm(prev => ({ ...prev, employeeId: e.target.value }))}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all font-mono font-semibold"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all tabular-nums font-semibold"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-blue-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Employee Name *</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Employee Name *</label>
                         <input
                           type="text"
                           required
@@ -5120,8 +5120,8 @@ export default function MasterConsoleView({
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-blue-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Date of Birth</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Date of Birth</label>
                         <input
                           type="date"
                           value={userForm.dateOfBirth}
@@ -5130,30 +5130,30 @@ export default function MasterConsoleView({
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-blue-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Username</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Username</label>
                         <input
                           type="text"
                           placeholder="Username (Auto)"
                           value={userForm.username}
                           onChange={e => setUserForm(prev => ({ ...prev, username: e.target.value.toLowerCase().replace(/\s+/g, "") }))}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all font-mono font-semibold"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all tabular-nums font-semibold"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-blue-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Password</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Password</label>
                         <input
                           type="password"
                           placeholder="Password (Default 123)"
                           value={userForm.password}
                           onChange={e => setUserForm(prev => ({ ...prev, password: e.target.value }))}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all font-mono font-semibold"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all tabular-nums font-semibold"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-blue-500 pl-2 space-y-0.5 relative">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Role Assignment</label>
+                      <div className="pl-2 space-y-0.5 relative">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Role Assignment</label>
                         <div className="flex gap-1">
                           <select
                             value={userForm.role}
@@ -5175,8 +5175,8 @@ export default function MasterConsoleView({
                           </select>
                         </div>
                         {isAddingRole && (
-                          <div className="absolute left-2 top-[32px] right-2 bg-popover border border-border rounded p-1.5 shadow-lg z-50 space-y-1">
-                            <div className="text-[8px] font-bold text-muted-foreground uppercase font-mono">Create New Role</div>
+                          <div className="absolute left-2 top-[32px] right-2 bg-popover border border-border rounded p-1.5 shadow-lg z-30 space-y-1">
+                            <div className="text-[8px] font-bold text-muted-foreground uppercase tabular-nums">Create New Role</div>
                             <input
                               type="text"
                               placeholder="e.g. Sales Executive"
@@ -5218,28 +5218,28 @@ export default function MasterConsoleView({
                       </div>
 
                       {/* Row 2: Timeline & Compensation */}
-                      <div className="border-l-2 border-l-emerald-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Date of Join</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Date of Join</label>
                         <input
                           type="date"
                           value={userForm.dateOfJoin}
                           onChange={e => setUserForm(prev => ({ ...prev, dateOfJoin: e.target.value }))}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 transition-all"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-emerald-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Date of Rejoin</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Date of Rejoin</label>
                         <input
                           type="date"
                           value={userForm.dateOfRejoin}
                           onChange={e => setUserForm(prev => ({ ...prev, dateOfRejoin: e.target.value }))}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 transition-all"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-emerald-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Basic Salary</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Basic Salary</label>
                         <input
                           type="number"
                           placeholder="Basic Pay"
@@ -5248,12 +5248,12 @@ export default function MasterConsoleView({
                             const val = parseFloat(e.target.value) || 0;
                             setUserForm(prev => ({ ...prev, basicSalary: val, totalSalary: val + prev.allowances + prev.overtime }));
                           }}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 transition-all font-mono font-semibold"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all tabular-nums font-semibold"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-emerald-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Allowances</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Allowances</label>
                         <input
                           type="number"
                           placeholder="Allowances"
@@ -5262,12 +5262,12 @@ export default function MasterConsoleView({
                             const val = parseFloat(e.target.value) || 0;
                             setUserForm(prev => ({ ...prev, allowances: val, totalSalary: prev.basicSalary + val + prev.overtime }));
                           }}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 transition-all font-mono font-semibold"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all tabular-nums font-semibold"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-emerald-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Overtime Pay</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Overtime Pay</label>
                         <input
                           type="number"
                           placeholder="Overtime"
@@ -5276,94 +5276,94 @@ export default function MasterConsoleView({
                             const val = parseFloat(e.target.value) || 0;
                             setUserForm(prev => ({ ...prev, overtime: val, totalSalary: prev.basicSalary + prev.allowances + val }));
                           }}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 transition-all font-mono font-semibold"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all tabular-nums font-semibold"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-emerald-500 pl-2 space-y-0.5 bg-emerald-500/5 rounded px-1.5 py-0.5 border border-emerald-500/20">
-                        <label className="block text-[7px] font-mono text-emerald-600 uppercase font-bold tracking-wider">Gross Calculated</label>
-                        <div className="text-xs font-mono font-bold text-emerald-500 pt-0.5">
+                      <div className="pl-2 space-y-0.5 bg-primary/5 rounded px-1.5 py-0.5 border border-primary/25">
+                        <label className="block text-[7px] tabular-nums text-primary font-bold">Gross Calculated</label>
+                        <div className="text-xs tabular-nums font-bold text-primary pt-0.5">
                           MVR {(userForm.basicSalary + userForm.allowances + userForm.overtime).toLocaleString("en-US")}
                         </div>
                       </div>
 
                       {/* Row 3: Passport & Work Permit */}
-                      <div className="border-l-2 border-l-indigo-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Passport Number</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Passport Number</label>
                         <input
                           type="text"
                           placeholder="Passport No."
                           value={userForm.passportNumber}
                           onChange={e => setUserForm(prev => ({ ...prev, passportNumber: e.target.value }))}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-all font-mono font-semibold"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all tabular-nums font-semibold"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-indigo-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Passport Issue</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Passport Issue</label>
                         <input
                           type="date"
                           value={userForm.passportIssue}
                           onChange={e => setUserForm(prev => ({ ...prev, passportIssue: e.target.value }))}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-all"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-indigo-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Passport Expiry</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Passport Expiry</label>
                         <input
                           type="date"
                           value={userForm.passportExpiry}
                           onChange={e => setUserForm(prev => ({ ...prev, passportExpiry: e.target.value }))}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-all font-semibold"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all font-semibold"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-indigo-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Work Permit Number</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Work Permit Number</label>
                         <input
                           type="text"
                           placeholder="WP-XXXXXXXX"
                           value={userForm.workPermitNumber}
                           onChange={e => setUserForm(prev => ({ ...prev, workPermitNumber: e.target.value }))}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-all font-mono font-semibold"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all tabular-nums font-semibold"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-indigo-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Work Permit Issue</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Work Permit Issue</label>
                         <input
                           type="date"
                           value={userForm.workPermitIssue}
                           onChange={e => setUserForm(prev => ({ ...prev, workPermitIssue: e.target.value }))}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-all"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-indigo-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Work Permit Expiry</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Work Permit Expiry</label>
                         <input
                           type="date"
                           value={userForm.workPermitExpiry}
                           onChange={e => setUserForm(prev => ({ ...prev, workPermitExpiry: e.target.value }))}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-all font-semibold"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all font-semibold"
                         />
                       </div>
 
                       {/* Row 4: Visa & Insurance */}
-                      <div className="border-l-2 border-l-amber-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Visa Number</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Visa Number</label>
                         <input
                           type="text"
                           placeholder="Visa No."
                           value={userForm.visaNumber}
                           onChange={e => setUserForm(prev => ({ ...prev, visaNumber: e.target.value }))}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all font-mono font-semibold"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all tabular-nums font-semibold"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-amber-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Visa Issue</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Visa Issue</label>
                         <input
                           type="date"
                           value={userForm.visaIssue}
@@ -5372,8 +5372,8 @@ export default function MasterConsoleView({
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-amber-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Visa Expiry</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Visa Expiry</label>
                         <input
                           type="date"
                           value={userForm.visaExpiry}
@@ -5382,19 +5382,19 @@ export default function MasterConsoleView({
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-amber-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Insurance Number</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Insurance Number</label>
                         <input
                           type="text"
                           placeholder="Policy No."
                           value={userForm.insuranceNumber}
                           onChange={e => setUserForm(prev => ({ ...prev, insuranceNumber: e.target.value }))}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all font-mono font-semibold"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all tabular-nums font-semibold"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-amber-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Insurance Issue</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Insurance Issue</label>
                         <input
                           type="date"
                           value={userForm.insuranceIssue}
@@ -5403,8 +5403,8 @@ export default function MasterConsoleView({
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-amber-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Insurance Expiry</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Insurance Expiry</label>
                         <input
                           type="date"
                           value={userForm.insuranceExpiry}
@@ -5414,19 +5414,19 @@ export default function MasterConsoleView({
                       </div>
 
                       {/* Row 5: Health & Scope */}
-                      <div className="border-l-2 border-l-rose-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Health Card Number</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Health Card Number</label>
                         <input
                           type="text"
                           placeholder="Medical ID No."
                           value={userForm.healthMedicalNumber}
                           onChange={e => setUserForm(prev => ({ ...prev, healthMedicalNumber: e.target.value }))}
-                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-rose-500 transition-all font-mono font-semibold"
+                          className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-rose-500 transition-all tabular-nums font-semibold"
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-rose-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Health Card Issue</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Health Card Issue</label>
                         <input
                           type="date"
                           value={userForm.healthMedicalIssue}
@@ -5435,8 +5435,8 @@ export default function MasterConsoleView({
                         />
                       </div>
 
-                      <div className="border-l-2 border-l-rose-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Health Card Expiry</label>
+                      <div className="pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Health Card Expiry</label>
                         <input
                           type="date"
                           value={userForm.healthMedicalExpiry}
@@ -5445,8 +5445,8 @@ export default function MasterConsoleView({
                         />
                       </div>
 
-                      <div className="lg:col-span-3 border-l-2 border-l-rose-500 pl-2 space-y-0.5">
-                        <label className="block text-[8px] font-mono text-muted-foreground uppercase font-bold tracking-wider">Job Responsibilities Title / Summary</label>
+                      <div className="lg:col-span-3 pl-2 space-y-0.5">
+                        <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Job Responsibilities Title / Summary</label>
                         <input
                           type="text"
                           placeholder="e.g. Sales Invoicing & Cashier Responsibilities"
@@ -5459,17 +5459,17 @@ export default function MasterConsoleView({
                     </div>
 
                     {/* ── Feature Responsibilities & Side Navigation Permissions Checkbox Grid ── */}
-                    <div className="border border-border/80 bg-card/80 rounded-xl p-3.5 space-y-3 mt-4 text-left shadow-sm">
+                    <div className="border border-border/80 bg-card/80 rounded-lg p-3.5 space-y-3 mt-4 text-left shadow-sm">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-2.5">
                         <div>
-                          <div className="text-xs font-mono font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
-                            <ShieldCheck size={16} className="text-emerald-500" />
+                          <div className="text-xs tabular-nums font-bold text-foreground flex items-center gap-2">
+                            <ShieldCheck size={16} className="text-primary" />
                             <span>Side Navigation Responsibilities & Feature Access Permissions</span>
-                            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                            <span className="text-[10px] tabular-nums font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/25">
                               {(userForm.allowedFeatures || []).length} / {ALL_WEBSITE_FEATURES.length} Features Enabled
                             </span>
                           </div>
-                          <p className="text-[10px] text-muted-foreground font-mono mt-0.5">
+                          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">
                             Click any Side Navigation Title to expand/collapse its feature options. Only checked features will be visible in the side navigation bar when this user logs in.
                           </p>
                         </div>
@@ -5479,28 +5479,28 @@ export default function MasterConsoleView({
                           <button
                             type="button"
                             onClick={() => setOpenPermissionCategories(Array.from(new Set(ALL_WEBSITE_FEATURES.map(f => f.category))))}
-                            className="px-2 py-1 bg-secondary text-foreground hover:bg-secondary/80 border border-border rounded text-[9px] font-mono font-bold transition-all cursor-pointer"
+                            className="px-2 py-1 bg-secondary text-foreground hover:bg-secondary/80 border border-border rounded text-[9px] tabular-nums font-bold transition-all cursor-pointer"
                           >
-                            📂 Expand All
+                            Expand All
                           </button>
                           <button
                             type="button"
                             onClick={() => setOpenPermissionCategories([])}
-                            className="px-2 py-1 bg-secondary text-foreground hover:bg-secondary/80 border border-border rounded text-[9px] font-mono font-bold transition-all cursor-pointer"
+                            className="px-2 py-1 bg-secondary text-foreground hover:bg-secondary/80 border border-border rounded text-[9px] tabular-nums font-bold transition-all cursor-pointer"
                           >
-                            📁 Collapse All
+                            Collapse All
                           </button>
                           <button
                             type="button"
                             onClick={() => setUserForm(prev => ({ ...prev, allowedFeatures: ALL_WEBSITE_FEATURES.map(f => f.id) }))}
-                            className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 rounded text-[9px] font-mono font-bold transition-all cursor-pointer"
+                            className="px-2 py-1 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 rounded text-[9px] tabular-nums font-bold transition-all cursor-pointer"
                           >
                             ✓ Select All
                           </button>
                           <button
                             type="button"
                             onClick={() => setUserForm(prev => ({ ...prev, allowedFeatures: [] }))}
-                            className="px-2 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30 rounded text-[9px] font-mono font-bold transition-all cursor-pointer"
+                            className="px-2 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30 rounded text-[9px] tabular-nums font-bold transition-all cursor-pointer"
                           >
                             ✕ Deselect All
                           </button>
@@ -5512,9 +5512,9 @@ export default function MasterConsoleView({
                               responsibility: "Sales Billing, Quotations, Proforma, Customer Directory & Sales Person Performance Report",
                               allowedFeatures: ["sales-billing", "sales-quotation", "sales-proforma", "sales-delivery", "sales-credit-note", "sales-pos", "inventory-items", "master-accounts-customer", "reports-sales-person"]
                             }))}
-                            className="px-2 py-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 rounded text-[9px] font-mono font-bold transition-all cursor-pointer"
+                            className="px-2 py-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 rounded text-[9px] tabular-nums font-bold transition-all cursor-pointer"
                           >
-                            🏷️ Preset: Sales Person
+                            Preset: Sales Person
                           </button>
                           <button
                             type="button"
@@ -5524,9 +5524,9 @@ export default function MasterConsoleView({
                               responsibility: "Purchase Orders, Inward GRN Bills, Supplier Debit Notes, Supplier Directory & Purchase Person Report",
                               allowedFeatures: ["purchase-order", "purchase-bill", "inventory-items", "inventory-godowns", "inventory-spoilage", "costing", "master-accounts-supplier", "reports-purchase-person"]
                             }))}
-                            className="px-2 py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 rounded text-[9px] font-mono font-bold transition-all cursor-pointer"
+                            className="px-2 py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 rounded text-[9px] tabular-nums font-bold transition-all cursor-pointer"
                           >
-                            🛍️ Preset: Purchase Person
+                            Preset: Purchase Person
                           </button>
                         </div>
                       </div>
@@ -5539,10 +5539,10 @@ export default function MasterConsoleView({
                           const isAllCatSelected = selectedCatCount === catFeatures.length;
                           const isOpen = openPermissionCategories.includes(cat);
 
-                          const catIcon = catFeatures[0]?.icon || "📁";
+                          const catIcon = catFeatures[0]?.icon || "";
 
                           return (
-                            <div key={cat} className="bg-card border border-border/80 rounded-xl overflow-hidden shadow-xs transition-all">
+                            <div key={cat} className="bg-card border border-border/80 rounded-lg overflow-hidden shadow-xs transition-all">
                               {/* Side Navigation Bar Title Header (Click to Drop Down) */}
                               <div
                                 onClick={() => {
@@ -5554,12 +5554,12 @@ export default function MasterConsoleView({
                               >
                                 <div className="flex items-center gap-2.5">
                                   <span className="text-sm">{catIcon}</span>
-                                  <span className="text-xs font-mono font-extrabold text-foreground uppercase tracking-wider">
+                                  <span className="text-xs tabular-nums font-extrabold text-foreground">
                                     {cat}
                                   </span>
-                                  <span className={`text-[9px] px-2 py-0.5 rounded-full font-mono font-bold border ${
+                                  <span className={`text-[9px] px-2 py-0.5 rounded-full tabular-nums font-bold border ${
                                     selectedCatCount === catFeatures.length
-                                      ? "bg-emerald-500/20 text-emerald-600 border-emerald-500/30"
+                                      ? "bg-primary/20 text-primary border-primary/25"
                                       : selectedCatCount > 0
                                       ? "bg-blue-500/20 text-blue-600 border-blue-500/30"
                                       : "bg-muted text-muted-foreground border-border/50"
@@ -5585,13 +5585,13 @@ export default function MasterConsoleView({
                                         return { ...prev, allowedFeatures: updated };
                                       });
                                     }}
-                                    className="text-[9px] font-mono px-2.5 py-1 rounded bg-background border border-border hover:bg-primary/10 text-primary font-bold transition-all cursor-pointer shadow-xs"
+                                    className="text-[9px] tabular-nums px-2.5 py-1 rounded bg-background border border-border hover:bg-primary/10 text-primary font-bold transition-all cursor-pointer shadow-xs"
                                   >
                                     {isAllCatSelected ? "Uncheck All" : "Check All"}
                                   </button>
 
-                                  <span className="text-xs font-mono text-muted-foreground transition-transform">
-                                    {isOpen ? "▼" : "▶"}
+                                  <span className="text-xs tabular-nums text-muted-foreground transition-transform">
+                                    {isOpen ? "▼" : ""}
                                   </span>
                                 </div>
                               </div>
@@ -5606,9 +5606,9 @@ export default function MasterConsoleView({
                                     return (
                                       <div
                                         key={feat.id}
-                                        className={`p-2.5 rounded-xl border transition-all select-none ${
+                                        className={`p-2.5 rounded-lg border transition-all select-none ${
                                           isChecked
-                                            ? "bg-emerald-500/10 border-emerald-500/50 text-foreground font-semibold shadow-xs"
+                                            ? "bg-primary/10 border-primary/25 text-foreground font-semibold shadow-xs"
                                             : "bg-card/40 border-border/40 text-muted-foreground hover:bg-secondary/40"
                                         }`}
                                       >
@@ -5636,10 +5636,10 @@ export default function MasterConsoleView({
                                                   updateFeaturePermission(feat.id, { edit: false, display: false, delete: false });
                                                 }
                                               }}
-                                              className="mt-0.5 w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0"
+                                              className="mt-0.5 w-4 h-4 accent-primary rounded cursor-pointer shrink-0"
                                             />
                                             <div className="space-y-0.5 leading-none">
-                                              <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-foreground">
+                                              <div className="flex items-center gap-1.5 text-xs tabular-nums font-bold text-foreground">
                                                 <span>{feat.icon}</span>
                                                 <span>{feat.name}</span>
                                               </div>
@@ -5652,10 +5652,10 @@ export default function MasterConsoleView({
                                           <button
                                             type="button"
                                             onClick={() => setPermissionModalFeature(feat)}
-                                            className="p-1 rounded bg-secondary/80 hover:bg-secondary border border-border text-[10px] font-mono font-bold text-primary shrink-0 flex items-center gap-1 transition-all cursor-pointer hover:border-primary/40"
+                                            className="p-1 rounded bg-secondary/80 hover:bg-secondary border border-border text-[10px] tabular-nums font-bold text-primary shrink-0 flex items-center gap-1 transition-all cursor-pointer hover:border-primary/40"
                                             title="Click to open Pop-up Tab for EDIT, DISPLAY & DELETE permissions"
                                           >
-                                            ⚙️ Rights
+                                            Rights
                                           </button>
                                         </div>
 
@@ -5667,11 +5667,11 @@ export default function MasterConsoleView({
                                               onClick={() => setPermissionModalFeature(feat)}
                                               className={`px-1.5 py-0.5 rounded text-[8.5px] font-mono font-bold border transition-all cursor-pointer ${
                                                 currentPerm.edit
-                                                  ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/40 font-extrabold"
+                                                  ? "bg-primary/20 text-primary border-primary/25 font-extrabold"
                                                   : "bg-muted/40 text-muted-foreground border-border/40 opacity-50"
                                               }`}
                                             >
-                                              ✏️ EDIT: {currentPerm.edit ? "ON" : "OFF"}
+                                              EDIT: {currentPerm.edit ? "ON" : "OFF"}
                                             </button>
                                             <button
                                               type="button"
@@ -5682,7 +5682,7 @@ export default function MasterConsoleView({
                                                   : "bg-muted/40 text-muted-foreground border-border/40 opacity-50"
                                               }`}
                                             >
-                                              👁️ DISPLAY: {currentPerm.display ? "ON" : "OFF"}
+                                              DISPLAY: {currentPerm.display ? "ON" : "OFF"}
                                             </button>
                                             <button
                                               type="button"
@@ -5693,7 +5693,7 @@ export default function MasterConsoleView({
                                                   : "bg-muted/40 text-muted-foreground border-border/40 opacity-50"
                                               }`}
                                             >
-                                              🗑️ DELETE: {currentPerm.delete ? "ON" : "OFF"}
+                                              DELETE: {currentPerm.delete ? "ON" : "OFF"}
                                             </button>
                                           </div>
                                         )}
@@ -5711,8 +5711,8 @@ export default function MasterConsoleView({
                       <button
                         type="submit"
                         onClick={(e) => handleActionSubmit(e)}
-                        className={`px-6 py-2 text-white rounded-lg text-xs font-mono font-bold transition-all shadow-sm cursor-pointer flex items-center gap-1.5 ${
-                          selectedId ? "bg-amber-600 hover:bg-amber-700" : "bg-emerald-600 hover:bg-emerald-700"
+                        className={`px-6 py-2 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow-sm cursor-pointer flex items-center gap-1.5 ${
+                          selectedId ? "bg-amber-600 hover:bg-amber-700" : "bg-primary hover:bg-primary/90"
                         }`}
                       >
                         <span>{selectedId ? "Save Employee Changes" : "Create & Register Employee"}</span>
@@ -5727,8 +5727,8 @@ export default function MasterConsoleView({
       )}
 
       {effectiveSubPage !== "master-users-status" && effectiveSubPage !== "master-users-creation" && (
-        <div className="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
-          <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest font-bold border-b border-border pb-1.5">
+        <div className="bg-card border border-border rounded-lg p-4 shadow-sm space-y-3">
+          <div className="text-[10px] tabular-nums text-muted-foreground font-bold border-b border-border pb-1.5">
             Master Data Interactive Controls
           </div>
           
@@ -5736,15 +5736,15 @@ export default function MasterConsoleView({
           <div className="grid grid-cols-4 gap-2">
             {[
               { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/5 hover:bg-blue-500/10" },
-              { id: "edit", label: "EDIT", color: "text-amber-500 bg-amber-500/5 hover:bg-amber-500/10" },
+              { id: "edit", label: "EDIT", color: "text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20" },
               { id: "delete", label: "DELETE", color: "text-red-500 bg-red-500/5 hover:bg-red-500/10" },
-              { id: "display", label: "DISPLAY", color: "text-green-500 bg-green-500/5 hover:bg-green-500/10" }
+              { id: "display", label: "DISPLAY", color: "text-primary bg-primary/10 hover:bg-primary/20" }
             ].map(opt => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setActiveAction(opt.id as any)}
-                className={`py-2 px-3 rounded-lg text-xs font-mono font-bold transition-all border border-border/60 ${opt.color} ${activeAction === opt.id ? "ring-2 ring-primary border-primary" : ""}`}
+                className={`py-2 px-3 rounded-lg text-xs tabular-nums font-bold transition-all border border-border/60 ${opt.color} ${activeAction === opt.id ? "ring-2 ring-primary border-primary" : ""}`}
               >
                 {opt.label}
               </button>
@@ -5752,10 +5752,10 @@ export default function MasterConsoleView({
           </div>
 
           {/* Dynamic Action Forms Panel */}
-          <div className="bg-secondary/10 border border-border/40 p-4 rounded-xl space-y-4">
+          <div className="bg-secondary/10 border border-border/40 p-4 rounded-lg space-y-4">
             
             {/* Action Header Banner */}
-            <div className="text-[10px] font-mono font-bold text-muted-foreground uppercase flex items-center gap-1.5">
+            <div className="text-[10px] tabular-nums font-bold text-muted-foreground uppercase flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-primary" />
               Active Option: {activeAction.toUpperCase()}
             </div>
@@ -5763,7 +5763,7 @@ export default function MasterConsoleView({
             {/* DISPLAY MODE PANEL */}
             {activeAction === "display" && (
               <div className="space-y-3 text-left">
-                <label className="block text-[10px] font-mono text-muted-foreground uppercase">Select Record to View</label>
+                <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Record to View</label>
                 <select
                   value={selectedId}
                   onChange={e => setSelectedId(e.target.value)}
@@ -5783,7 +5783,7 @@ export default function MasterConsoleView({
                 </select>
 
                 {selectedId ? (
-                  <div className="bg-card border border-border/80 p-4 rounded-lg space-y-3 font-mono text-xs shadow-inner">
+                  <div className="bg-card border border-border/80 p-4 rounded-lg space-y-3 tabular-nums text-xs shadow-inner">
                     {effectiveSubPage === "master-accounts-groups" && (() => {
                       const item = groups.find(x => x.id === selectedId);
                       return item ? (
@@ -5819,7 +5819,7 @@ export default function MasterConsoleView({
                           <div><span className="text-muted-foreground">MOBILE PHONE:</span> <span className="text-foreground">{item.phone || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">GST NO:</span> <span className="text-primary font-bold">{item.gstNo || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">CREDIT LIMIT (DAYS):</span> <span className="text-amber-500 font-bold">{item.creditLimitDays ? `${item.creditLimitDays} Days` : "No limit"}</span></div>
-                          <div><span className="text-muted-foreground">CREDIT LIMIT (AMOUNT):</span> <span className="text-emerald-500 font-bold">{item.creditLimitAmount ? `MVR ${new Intl.NumberFormat("en-US").format(item.creditLimitAmount)}` : "No limit"}</span></div>
+                          <div><span className="text-muted-foreground">CREDIT LIMIT (AMOUNT):</span> <span className="text-primary font-bold">{item.creditLimitAmount ? `MVR ${new Intl.NumberFormat("en-US").format(item.creditLimitAmount)}` : "No limit"}</span></div>
                           <div><span className="text-muted-foreground">BILLING ADDRESS:</span> <span className="text-foreground">{item.address || "N/A"}</span></div>
                         </>
                       ) : null;
@@ -5831,30 +5831,30 @@ export default function MasterConsoleView({
                         <>
                           <div><span className="text-muted-foreground">SUPPLIER ID:</span> <span className="font-bold">{item.id}</span></div>
                           <div><span className="text-muted-foreground">SUPPLIER NAME:</span> <span className="text-foreground font-bold">{item.name}</span></div>
-                          <div><span className="text-muted-foreground">BILLING & PURCHASE CURRENCY:</span> <span className="text-emerald-500 font-bold">{item.currency === "USD" ? "$ USD (US Dollar)" : "Rf MVR (Maldivian Rufiyaa)"}</span></div>
+                          <div><span className="text-muted-foreground">BILLING & PURCHASE CURRENCY:</span> <span className="text-primary font-bold">{item.currency === "USD" ? "$ USD (US Dollar)" : "Rf MVR (Maldivian Rufiyaa)"}</span></div>
                           <div><span className="text-muted-foreground">EMAIL ADDRESS:</span> <span className="text-foreground">{(item as any).email || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">MOBILE PHONE:</span> <span className="text-foreground">{item.phone || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">GST NO:</span> <span className="text-primary font-bold">{item.gstNo || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">CREDIT LIMIT (DAYS):</span> <span className="font-bold text-amber-500">{item.creditLimitDays ? `${item.creditLimitDays} Days` : "None (0)"}</span></div>
-                          <div><span className="text-muted-foreground">CREDIT LIMIT (AMOUNT):</span> <span className="font-bold text-emerald-500">{item.creditLimitAmount ? `${item.currency === "USD" ? "$" : "Rf"} ${item.creditLimitAmount.toLocaleString()}` : "No Limit"}</span></div>
+                          <div><span className="text-muted-foreground">CREDIT LIMIT (AMOUNT):</span> <span className="font-bold text-primary">{item.creditLimitAmount ? `${item.currency === "USD" ? "$" : "Rf"} ${item.creditLimitAmount.toLocaleString()}` : "No Limit"}</span></div>
                           <div><span className="text-muted-foreground">PHYSICAL ADDRESS:</span> <span className="text-foreground">{item.address || "N/A"}</span></div>
                         </>
                       ) : null;
                     })()}
 
                     {effectiveSubPage === "master-inventory-items-old" ? (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-3 gap-2.5 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-md p-3 gap-2.5 font-sans text-foreground relative">
           
           {/* Top Control Bar with Title & UI Switcher */}
-          <div className="bg-secondary/30 border border-border p-2.5 rounded-xl flex items-center justify-between gap-3 flex-shrink-0 shadow-sm">
+          <div className="bg-secondary/30 border border-border p-2.5 rounded-lg flex items-center justify-between gap-3 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-emerald-600 dark:text-emerald-400 animate-pulse" />
-              <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider">
-                📦 MASTER INVENTORY CATALOG & PRICE SETUP (UI 2)
+              <SlidersHorizontal size={16} className="text-primary animate-pulse" />
+              <span className="text-xs tabular-nums font-black text-foreground">
+                MASTER INVENTORY CATALOG & PRICE SETUP (UI 2)
               </span>
             </div>
 
-            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border shadow-inner">
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border shadow-inner">
               <button
                 type="button"
                 onClick={() => {
@@ -5862,11 +5862,11 @@ export default function MasterConsoleView({
                   localStorage.setItem("master_items_ui_mode", "ui_2");
                   toast.success("Switched to UI 2: Compact Single-Frame Grid!");
                 }}
-                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1.5 ${
-                  itemsUiMode === "ui_2" ? "bg-emerald-600 text-white shadow-md font-black" : "text-muted-foreground hover:bg-secondary/70"
+                className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all flex items-center gap-1.5 ${
+                  itemsUiMode === "ui_2" ? "bg-primary text-white shadow-md font-black" : "text-muted-foreground hover:bg-secondary/70"
                 }`}
               >
-                ⚡ UI 2 (COMPACT FRAME NO SCROLL)
+                UI 2 (COMPACT FRAME NO SCROLL)
               </button>
               <button
                 type="button"
@@ -5875,11 +5875,11 @@ export default function MasterConsoleView({
                   localStorage.setItem("master_items_ui_mode", "standard");
                   toast.info("Switched to UI 1: Standard Full Page");
                 }}
-                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all ${
+                className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all ${
                   itemsUiMode === "standard" ? "bg-primary text-primary-foreground shadow-md font-bold" : "text-muted-foreground hover:bg-secondary/70"
                 }`}
               >
-                📋 UI 1 (STANDARD FULL)
+                UI 1 (STANDARD FULL)
               </button>
             </div>
           </div>
@@ -5888,32 +5888,32 @@ export default function MasterConsoleView({
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 flex-1 min-h-0 overflow-hidden">
             
             {/* Left Item Creation / Edit Form (40% - 5 cols) */}
-            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="md:col-span-5 bg-secondary/15 border border-border p-3.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-3 shadow-sm">
+            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="md:col-span-5 bg-secondary/15 border border-border p-3.5 rounded-lg flex flex-col justify-between overflow-y-auto space-y-3 shadow-sm">
               <div className="space-y-3">
                 <div className="border-b border-border pb-1.5 flex items-center justify-between">
-                  <span className="text-xs font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    <PlusCircle size={14} className="text-emerald-600" /> NEW ITEM DISPATCH FORM
+                  <span className="text-xs tabular-nums font-extrabold text-foreground flex items-center gap-1.5">
+                    <PlusCircle size={14} className="text-primary" /> NEW ITEM DISPATCH FORM
                   </span>
-                  <span className="text-[9px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.5 rounded border border-border">[ENTER = NEXT FIELD]</span>
+                  <span className="text-[9px] tabular-nums text-muted-foreground bg-secondary px-1.5 py-0.5 rounded border border-border">[ENTER = NEXT FIELD]</span>
                 </div>
 
                 {/* Product Name */}
                 <div>
-                  <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Product Catalog Name *</label>
+                  <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Product Catalog Name *</label>
                   <input
                     type="text"
                     required
                     placeholder="e.g. Cardamom Bold 8mm"
                     value={itemForm.name}
                     onChange={e => setItemForm(prev => ({ ...prev, name: e.target.value }))}
-                    className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                    className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
                   />
                 </div>
 
                 {/* Category & Unit */}
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Category Group</label>
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Category Group</label>
                     <select
                       value={itemForm.category}
                       onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
@@ -5933,7 +5933,7 @@ export default function MasterConsoleView({
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Billing Unit</label>
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Billing Unit</label>
                     <select
                       value={itemForm.unit}
                       onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
@@ -5948,22 +5948,22 @@ export default function MasterConsoleView({
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">Standard Purchase Cost</label>
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Standard Purchase Cost</label>
                     <input
                       type="number"
                       required
                       placeholder="Standard buying cost..."
                       value={itemForm.buyPrice || ""}
                       onChange={e => setItemForm(prev => ({ ...prev, buyPrice: parseFloat(e.target.value) || 0 }))}
-                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">GST Rate (%)</label>
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">GST Rate (%)</label>
                     <select
                       value={itemForm.gstPercent ?? 0}
                       onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
-                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold"
+                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                     >
                       <option value="0">0% (GST Free)</option>
                       <option value="5">5% GST</option>
@@ -5976,9 +5976,9 @@ export default function MasterConsoleView({
                 </div>
 
                 {/* 3 Packing Types & 3 Selling Prices Box */}
-                <div className="border border-border bg-card p-3 rounded-xl space-y-2.5">
-                  <span className="text-[10px] font-mono font-bold text-foreground uppercase tracking-wider block border-b border-border pb-1">
-                    📦 3 Packing Types & 3 Individual Selling Prices
+                <div className="border border-border bg-card p-3 rounded-lg space-y-2.5">
+                  <span className="text-[10px] tabular-nums font-bold text-foreground block border-b border-border pb-1">
+                    3 Packing Types & 3 Individual Selling Prices
                   </span>
 
                   <div className="space-y-2 text-xs">
@@ -5989,7 +5989,7 @@ export default function MasterConsoleView({
                         placeholder="Pack 1 (e.g. 50kg Sack)"
                         value={itemForm.packing1 || ""}
                         onChange={e => setItemForm(prev => ({ ...prev, packing1: e.target.value }))}
-                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                       />
                       <input
                         type="number"
@@ -5997,7 +5997,7 @@ export default function MasterConsoleView({
                         placeholder="Price 1 (MVR)"
                         value={itemForm.price1 || ""}
                         onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
-                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                       />
                     </div>
 
@@ -6008,7 +6008,7 @@ export default function MasterConsoleView({
                         placeholder="Pack 2 (e.g. 25kg Bag)"
                         value={itemForm.packing2 || ""}
                         onChange={e => setItemForm(prev => ({ ...prev, packing2: e.target.value }))}
-                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                       />
                       <input
                         type="number"
@@ -6016,7 +6016,7 @@ export default function MasterConsoleView({
                         placeholder="Price 2 (MVR)"
                         value={itemForm.price2 || ""}
                         onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
-                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                       />
                     </div>
 
@@ -6027,7 +6027,7 @@ export default function MasterConsoleView({
                         placeholder="Pack 3 (e.g. 10kg Box)"
                         value={itemForm.packing3 || ""}
                         onChange={e => setItemForm(prev => ({ ...prev, packing3: e.target.value }))}
-                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold"
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                       />
                       <input
                         type="number"
@@ -6035,7 +6035,7 @@ export default function MasterConsoleView({
                         placeholder="Price 3 (MVR)"
                         value={itemForm.price3 || ""}
                         onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}
-                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600"
+                        className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold text-primary"
                       />
                     </div>
                   </div>
@@ -6044,18 +6044,18 @@ export default function MasterConsoleView({
 
               <button
                 type="submit"
-                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-mono text-xs font-black rounded-xl shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer mt-2"
+                className="w-full py-2.5 bg-primary hover:bg-primary/90 text-white tabular-nums text-xs font-black rounded-lg shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95 cursor-pointer mt-2"
               >
-                <PlusCircle size={16} /> REGISTER / UPDATE INVENTORY ITEM <span className="text-[9px] opacity-90 font-mono bg-emerald-800/80 px-1.5 py-0.5 rounded text-white">[PRESS ENTER]</span>
+                <PlusCircle size={16} /> REGISTER / UPDATE INVENTORY ITEM <span className="text-[9px] opacity-90 tabular-nums bg-primary/80 px-1.5 py-0.5 rounded text-white">[PRESS ENTER]</span>
               </button>
             </form>
 
             {/* Right Live Items Catalog Table (60% - 7 cols) */}
-            <div className="md:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+            <div className="md:col-span-7 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
               <div className="px-4 py-2.5 bg-secondary/40 border-b border-border flex items-center justify-between flex-shrink-0 gap-3">
                 <div className="flex items-center gap-2 shrink-0">
-                  <Tag size={16} className="text-emerald-600" />
-                  <span className="text-xs font-mono font-black text-foreground uppercase tracking-wider">
+                  <Tag size={16} className="text-primary" />
+                  <span className="text-xs tabular-nums font-black text-foreground">
                     LIVE INVENTORY CATALOG ({products.length} ITEMS)
                   </span>
                 </div>
@@ -6066,14 +6066,14 @@ export default function MasterConsoleView({
                     type="text"
                     value={itemSearchQuery}
                     onChange={e => setItemSearchQuery(e.target.value)}
-                    placeholder="🔍 Search catalog item..."
-                    className="w-full px-2.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    placeholder="Search catalog item..."
+                    className="w-full px-2.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-primary/30"
                   />
                 </div>
               </div>
 
               <div className="flex-1 overflow-y-auto p-1.5">
-                <table className="w-full text-left font-mono text-xs border-collapse">
+                <table className="w-full text-left tabular-nums text-xs border-collapse">
                   <thead className="bg-secondary/50 text-muted-foreground text-[10px] uppercase border-b border-border sticky top-0 z-10">
                     <tr>
                       <th className="py-2 px-3 font-black">ITEM NAME</th>
@@ -6091,7 +6091,7 @@ export default function MasterConsoleView({
                       .map(p => (
                         <tr key={p.id} className="hover:bg-secondary/20 transition-colors">
                           <td className="py-2 px-3 font-bold text-foreground">{p.name}</td>
-                          <td className="py-2 px-2 text-emerald-600 dark:text-emerald-400 font-semibold">{p.category}</td>
+                          <td className="py-2 px-2 text-primary font-semibold">{p.category}</td>
                           <td className="py-2 px-2 text-muted-foreground">{p.unit}</td>
                           <td className="py-2 px-2 font-semibold">
                             {p.packingTypes && p.packingTypes.length > 0 ? (
@@ -6099,7 +6099,7 @@ export default function MasterConsoleView({
                                 {p.packingTypes.map((pt, idx) => {
                                   const priceVal = (p as any).packingPrices?.[pt];
                                   return (
-                                    <span key={idx} className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/30">
+                                    <span key={idx} className="px-1.5 py-0.5 rounded text-[9px] tabular-nums font-bold bg-primary/10 text-primary border border-primary/25">
                                       {pt} {priceVal ? `(MVR ${priceVal})` : ""}
                                     </span>
                                   );
@@ -6110,7 +6110,7 @@ export default function MasterConsoleView({
                             )}
                           </td>
                           <td className="py-2 px-3 text-right text-muted-foreground font-bold">MVR {p.buyPrice}</td>
-                          <td className="py-2 px-3 text-right font-bold text-emerald-600">MVR {p.sellPrice}</td>
+                          <td className="py-2 px-3 text-right font-bold text-primary">MVR {p.sellPrice}</td>
                           <td className="py-2 px-2 text-center">
                             {onDeleteProduct && (
                               <button
@@ -6195,7 +6195,7 @@ export default function MasterConsoleView({
                           <div><span className="text-muted-foreground">CODE:</span> <span className="text-primary font-bold">{item.code}</span></div>
                           <div><span className="text-muted-foreground">GODOWN NAME:</span> <span className="text-foreground font-bold">{item.name}</span></div>
                           <div><span className="text-muted-foreground">LOCATION ADDRESS:</span> <span className="text-foreground">{item.location}</span></div>
-                          <div><span className="text-muted-foreground">CLIMATE ZONE:</span> <span className="text-emerald-500 font-bold">{item.temperature}</span></div>
+                          <div><span className="text-muted-foreground">CLIMATE ZONE:</span> <span className="text-primary font-bold">{item.temperature}</span></div>
                           <div><span className="text-muted-foreground">MAX CAPACITY:</span> <span className="text-blue-500 font-bold">{item.capacityKg.toLocaleString()} kg</span></div>
                           <div><span className="text-muted-foreground">SUPERVISOR:</span> <span className="text-foreground font-semibold">{item.managerName}</span></div>
                           <div><span className="text-muted-foreground">STATUS:</span> <span className="text-foreground font-bold uppercase">{item.status}</span></div>
@@ -6210,10 +6210,10 @@ export default function MasterConsoleView({
                         <>
                           <div><span className="text-muted-foreground">EMPLOYEE ID:</span> <span className="font-bold text-primary">{item.employeeId}</span></div>
                           <div><span className="text-muted-foreground">FULL NAME:</span> <span className="text-foreground font-bold">{item.employeeName}</span></div>
-                          <div><span className="text-muted-foreground">SYSTEM ROLE:</span> <span className="text-emerald-500 font-bold">{item.role}</span></div>
+                          <div><span className="text-muted-foreground">SYSTEM ROLE:</span> <span className="text-primary font-bold">{item.role}</span></div>
                           <div><span className="text-muted-foreground">RESPONSIBILITIES SCOPE:</span> <span className="text-foreground font-semibold">{item.responsibility || "General Responsibilities"}</span></div>
                           <div><span className="text-muted-foreground">BASIC SALARY:</span> <span className="text-foreground font-mono">MVR {(item.basicSalary || 0).toLocaleString("en-US")}</span></div>
-                          <div><span className="text-muted-foreground">GROSS SALARY:</span> <span className="text-emerald-500 font-bold font-mono">MVR {(item.totalSalary || 0).toLocaleString("en-US")}</span></div>
+                          <div><span className="text-muted-foreground">GROSS SALARY:</span> <span className="text-primary font-bold font-mono">MVR {(item.totalSalary || 0).toLocaleString("en-US")}</span></div>
                           <div><span className="text-muted-foreground">VISA EXPIRY:</span> <span className="text-foreground font-mono">{item.visaExpiry || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">PASSPORT EXPIRY:</span> <span className="text-foreground font-mono">{item.passportExpiry || "N/A"}</span></div>
 
@@ -6223,7 +6223,7 @@ export default function MasterConsoleView({
 
                   </div>
                 ) : (
-                  <div className="text-center py-6 text-muted-foreground italic font-mono text-xs bg-card border border-border rounded-lg">
+                  <div className="text-center py-6 text-muted-foreground italic tabular-nums text-xs bg-card border border-border rounded-lg">
                     Select a record above to display its specifications.
                   </div>
                 )}
@@ -6233,7 +6233,7 @@ export default function MasterConsoleView({
             {/* DELETE MODE PANEL */}
             {activeAction === "delete" && (
               <div className="space-y-3 text-left">
-                <label className="block text-[10px] font-mono text-muted-foreground uppercase">Select Record to Delete</label>
+                <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Record to Delete</label>
                 <select
                   value={selectedId}
                   onChange={e => setSelectedId(e.target.value)}
@@ -6253,7 +6253,7 @@ export default function MasterConsoleView({
                 </select>
 
                 {selectedId ? (
-                  <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg space-y-3 text-xs text-center font-mono">
+                  <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg space-y-3 text-xs text-center tabular-nums">
                     <AlertTriangle className="text-red-500 mx-auto" size={32} />
                     <p className="font-bold text-red-600">WARNING: THIS IS AN IRREVERSIBLE OPERATION!</p>
                     <p className="text-muted-foreground">Deleting this master record will affect accounting ledger hierarchies and transactional references.</p>
@@ -6266,7 +6266,7 @@ export default function MasterConsoleView({
                     </button>
                   </div>
                 ) : (
-                  <div className="text-center py-6 text-muted-foreground italic font-mono text-xs bg-card border border-border rounded-lg">
+                  <div className="text-center py-6 text-muted-foreground italic tabular-nums text-xs bg-card border border-border rounded-lg">
                     Select a record above to prepare for deletion.
                   </div>
                 )}
@@ -6279,7 +6279,7 @@ export default function MasterConsoleView({
                 
                 {activeAction === "edit" && (
                   <div className="space-y-1 mb-3">
-                    <label className="block text-[10px] font-mono text-muted-foreground uppercase">Select Record to Edit</label>
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Record to Edit</label>
                     <select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
@@ -6304,7 +6304,7 @@ export default function MasterConsoleView({
                 {effectiveSubPage === "master-accounts-groups" && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Group Name</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Group Name</label>
                       <input
                         type="text"
                         required
@@ -6315,7 +6315,7 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Financial Classification / Parent Group</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Financial Classification / Parent Group</label>
                       <select
                         value={groupForm.type}
                         onChange={e => setGroupForm(prev => ({ ...prev, type: e.target.value }))}
@@ -6334,7 +6334,7 @@ export default function MasterConsoleView({
                               .filter(g => activeAction !== "edit" || g.id !== selectedId)
                               .map(g => (
                                 <option key={g.id} value={g.name}>
-                                  📂 {g.name} ({g.type || "Group"})
+                                  {g.name} ({g.type || "Group"})
                                 </option>
                               ))}
                           </optgroup>
@@ -6342,7 +6342,7 @@ export default function MasterConsoleView({
                       </select>
                     </div>
                     <div className="md:col-span-2">
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Group Description</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Group Description</label>
                       <input
                         type="text"
                         placeholder="Description details..."
@@ -6357,7 +6357,7 @@ export default function MasterConsoleView({
                 {effectiveSubPage === "master-accounts-ledger" && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Ledger Account Name</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Ledger Account Name</label>
                       <input
                         type="text"
                         required
@@ -6368,7 +6368,7 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Parent Accounting Group</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Parent Accounting Group</label>
                       <select
                         value={ledgerForm.group}
                         onChange={e => setLedgerForm(prev => ({ ...prev, group: e.target.value }))}
@@ -6378,17 +6378,17 @@ export default function MasterConsoleView({
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Opening Balance (MVR)</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Opening Balance (MVR)</label>
                       <input
                         type="number"
                         required
                         value={ledgerForm.openingBalance ?? ""}
                         onChange={e => setLedgerForm(prev => ({ ...prev, openingBalance: e.target.value === "" ? 0 : parseFloat(e.target.value) || 0 }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">General Description</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">General Description</label>
                       <input
                         type="text"
                         placeholder="Enter ledger description..."
@@ -6403,7 +6403,7 @@ export default function MasterConsoleView({
                 {effectiveSubPage === "master-accounts-customer" && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Name *</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Customer Name *</label>
                       <input
                         type="text"
                         required
@@ -6414,7 +6414,7 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Email (Optional)</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Customer Email (Optional)</label>
                       <input
                         type="email"
                         placeholder="email@address.com"
@@ -6424,7 +6424,7 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Customer Contact Phone</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Customer Contact Phone</label>
                       <input
                         type="text"
                         placeholder="+960-XXX-XXXX"
@@ -6434,57 +6434,57 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Viber ID (optional, for reminders)</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Viber ID (optional, for reminders)</label>
                       <input
                         type="text"
                         placeholder="Viber user id from the company bot"
                         value={customerForm.viberId || ""}
                         onChange={e => setCustomerForm(prev => ({ ...prev, viberId: e.target.value }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Tax GST Identification (GSTIN — Optional)</label>
+                      <label className="block text-xs text-muted-foreground font-medium mb-1">Tax GST Identification (GSTIN, optional)</label>
                       <input
                         type="text"
                         placeholder="GSTIN / TIN (optional)"
                         value={customerForm.gstNo}
                         onChange={e => setCustomerForm(prev => ({ ...prev, gstNo: e.target.value }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Credit Limit (Days)</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Credit Limit (Days)</label>
                       <input
                         type="number"
                         placeholder="e.g. 30"
                         value={customerForm.creditLimitDays ?? ""}
                         onChange={e => setCustomerForm(prev => ({ ...prev, creditLimitDays: e.target.value === "" ? 0 : parseInt(e.target.value, 10) || 0 }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Credit Limit (Amount)</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Credit Limit (Amount)</label>
                       <input
                         type="number"
                         step="0.01"
                         placeholder="e.g. 100000"
                         value={customerForm.creditLimitAmount ?? ""}
                         onChange={e => setCustomerForm(prev => ({ ...prev, creditLimitAmount: e.target.value === "" ? 0 : parseFloat(e.target.value) || 0 }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold text-emerald-600"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold text-primary"
                       />
                     </div>
-                    <div className="md:col-span-2 space-y-2 border border-border/70 bg-secondary/10 p-3 rounded-xl">
+                    <div className="md:col-span-2 space-y-2 border border-border/70 bg-secondary/10 p-3 rounded-lg">
                       <div className="flex items-center justify-between border-b border-border/40 pb-1.5">
-                        <span className="text-[10px] font-mono text-muted-foreground uppercase font-bold tracking-wider flex items-center gap-1.5">
-                          <Sparkles size={12} className="text-primary" />
+                        <span className="text-[10px] tabular-nums text-muted-foreground font-bold flex items-center gap-1.5">
+                          <SlidersHorizontal size={12} className="text-primary" />
                           Billing Physical Address (4 Input Lines)
                         </span>
-                        <span className="text-[9px] font-mono text-muted-foreground">4 Distinct Address Line Inputs</span>
+                        <span className="text-[9px] tabular-nums text-muted-foreground">4 Distinct Address Line Inputs</span>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                         <div>
-                          <label className="block text-[9px] font-mono text-muted-foreground uppercase mb-0.5 font-bold">Address Line 1 (Street / Building / House No.)</label>
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase mb-0.5 font-bold">Address Line 1 (Street / Building / House No.)</label>
                           <input
                             type="text"
                             placeholder="e.g. Rising Sun, Ground Floor"
@@ -6499,7 +6499,7 @@ export default function MasterConsoleView({
                           />
                         </div>
                         <div>
-                          <label className="block text-[9px] font-mono text-muted-foreground uppercase mb-0.5 font-bold">Address Line 2 (Area / Locality / Road Name)</label>
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase mb-0.5 font-bold">Address Line 2 (Area / Locality / Road Name)</label>
                           <input
                             type="text"
                             placeholder="e.g. Finifenmaa Goalhi"
@@ -6514,7 +6514,7 @@ export default function MasterConsoleView({
                           />
                         </div>
                         <div>
-                          <label className="block text-[9px] font-mono text-muted-foreground uppercase mb-0.5 font-bold">Address Line 3 (City / District / Region)</label>
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase mb-0.5 font-bold">Address Line 3 (City / District / Region)</label>
                           <input
                             type="text"
                             placeholder="e.g. Malé"
@@ -6529,7 +6529,7 @@ export default function MasterConsoleView({
                           />
                         </div>
                         <div>
-                          <label className="block text-[9px] font-mono text-muted-foreground uppercase mb-0.5 font-bold">Address Line 4 (State / Postal Code / Country)</label>
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase mb-0.5 font-bold">Address Line 4 (State / Postal Code / Country)</label>
                           <input
                             type="text"
                             placeholder="e.g. Maldives 20014"
@@ -6551,7 +6551,7 @@ export default function MasterConsoleView({
                 {effectiveSubPage === "master-accounts-supplier" && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Company Name *</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Supplier Company Name *</label>
                       <input
                         type="text"
                         required
@@ -6562,7 +6562,7 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Email (Optional)</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Supplier Email (Optional)</label>
                       <input
                         type="email"
                         placeholder="supplier@company.com"
@@ -6572,7 +6572,7 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Supplier Contact Phone</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Supplier Contact Phone</label>
                       <input
                         type="text"
                         placeholder="+960-XXX-XXXX"
@@ -6582,22 +6582,22 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">GST / Tax Registration (GSTIN — Optional)</label>
+                      <label className="block text-xs text-muted-foreground font-medium mb-1">GST / Tax Registration (GSTIN, optional)</label>
                       <input
                         type="text"
                         placeholder="GSTIN / TIN (optional)"
                         value={supplierForm.gstNo}
                         onChange={e => setSupplierForm(prev => ({ ...prev, gstNo: e.target.value }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Currency (USD / MVR) *</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Currency (USD / MVR) *</label>
                       <div className="flex gap-2">
                         <select
                           value={supplierForm.currency || "MVR"}
                           onChange={e => setSupplierForm(prev => ({ ...prev, currency: e.target.value as "USD" | "MVR" }))}
-                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
                         >
                           <option value="MVR">MVR - Maldivian Rufiyaa (Rf)</option>
                           <option value="USD">USD - US Dollar ($)</option>
@@ -6606,7 +6606,7 @@ export default function MasterConsoleView({
                           <button
                             type="button"
                             onClick={() => setSupplierForm(prev => ({ ...prev, currency: "USD" }))}
-                            className={`px-2.5 py-1 rounded-lg border font-mono text-xs font-bold transition-all ${
+                            className={`px-2.5 py-1 rounded-lg border tabular-nums text-xs font-bold transition-all ${
                               supplierForm.currency === "USD"
                                 ? "bg-blue-600 text-white border-blue-600 shadow-sm"
                                 : "bg-input-background text-muted-foreground border-border hover:bg-secondary/40"
@@ -6618,9 +6618,9 @@ export default function MasterConsoleView({
                           <button
                             type="button"
                             onClick={() => setSupplierForm(prev => ({ ...prev, currency: "MVR" }))}
-                            className={`px-2.5 py-1 rounded-lg border font-mono text-xs font-bold transition-all ${
+                            className={`px-2.5 py-1 rounded-lg border tabular-nums text-xs font-bold transition-all ${
                               (supplierForm.currency || "MVR") === "MVR"
-                                ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                                ? "bg-primary text-white border-primary/25 shadow-sm"
                                 : "bg-input-background text-muted-foreground border-border hover:bg-secondary/40"
                             }`}
                             title="Set to MVR"
@@ -6631,17 +6631,17 @@ export default function MasterConsoleView({
                       </div>
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Credit Limit (Days)</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Credit Limit (Days)</label>
                       <input
                         type="number"
                         placeholder="e.g. 30"
                         value={supplierForm.creditLimitDays ?? ""}
                         onChange={e => setSupplierForm(prev => ({ ...prev, creditLimitDays: e.target.value === "" ? 0 : parseInt(e.target.value, 10) || 0 }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">
                         Credit Limit (Amount {supplierForm.currency === "USD" ? "$" : "Rf"})
                       </label>
                       <input
@@ -6650,20 +6650,20 @@ export default function MasterConsoleView({
                         placeholder="e.g. 50000"
                         value={supplierForm.creditLimitAmount ?? ""}
                         onChange={e => setSupplierForm(prev => ({ ...prev, creditLimitAmount: e.target.value === "" ? 0 : parseFloat(e.target.value) || 0 }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold text-emerald-600"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold text-primary"
                       />
                     </div>
-                    <div className="md:col-span-2 space-y-2 border border-border/70 bg-secondary/10 p-3 rounded-xl">
+                    <div className="md:col-span-2 space-y-2 border border-border/70 bg-secondary/10 p-3 rounded-lg">
                       <div className="flex items-center justify-between border-b border-border/40 pb-1.5">
-                        <span className="text-[10px] font-mono text-muted-foreground uppercase font-bold tracking-wider flex items-center gap-1.5">
-                          <Sparkles size={12} className="text-primary" />
+                        <span className="text-[10px] tabular-nums text-muted-foreground font-bold flex items-center gap-1.5">
+                          <SlidersHorizontal size={12} className="text-primary" />
                           Supplier Physical Address (4 Input Lines)
                         </span>
-                        <span className="text-[9px] font-mono text-muted-foreground">4 Distinct Address Line Inputs</span>
+                        <span className="text-[9px] tabular-nums text-muted-foreground">4 Distinct Address Line Inputs</span>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                         <div>
-                          <label className="block text-[9px] font-mono text-muted-foreground uppercase mb-0.5 font-bold">Address Line 1 (Building / Warehouse No.)</label>
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase mb-0.5 font-bold">Address Line 1 (Building / Warehouse No.)</label>
                           <input
                             type="text"
                             placeholder="e.g. Warehouse 14, Industrial Area"
@@ -6678,7 +6678,7 @@ export default function MasterConsoleView({
                           />
                         </div>
                         <div>
-                          <label className="block text-[9px] font-mono text-muted-foreground uppercase mb-0.5 font-bold">Address Line 2 (Street / Locality / Road)</label>
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase mb-0.5 font-bold">Address Line 2 (Street / Locality / Road)</label>
                           <input
                             type="text"
                             placeholder="e.g. Spice Market Road"
@@ -6693,7 +6693,7 @@ export default function MasterConsoleView({
                           />
                         </div>
                         <div>
-                          <label className="block text-[9px] font-mono text-muted-foreground uppercase mb-0.5 font-bold">Address Line 3 (City / District / Region)</label>
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase mb-0.5 font-bold">Address Line 3 (City / District / Region)</label>
                           <input
                             type="text"
                             placeholder="e.g. Kochi"
@@ -6708,7 +6708,7 @@ export default function MasterConsoleView({
                           />
                         </div>
                         <div>
-                          <label className="block text-[9px] font-mono text-muted-foreground uppercase mb-0.5 font-bold">Address Line 4 (State / Postal Code / Country)</label>
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase mb-0.5 font-bold">Address Line 4 (State / Postal Code / Country)</label>
                           <input
                             type="text"
                             placeholder="e.g. Kerala 682001, India"
@@ -6731,7 +6731,7 @@ export default function MasterConsoleView({
                   <div className="space-y-4 text-left">
                     <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
                       <div>
-                        <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Product Catalog Name *</label>
+                        <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Product Catalog Name *</label>
                         <input
                           type="text"
                           required
@@ -6742,7 +6742,7 @@ export default function MasterConsoleView({
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Product Category Group</label>
+                        <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Product Category Group</label>
                         <select
                           value={itemForm.category}
                           onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
@@ -6761,7 +6761,7 @@ export default function MasterConsoleView({
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Standard Billing Unit</label>
+                        <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Standard Billing Unit</label>
                         <select
                           value={itemForm.unit}
                           onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
@@ -6773,21 +6773,21 @@ export default function MasterConsoleView({
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Standard Purchase Cost (MVR)</label>
+                        <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Standard Purchase Cost (MVR)</label>
                         <input
                           type="number"
                           required
                           value={itemForm.buyPrice || ""}
                           onChange={e => setItemForm(prev => ({ ...prev, buyPrice: parseFloat(e.target.value) || 0 }))}
-                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
+                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] font-mono text-emerald-600 dark:text-emerald-400 uppercase mb-1 font-bold">GST Rate (%) *</label>
+                        <label className="block text-[10px] tabular-nums text-primary uppercase mb-1 font-bold">GST Rate (%) *</label>
                         <select
                           value={itemForm.gstPercent ?? 0}
                           onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
-                          className="w-full px-3 py-1.5 border border-emerald-500/50 focus:border-emerald-500 rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono font-bold shadow-sm"
+                          className="w-full px-3 py-1.5 border border-primary/25 focus:border-primary rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-primary/30 tabular-nums font-bold shadow-sm"
                         >
                           <option value="0">0% (GST Free)</option>
                           <option value="5">5% GST</option>
@@ -6800,13 +6800,13 @@ export default function MasterConsoleView({
                     </div>
 
                     {/* 3 Packing Type Input Boxes & 3 Selling Price Input Boxes */}
-                    <div className="border border-border bg-card/60 p-3.5 rounded-xl space-y-3">
+                    <div className="border border-border bg-card/60 p-3.5 rounded-lg space-y-3">
                       <div className="flex items-center justify-between border-b border-border/60 pb-2">
-                        <span className="text-xs font-mono font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
-                          <Sparkles size={14} className="text-primary animate-pulse" />
+                        <span className="text-xs tabular-nums font-bold text-foreground flex items-center gap-2">
+                          <SlidersHorizontal size={14} className="text-primary animate-pulse" />
                           3 Packing Types & 3 Individual Selling Prices
                         </span>
-                        <span className="text-[10px] font-mono font-bold text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                        <span className="text-[10px] tabular-nums font-bold text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/25">
                           3 Packing Types • 3 Selling Prices
                         </span>
                       </div>
@@ -6815,28 +6815,28 @@ export default function MasterConsoleView({
                         {/* Packing 1 & Selling Price 1 */}
                         <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2">
                           <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-mono font-bold text-primary uppercase">Packing Option 1</span>
-                            <span className="text-[9px] font-mono text-muted-foreground font-bold">Pack 1</span>
+                            <span className="text-[10px] tabular-nums font-bold text-primary uppercase">Packing Option 1</span>
+                            <span className="text-[9px] tabular-nums text-muted-foreground font-bold">Pack 1</span>
                           </div>
                           <div>
-                            <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-1">Packing Type 1</label>
+                            <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Packing Type 1</label>
                             <input
                               type="text"
                               placeholder="e.g. 50kg Sack"
                               value={itemForm.packing1 || ""}
                               onChange={e => setItemForm(prev => ({ ...prev, packing1: e.target.value }))}
-                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
                             />
                           </div>
                           <div>
-                            <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-1">Selling Price 1 (MVR)</label>
+                            <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Selling Price 1 (MVR)</label>
                             <input
                               type="number"
                               step="0.01"
                               placeholder="Selling price for Pack 1"
                               value={itemForm.price1 || ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
-                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600 focus:outline-none focus:ring-2 focus:ring-ring"
+                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold text-primary focus:outline-none focus:ring-2 focus:ring-ring"
                             />
                           </div>
                         </div>
@@ -6844,28 +6844,28 @@ export default function MasterConsoleView({
                         {/* Packing 2 & Selling Price 2 */}
                         <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2">
                           <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-mono font-bold text-indigo-500 uppercase">Packing Option 2</span>
-                            <span className="text-[9px] font-mono text-muted-foreground font-bold">Pack 2</span>
+                            <span className="text-[10px] tabular-nums font-bold text-primary uppercase">Packing Option 2</span>
+                            <span className="text-[9px] tabular-nums text-muted-foreground font-bold">Pack 2</span>
                           </div>
                           <div>
-                            <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-1">Packing Type 2</label>
+                            <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Packing Type 2</label>
                             <input
                               type="text"
                               placeholder="e.g. 25kg Bag"
                               value={itemForm.packing2 || ""}
                               onChange={e => setItemForm(prev => ({ ...prev, packing2: e.target.value }))}
-                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
                             />
                           </div>
                           <div>
-                            <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-1">Selling Price 2 (MVR)</label>
+                            <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Selling Price 2 (MVR)</label>
                             <input
                               type="number"
                               step="0.01"
                               placeholder="Selling price for Pack 2"
                               value={itemForm.price2 || ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
-                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600 focus:outline-none focus:ring-2 focus:ring-ring"
+                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold text-primary focus:outline-none focus:ring-2 focus:ring-ring"
                             />
                           </div>
                         </div>
@@ -6873,28 +6873,28 @@ export default function MasterConsoleView({
                         {/* Packing 3 & Selling Price 3 */}
                         <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2">
                           <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-mono font-bold text-purple-500 uppercase">Packing Option 3</span>
-                            <span className="text-[9px] font-mono text-muted-foreground font-bold">Pack 3</span>
+                            <span className="text-[10px] tabular-nums font-bold text-primary uppercase">Packing Option 3</span>
+                            <span className="text-[9px] tabular-nums text-muted-foreground font-bold">Pack 3</span>
                           </div>
                           <div>
-                            <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-1">Packing Type 3</label>
+                            <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Packing Type 3</label>
                             <input
                               type="text"
                               placeholder="e.g. 10kg Carton"
                               value={itemForm.packing3 || ""}
                               onChange={e => setItemForm(prev => ({ ...prev, packing3: e.target.value }))}
-                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
                             />
                           </div>
                           <div>
-                            <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-1">Selling Price 3 (MVR)</label>
+                            <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Selling Price 3 (MVR)</label>
                             <input
                               type="number"
                               step="0.01"
                               placeholder="Selling price for Pack 3"
                               value={itemForm.price3 || ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}
-                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold text-emerald-600 focus:outline-none focus:ring-2 focus:ring-ring"
+                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold text-primary focus:outline-none focus:ring-2 focus:ring-ring"
                             />
                           </div>
                         </div>
@@ -6906,7 +6906,7 @@ export default function MasterConsoleView({
                 {effectiveSubPage === "master-inventory-categories" && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Category Name</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Category Name</label>
                       <input
                         type="text"
                         required
@@ -6917,27 +6917,27 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">HSN Code Prefix (Optional)</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">HSN Code Prefix (Optional)</label>
                       <input
                         type="text"
                         placeholder="e.g. 0904"
                         value={categoryForm.hsnCode}
                         onChange={e => setCategoryForm(prev => ({ ...prev, hsnCode: e.target.value }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">GST Tax Rate %</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">GST Tax Rate %</label>
                       <input
                         type="number"
                         required
                         value={categoryForm.gstRate ?? ""}
                         onChange={e => setCategoryForm(prev => ({ ...prev, gstRate: e.target.value === "" ? 0 : parseInt(e.target.value, 10) || 0 }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Category Description</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Category Description</label>
                       <input
                         type="text"
                         placeholder="Scope details..."
@@ -6952,18 +6952,18 @@ export default function MasterConsoleView({
                 {effectiveSubPage === "master-inventory-unit" && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Short Name Label</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Short Name Label</label>
                       <input
                         type="text"
                         required
                         placeholder="e.g. kg, box"
                         value={unitForm.shortName}
                         onChange={e => setUnitForm(prev => ({ ...prev, shortName: e.target.value }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Full Name Label</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Full Name Label</label>
                       <input
                         type="text"
                         required
@@ -6974,13 +6974,13 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Fraction Decimal Places</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Fraction Decimal Places</label>
                       <input
                         type="number"
                         required
                         value={unitForm.decimalPlaces || ""}
                         onChange={e => setUnitForm(prev => ({ ...prev, decimalPlaces: parseInt(e.target.value, 10) || 0 }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
                       />
                     </div>
                   </div>
@@ -6989,7 +6989,7 @@ export default function MasterConsoleView({
                 {effectiveSubPage === "master-inventory-packing" && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Config Name</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Config Name</label>
                       <input
                         type="text"
                         required
@@ -7000,14 +7000,14 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Capacity Limit Multiplier</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Capacity Limit Multiplier</label>
                       <div className="flex gap-2">
                         <input
                           type="number"
                           required
                           value={packingForm.capacityKg || ""}
                           onChange={e => setPackingForm(prev => ({ ...prev, capacityKg: parseFloat(e.target.value) || 0 }))}
-                          className="w-2/3 px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-semibold"
+                          className="w-2/3 px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
                         />
                         <select
                           value={packingForm.capacityUnit || "kg"}
@@ -7021,7 +7021,7 @@ export default function MasterConsoleView({
                       </div>
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Wrapping Material</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Wrapping Material</label>
                       <input
                         type="text"
                         placeholder="e.g. Polyethylene foil"
@@ -7031,7 +7031,7 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Usage Notes</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Usage Notes</label>
                       <input
                         type="text"
                         placeholder="Notes..."
@@ -7042,9 +7042,9 @@ export default function MasterConsoleView({
                     </div>
 
                     {/* Live Multiplier Preview Box for Packing Type Creation */}
-                    <div className="md:col-span-2 p-3 bg-secondary/30 rounded-xl border border-border space-y-1.5 font-mono text-xs">
-                      <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
-                        <span>💡 Live Capacity Multiplier & Cost Difference Preview</span>
+                    <div className="md:col-span-2 p-3 bg-secondary/30 rounded-lg border border-border space-y-1.5 tabular-nums text-xs">
+                      <div className="text-[10px] font-bold text-muted-foreground flex items-center justify-between">
+                        <span>Live Capacity Multiplier & Cost Difference Preview</span>
                         <span className="text-blue-600 dark:text-blue-400 font-bold">{packingForm.capacityKg || 0} {packingForm.capacityUnit || "kg"} Capacity</span>
                       </div>
                       <div className="grid grid-cols-3 gap-2 text-center pt-1 font-mono">
@@ -7054,14 +7054,14 @@ export default function MasterConsoleView({
                           <span className="text-[9px] text-muted-foreground block">(At MVR 100 base buy)</span>
                         </div>
                         <div className="bg-card p-2 rounded-lg border border-border">
-                          <span className="text-[9px] text-emerald-600 uppercase block font-bold">Standard Sales Price</span>
-                          <span className="text-xs font-bold text-emerald-600">MVR {((packingForm.capacityKg || 1) * 150).toLocaleString("en-US")}</span>
-                          <span className="text-[9px] text-emerald-600 block">(At MVR 150 base sell)</span>
+                          <span className="text-[9px] text-primary uppercase block font-bold">Standard Sales Price</span>
+                          <span className="text-xs font-bold text-primary">MVR {((packingForm.capacityKg || 1) * 150).toLocaleString("en-US")}</span>
+                          <span className="text-[9px] text-primary block">(At MVR 150 base sell)</span>
                         </div>
-                        <div className="bg-emerald-500/10 p-2 rounded-lg border border-emerald-500/30">
-                          <span className="text-[9px] text-emerald-700 dark:text-emerald-300 uppercase block font-bold">Sales Cost Difference</span>
-                          <span className="text-xs font-extrabold text-emerald-600">+MVR {((packingForm.capacityKg || 1) * 50).toLocaleString("en-US")}</span>
-                          <span className="text-[9px] text-emerald-600 block">(Higher Sales Price)</span>
+                        <div className="bg-primary/10 p-2 rounded-lg border border-primary/25">
+                          <span className="text-[9px] text-primary uppercase block font-bold">Sales Cost Difference</span>
+                          <span className="text-xs font-extrabold text-primary">+MVR {((packingForm.capacityKg || 1) * 50).toLocaleString("en-US")}</span>
+                          <span className="text-[9px] text-primary block">(Higher Sales Price)</span>
                         </div>
                       </div>
                     </div>
@@ -7071,18 +7071,18 @@ export default function MasterConsoleView({
                 {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-left">
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Godown Code / Short ID *</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Godown Code / Short ID *</label>
                       <input
                         type="text"
                         required
                         placeholder="e.g. S, T, G1, GDN-19"
                         value={godownForm.code}
                         onChange={e => setGodownForm(prev => ({ ...prev, code: e.target.value.toUpperCase().trim() }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-bold"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-bold"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Godown / Warehouse Facility Name *</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Godown / Warehouse Facility Name *</label>
                       <input
                         type="text"
                         required
@@ -7093,7 +7093,7 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Physical Location Address</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Physical Location Address</label>
                       <input
                         type="text"
                         required
@@ -7104,31 +7104,31 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Climate & Temperature Control Zone</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Climate & Temperature Control Zone</label>
                       <select
                         value={godownForm.temperature}
                         onChange={e => setGodownForm(prev => ({ ...prev, temperature: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
                       >
-                        <option value="22°C Spices Ambient">🌿 22°C Spices Ambient</option>
-                        <option value="4°C Cold Storage">❄️ 4°C Refrigerated Cold Vault</option>
-                        <option value="12°C Controlled">🌡️ 12°C Controlled Temperate</option>
-                        <option value="25°C Ambient Dry Storage">☀️ 25°C Ambient Dry Storage</option>
+                        <option value="22°C Spices Ambient">22°C Spices Ambient</option>
+                        <option value="4°C Cold Storage">4°C Refrigerated Cold Vault</option>
+                        <option value="12°C Controlled">12°C Controlled Temperate</option>
+                        <option value="25°C Ambient Dry Storage">25°C Ambient Dry Storage</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Storage Capacity Limit (kg)</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Storage Capacity Limit (kg)</label>
                       <input
                         type="number"
                         required
                         placeholder="50000"
                         value={godownForm.capacityKg || ""}
                         onChange={e => setGodownForm(prev => ({ ...prev, capacityKg: parseFloat(e.target.value) || 0 }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-mono font-bold"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-bold"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Warehouse Manager / Supervisor</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Warehouse Manager / Supervisor</label>
                       <input
                         type="text"
                         placeholder="e.g. Supervisor Ibrahim"
@@ -7138,19 +7138,19 @@ export default function MasterConsoleView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Warehouse Operational Status</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Warehouse Operational Status</label>
                       <select
                         value={godownForm.status}
                         onChange={e => setGodownForm(prev => ({ ...prev, status: e.target.value as any }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-bold"
                       >
-                        <option value="Active">🟢 Active (Receiving & Dispatching)</option>
-                        <option value="Maintenance">🟡 Maintenance (Audit in Progress)</option>
-                        <option value="Full">🔴 Full (Maximum Capacity Reached)</option>
+                        <option value="Active">Active (Receiving & Dispatching)</option>
+                        <option value="Maintenance">Maintenance (Audit in Progress)</option>
+                        <option value="Full">Full (Maximum Capacity Reached)</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1">Warehouse Notes & Remarks</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Warehouse Notes & Remarks</label>
                       <input
                         type="text"
                         placeholder="e.g. Equipped with ethylene monitors"
@@ -7167,14 +7167,14 @@ export default function MasterConsoleView({
                   {activeAction === "edit" ? (
                     <button
                       type="submit"
-                      className="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-mono font-bold transition-all shadow-sm"
+                      className="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow-sm"
                     >
                       Save Changes
                     </button>
                   ) : (
                     <button
                       type="submit"
-                      className="px-4 py-1.5 bg-primary hover:bg-primary/95 text-white rounded-lg text-xs font-mono font-bold transition-all shadow-sm"
+                      className="px-4 py-1.5 bg-primary hover:bg-primary/95 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow-sm"
                     >
                       Create Record
                     </button>
@@ -7188,13 +7188,13 @@ export default function MasterConsoleView({
 
       {/* Main Grid display table (Created Content below Create/Edit/Delete/Display controls) */}
       {effectiveSubPage !== "master-users-creation" && (
-        <div className="bg-card border border-border rounded-xl p-4 shadow-sm overflow-hidden">
-          <div className="text-[9px] font-mono text-muted-foreground uppercase tracking-widest font-bold mb-2.5">
+        <div className="bg-card border border-border rounded-lg p-4 shadow-sm overflow-hidden">
+          <div className="text-[9px] tabular-nums text-muted-foreground font-bold mb-2.5">
             Active Registry Records
           </div>
           <div className="overflow-x-auto">
           {effectiveSubPage === "master-accounts-groups" && (
-            <table className="w-full text-left font-mono text-xs border-collapse">
+            <table className="w-full text-left tabular-nums text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border text-[10px] text-muted-foreground">
                   <th className="py-2">Group Name</th>
@@ -7223,7 +7223,7 @@ export default function MasterConsoleView({
           )}
 
           {effectiveSubPage === "master-accounts-ledger" && (
-            <table className="w-full text-left font-mono text-xs border-collapse">
+            <table className="w-full text-left tabular-nums text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border text-[10px] text-muted-foreground">
                   <th className="py-2">Ledger Account</th>
@@ -7252,9 +7252,9 @@ export default function MasterConsoleView({
           )}
 
           {effectiveSubPage === "master-accounts-customer" && (
-            <table className="w-full text-left font-mono text-xs border-collapse">
+            <table className="w-full text-left tabular-nums text-xs border-collapse">
               <thead>
-                <tr className="border-b border-border text-[10px] text-muted-foreground uppercase tracking-wider bg-secondary/20">
+                <tr className="border-b border-border text-[10px] text-muted-foreground bg-secondary/20">
                   <th className="py-2.5 px-4 text-left font-bold">Customer Account</th>
                   <th className="py-2.5 px-4 text-left font-bold">Phone</th>
                   <th className="py-2.5 px-4 text-left font-bold">GST Registration</th>
@@ -7273,7 +7273,7 @@ export default function MasterConsoleView({
                     <td className="py-3 px-4 text-left font-bold text-amber-500 font-mono">
                       {c.creditLimitDays !== undefined && c.creditLimitDays !== null ? `${c.creditLimitDays} Days` : "0 Days"}
                     </td>
-                    <td className="py-3 px-4 text-left font-bold text-emerald-500 font-mono">
+                    <td className="py-3 px-4 text-left font-bold text-primary font-mono">
                       {c.creditLimitAmount !== undefined && c.creditLimitAmount !== null ? `MVR ${new Intl.NumberFormat("en-US").format(c.creditLimitAmount)}` : "MVR 0"}
                     </td>
                     <td className="py-3 px-4 text-muted-foreground truncate max-w-[250px]">{c.address || "N/A"}</td>
@@ -7291,9 +7291,9 @@ export default function MasterConsoleView({
           )}
 
           {effectiveSubPage === "master-accounts-supplier" && (
-            <table className="w-full text-left font-mono text-xs border-collapse">
+            <table className="w-full text-left tabular-nums text-xs border-collapse">
               <thead>
-                <tr className="border-b border-border text-[10px] text-muted-foreground uppercase tracking-wider bg-secondary/20">
+                <tr className="border-b border-border text-[10px] text-muted-foreground bg-secondary/20">
                   <th className="py-2.5 px-4 text-left font-bold">Supplier Account</th>
                   <th className="py-2.5 px-3 text-center font-bold">Currency</th>
                   <th className="py-2.5 px-4 text-left font-bold">Phone</th>
@@ -7310,7 +7310,7 @@ export default function MasterConsoleView({
                   <tr key={s.id} className="hover:bg-secondary/30 transition-colors">
                     <td className="py-3 px-4 font-bold text-foreground">{s.name}</td>
                     <td className="py-3 px-3 text-center">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${s.currency === "USD" ? "bg-blue-500/10 text-blue-600 border-blue-500/30" : "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"}`}>
+                      <span className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold border ${s.currency === "USD" ? "bg-blue-500/10 text-blue-600 border-blue-500/30" : "bg-primary/10 text-primary border-primary/25"}`}>
                         {s.currency === "USD" ? "$ USD" : "Rf MVR"}
                       </span>
                     </td>
@@ -7320,7 +7320,7 @@ export default function MasterConsoleView({
                     <td className="py-3 px-4 text-left font-bold text-amber-500 font-mono">
                       {s.creditLimitDays !== undefined && s.creditLimitDays !== null ? `${s.creditLimitDays} Days` : "0 Days"}
                     </td>
-                    <td className="py-3 px-4 text-left font-bold text-emerald-500 font-mono">
+                    <td className="py-3 px-4 text-left font-bold text-primary font-mono">
                       {s.creditLimitAmount !== undefined && s.creditLimitAmount !== null ? `${s.currency === "USD" ? "$" : "Rf"} ${s.creditLimitAmount.toLocaleString()}` : "0"}
                     </td>
                     <td className="py-3 px-4 text-muted-foreground truncate max-w-[280px]">{s.address || "N/A"}</td>
@@ -7338,7 +7338,7 @@ export default function MasterConsoleView({
           )}
 
           {effectiveSubPage === "master-inventory-items" && (
-            <table className="w-full text-left font-mono text-xs border-collapse">
+            <table className="w-full text-left tabular-nums text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border text-[10px] text-muted-foreground">
                   <th className="py-2">Item Name</th>
@@ -7362,7 +7362,7 @@ export default function MasterConsoleView({
                           {p.packingTypes.map((pt, idx) => {
                             const priceVal = (p as any).packingPrices?.[pt];
                             return (
-                              <span key={idx} className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-500/10 text-blue-600 border border-blue-500/30 shadow-sm">
+                              <span key={idx} className="px-2 py-0.5 rounded text-[10px] tabular-nums font-bold bg-blue-500/10 text-blue-600 border border-blue-500/30 shadow-sm">
                                 {pt} {priceVal ? `(MVR ${priceVal})` : ""}
                               </span>
                             );
@@ -7374,7 +7374,7 @@ export default function MasterConsoleView({
                             const trimmed = pt.trim();
                             const priceVal = (p as any).packingPrices?.[trimmed];
                             return (
-                              <span key={idx} className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-500/10 text-blue-600 border border-blue-500/30 shadow-sm">
+                              <span key={idx} className="px-2 py-0.5 rounded text-[10px] tabular-nums font-bold bg-blue-500/10 text-blue-600 border border-blue-500/30 shadow-sm">
                                 {trimmed} {priceVal ? `(MVR ${priceVal})` : ""}
                               </span>
                             );
@@ -7413,7 +7413,7 @@ export default function MasterConsoleView({
           )}
 
           {effectiveSubPage === "master-inventory-categories" && (
-            <table className="w-full text-left font-mono text-xs border-collapse">
+            <table className="w-full text-left tabular-nums text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border text-[10px] text-muted-foreground">
                   <th className="py-2">Category Name</th>
@@ -7444,7 +7444,7 @@ export default function MasterConsoleView({
           )}
 
           {effectiveSubPage === "master-inventory-unit" && (
-            <table className="w-full text-left font-mono text-xs border-collapse">
+            <table className="w-full text-left tabular-nums text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border text-[10px] text-muted-foreground">
                   <th className="py-2">Short Label</th>
@@ -7473,7 +7473,7 @@ export default function MasterConsoleView({
           )}
 
           {effectiveSubPage === "master-inventory-packing" && (
-            <table className="w-full text-left font-mono text-xs border-collapse">
+            <table className="w-full text-left tabular-nums text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border text-[10px] text-muted-foreground">
                   <th className="py-2">Packing Config Name</th>
@@ -7503,9 +7503,9 @@ export default function MasterConsoleView({
             </table>
           )}
           {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && (
-            <table className="w-full text-left font-mono text-xs border-collapse">
+            <table className="w-full text-left tabular-nums text-xs border-collapse">
               <thead>
-                <tr className="border-b border-border text-[10px] text-muted-foreground uppercase tracking-wider bg-secondary/20">
+                <tr className="border-b border-border text-[10px] text-muted-foreground bg-secondary/20">
                   <th className="py-2.5 px-3 text-left font-bold">Godown Code</th>
                   <th className="py-2.5 px-3 text-left font-bold">Facility Name</th>
                   <th className="py-2.5 px-3 text-left font-bold">Location Address</th>
@@ -7522,12 +7522,12 @@ export default function MasterConsoleView({
                     <td className="py-2.5 px-3 font-bold text-primary font-mono">Godown {g.code}</td>
                     <td className="py-2.5 px-3 font-bold text-foreground">{g.name}</td>
                     <td className="py-2.5 px-3 text-muted-foreground truncate max-w-[200px]">{g.location}</td>
-                    <td className="py-2.5 px-3 text-emerald-600 font-semibold">{g.temperature}</td>
+                    <td className="py-2.5 px-3 text-primary font-semibold">{g.temperature}</td>
                     <td className="py-2.5 px-3 text-right font-bold text-foreground font-mono">{g.capacityKg.toLocaleString()} kg</td>
                     <td className="py-2.5 px-3 text-muted-foreground font-semibold">{g.managerName || "N/A"}</td>
                     <td className="py-2.5 px-3 text-center">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase font-mono border ${
-                        g.status === "Active" ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30" :
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tabular-nums border ${
+                        g.status === "Active" ? "bg-primary/10 text-primary border-primary/25" :
                         g.status === "Maintenance" ? "bg-amber-500/10 text-amber-600 border-amber-500/30" :
                         "bg-red-500/10 text-red-600 border-red-500/30"
                       }`}>
@@ -7548,9 +7548,9 @@ export default function MasterConsoleView({
           )}
 
           {effectiveSubPage === "master-users-status" && (
-            <table className="w-full text-left font-mono text-xs border-collapse">
+            <table className="w-full text-left tabular-nums text-xs border-collapse">
               <thead>
-                <tr className="border-b border-border text-[10px] text-muted-foreground uppercase tracking-wider bg-secondary/20">
+                <tr className="border-b border-border text-[10px] text-muted-foreground bg-secondary/20">
                   <th className="py-2.5 px-3">Emp ID</th>
                   <th className="py-2.5 px-3">Employee Name</th>
                   <th className="py-2.5 px-3">System Role</th>
@@ -7563,7 +7563,7 @@ export default function MasterConsoleView({
               <tbody className="divide-y divide-border/40 text-foreground">
                 {users.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-4 text-center text-muted-foreground italic">No employees registered yet. Please create one below!</td>
+                    <td colSpan={7} className="py-4 text-center text-muted-foreground">Staff directory is empty for this branch. Use the form above to add an employee account.</td>
                   </tr>
                 ) : (
                   users.map(u => {
@@ -7573,7 +7573,7 @@ export default function MasterConsoleView({
                         <td className="py-2.5 px-3 font-semibold text-foreground">{u.employeeName}</td>
                         <td className="py-2.5 px-3 text-muted-foreground"><span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-bold text-[10px]">{u.role}</span></td>
                         <td className="py-2.5 px-3 text-foreground text-[11px] truncate max-w-[180px]">{u.responsibility || "General Responsibilities"}</td>
-                        <td className="py-2.5 px-3 text-right font-bold text-emerald-500 font-mono">MVR {u.totalSalary ? u.totalSalary.toLocaleString("en-US") : "0"}</td>
+                        <td className="py-2.5 px-3 text-right font-bold text-primary font-mono">MVR {u.totalSalary ? u.totalSalary.toLocaleString("en-US") : "0"}</td>
                         <td className="py-2.5 px-3 text-center text-muted-foreground font-mono">{u.visaExpiry || "N/A"}</td>
                         <td className="py-2.5 px-3 text-center">
                           <div className="flex items-center justify-center gap-1">
@@ -7595,8 +7595,8 @@ export default function MasterConsoleView({
 
       {/* ── Granular Feature Access Permission Pop-up Modal ── */}
       {permissionModalFeature && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
-          <div className="bg-card border border-border rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 text-left font-sans relative">
+        <div className="fixed inset-0 bg-[#0d1410]/60 flex items-center justify-center p-4 z-[110] animate-in fade-in duration-200">
+          <div className="bg-card border border-border rounded-lg max-w-lg w-full p-5 shadow-2xl space-y-4 text-left font-sans relative">
             {/* Close Button */}
             <button
               type="button"
@@ -7608,17 +7608,17 @@ export default function MasterConsoleView({
 
             {/* Header */}
             <div className="flex items-center gap-3 border-b border-border/60 pb-3">
-              <div className="p-2.5 rounded-xl bg-primary/10 border border-primary/20 text-2xl">
+              <div className="p-2.5 rounded-lg bg-primary/10 border border-primary/20 text-2xl">
                 {permissionModalFeature.icon}
               </div>
               <div>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-secondary text-muted-foreground uppercase tracking-wider block w-max mb-0.5">
+                <span className="text-[10px] tabular-nums font-bold px-2 py-0.5 rounded bg-secondary text-muted-foreground block w-max mb-0.5">
                   {permissionModalFeature.category}
                 </span>
                 <h3 className="text-sm font-bold text-foreground font-mono">
                   {permissionModalFeature.name}
                 </h3>
-                <p className="text-[10px] text-muted-foreground font-mono">
+                <p className="text-[10px] text-muted-foreground tabular-nums">
                   {permissionModalFeature.description}
                 </p>
               </div>
@@ -7626,10 +7626,10 @@ export default function MasterConsoleView({
 
             {/* Access Control Title */}
             <div>
-              <span className="text-xs font-mono font-bold text-foreground uppercase tracking-wider block mb-1">
-                🔐 Configure Feature Access Rights & Action Modes
+              <span className="text-xs tabular-nums font-bold text-foreground block mb-1">
+                Configure Feature Access Rights & Action Modes
               </span>
-              <p className="text-[10px] text-muted-foreground font-mono">
+              <p className="text-[10px] text-muted-foreground tabular-nums">
                 Select which actions this user is permitted to perform in <span className="font-bold text-foreground">{permissionModalFeature.name}</span>:
               </p>
             </div>
@@ -7644,28 +7644,28 @@ export default function MasterConsoleView({
                   {/* 1. EDIT / CREATE OPTION */}
                   <div
                     onClick={() => updateFeaturePermission(featId, { edit: !currentPerm.edit })}
-                    className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between select-none ${
+                    className={`p-3 rounded-lg border transition-all cursor-pointer flex items-center justify-between select-none ${
                       currentPerm.edit
-                        ? "bg-emerald-500/15 border-emerald-500/50 shadow-xs"
+                        ? "bg-primary/15 border-primary/25 shadow-xs"
                         : "bg-secondary/20 border-border/60 opacity-75 hover:opacity-100"
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <div className={`p-2 rounded-lg text-lg font-bold ${currentPerm.edit ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>
-                        ✏️
+                      <div className={`p-2 rounded-md ${currentPerm.edit ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground"}`}>
+                        <Edit size={15} />
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-mono font-extrabold uppercase text-foreground">
+                          <span className="text-xs tabular-nums font-extrabold uppercase text-foreground">
                             EDIT (CREATE & EDIT DATA)
                           </span>
                           {currentPerm.edit && (
-                            <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-600 border border-emerald-500/30">
+                            <span className="text-[9px] tabular-nums font-bold px-1.5 py-0.2 rounded bg-primary/20 text-primary border border-primary/25">
                               ACTIVE
                             </span>
                           )}
                         </div>
-                        <p className="text-[10px] text-muted-foreground font-mono mt-0.5 leading-tight">
+                        <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5 leading-tight">
                           Make the user able to edit or create entries in this accessed feature.
                         </p>
                       </div>
@@ -7675,7 +7675,7 @@ export default function MasterConsoleView({
                       type="checkbox"
                       checked={currentPerm.edit}
                       onChange={() => updateFeaturePermission(featId, { edit: !currentPerm.edit })}
-                      className="w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0 ml-2"
+                      className="w-4 h-4 accent-primary rounded cursor-pointer shrink-0 ml-2"
                       onClick={e => e.stopPropagation()}
                     />
                   </div>
@@ -7683,28 +7683,28 @@ export default function MasterConsoleView({
                   {/* 2. DISPLAY / VIEW ONLY OPTION */}
                   <div
                     onClick={() => updateFeaturePermission(featId, { display: !currentPerm.display })}
-                    className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between select-none ${
+                    className={`p-3 rounded-lg border transition-all cursor-pointer flex items-center justify-between select-none ${
                       currentPerm.display
                         ? "bg-blue-500/15 border-blue-500/50 shadow-xs"
                         : "bg-secondary/20 border-border/60 opacity-75 hover:opacity-100"
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <div className={`p-2 rounded-lg text-lg font-bold ${currentPerm.display ? "bg-blue-500/20 text-blue-600 dark:text-blue-400" : "bg-muted text-muted-foreground"}`}>
-                        👁️
+                      <div className={`p-2 rounded-md ${currentPerm.display ? "bg-sky-600/15 text-sky-700 dark:text-sky-400" : "bg-muted text-muted-foreground"}`}>
+                        <Eye size={15} />
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-mono font-extrabold uppercase text-foreground">
+                          <span className="text-xs tabular-nums font-extrabold uppercase text-foreground">
                             DISPLAY (READ ONLY VIEW)
                           </span>
                           {currentPerm.display && (
-                            <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-blue-500/20 text-blue-600 border border-blue-500/30">
+                            <span className="text-[9px] tabular-nums font-bold px-1.5 py-0.2 rounded bg-blue-500/20 text-blue-600 border border-blue-500/30">
                               ACTIVE
                             </span>
                           )}
                         </div>
-                        <p className="text-[10px] text-muted-foreground font-mono mt-0.5 leading-tight">
+                        <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5 leading-tight">
                           Make the user only see the accessed feature; not allowed for any edit or create option.
                         </p>
                       </div>
@@ -7722,28 +7722,28 @@ export default function MasterConsoleView({
                   {/* 3. DELETE OPTION */}
                   <div
                     onClick={() => updateFeaturePermission(featId, { delete: !currentPerm.delete })}
-                    className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between select-none ${
+                    className={`p-3 rounded-lg border transition-all cursor-pointer flex items-center justify-between select-none ${
                       currentPerm.delete
                         ? "bg-rose-500/15 border-rose-500/50 shadow-xs"
                         : "bg-secondary/20 border-border/60 opacity-75 hover:opacity-100"
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <div className={`p-2 rounded-lg text-lg font-bold ${currentPerm.delete ? "bg-rose-500/20 text-rose-600 dark:text-rose-400" : "bg-muted text-muted-foreground"}`}>
-                        🗑️
+                      <div className={`p-2 rounded-md ${currentPerm.delete ? "bg-destructive/15 text-destructive" : "bg-muted text-muted-foreground"}`}>
+                        <Trash2 size={15} />
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-mono font-extrabold uppercase text-foreground">
+                          <span className="text-xs tabular-nums font-extrabold uppercase text-foreground">
                             DELETE (DELETE SAVED DATA)
                           </span>
                           {currentPerm.delete && (
-                            <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-600 border border-rose-500/30">
+                            <span className="text-[9px] tabular-nums font-bold px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-600 border border-rose-500/30">
                               ACTIVE
                             </span>
                           )}
                         </div>
-                        <p className="text-[10px] text-muted-foreground font-mono mt-0.5 leading-tight">
+                        <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5 leading-tight">
                           Make the user able to delete any saved data in this accessed feature.
                         </p>
                       </div>
@@ -7760,26 +7760,26 @@ export default function MasterConsoleView({
 
                   {/* Quick Action Presets Bar */}
                   <div className="flex items-center justify-between pt-2 border-t border-border/40">
-                    <span className="text-[10px] font-mono text-muted-foreground font-bold uppercase">Quick Mode Presets:</span>
+                    <span className="text-[10px] tabular-nums text-muted-foreground font-bold uppercase">Quick Mode Presets:</span>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => updateFeaturePermission(featId, { edit: true, display: true, delete: true })}
-                        className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 text-[9px] font-mono font-bold rounded border border-emerald-500/30 transition-all cursor-pointer"
+                        className="px-2 py-1 bg-primary/10 hover:bg-primary/20 text-primary text-[9px] tabular-nums font-bold rounded border border-primary/25 transition-all cursor-pointer"
                       >
                         Full Access (Edit+Display+Delete)
                       </button>
                       <button
                         type="button"
                         onClick={() => updateFeaturePermission(featId, { edit: false, display: true, delete: false })}
-                        className="px-2 py-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 text-[9px] font-mono font-bold rounded border border-blue-500/30 transition-all cursor-pointer"
+                        className="px-2 py-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 text-[9px] tabular-nums font-bold rounded border border-blue-500/30 transition-all cursor-pointer"
                       >
                         Display Only
                       </button>
                       <button
                         type="button"
                         onClick={() => updateFeaturePermission(featId, { edit: false, display: false, delete: false })}
-                        className="px-2 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-600 text-[9px] font-mono font-bold rounded border border-red-500/30 transition-all cursor-pointer"
+                        className="px-2 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-600 text-[9px] tabular-nums font-bold rounded border border-red-500/30 transition-all cursor-pointer"
                       >
                         Disable Feature
                       </button>
@@ -7794,7 +7794,7 @@ export default function MasterConsoleView({
               <button
                 type="button"
                 onClick={() => setPermissionModalFeature(null)}
-                className="px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-xl font-mono text-xs font-bold transition-all shadow-md cursor-pointer"
+                className="px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg tabular-nums text-xs font-bold transition-all shadow-md cursor-pointer"
               >
                 ✓ Save Permissions & Done
               </button>

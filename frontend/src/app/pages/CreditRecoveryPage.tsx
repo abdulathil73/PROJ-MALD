@@ -1,7 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import {
-  Search, RefreshCw, Keyboard, Download, Filter, ShieldAlert, MessageSquare, Send, Copy, Zap, Mail
-} from "lucide-react";
+import { Search, RefreshCw, Keyboard, Download, Filter, ShieldAlert, MessageSquare, Send, Copy, Activity, Mail } from "lucide-react";
 import { toast } from "sonner";
 import CreditAutoRemindersPanel from "../components/CreditAutoRemindersPanel";
 import type { Customer, StockEntry } from "../types";
@@ -52,7 +50,7 @@ function buildReminderMessage(
   const bold = (t: string) => (kind === "plain" ? t : `*${t}*`);
   const bank_ = bankLines(bank, companyName);
   const bankBlock = bank_.length ? `\n\n${bold("Bank Details for Remittance:")}\n${bank_.join("\n")}` : "";
-  const title = kind === "viber" ? `📱 ${bold("CREDIT RECOVERY NOTICE")}\n\n${bold(companyName)}\n` : kind === "whatsapp" ? `${bold(`${companyName} - Credit Payment Notice`)}\n\n` : "";
+  const title = kind === "viber" ? `${bold("CREDIT RECOVERY NOTICE")}\n\n${bold(companyName)}\n` : kind === "whatsapp" ? `${bold(`${companyName} - Credit Payment Notice`)}\n\n` : "";
   return `${title}Dear ${bold(p.partner)},\n\nThis is a payment statement reminder${kind === "plain" ? ` from ${companyName}` : ""} regarding your outstanding credit balance of ${bold(money(p.totalOutstanding))} across ${p.invoicesCount} active invoice(s):\n\n${invList}${bankBlock}\n\nKindly process payment at your earliest convenience. If you have already paid, please share the payment reference and ignore this reminder.\n\nThank you${kind === "plain" ? `,\n${companyName}` : "!"}`;
 }
 
@@ -198,7 +196,7 @@ function CreditRecoveryPage({
 
   const handleRecordPayment = async (entry: typeof creditEntries[0], isFull = false) => {
     if (activeCompanyId === "all") {
-      toast.error("🔒 Read-Only Mode: Credit payments are disabled in All Companies combined view.");
+      toast.error("Read-Only Mode: Credit payments are disabled in All Companies combined view.");
       return;
     }
     const rawVal = isFull ? entry.remainingPayable : parseFloat(paymentAmounts[entry.id] || "0");
@@ -244,9 +242,9 @@ function CreditRecoveryPage({
     setPaymentAmounts(prev => ({ ...prev, [entry.id]: "" }));
     const newRemaining = Math.max(0, entry.remainingPayable - payAmt);
     if (newRemaining <= 0.01) {
-      toast.success(`🎉 Invoice #${entry.invoiceNo || entry.id.slice(0, 8)} fully paid & settled!`);
+      toast.success(`Invoice #${entry.invoiceNo || entry.id.slice(0, 8)} fully paid & settled!`);
     } else {
-      toast.success(`✅ Recorded payment of ${money(payAmt)} for Invoice #${entry.invoiceNo || entry.id.slice(0, 8)}. Remaining payable: ${money(newRemaining)}`);
+      toast.success(`Recorded payment of ${money(payAmt)} for Invoice #${entry.invoiceNo || entry.id.slice(0, 8)}. Remaining payable: ${money(newRemaining)}`);
     }
   };
 
@@ -505,32 +503,33 @@ function CreditRecoveryPage({
     }
   };
 
-  // Dedicated Keyboard Shortcuts: Alt + W (WhatsApp), Alt + V (Viber), Alt + P (PDF Notice)
+  // Dedicated Keyboard Shortcuts: Alt + M (Mail), Alt + W (WhatsApp), Alt + V (Viber), Alt + P (PDF Notice)
   useEffect(() => {
     const handleRecoveryHotkeys = (e: KeyboardEvent) => {
-      const isTyping = document.activeElement && (
-        document.activeElement.tagName === "INPUT" || 
-        document.activeElement.tagName === "TEXTAREA" ||
-        (document.activeElement as HTMLElement).isContentEditable
-      );
-      if (isTyping) return;
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
 
+      const keyLower = (e.key || "").toLowerCase();
+      const isKey = (ch: string, code: string) => keyLower === ch || e.code === code;
+      if (!isKey("m", "KeyM") && !isKey("w", "KeyW") && !isKey("v", "KeyV") && !isKey("p", "KeyP")) {
+        return;
+      }
+
+      e.preventDefault();
       const topPartner = filteredPartners[0];
-      if (!topPartner) return;
+      if (!topPartner) {
+        toast.info("No overdue partner available for recovery shortcut.");
+        return;
+      }
 
-      if (e.altKey && (e.code === "KeyM" || e.key === "m" || e.key === "M")) {
-        e.preventDefault();
-        if (topPartner) handleSendMail(topPartner);
-      } else if (e.altKey && e.code === "KeyW") {
-        e.preventDefault();
+      if (isKey("m", "KeyM")) {
+        handleSendMail(topPartner);
+      } else if (isKey("w", "KeyW")) {
         handleOpenWhatsApp(topPartner);
         toast.info(`Shortcut [Alt + W]: Opening WhatsApp for ${topPartner.partner}`);
-      } else if (e.altKey && e.code === "KeyV") {
-        e.preventDefault();
+      } else if (isKey("v", "KeyV")) {
         handleOpenViber(topPartner);
         toast.info(`Shortcut [Alt + V]: Opening Viber for ${topPartner.partner}`);
-      } else if (e.altKey && e.code === "KeyP") {
-        e.preventDefault();
+      } else if (isKey("p", "KeyP")) {
         handleGeneratePDFNotice(topPartner);
         toast.info(`Shortcut [Alt + P]: Generating PDF Notice for ${topPartner.partner}`);
       }
@@ -548,7 +547,7 @@ function CreditRecoveryPage({
           <h1 className="text-3xl font-semibold text-foreground font-serif flex items-center gap-2.5">
             <ShieldAlert className="text-red-500" size={28} /> AI Credit Recovery & Payment Reminders
           </h1>
-          <p className="text-xs text-muted-foreground font-mono mt-1">
+          <p className="text-xs text-muted-foreground tabular-nums mt-1">
             Monitor accounts receivable credit exposure, track overdue days, and send automated 1-click reminders.
           </p>
         </div>
@@ -557,9 +556,9 @@ function CreditRecoveryPage({
             type="button"
             onClick={handleBroadcast}
             disabled={broadcasting}
-            className="px-4 py-2 disabled:opacity-60 disabled:cursor-not-allowed bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-700 hover:to-indigo-700 text-white font-mono text-xs font-black rounded-xl flex items-center gap-2 transition-all shadow-md uppercase tracking-wider"
+            className="px-4 py-2 disabled:opacity-60 disabled:cursor-not-allowed bg-primary text-white tabular-nums text-xs font-black rounded-lg flex items-center gap-2 transition-all shadow-md"
           >
-            <Zap size={15} /> {broadcasting ? "Sending emails…" : `📧 Email All Overdue (${overdueCustomersCount})`}
+            <Activity size={15} /> {broadcasting ? "Sending emails…" : `Email All Overdue (${overdueCustomersCount})`}
           </button>
           <div className="relative">
             <input
@@ -567,7 +566,7 @@ function CreditRecoveryPage({
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search debtor..."
-              className="pl-8 pr-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ring"
+              className="pl-8 pr-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <Search size={13} className="absolute left-2.5 top-2 text-muted-foreground" />
           </div>
@@ -579,59 +578,59 @@ function CreditRecoveryPage({
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-card border border-border p-4 rounded-xl shadow-sm border-l-4 border-l-red-500">
-          <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest block mb-1 font-bold">Total Overdue Credit</span>
+        <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+          <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">Total Overdue Credit</span>
           <span className="text-xl font-bold font-mono text-red-600">{fmt(totalOverdueBalance)}</span>
-          <span className="block text-[10px] font-mono text-muted-foreground mt-1">{overdueCustomersCount} accounts past due date</span>
+          <span className="block text-[10px] tabular-nums text-muted-foreground mt-1">{overdueCustomersCount} accounts past due date</span>
         </div>
 
-        <div className="bg-card border border-border p-4 rounded-xl shadow-sm border-l-4 border-l-amber-500">
-          <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest block mb-1 font-bold">Total Credit Outstanding</span>
+        <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+          <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">Total Credit Outstanding</span>
           <span className="text-xl font-bold font-mono text-amber-600">{fmt(totalCreditBalance)}</span>
-          <span className="block text-[10px] font-mono text-muted-foreground mt-1">Across {partnerSummaries.length} credit clients</span>
+          <span className="block text-[10px] tabular-nums text-muted-foreground mt-1">Across {partnerSummaries.length} credit clients</span>
         </div>
 
-        <div className="bg-card border border-border p-4 rounded-xl shadow-sm border-l-4 border-l-rose-600">
-          <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest block mb-1 font-bold">High Risk Default (&gt;30 Days)</span>
+        <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+          <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">High Risk Default (&gt;30 Days)</span>
           <span className="text-xl font-bold font-mono text-rose-700">{highRiskCount} Accounts</span>
-          <span className="block text-[10px] font-mono text-muted-foreground mt-1">Action required immediately</span>
+          <span className="block text-[10px] tabular-nums text-muted-foreground mt-1">Action required immediately</span>
         </div>
 
-        <div className="bg-card border border-border p-4 rounded-xl shadow-sm border-l-4 border-l-emerald-500">
-          <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest block mb-1 font-bold">1-Click Automated Delivery</span>
-          <span className="text-xl font-bold font-mono text-emerald-600">WhatsApp + Viber + Gmail</span>
-          <span className="block text-[10px] font-mono text-muted-foreground mt-1">Single click delivers across all channels</span>
+        <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+          <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">1-Click Automated Delivery</span>
+          <span className="text-xl font-bold font-mono text-primary">WhatsApp + Viber + Gmail</span>
+          <span className="block text-[10px] tabular-nums text-muted-foreground mt-1">Single click delivers across all channels</span>
         </div>
       </div>
 
       {/* Credit Debtors List */}
       <div className="space-y-4">
         {filteredPartners.length === 0 ? (
-          <div className="bg-card border border-border rounded-xl p-12 text-center text-muted-foreground italic font-mono text-xs">
+          <div className="bg-card border border-border rounded-lg p-12 text-center text-muted-foreground italic tabular-nums text-xs">
             No credit debtor accounts found matching your query.
           </div>
         ) : (
           filteredPartners.map((p, idx) => (
-            <div key={idx} className="bg-card border border-border rounded-xl p-5 shadow-sm space-y-4">
+            <div key={idx} className="bg-card border border-border rounded-lg p-5 shadow-sm space-y-4">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-border/60 pb-3">
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="text-base font-bold text-foreground">{p.partner}</h3>
                     {p.maxOverdueDays > 30 ? (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-500/10 text-rose-600 border border-rose-500/30 uppercase">
+                      <span className="px-2 py-0.5 rounded text-[10px] tabular-nums font-bold bg-rose-500/10 text-rose-600 border border-rose-500/30 uppercase">
                         Severe Risk (&gt;30d Overdue)
                       </span>
                     ) : p.overdueOutstanding > 0 ? (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/10 text-amber-600 border border-amber-500/30 uppercase">
+                      <span className="px-2 py-0.5 rounded text-[10px] tabular-nums font-bold bg-amber-500/10 text-amber-600 border border-amber-500/30 uppercase">
                         Overdue ({p.maxOverdueDays} days)
                       </span>
                     ) : (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/30 uppercase">
+                      <span className="px-2 py-0.5 rounded text-[10px] tabular-nums font-bold bg-primary/10 text-primary border border-primary/25 uppercase">
                         Active Credit
                       </span>
                     )}
                   </div>
-                  <div className="text-xs text-muted-foreground font-mono mt-1 flex items-center gap-4 flex-wrap">
+                  <div className="text-xs text-muted-foreground tabular-nums mt-1 flex items-center gap-4 flex-wrap">
                     <span>GSTIN: <strong>{p.customer?.gstNo || "Not Specified"}</strong></span>
                     <span>Phone: <strong>{p.customer?.phone || "N/A"}</strong></span>
                     <span>Email: <strong>{p.customer?.email || "N/A"}</strong></span>
@@ -646,7 +645,7 @@ function CreditRecoveryPage({
                     id={`send-mail-btn-${p.customer?.id || idx}`}
                     onClick={() => handleSendMail(p)}
                     disabled={sendingMail !== null && sendingMail === p.customer?.id}
-                    className="px-4 py-2 bg-gradient-to-r from-red-600 via-rose-600 to-pink-600 hover:from-red-700 hover:to-pink-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-mono text-xs font-black rounded-xl shadow-lg flex items-center gap-2 uppercase tracking-wider transition-all transform hover:scale-[1.02]"
+                    className="px-4 py-2 bg-primary disabled:opacity-60 disabled:cursor-not-allowed text-white tabular-nums text-xs font-black rounded-lg shadow-lg flex items-center gap-2 transition-all transform hover:scale-[1.02]"
                     title={`Send overdue invoice email directly to ${(p.customer as any)?.email || "customer"} [Shortcut: Alt+M]`}
                   >
                     {sendingMail !== null && sendingMail === p.customer?.id ? (
@@ -655,8 +654,8 @@ function CreditRecoveryPage({
                       </>
                     ) : (
                       <>
-                        <Mail size={15} /> 📧 1-Click Send Mail
-                        <span className="bg-white/20 px-1 py-0.5 rounded text-[9px] font-mono">[Alt+M]</span>
+                        <Mail size={15} /> 1-Click Send Mail
+                        <span className="bg-white/20 px-1 py-0.5 rounded text-[9px] tabular-nums">[Alt+M]</span>
                       </>
                     )}
                   </button>
@@ -665,37 +664,37 @@ function CreditRecoveryPage({
                   <button
                     type="button"
                     onClick={() => handleSendAllReminders(p)}
-                    className="px-4 py-2 bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-700 hover:to-indigo-700 text-white font-mono text-xs font-black rounded-xl shadow-lg flex items-center gap-2 uppercase tracking-wider transition-all transform hover:scale-[1.02]"
+                    className="px-4 py-2 bg-primary text-white tabular-nums text-xs font-black rounded-lg shadow-lg flex items-center gap-2 transition-all transform hover:scale-[1.02]"
                     title="Send WhatsApp, Viber, and Gmail Reminders in 1-Click!"
                   >
-                    <Zap size={15} /> 🚀 1-Click Send All Reminders
+                    <Activity size={15} /> 1-Click Send All Reminders
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleOpenWhatsApp(p)}
-                    className="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white font-mono text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors shadow-sm uppercase tracking-wider"
+                    className="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white tabular-nums text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors shadow-sm"
                     title="WhatsApp direct chat [Shortcut: Alt + W]"
                   >
-                    <Send size={14} /> WhatsApp <span className="bg-white/20 px-1 py-0.2 rounded text-[9px] font-mono">[Alt+W]</span>
+                    <Send size={14} /> WhatsApp <span className="bg-white/20 px-1 py-0.2 rounded text-[9px] tabular-nums">[Alt+W]</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleOpenViber(p)}
-                    className="px-3 py-1.5 bg-[#7360f2] hover:bg-[#5e4bd8] text-white font-mono text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors shadow-sm uppercase tracking-wider"
+                    className="px-3 py-1.5 bg-[#7360f2] hover:bg-[#5e4bd8] text-white tabular-nums text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors shadow-sm"
                     title="Viber direct chat [Shortcut: Alt + V]"
                   >
-                    <MessageSquare size={14} /> Viber <span className="bg-white/20 px-1 py-0.2 rounded text-[9px] font-mono">[Alt+V]</span>
+                    <MessageSquare size={14} /> Viber <span className="bg-white/20 px-1 py-0.2 rounded text-[9px] tabular-nums">[Alt+V]</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleGeneratePDFNotice(p)}
-                    className="px-3 py-1.5 bg-secondary hover:bg-secondary/80 border border-border text-foreground font-mono text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors shadow-sm uppercase tracking-wider"
+                    className="px-3 py-1.5 bg-secondary hover:bg-secondary/80 border border-border text-foreground tabular-nums text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors shadow-sm"
                     title="Shortcut: Alt + P"
                   >
-                    <Download size={14} /> Notice PDF <span className="bg-muted px-1 py-0.2 rounded text-[9px] font-mono">[Alt+P]</span>
+                    <Download size={14} /> Notice PDF <span className="bg-muted px-1 py-0.2 rounded text-[9px] tabular-nums">[Alt+P]</span>
                   </button>
                 </div>
               </div>
@@ -704,7 +703,7 @@ function CreditRecoveryPage({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-secondary/15 border-b border-border text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
+                    <tr className="bg-secondary/15 border-b border-border text-[10px] tabular-nums text-muted-foreground">
                       <th className="px-3 py-2">Invoice No</th>
                       <th className="px-3 py-2">Billing Date</th>
                       <th className="px-3 py-2">Credit Due Date</th>
@@ -728,11 +727,11 @@ function CreditRecoveryPage({
                               {e.overdueDays} Days Past Due
                             </span>
                           ) : (
-                            <span className="text-[10px] text-emerald-600 font-semibold">On Schedule</span>
+                            <span className="text-[10px] text-primary font-semibold">On Schedule</span>
                           )}
                         </td>
                         <td className="px-3 py-2 text-right font-medium text-muted-foreground">{fmt(e.grandTotal)}</td>
-                        <td className="px-3 py-2 text-right font-medium text-emerald-600 dark:text-emerald-400">{fmt(e.paidAmount)}</td>
+                        <td className="px-3 py-2 text-right font-medium text-primary">{fmt(e.paidAmount)}</td>
                         <td className="px-3 py-2 text-right font-bold text-amber-600 dark:text-amber-400">{fmt(e.remainingPayable)}</td>
                         <td className="px-3 py-2 text-center">
                           <div className="flex items-center gap-1.5 justify-center">
@@ -750,13 +749,13 @@ function CreditRecoveryPage({
                                   handleRecordPayment(e);
                                 }
                               }}
-                              className="w-24 px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              className="w-24 px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-primary/30"
                             />
                             <button
                               type="button"
                               onClick={() => handleRecordPayment(e)}
                               disabled={recordingId === e.id}
-                              className="disabled:opacity-60 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-mono text-[10px] font-bold rounded shadow-xs transition-all uppercase tracking-wider"
+                              className="disabled:opacity-60 px-2.5 py-1 bg-primary hover:bg-primary/90 text-white tabular-nums text-[10px] font-bold rounded shadow-xs transition-all"
                               title="Deduct payment from invoice payable"
                             >
                               Pay
@@ -765,7 +764,7 @@ function CreditRecoveryPage({
                               type="button"
                               onClick={() => handleRecordPayment(e, true)}
                               disabled={recordingId === e.id}
-                              className="disabled:opacity-60 px-2 py-1 bg-secondary hover:bg-secondary/80 text-foreground font-mono text-[10px] font-bold rounded border border-border transition-all uppercase"
+                              className="disabled:opacity-60 px-2 py-1 bg-secondary hover:bg-secondary/80 text-foreground tabular-nums text-[10px] font-bold rounded border border-border transition-all uppercase"
                               title="Pay full remaining balance"
                             >
                               Full

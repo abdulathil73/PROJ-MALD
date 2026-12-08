@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import {
-  RefreshCw
-} from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Product, Voucher } from "../types";
 import {
@@ -106,15 +104,15 @@ function StockTransferPage({ products, onAddEntry, onRefresh }: {
 
   return (
     <div className="space-y-4 max-w-xl mx-auto">
-      <div className="border-l-4 border-l-blue-500 pl-3 py-1">
+      <div className="pl-3 py-1">
         <h1 className="text-2xl font-bold text-foreground font-serif tracking-tight">Stock Transfer Voucher</h1>
         <p className="text-muted-foreground text-[11px] mt-0.5">Move inventory items internally between active Godowns</p>
       </div>
 
-      <div className="bg-card border border-border p-5 rounded-xl shadow-sm space-y-4 text-left">
+      <div className="bg-card border border-border p-5 rounded-lg shadow-sm space-y-4 text-left">
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider">Product</label>
+            <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">Product</label>
             <select
               value={productId}
               onChange={e => setProductId(e.target.value)}
@@ -130,29 +128,29 @@ function StockTransferPage({ products, onAddEntry, onRefresh }: {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider">Source Godown</label>
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">Source Godown</label>
               <select
                 value={srcGodown}
                 onChange={e => setSrcGodown(e.target.value as Godown)}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 {companyGodowns.map(g => (
                   <option key={g} value={g}>Godown {g}</option>
                 ))}
               </select>
               {selectedProduct && (
-                <span className="text-[10px] text-muted-foreground font-mono mt-1 block">
+                <span className="text-[10px] text-muted-foreground tabular-nums mt-1 block">
                   Available Stock: {currentSrcStock} {selectedProduct.unit}
                 </span>
               )}
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider">Destination Godown</label>
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">Destination Godown</label>
               <select
                 value={destGodown}
                 onChange={e => setDestGodown(e.target.value as Godown)}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 {companyGodowns.map(g => (
                   <option key={g} value={g}>Godown {g}</option>
@@ -163,7 +161,7 @@ function StockTransferPage({ products, onAddEntry, onRefresh }: {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider">Quantity</label>
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">Quantity</label>
               <input
                 type="number"
                 step="any"
@@ -176,7 +174,7 @@ function StockTransferPage({ products, onAddEntry, onRefresh }: {
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider">Transfer Date</label>
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">Transfer Date</label>
               <input
                 type="date"
                 required
@@ -188,7 +186,7 @@ function StockTransferPage({ products, onAddEntry, onRefresh }: {
           </div>
 
           <div>
-            <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider">Note / Remarks</label>
+            <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">Note / Remarks</label>
             <input
               type="text"
               placeholder="Reason for transfer..."
@@ -201,7 +199,7 @@ function StockTransferPage({ products, onAddEntry, onRefresh }: {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-mono font-bold uppercase transition-all shadow-md mt-2 flex items-center justify-center gap-1.5"
+            className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs tabular-nums font-bold uppercase transition-all shadow-md mt-2 flex items-center justify-center gap-1.5"
           >
             {submitting ? <RefreshCw size={13} className="animate-spin" /> : "Post Transfer Voucher"}
           </button>

@@ -3,7 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend
 } from "recharts";
 import {
-  TrendingUp, Calendar, Coins, ArrowUpRight, ArrowDownLeft, BarChart3, PieChart as PieChartIcon, Maximize2, X, Truck
+  TrendingUp, Calendar, Coins, ArrowUpRight, ArrowDownLeft, Layers, PieChart as PieChartIcon, Maximize2, X, Truck
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Product, StockEntry, Analytics } from "../types";
@@ -398,22 +398,16 @@ function DashboardPage({
   }, [entries, products, activeCompanyId]);
 
   const DYNAMIC_CATEGORY_COLORS = useMemo(() => [
-    "#10B981", // Emerald
-    "#F59E0B", // Amber
-    "#3B82F6", // Blue
-    "#EC4899", // Pink
-    "#8B5CF6", // Purple
-    "#14B8A6", // Teal
-    "#F97316", // Orange
-    "#6366F1", // Indigo
-    "#06B6D4", // Cyan
-    "#84CC16", // Lime
-    "#D946EF", // Fuchsia
-    "#EAB308", // Yellow
-    "#A855F7", // Violet
-    "#0EA5E9", // Sky
-    "#64748B", // Slate
-    "#E11D48"  // Rose
+    "#1F543D", // Forest
+    "#9A6B16", // Ochre
+    "#2E6B8A", // Maritime Blue
+    "#5C7A6B", // Sage
+    "#8C4A32", // Sienna
+    "#475569", // Slate
+    "#3B7A57", // Pine
+    "#7C6238", // Bronze
+    "#3D5A73", // Steel
+    "#6B7F6E"  // Moss
   ], []);
 
   const categoryData = useMemo(() => {
@@ -449,15 +443,15 @@ function DashboardPage({
 
   return (
     <div className="space-y-3 font-sans">
-      {/* Time Horizon / Period Condition Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-card border border-border px-3 py-2 rounded-xl shadow-xs">
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:overflow-x-auto custom-scrollbar py-0.5 w-full">
-          <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground mr-1 flex items-center gap-1 shrink-0">
-            <Calendar size={13} className="text-primary" aria-hidden="true" /> Period:
+      {/* Period Selector */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-card border border-border px-3 py-2 rounded-lg">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:overflow-x-auto py-0.5 w-full">
+          <span className="text-xs font-medium text-muted-foreground mr-1.5 flex items-center gap-1.5 shrink-0">
+            <Calendar size={13} className="text-muted-foreground" aria-hidden="true" /> Period
           </span>
           {[
             { id: "today", label: "Today", hint: "Day's activity (Opening Stock = Yesterday's Closing Stock)" },
-            { id: "one_week", label: "1 Week", hint: "Past 7 days (Opening Stock = Closing of day before week)" },
+            { id: "one_week", label: "7 Days", hint: "Past 7 days (Opening Stock = Closing of day before week)" },
             { id: "this_month", label: "This Month", hint: "Current month (Opening Stock = Closing of last month)" },
             { id: "last_30", label: "Last 30 Days", hint: "Past 30 days (Opening Stock = Closing 31 days ago)" },
             { id: "all_time", label: "All Time", hint: "All transactions history" },
@@ -471,330 +465,302 @@ function DashboardPage({
                 onClick={() => {
                   setSelectedPeriod(tab.id as DashboardPeriod);
                   localStorage.setItem("dashboard_selected_period", tab.id);
-                  toast.success(`Dashboard filter: ${tab.label}`);
+                  toast.success(`Period set to ${tab.label}`);
                 }}
                 title={tab.hint}
-                className={`px-3 min-h-[36px] sm:min-h-[32px] py-1 rounded-lg text-xs font-mono font-bold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                className={`px-2.5 min-h-[32px] py-1 rounded-md text-xs font-medium transition-colors flex items-center shrink-0 cursor-pointer ${
                   isActive
-                    ? "bg-primary text-primary-foreground shadow-xs ring-2 ring-primary/30"
-                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/70 border border-transparent"
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground hover:bg-secondary"
                 }`}
               >
-                <span>{tab.label}</span>
-                {isActive && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-ping" aria-hidden="true"></span>}
+                {tab.label}
               </button>
             );
           })}
+          <span className="ml-auto hidden md:inline text-xs text-muted-foreground truncate pl-2">
+            {activeCompany.name}
+          </span>
         </div>
-
       </div>
 
-      {/* Responsive Command Center: scrollable stack on mobile/tablet, single-frame viewport on desktop */}
-      <div className="min-h-0 lg:h-[calc(100dvh-8.8rem)] flex flex-col lg:overflow-hidden space-y-3 lg:space-y-2.5 text-foreground">
-          {/* Cyber HUD 5 Holographic Metric Strip */}
-          {(() => {
-            const profitMarginPct = revenue > 0 ? (profit / revenue) * 100 : 0;
-            const profitMarginStr = `${profitMarginPct >= 0 ? "+" : ""}${profitMarginPct.toFixed(2)}%`;
-            return (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 shrink-0">
-                {/* Box 1: Cash Sales (Lightest) */}
-                <div
-                  onClick={() => setPage?.("sales-billing")}
-                  className={`${kpiP.box1.bg} border ${kpiP.box1.border} p-2.5 rounded-xl shadow-xs flex items-center justify-between cursor-pointer transition-all hover:shadow-md group`}
+      {/* Executive Overview Layout */}
+      <div className="min-h-0 lg:h-[calc(100dvh-8.8rem)] flex flex-col lg:overflow-hidden space-y-3 text-foreground">
+        {/* 5-Metric Financial Summary Strip */}
+        {(() => {
+          const profitMarginPct = revenue > 0 ? (profit / revenue) * 100 : 0;
+          const profitMarginStr = `${profitMarginPct >= 0 ? "+" : ""}${profitMarginPct.toFixed(1)}% margin`;
+          const cashShareStr = revenue > 0 ? `${Math.round((cashSales / revenue) * 100)}% of gross sales` : "Settled receipts";
+          const creditShareStr = revenue > 0 ? `${Math.round((creditSales / revenue) * 100)}% receivable` : "Accounts receivable";
+          const isLoss = profit < 0;
+          return (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 shrink-0">
+              {/* 1. Cash Sales — Calm Mineral Sage */}
+              <button
+                type="button"
+                onClick={() => setPage?.("sales-billing")}
+                className="bg-[#EEF6F2] dark:bg-[#14261E] border border-[#C4DFD2] dark:border-[#244737] hover:border-[#8EC2AA] dark:hover:border-[#397057] p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <span className="text-xs font-semibold text-[#1F543D] dark:text-[#78CCA4]">Cash Sales</span>
+                  <Coins size={15} className="text-[#1F543D] dark:text-[#78CCA4] shrink-0" aria-hidden="true" />
+                </div>
+                <span className="text-lg sm:text-[19px] font-semibold font-mono tabular-nums tracking-tight text-[#123325] dark:text-[#EAF5EF] truncate w-full">
+                  {fmt(cashSales)}
+                </span>
+                <span className="text-[11px] font-medium text-[#375C4B] dark:text-[#96BEA9] truncate w-full">{cashShareStr}</span>
+              </button>
+
+              {/* 2. Credit Sales — Warm Institutional Ochre */}
+              <button
+                type="button"
+                onClick={() => setPage?.("reports-receivable")}
+                className="bg-amber-500/[0.08] dark:bg-[#241D12] border border-[#E6D1AA] dark:border-[#4A391E] hover:border-[#CFA86A] dark:hover:border-[#6E542B] p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <span className="text-xs font-semibold text-[#8A5010] dark:text-[#E5B35C]">Credit Sales</span>
+                  <TrendingUp size={15} className="text-[#8A5010] dark:text-[#E5B35C] shrink-0" aria-hidden="true" />
+                </div>
+                <span className="text-lg sm:text-[19px] font-semibold font-mono tabular-nums tracking-tight text-[#452706] dark:text-[#FAF1E1] truncate w-full">
+                  {fmt(creditSales)}
+                </span>
+                <span className="text-[11px] font-medium text-[#734A19] dark:text-[#C7A876] truncate w-full">{creditShareStr}</span>
+              </button>
+
+              {/* 3. Total Sales — Maritime Slate Blue */}
+              <button
+                type="button"
+                onClick={() => setPage?.("reports-pl")}
+                className="bg-[#EEF4FA] dark:bg-[#13202D] border border-[#C2D6E8] dark:border-[#243E57] hover:border-[#8AB0D4] dark:hover:border-[#3A6288] p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <span className="text-xs font-semibold text-[#1D4E78] dark:text-[#7CB6E6]">Total Sales</span>
+                  <ArrowUpRight size={15} className="text-[#1D4E78] dark:text-[#7CB6E6] shrink-0" aria-hidden="true" />
+                </div>
+                <span className="text-lg sm:text-[19px] font-semibold font-mono tabular-nums tracking-tight text-[#102B43] dark:text-[#EAF3FB] truncate w-full">
+                  {fmt(revenue)}
+                </span>
+                <span className="text-[11px] font-medium text-[#3A5B78] dark:text-[#93B3CE] truncate w-full">{periodDates.label}</span>
+              </button>
+
+              {/* 4. Cost of Consumption — Muted Ledger Crimson-Clay */}
+              <button
+                type="button"
+                onClick={() => setPage?.("purchase-billing")}
+                title={`Opening: ${fmt(openingStockValuation)} | Purchases: ${fmt(cost)} | Closing: ${fmt(closingStockValuation)}`}
+                className="bg-rose-500/[0.07] dark:bg-[#281615] border border-[#E8C6C3] dark:border-[#4F2A28] hover:border-[#D49792] dark:hover:border-[#753E3B] p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <span className="text-xs font-semibold text-[#962E24] dark:text-[#EE9188] truncate">Cost of Consumption</span>
+                  <ArrowDownLeft size={15} className="text-[#962E24] dark:text-[#EE9188] shrink-0" aria-hidden="true" />
+                </div>
+                <span className="text-lg sm:text-[19px] font-semibold font-mono tabular-nums tracking-tight text-[#4A1611] dark:text-[#FCECEB] truncate w-full">
+                  {fmt(consumption)}
+                </span>
+                <span className="text-[11px] font-medium text-[#7A3B34] dark:text-[#C9948E] truncate w-full">Purchases: {fmt(cost)}</span>
+              </button>
+
+              {/* 5. Net Profit — Authoritative Deep Forest Anchor (or Deep Crimson on Loss) */}
+              <button
+                type="button"
+                onClick={() => setPage?.("reports-pl")}
+                className={`p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-colors border ${
+                  isLoss
+                    ? "bg-[#9E2A22] dark:bg-[#6E1F1A] border-[#7F2019] dark:border-[#9A332B] hover:bg-[#8C241D]"
+                    : "bg-[#1F543D] dark:bg-[#1B4A35] border-[#163F2D] dark:border-[#2E7555] hover:bg-[#1A4834]"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <span className="text-xs font-semibold text-white/85">Net Profit</span>
+                  <PieChartIcon size={15} className="text-white/85 shrink-0" aria-hidden="true" />
+                </div>
+                <span className="text-lg sm:text-[19px] font-semibold font-mono tabular-nums tracking-tight text-white truncate w-full">
+                  {fmt(profit)}
+                </span>
+                <span
+                  className={`text-[11px] tabular-nums truncate w-full font-medium ${
+                    isLoss ? "text-[#FFD2CE]" : "text-[#B8EAD0]"
+                  }`}
                 >
-                  <div className="space-y-0.5">
-                    <span className={`text-[9px] font-mono ${kpiP.box1.label} uppercase font-bold tracking-wider flex items-center gap-1`}>
-                      <Coins size={12} /> SALES IN CASH
-                    </span>
-                    <span className={`text-lg font-bold font-mono ${kpiP.box1.text} block group-hover:scale-105 transition-transform`}>
-                      {fmt(cashSales)}
-                    </span>
-                  </div>
-                  <div className="text-right flex flex-col items-end">
-                    <span className={`text-[9px] font-mono font-bold ${kpiP.box1.badge} px-1.5 py-0.5 rounded border`}>
-                      LIVE
-                    </span>
-                  </div>
-                </div>
-
-                {/* Box 2: Credit Receivables (Light-Medium) */}
-                <div
-                  onClick={() => setPage?.("reports-receivable")}
-                  className={`${kpiP.box2.bg} border ${kpiP.box2.border} p-2.5 rounded-xl shadow-xs flex items-center justify-between cursor-pointer transition-all hover:shadow-md group`}
-                >
-                  <div className="space-y-0.5">
-                    <span className={`text-[9px] font-mono ${kpiP.box2.label} uppercase font-bold tracking-wider flex items-center gap-1`}>
-                      <TrendingUp size={12} /> SALES IN CREDIT
-                    </span>
-                    <span className={`text-lg font-bold font-mono ${kpiP.box2.text} block group-hover:scale-105 transition-transform`}>
-                      {fmt(creditSales)}
-                    </span>
-                  </div>
-                  <div className="text-right flex flex-col items-end">
-                    <span className={`text-[9px] font-mono font-bold ${kpiP.box2.badge} px-1.5 py-0.5 rounded border`}>
-                      DUE
-                    </span>
-                  </div>
-                </div>
-
-                {/* Box 3: Gross Revenue (Medium) */}
-                <div
-                  onClick={() => setPage?.("reports-pl")}
-                  className={`${kpiP.box3.bg} border ${kpiP.box3.border} p-2.5 rounded-xl shadow-xs flex items-center justify-between cursor-pointer transition-all hover:shadow-md group`}
-                >
-                  <div className="space-y-0.5">
-                    <span className={`text-[9px] font-mono ${kpiP.box3.label} uppercase font-bold tracking-wider flex items-center gap-1`}>
-                      <ArrowUpRight size={12} /> TOTAL SALES
-                    </span>
-                    <span className={`text-lg font-bold font-mono ${kpiP.box3.text} block group-hover:scale-105 transition-transform`}>
-                      {fmt(revenue)}
-                    </span>
-                  </div>
-                  <div className="text-right flex flex-col items-end">
-                    <span className={`text-[9px] font-mono font-bold ${kpiP.box3.badge} px-1.5 py-0.5 rounded border`}>
-                      GROSS
-                    </span>
-                  </div>
-                </div>
-
-                {/* Box 4: Purchase / Consumption Formula (Darker) */}
-                <div
-                  onClick={() => setPage?.("purchase-billing")}
-                  className={`${kpiP.box4.bg} border ${kpiP.box4.border} p-2.5 rounded-xl shadow-xs flex items-center justify-between cursor-pointer transition-all hover:shadow-md group`}
-                  title={`[${periodDates.label}] Opening Stock (Day Before Closing): ${fmt(openingStockValuation)} | Closing Stock: ${fmt(closingStockValuation)} | Consumption (COGS): ${fmt(consumption)} | Total Purchases: ${fmt(cost)}`}
-                >
-                  <div className="space-y-0.5 min-w-0">
-                    <span className={`text-[9px] font-mono ${kpiP.box4.label} uppercase font-bold tracking-wider flex items-center gap-1 truncate`}>
-                      <ArrowDownLeft size={12} className="shrink-0" /> TOTAL CONSUMPTION
-                    </span>
-                    <span className={`text-lg font-bold font-mono ${kpiP.box4.text} block group-hover:scale-105 transition-transform`}>
-                      {fmt(consumption)}
-                    </span>
-                  </div>
-                  <div className="text-right flex flex-col items-end shrink-0 pl-1.5">
-                    <span className={`text-[9px] font-mono font-bold ${kpiP.box4.badge} px-1.5 py-0.5 rounded border uppercase`}>
-                      INWARD
-                    </span>
-                  </div>
-                </div>
-
-                {/* Box 5: Net Profit Matrix (Darkest) */}
-                <div
-                  onClick={() => setPage?.("reports-pl")}
-                  className={`${kpiP.box5.bg} border ${kpiP.box5.border} p-2.5 rounded-xl shadow-md flex items-center justify-between cursor-pointer transition-all hover:shadow-lg group`}
-                >
-                  <div className="space-y-0.5">
-                    <span className={`text-[9px] font-mono ${kpiP.box5.label} uppercase font-bold tracking-wider flex items-center gap-1`}>
-                      <PieChartIcon size={12} /> NET PROFIT
-                    </span>
-                    <div className="flex items-baseline gap-1.5">
-                      <span className={`text-lg font-bold font-mono ${kpiP.box5.text} block group-hover:scale-105 transition-transform`}>
-                        {fmt(profit)}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="text-right flex flex-col items-end shrink-0">
-                    <span className={`text-lg font-mono font-bold px-1.5 py-0.5 rounded border ${kpiP.box5.badge}`}>
-                      {profitMarginStr}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* Main Command Center Viewport Container */}
-          <div className="flex flex-col gap-3 flex-1 min-h-0">
-            
-            {/* Top Row: Category Pie Chart (4 cols) + Dual-Bar Stock Movement Telemetry (8 cols) */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 shrink-0">
-              {/* Category Ratio Pie/Donut Chart Card */}
-              <div className="lg:col-span-4 bg-card border border-border rounded-xl p-3 shadow-sm flex flex-col h-56 min-h-0">
-                <div className="flex items-center justify-between mb-1 shrink-0 border-b border-border/50 pb-1 font-mono">
-                  <div className="flex items-center gap-1.5 whitespace-nowrap">
-                    <PieChartIcon className="text-blue-500 shrink-0" size={16} />
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-foreground whitespace-nowrap">
-                      STOCK BY CATEGORY
-                    </h3>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20 whitespace-nowrap">
-                      RATIO
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setExpandedChart("category")}
-                      title="Expand Stock by Category chart"
-                      aria-label="Expand Stock by Category chart"
-                      className="p-1 rounded-md border border-border/70 bg-background/60 hover:bg-blue-500/10 hover:border-blue-500/40 text-muted-foreground hover:text-blue-600 transition-colors cursor-pointer"
-                    >
-                      <Maximize2 size={12} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="w-full flex-1 min-h-0 pt-0.5 pb-0.5">
-                  {categoryData.length === 0 ? (
-                    <div className="w-full h-full flex flex-col items-center justify-center text-center px-3">
-                      <PieChartIcon className="text-muted-foreground/30 mb-1.5" size={28} />
-                      <p className="text-[11px] font-semibold text-muted-foreground">No Stock by Category</p>
-                      <p className="text-[10px] text-muted-foreground/70 mt-0.5">Categories will appear once stock is inwarded.</p>
-                    </div>
-                  ) : (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart margin={{ top: 2, bottom: 2, left: 2, right: 2 }}>
-                        <Pie
-                          data={categoryData}
-                          cx="50%"
-                          cy="36%"
-                          innerRadius={26}
-                          outerRadius={46}
-                          paddingAngle={0}
-                          dataKey="value"
-                          stroke="none"
-                        >
-                          {categoryData.map((entry, index) => (
-                            <Cell key={index} fill={entry.color} stroke="none" />
-                          ))}
-                        </Pie>
-                        <Legend
-                          verticalAlign="bottom"
-                          align="center"
-                          iconSize={8}
-                          wrapperStyle={{ paddingTop: "4px", fontSize: "8.5px", maxHeight: "55px", overflowY: "auto" }}
-                          formatter={(val) => <span className="text-[8.5px] font-mono text-foreground font-semibold">{val}</span>}
-                        />
-                        <Tooltip
-                          contentStyle={{ backgroundColor: "var(--card)", fontFamily: "Outfit", fontSize: 10, borderRadius: 6, border: "1px solid var(--border)", color: "var(--foreground)" }}
-                          formatter={(val: any, name: any, item: any) => [
-                            item?.payload?.realStock !== undefined
-                              ? (item.payload.realStock > 0 ? `${item.payload.realStock.toLocaleString()} units` : "0 units (Empty)")
-                              : `${val} units`,
-                            name
-                          ]}
-                        />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  )}
-                </div>
-              </div>
-
-              {/* Dual-Bar Stock Movement Telemetry Chart Card */}
-              <div className="lg:col-span-8 bg-card border border-border rounded-xl p-3 shadow-sm flex flex-col h-56 min-h-0">
-                <div className="flex items-center justify-between mb-1 shrink-0">
-                  <div className="flex items-center gap-2">
-                    <BarChart3 className="text-emerald-500" size={16} />
-                    <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-foreground">
-                      WAREHOUSE STOCK MOVEMENTS (IN vs OUT BY GODOWN)
-                    </h3>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-mono font-bold text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                      TELEMETRY BAR GRAPH
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setExpandedChart("godown")}
-                      title="Expand Warehouse Stock Movements chart"
-                      aria-label="Expand Warehouse Stock Movements chart"
-                      className="p-1 rounded-md border border-border/70 bg-background/60 hover:bg-emerald-500/10 hover:border-emerald-500/40 text-muted-foreground hover:text-emerald-600 transition-colors cursor-pointer"
-                    >
-                      <Maximize2 size={12} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="w-full flex-1 min-h-0">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={godownData} barGap={4} margin={{ top: 5, right: 10, left: -15, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.4} />
-                      <XAxis dataKey="godown" tick={{ fontSize: 9, fontFamily: "Outfit", fill: "currentColor" }} />
-                      <YAxis tick={{ fontSize: 9, fontFamily: "Outfit", fill: "currentColor" }} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: "var(--card)",
-                          fontFamily: "Outfit",
-                          fontSize: 10,
-                          borderRadius: 8,
-                          border: "1px solid var(--border)",
-                          color: "var(--foreground)"
-                        }}
-                      />
-                      <Bar dataKey="in" name="Inbound Stock (Qty)" fill="#10b981" radius={[3, 3, 0, 0]} />
-                      <Bar dataKey="out" name="Outbound Sales (Qty)" fill="#f59e0b" radius={[3, 3, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
+                  {profitMarginStr}
+                </span>
+              </button>
             </div>
+          );
+        })()}
 
-            {/* Bottom Section: UPCOMING SHIPMENTS & LOGISTICS STATUS */}
-            <div className="bg-card border border-border rounded-xl p-3 shadow-sm flex-1 min-h-0 flex flex-col overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2 shrink-0 border-b border-border/50 pb-2">
-                <div className="flex items-center gap-2">
-                  <Truck className="text-cyan-500" size={18} />
-                  <div>
-                    <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                      UPCOMING SHIPMENTS & LOGISTICS STATUS
-                      <span className="text-[9px] font-mono bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 px-1.5 py-0.5 rounded font-bold border border-cyan-500/30">
-                        LOGISTICS INSIGHTS
-                      </span>
-                    </h3>
-                  </div>
+        {/* Charts & Logistics Panels */}
+        <div className="flex flex-col gap-3 flex-1 min-h-0">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 shrink-0">
+            {/* Stock by Category */}
+            <div className="lg:col-span-4 bg-card border border-border rounded-lg p-3.5 flex flex-col h-56 min-h-0">
+              <div className="flex items-center justify-between mb-2 shrink-0 border-b border-border pb-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <PieChartIcon className="text-muted-foreground shrink-0" size={15} />
+                  <h3 className="text-[13px] font-semibold text-foreground truncate">
+                    Stock by Category
+                  </h3>
                 </div>
-                {setPage && (
-                  <button
-                    type="button"
-                    onClick={() => setPage("logistics")}
-                    className="px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30 flex items-center gap-1.5 transition-all cursor-pointer"
-                  >
-                    <Truck size={13} /> Open Logistics Console →
-                  </button>
+                <button
+                  type="button"
+                  onClick={() => setExpandedChart("category")}
+                  title="Expand Stock by Category chart"
+                  aria-label="Expand Stock by Category chart"
+                  className="p-1 rounded border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                >
+                  <Maximize2 size={12} />
+                </button>
+              </div>
+
+              <div className="w-full flex-1 min-h-0">
+                {categoryData.length === 0 ? (
+                  <div className="w-full h-full flex flex-col items-center justify-center text-center px-3">
+                    <p className="text-xs font-medium text-muted-foreground">No active stock categories</p>
+                    <p className="text-[11px] text-muted-foreground/75 mt-0.5">Record a purchase bill or opening stock entry to populate category ratios.</p>
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart margin={{ top: 2, bottom: 2, left: 2, right: 2 }}>
+                      <Pie
+                        data={categoryData}
+                        cx="50%"
+                        cy="38%"
+                        innerRadius={26}
+                        outerRadius={46}
+                        paddingAngle={1}
+                        dataKey="value"
+                        stroke="none"
+                      >
+                        {categoryData.map((entry, index) => (
+                          <Cell key={index} fill={entry.color} stroke="none" />
+                        ))}
+                      </Pie>
+                      <Legend
+                        verticalAlign="bottom"
+                        align="center"
+                        iconSize={7}
+                        wrapperStyle={{ paddingTop: "4px", fontSize: "10px", maxHeight: "52px", overflowY: "auto" }}
+                        formatter={(val) => <span className="text-[10px] text-muted-foreground font-medium">{val}</span>}
+                      />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: "var(--card)", fontFamily: "var(--font-ui)", fontSize: 11, borderRadius: 6, border: "1px solid var(--border)", color: "var(--foreground)" }}
+                        formatter={(val: any, name: any, item: any) => [
+                          item?.payload?.realStock !== undefined
+                            ? `${item.payload.realStock.toLocaleString()} units`
+                            : `${val} units`,
+                          name
+                        ]}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
                 )}
               </div>
-
-              <div className="flex-1 overflow-y-auto custom-scrollbar pr-1">
-                <LogisticsVisualizer products={products} entries={entries} setPage={setPage} />
-              </div>
             </div>
 
+            {/* Godown Stock Movements */}
+            <div className="lg:col-span-8 bg-card border border-border rounded-lg p-3.5 flex flex-col h-56 min-h-0">
+              <div className="flex items-center justify-between mb-2 shrink-0 border-b border-border pb-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Layers className="text-muted-foreground shrink-0" size={15} />
+                  <h3 className="text-[13px] font-semibold text-foreground truncate">
+                    Godown Stock Movements (Inbound vs Outbound)
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExpandedChart("godown")}
+                  title="Expand Godown Stock Movements chart"
+                  aria-label="Expand Godown Stock Movements chart"
+                  className="p-1 rounded border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                >
+                  <Maximize2 size={12} />
+                </button>
+              </div>
+
+              <div className="w-full flex-1 min-h-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={godownData} barGap={4} margin={{ top: 5, right: 10, left: -15, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
+                    <XAxis dataKey="godown" tick={{ fontSize: 10, fill: "currentColor" }} />
+                    <YAxis tick={{ fontSize: 10, fill: "currentColor" }} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "var(--card)",
+                        fontFamily: "var(--font-ui)",
+                        fontSize: 11,
+                        borderRadius: 6,
+                        border: "1px solid var(--border)",
+                        color: "var(--foreground)"
+                      }}
+                    />
+                    <Bar dataKey="in" name="Inbound (Qty)" fill="var(--chart-1)" radius={[3, 3, 0, 0]} />
+                    <Bar dataKey="out" name="Outbound (Qty)" fill="var(--chart-2)" radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
           </div>
+
+          {/* Upcoming Shipments & Logistics */}
+          <div className="bg-card border border-border rounded-lg p-3.5 flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 shrink-0 border-b border-border pb-2">
+              <div className="flex items-center gap-2">
+                <Truck className="text-muted-foreground" size={16} />
+                <h3 className="text-[13px] font-semibold text-foreground">
+                  Upcoming Shipments &amp; Logistics
+                </h3>
+              </div>
+              {setPage && (
+                <button
+                  type="button"
+                  onClick={() => setPage("logistics")}
+                  className="px-2.5 py-1 rounded-md text-xs font-medium bg-card hover:bg-secondary text-foreground border border-border flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Truck size={13} /> Open Logistics
+                </button>
+              )}
+            </div>
+
+            <div className="flex-1 overflow-y-auto pr-1">
+              <LogisticsVisualizer products={products} entries={entries} setPage={setPage} />
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* Expanded Chart Pop-up Modal */}
+      {/* Expanded Chart Modal */}
       {expandedChart && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
+          className="fixed inset-0 z-[110] bg-black/55 flex items-center justify-center p-4 sm:p-6"
           onClick={() => setExpandedChart(null)}
         >
           <div
-            className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden"
+            className="bg-card border border-border rounded-lg shadow-xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Modal Header */}
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-muted/30 shrink-0">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-border shrink-0">
               <div className="flex items-center gap-2.5">
                 {expandedChart === "category" ? (
                   <>
-                    <PieChartIcon className="text-blue-500" size={20} />
+                    <PieChartIcon className="text-muted-foreground" size={18} />
                     <div>
-                      <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-foreground">
-                        STOCK BY CATEGORY
+                      <h2 className="text-sm font-semibold text-foreground">
+                        Stock by Category
                       </h2>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {activeCompany.name} — Inventory distribution by category
                       </p>
                     </div>
                   </>
                 ) : (
                   <>
-                    <BarChart3 className="text-emerald-500" size={20} />
+                    <Layers className="text-muted-foreground" size={18} />
                     <div>
-                      <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-foreground">
-                        WAREHOUSE STOCK MOVEMENTS (IN vs OUT BY GODOWN)
+                      <h2 className="text-sm font-semibold text-foreground">
+                        Godown Stock Movements
                       </h2>
-                      <p className="text-[11px] text-muted-foreground">
-                        {activeCompany.name} — Inbound vs outbound stock quantity across godowns
+                      <p className="text-xs text-muted-foreground">
+                        {activeCompany.name} — Inbound vs outbound quantity across godowns
                       </p>
                     </div>
                   </>
@@ -805,21 +771,19 @@ function DashboardPage({
                 onClick={() => setExpandedChart(null)}
                 title="Close (Esc)"
                 aria-label="Close expanded chart"
-                className="p-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                className="p-1.5 rounded-md border border-border hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
 
-            {/* Modal Chart Body */}
             <div className="p-5 flex-1 overflow-y-auto">
               {expandedChart === "category" ? (
                 categoryData.length === 0 ? (
                   <div className="h-[420px] flex flex-col items-center justify-center text-center">
-                    <PieChartIcon className="text-muted-foreground/30 mb-2" size={44} />
-                    <p className="text-sm font-semibold text-muted-foreground">No Stock by Category</p>
-                    <p className="text-xs text-muted-foreground/70 mt-1">
-                      Categories will appear here once stock is inwarded.
+                    <p className="text-sm font-medium text-muted-foreground">No active stock categories</p>
+                    <p className="text-xs text-muted-foreground/75 mt-1">
+                      Categories will appear once stock is inwarded.
                     </p>
                   </div>
                 ) : (
@@ -845,12 +809,12 @@ function DashboardPage({
                           <Legend
                             verticalAlign="bottom"
                             align="center"
-                            iconSize={11}
+                            iconSize={10}
                             wrapperStyle={{ paddingTop: "12px", fontSize: "12px" }}
-                            formatter={(val) => <span className="text-xs font-mono text-foreground font-semibold">{val}</span>}
+                            formatter={(val) => <span className="text-xs text-foreground font-medium">{val}</span>}
                           />
                           <Tooltip
-                            contentStyle={{ backgroundColor: "var(--card)", fontFamily: "Outfit", fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", color: "var(--foreground)" }}
+                            contentStyle={{ backgroundColor: "var(--card)", fontFamily: "var(--font-ui)", fontSize: 12, borderRadius: 6, border: "1px solid var(--border)", color: "var(--foreground)" }}
                             formatter={(val: any, name: any, item: any) => [
                               item?.payload?.realStock !== undefined
                                 ? `${item.payload.realStock.toLocaleString()} units`
@@ -861,16 +825,16 @@ function DashboardPage({
                         </PieChart>
                       </ResponsiveContainer>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 pt-2 border-t border-border/60">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 pt-3 border-t border-border">
                       {(() => {
                         const totalUnits = categoryData.reduce((s, c) => s + (c.realStock || 0), 0) || 1;
                         return categoryData.map((c, idx) => (
-                          <div key={idx} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-muted/40 border border-border/60">
+                          <div key={idx} className="flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-secondary/50 border border-border">
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
-                              <span className="text-xs font-semibold text-foreground truncate">{c.name}</span>
+                              <span className="text-xs font-medium text-foreground truncate">{c.name}</span>
                             </div>
-                            <span className="text-xs font-mono text-muted-foreground shrink-0">
+                            <span className="text-xs tabular-nums text-muted-foreground shrink-0">
                               {c.realStock.toLocaleString()} ({((c.realStock / totalUnits) * 100).toFixed(0)}%)
                             </span>
                           </div>
@@ -884,15 +848,15 @@ function DashboardPage({
                   <div className="w-full h-[380px] sm:h-[460px]">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={godownData} barGap={8} margin={{ top: 15, right: 20, left: 0, bottom: 15 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.4} />
-                        <XAxis dataKey="godown" tick={{ fontSize: 12, fontFamily: "Outfit", fill: "currentColor" }} />
-                        <YAxis tick={{ fontSize: 12, fontFamily: "Outfit", fill: "currentColor" }} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
+                        <XAxis dataKey="godown" tick={{ fontSize: 12, fill: "currentColor" }} />
+                        <YAxis tick={{ fontSize: 12, fill: "currentColor" }} />
                         <Tooltip
                           contentStyle={{
                             backgroundColor: "var(--card)",
-                            fontFamily: "Outfit",
+                            fontFamily: "var(--font-ui)",
                             fontSize: 12,
-                            borderRadius: 8,
+                            borderRadius: 6,
                             border: "1px solid var(--border)",
                             color: "var(--foreground)"
                           }}
@@ -902,18 +866,18 @@ function DashboardPage({
                           align="right"
                           wrapperStyle={{ paddingBottom: "12px", fontSize: "12px" }}
                         />
-                        <Bar dataKey="in" name="Inbound Stock (Qty)" fill="#10b981" radius={[5, 5, 0, 0]} maxBarSize={56} />
-                        <Bar dataKey="out" name="Outbound Sales (Qty)" fill="#f59e0b" radius={[5, 5, 0, 0]} maxBarSize={56} />
+                        <Bar dataKey="in" name="Inbound (Qty)" fill="var(--chart-1)" radius={[4, 4, 0, 0]} maxBarSize={52} />
+                        <Bar dataKey="out" name="Outbound (Qty)" fill="var(--chart-2)" radius={[4, 4, 0, 0]} maxBarSize={52} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 pt-2 border-t border-border/60">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 pt-3 border-t border-border">
                     {godownData.map((g, idx) => (
-                      <div key={idx} className="px-3 py-2 rounded-lg bg-muted/40 border border-border/60">
-                        <div className="text-[11px] font-mono font-bold text-foreground truncate">{g.godown}</div>
-                        <div className="flex items-center justify-between text-xs mt-1">
-                          <span className="text-emerald-600 font-semibold">IN: {Number(g.in || 0).toLocaleString()}</span>
-                          <span className="text-amber-600 font-semibold">OUT: {Number(g.out || 0).toLocaleString()}</span>
+                      <div key={idx} className="px-3 py-2 rounded-md bg-secondary/50 border border-border">
+                        <div className="text-xs font-medium text-foreground truncate">{g.godown}</div>
+                        <div className="flex items-center justify-between text-xs tabular-nums mt-1">
+                          <span className="text-primary">In: {Number(g.in || 0).toLocaleString()}</span>
+                          <span className="text-amber-700 dark:text-amber-400">Out: {Number(g.out || 0).toLocaleString()}</span>
                         </div>
                       </div>
                     ))}

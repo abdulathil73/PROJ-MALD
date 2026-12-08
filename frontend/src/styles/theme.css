@@ -3,88 +3,108 @@
 :root {
   color-scheme: light;
   --font-size: 16px;
-  --background: #f4f6f0;
-  --foreground: #14281d;
-  --card: #ffffff;
-  --card-foreground: #14281d;
-  --popover: #ffffff;
-  --popover-foreground: #14281d;
-  --primary: #2d6a4f;
-  --primary-foreground: #ffffff;
-  --secondary: #e8ecd6;
-  --secondary-foreground: #14281d;
-  --muted: #d8f3dc;
-  --muted-foreground: #2d6a4f;
-  --accent: #e76f51;
-  --accent-foreground: #ffffff;
-  --destructive: #d90429;
-  --destructive-foreground: #ffffff;
-  --border: rgba(45, 106, 79, 0.2);
-  --input: transparent;
-  --input-background: #edf1e4;
-  --switch-background: #b7e4c7;
+  --font-ui: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-code: 'DM Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --background: #F5F6F4;
+  --foreground: #141D18;
+  --card: #FFFFFF;
+  --card-foreground: #141D18;
+  --popover: #FFFFFF;
+  --popover-foreground: #141D18;
+  --primary: #1F543D;
+  --primary-foreground: #FFFFFF;
+  --secondary: #ECEFEA;
+  --secondary-foreground: #141D18;
+  --muted: #E5E9E4;
+  --muted-foreground: #526058;
+  --accent: #ECEFEA;
+  --accent-foreground: #141D18;
+  --destructive: #B42318;
+  --destructive-foreground: #FFFFFF;
+  --border: #D6DDD8;
+  --input: #C6CFC9;
+  --input-background: #FFFFFF;
+  --switch-background: #C6CFC9;
   --font-weight-medium: 500;
   --font-weight-normal: 400;
-  --ring: #52b788;
-  --chart-1: #2d6a4f;
-  --chart-2: #e76f51;
-  --chart-3: #e9c46a;
-  --chart-4: #40916c;
-  --chart-5: #1b4332;
-  --radius: 1.1rem;
-  --sidebar: #e8ecd6;
-  --sidebar-foreground: #14281d;
-  --sidebar-primary: #2d6a4f;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #d8f3dc;
-  --sidebar-accent-foreground: #14281d;
-  --sidebar-border: rgba(45, 106, 79, 0.2);
-  --sidebar-ring: #52b788;
+  --ring: #1F543D;
+  --chart-1: #1F543D;
+  --chart-2: #9A6B16;
+  --chart-3: #2E6B8A;
+  --chart-4: #5C7A6B;
+  --chart-5: #8C4A32;
+  --radius: 0.375rem;
+  --sidebar: #F9FAF8;
+  --sidebar-foreground: #141D18;
+  --sidebar-primary: #1F543D;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #EAEFEA;
+  --sidebar-accent-foreground: #141D18;
+  --sidebar-border: #DCE2DD;
+  --sidebar-ring: #1F543D;
+  --ease-out-quart: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Workspace typography scope: activates IBM Plex Sans + DM Mono only inside the authenticated ERP workspace,
+   keeping IntroSplashScreen and LoginPage 100% visually identical to their original Outfit/DM Mono styling. */
+html[data-workspace="true"] {
+  --font-ui: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-code: 'DM Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.legacy-auth-scope {
+  --font-ui: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-code: 'DM Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-ui);
 }
 
 .dark {
   color-scheme: dark;
-  --background: #0b1912;
-  --foreground: #f4f1de;
-  --card: #14281d;
-  --card-foreground: #f4f1de;
-  --popover: #14281d;
-  --popover-foreground: #f4f1de;
-  --primary: #52b788;
-  --primary-foreground: #0b1912;
-  --secondary: #1b4332;
-  --secondary-foreground: #f4f1de;
-  --muted: #2d6a4f;
-  --muted-foreground: #b7e4c7;
-  --accent: #e9c46a;
-  --accent-foreground: #0b1912;
-  --destructive: #f43f5e;
-  --destructive-foreground: #ffffff;
-  --border: rgba(82, 183, 136, 0.25);
-  --input: transparent;
-  --input-background: #14281d;
-  --switch-background: #1b4332;
+  --background: #101613;
+  --foreground: #E7ECE9;
+  --card: #161E1A;
+  --card-foreground: #E7ECE9;
+  --popover: #161E1A;
+  --popover-foreground: #E7ECE9;
+  --primary: #3B8F69;
+  --primary-foreground: #FFFFFF;
+  --secondary: #1D2722;
+  --secondary-foreground: #E7ECE9;
+  --muted: #222E28;
+  --muted-foreground: #96A59C;
+  --accent: #1D2722;
+  --accent-foreground: #E7ECE9;
+  --destructive: #D94A3F;
+  --destructive-foreground: #FFFFFF;
+  --border: #26332C;
+  --input: #2E3D35;
+  --input-background: #131A16;
+  --switch-background: #2A3830;
   --font-weight-medium: 500;
   --font-weight-normal: 400;
-  --chart-1: #52b788;
-  --chart-2: #f4a261;
-  --chart-3: #e76f51;
-  --chart-4: #74c69d;
-  --chart-5: #95d5b2;
-  --sidebar: #07100b;
-  --sidebar-foreground: #f4f1de;
-  --sidebar-primary: #52b788;
-  --sidebar-primary-foreground: #0b1912;
-  --sidebar-accent: #14281d;
-  --sidebar-accent-foreground: #f4f1de;
-  --sidebar-border: rgba(82, 183, 136, 0.2);
-  --sidebar-ring: #52b788;
+  --ring: #4EA37C;
+  --chart-1: #4EA37C;
+  --chart-2: #D49B38;
+  --chart-3: #5B9BD5;
+  --chart-4: #7FA993;
+  --chart-5: #C97A5B;
+  --sidebar: #131A16;
+  --sidebar-foreground: #E7ECE9;
+  --sidebar-primary: #3B8F69;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #1C2621;
+  --sidebar-accent-foreground: #E7ECE9;
+  --sidebar-border: #232F29;
+  --sidebar-ring: #4EA37C;
 }
 
 @theme inline {
-  --font-sans: 'Outfit', sans-serif;
-  --font-mono: 'Outfit', sans-serif;
-  --font-serif: 'Outfit', sans-serif;
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-code);
+  --font-serif: var(--font-display);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -114,7 +134,7 @@
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 2px);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -128,18 +148,23 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    font-family: 'Outfit', sans-serif;
   }
 
   body {
-    @apply bg-background text-foreground;
-    font-family: 'Outfit', sans-serif;
+    @apply bg-background text-foreground antialiased;
+    font-family: var(--font-ui);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   html {
     font-size: var(--font-size);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    overscroll-behavior: none;
+  }
+
+  body {
+    overscroll-behavior: none;
   }
 
   /* Eliminate 300ms mobile double-tap zoom delay on interactive controls (INP) */
@@ -166,33 +191,65 @@
     color: var(--card-foreground);
   }
 
-  /* Crisp numeric alignment across ERP ledgers and financial tables */
+  /* Crisp numeric alignment across ERP ledgers, figures, and financial tables */
   table td,
-  table th {
+  table th,
+  input[type="number"],
+  .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
 }
 
 /* Mobile-first responsive usability & touch scroll optimizations */
 @media (max-width: 639px) {
-  /* Prevent iOS Safari automatic viewport zoom on form control focus */
+  /* Prevent iOS Safari automatic viewport zoom on form control focus & prevent narrow-screen horizontal bleed */
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
   select,
   textarea {
     font-size: max(16px, 1em) !important;
+    max-width: 100%;
   }
 }
 
-/* Smooth momentum touch scrolling for wide financial/inventory data tables */
+/* Smooth momentum touch scrolling for scrollable main workspace & wide financial/inventory data tables */
+main,
+.overflow-y-auto,
 .overflow-x-auto {
   -webkit-overflow-scrolling: touch;
+}
+
+.overflow-x-auto {
   overscroll-behavior-x: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  main {
+    scroll-behavior: smooth;
+  }
 }
 
 /* Content-visibility helper for long ERP data tables/lists */
 .cv-auto-row {
   content-visibility: auto;
-  contain-intrinsic-size: auto 48px;
+  contain-intrinsic-size: auto 44px;
+}
+
+/* Subtle institutional scrollbars for dense ledger panels */
+@media (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(100, 116, 107, 0.28);
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(100, 116, 107, 0.45);
+  }
 }
 
 /* Honor user reduced-motion preference across all CSS keyframes and transitions */
@@ -206,635 +263,3 @@
     scroll-behavior: auto !important;
   }
 }
-
-@keyframes floatParticle {
-  0% {
-    transform: translateY(0px) rotate(0deg) scale(1);
-    opacity: 0.2;
-  }
-  50% {
-    transform: translateY(-40px) rotate(180deg) scale(1.15);
-    opacity: 0.7;
-  }
-  100% {
-    transform: translateY(-80px) rotate(360deg) scale(1);
-    opacity: 0.2;
-  }
-}
-
-@keyframes morphAura {
-  0% {
-    border-radius: 40% 60% 70% 30% / 40% 50% 60% 50%;
-    transform: rotate(0deg) scale(1);
-  }
-  50% {
-    border-radius: 60% 40% 30% 70% / 50% 60% 40% 60%;
-    transform: rotate(180deg) scale(1.08);
-  }
-  100% {
-    border-radius: 40% 60% 70% 30% / 40% 50% 60% 50%;
-    transform: rotate(360deg) scale(1);
-  }
-}
-
-@keyframes shimmerWave {
-  0% {
-    background-position: -200% 0;
-  }
-  100% {
-    background-position: 200% 0;
-  }
-}
-
-.animate-float-particle {
-  animation: floatParticle 8s ease-in-out infinite alternate;
-}
-
-.animate-morph-aura {
-  animation: morphAura 12s ease-in-out infinite;
-}
-
-.animate-shimmer-wave {
-  background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.4) 50%, rgba(255,255,255,0) 100%);
-  background-size: 200% 100%;
-  animation: shimmerWave 3s infinite;
-}
-
-/* Fluid Blob Wave & Liquid Ripple Animations */
-@keyframes liquidBlobMorph {
-  0% {
-    border-radius: 60% 40% 30% 70% / 60% 30% 70% 40%;
-    transform: rotate(0deg) scale(1);
-  }
-  33% {
-    border-radius: 30% 60% 70% 40% / 50% 60% 30% 60%;
-    transform: rotate(120deg) scale(1.1);
-  }
-  66% {
-    border-radius: 70% 30% 50% 50% / 30% 70% 60% 40%;
-    transform: rotate(240deg) scale(0.95);
-  }
-  100% {
-    border-radius: 60% 40% 30% 70% / 60% 30% 70% 40%;
-    transform: rotate(360deg) scale(1);
-  }
-}
-
-@keyframes liquidWave {
-  0% {
-    transform: translateX(0) translateZ(0) scaleY(1);
-  }
-  50% {
-    transform: translateX(-25%) translateZ(0) scaleY(1.12);
-  }
-  100% {
-    transform: translateX(-50%) translateZ(0) scaleY(1);
-  }
-}
-
-@keyframes liquidBubble {
-  0% {
-    transform: translateY(0) scale(0.8) rotate(0deg);
-    opacity: 0.1;
-  }
-  50% {
-    transform: translateY(-60px) scale(1.15) rotate(15deg);
-    opacity: 0.6;
-  }
-  100% {
-    transform: translateY(-120px) scale(0.9) rotate(-15deg);
-    opacity: 0.1;
-  }
-}
-
-@keyframes liquidPulse {
-  0%, 100% {
-    transform: scale(1);
-    filter: drop-shadow(0 0 15px rgba(56, 142, 60, 0.3));
-  }
-  50% {
-    transform: scale(1.05);
-    filter: drop-shadow(0 0 30px rgba(56, 142, 60, 0.6));
-  }
-}
-
-.animate-liquid-blob {
-  animation: liquidBlobMorph 14s ease-in-out infinite;
-}
-
-.animate-liquid-wave {
-  animation: liquidWave 10s cubic-bezier(0.36, 0.45, 0.63, 0.53) infinite;
-}
-
-.animate-liquid-bubble {
-  animation: liquidBubble 7s ease-in-out infinite;
-}
-
-.animate-liquid-pulse {
-  animation: liquidPulse 4s ease-in-out infinite;
-}
-
-/* Botanical Leaf Fall & Golden Breeze Animations */
-@keyframes leafFall {
-  0% {
-    transform: translateY(-20px) translateX(0px) rotate(0deg) scale(0.9);
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.85;
-  }
-  50% {
-    transform: translateY(220px) translateX(45px) rotate(120deg) scale(1.1);
-  }
-  80% {
-    opacity: 0.85;
-  }
-  100% {
-    transform: translateY(480px) translateX(-35px) rotate(240deg) scale(0.9);
-    opacity: 0;
-  }
-}
-
-@keyframes breezeSway {
-  0%, 100% {
-    transform: rotate(0deg) translateY(0px);
-  }
-  25% {
-    transform: rotate(2.5deg) translateY(-4px);
-  }
-  75% {
-    transform: rotate(-2.5deg) translateY(2px);
-  }
-}
-
-@keyframes goldenSparkle {
-  0%, 100% {
-    opacity: 0.2;
-    transform: scale(0.85) rotate(0deg);
-    filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.4));
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.25) rotate(180deg);
-    filter: drop-shadow(0 0 16px rgba(245, 158, 11, 0.8));
-  }
-}
-
-@keyframes goldenGlowPulse {
-  0%, 100% {
-    box-shadow: 0 0 20px rgba(245, 158, 11, 0.25), inset 0 0 15px rgba(254, 243, 199, 0.5);
-  }
-  50% {
-    box-shadow: 0 0 40px rgba(245, 158, 11, 0.55), inset 0 0 25px rgba(254, 243, 199, 0.8);
-  }
-}
-
-.animate-leaf-fall {
-  animation: leafFall 12s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-}
-
-.animate-breeze-sway {
-  animation: breezeSway 6s ease-in-out infinite;
-}
-
-.animate-golden-sparkle {
-  animation: goldenSparkle 3s ease-in-out infinite;
-}
-
-.animate-golden-glow {
-  animation: goldenGlowPulse 4s ease-in-out infinite;
-}
-
-/* Tropical Rainforest Fruit Festival Animations */
-@keyframes fruitShower {
-  0% {
-    transform: translateY(-30px) rotate(0deg) scale(0.85);
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.9;
-  }
-  50% {
-    transform: translateY(260px) rotate(180deg) scale(1.15);
-  }
-  80% {
-    opacity: 0.9;
-  }
-  100% {
-    transform: translateY(520px) rotate(360deg) scale(0.85);
-    opacity: 0;
-  }
-}
-
-@keyframes fruitWobble {
-  0%, 100% {
-    transform: rotate(0deg) scale(1);
-  }
-  25% {
-    transform: rotate(-6deg) scale(1.08);
-  }
-  75% {
-    transform: rotate(6deg) scale(0.96);
-  }
-}
-
-.animate-fruit-shower {
-  animation: fruitShower 10s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
-}
-
-.animate-fruit-wobble {
-  animation: fruitWobble 4s ease-in-out infinite;
-}
-
-/* Produce Orbital Gravity Animations (Objects move, fonts stay STILL) */
-@keyframes produceOrbit {
-  0% {
-    transform: rotate(0deg) translateX(110px) rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg) translateX(110px) rotate(-360deg);
-  }
-}
-
-@keyframes produceOrbitReverse {
-  0% {
-    transform: rotate(360deg) translateX(140px) rotate(-360deg);
-  }
-  100% {
-    transform: rotate(0deg) translateX(140px) rotate(0deg);
-  }
-}
-
-@keyframes produceFloatStream {
-  0% {
-    transform: translateY(0px) translateX(0px) rotate(0deg);
-  }
-  33% {
-    transform: translateY(-25px) translateX(15px) rotate(15deg);
-  }
-  66% {
-    transform: translateY(15px) translateX(-15px) rotate(-10deg);
-  }
-  100% {
-    transform: translateY(0px) translateX(0px) rotate(0deg);
-  }
-}
-
-.animate-produce-orbit {
-  animation: produceOrbit 16s linear infinite;
-}
-
-.animate-produce-orbit-reverse {
-  animation: produceOrbitReverse 22s linear infinite;
-}
-
-.animate-produce-stream {
-  animation: produceFloatStream 7s ease-in-out infinite;
-}
-
-/* Luxury Royal Velvet & Gold Standard Keyframe Animations */
-@keyframes goldFoilShimmer {
-  0% {
-    background-position: -200% 0;
-  }
-  100% {
-    background-position: 200% 0;
-  }
-}
-
-@keyframes goldGlowPulse {
-  0%, 100% {
-    box-shadow: 0 0 25px rgba(251, 191, 36, 0.25), inset 0 0 15px rgba(251, 191, 36, 0.15);
-  }
-  50% {
-    box-shadow: 0 0 50px rgba(251, 191, 36, 0.55), inset 0 0 30px rgba(251, 191, 36, 0.3);
-  }
-}
-
-.animate-gold-foil {
-  background: linear-gradient(90deg, #d97706, #fbbf24, #fef08a, #fbbf24, #d97706);
-  background-size: 200% auto;
-  animation: goldFoilShimmer 6s linear infinite;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.animate-gold-border {
-  border-image: linear-gradient(135deg, #fbbf24, #d97706, #fde047, #fbbf24) 1;
-}
-
-.animate-gold-glow-pulse {
-  animation: goldGlowPulse 4s ease-in-out infinite;
-}
-
-/* ==========================================================================
-   ADVANCED NEXT-GEN 3D LOGISTICS & TRADE ANIMATION SYSTEM
-   ========================================================================== */
-
-/* 1. Gyroscopic 3D Concentric Orbit Mechanics */
-@keyframes gyroOrbitTiltClockwise {
-  0% {
-    transform: rotateX(65deg) rotateY(-15deg) rotateZ(0deg);
-  }
-  100% {
-    transform: rotateX(65deg) rotateY(-15deg) rotateZ(360deg);
-  }
-}
-
-@keyframes gyroOrbitTiltCounter {
-  0% {
-    transform: rotateX(-55deg) rotateY(25deg) rotateZ(360deg);
-  }
-  100% {
-    transform: rotateX(-55deg) rotateY(25deg) rotateZ(0deg);
-  }
-}
-
-@keyframes gyroOrbitFlat {
-  0% {
-    transform: rotateX(20deg) rotateZ(0deg);
-  }
-  100% {
-    transform: rotateX(20deg) rotateZ(360deg);
-  }
-}
-
-/* Counter-rotation to keep 3D elements standing upright */
-@keyframes uprightCounterClockwise {
-  0% {
-    transform: rotateZ(0deg) rotateY(15deg) rotateX(-65deg) scale(1);
-  }
-  50% {
-    transform: rotateZ(-180deg) rotateY(15deg) rotateX(-65deg) scale(1.15);
-  }
-  100% {
-    transform: rotateZ(-360deg) rotateY(15deg) rotateX(-65deg) scale(1);
-  }
-}
-
-@keyframes uprightCounterClockwise2 {
-  0% {
-    transform: rotateZ(-360deg) rotateY(-25deg) rotateX(55deg) scale(1);
-  }
-  50% {
-    transform: rotateZ(-180deg) rotateY(-25deg) rotateX(55deg) scale(1.2);
-  }
-  100% {
-    transform: rotateZ(0deg) rotateY(-25deg) rotateX(55deg) scale(1);
-  }
-}
-
-@keyframes uprightCounterFlat {
-  0% {
-    transform: rotateZ(0deg) rotateX(-20deg) scale(1);
-  }
-  50% {
-    transform: rotateZ(-180deg) rotateX(-20deg) scale(1.12);
-  }
-  100% {
-    transform: rotateZ(-360deg) rotateX(-20deg) scale(1);
-  }
-}
-
-/* 2. Holographic Core Reactor & Energy Beams */
-@keyframes reactorCorePulse {
-  0%, 100% {
-    box-shadow: 0 0 30px rgba(82, 183, 136, 0.4), 0 0 60px rgba(45, 106, 79, 0.3), inset 0 0 25px rgba(255, 255, 255, 0.5);
-    transform: scale(1);
-  }
-  50% {
-    box-shadow: 0 0 70px rgba(82, 183, 136, 0.8), 0 0 120px rgba(231, 111, 81, 0.6), inset 0 0 45px rgba(255, 255, 255, 0.9);
-    transform: scale(1.06);
-  }
-}
-
-@keyframes starburstSpin {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes starburstSpinReverse {
-  0% {
-    transform: rotate(360deg);
-  }
-  100% {
-    transform: rotate(0deg);
-  }
-}
-
-/* 3. Meteor Shooting Lasers & Diagonal Streams */
-@keyframes meteorStreamDiagonal {
-  0% {
-    transform: translateX(-150px) translateY(-150px) scale(0.6);
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.9;
-  }
-  80% {
-    opacity: 0.9;
-  }
-  100% {
-    transform: translateX(1100px) translateY(1100px) scale(1.3);
-    opacity: 0;
-  }
-}
-
-/* 4. Ascending Particle Double Helix */
-@keyframes helixAscent {
-  0% {
-    transform: translateY(100%) translateX(0px) rotate(0deg) scale(0.5);
-    opacity: 0;
-  }
-  25% {
-    opacity: 0.8;
-    transform: translateY(60%) translateX(40px) rotate(90deg) scale(1.1);
-  }
-  50% {
-    transform: translateY(20%) translateX(-40px) rotate(180deg) scale(0.9);
-    opacity: 0.9;
-  }
-  75% {
-    transform: translateY(-20%) translateX(40px) rotate(270deg) scale(1.2);
-    opacity: 0.7;
-  }
-  100% {
-    transform: translateY(-60%) translateX(0px) rotate(360deg) scale(0.6);
-    opacity: 0;
-  }
-}
-
-/* 5. Floating Glass Cards Sine-Wave Motion */
-@keyframes sineWaveFloat {
-  0%, 100% {
-    transform: translateY(0px) rotate(0deg);
-  }
-  25% {
-    transform: translateY(-10px) rotate(1deg);
-  }
-  50% {
-    transform: translateY(-4px) rotate(-1deg);
-  }
-  75% {
-    transform: translateY(-14px) rotate(0.5deg);
-  }
-}
-
-/* 6. Dynamic Ambient Light Aura Shift */
-@keyframes ambientAuraShift {
-  0%, 100% {
-    background-position: 0% 50%;
-    filter: hue-rotate(0deg);
-  }
-  50% {
-    background-position: 100% 50%;
-    filter: hue-rotate(30deg);
-  }
-}
-
-/* Helper Utility Classes */
-.animate-gyro-1 {
-  animation: gyroOrbitTiltClockwise 20s linear infinite;
-  transform-style: preserve-3d;
-}
-
-.animate-gyro-2 {
-  animation: gyroOrbitTiltCounter 26s linear infinite;
-  transform-style: preserve-3d;
-}
-
-.animate-gyro-3 {
-  animation: gyroOrbitFlat 32s linear infinite;
-  transform-style: preserve-3d;
-}
-
-.animate-upright-1 {
-  animation: uprightCounterClockwise 20s linear infinite;
-}
-
-.animate-upright-2 {
-  animation: uprightCounterClockwise2 26s linear infinite;
-}
-
-.animate-upright-3 {
-  animation: uprightCounterFlat 32s linear infinite;
-}
-
-.animate-reactor-core {
-  animation: reactorCorePulse 4s ease-in-out infinite;
-}
-
-.animate-starburst {
-  animation: starburstSpin 40s linear infinite;
-}
-
-.animate-starburst-rev {
-  animation: starburstSpinReverse 55s linear infinite;
-}
-
-.animate-meteor {
-  animation: meteorStreamDiagonal 8s ease-in-out infinite;
-}
-
-.animate-helix {
-  animation: helixAscent 10s ease-in-out infinite;
-}
-
-.animate-sine-float {
-  animation: sineWaveFloat 6s ease-in-out infinite;
-}
-
-.animate-ambient-shift {
-  background-size: 200% 200%;
-  animation: ambientAuraShift 15s ease-in-out infinite;
-}
-
-/* ==========================================================================
-   EXECUTIVE CORPORATE ENTERPRISE HUD & TRADING ENGINE ANIMATIONS
-   ========================================================================== */
-
-@keyframes radarScannerSweep {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes hudTelemetryPulse {
-  0%, 100% {
-    opacity: 0.4;
-    filter: drop-shadow(0 0 4px rgba(16, 185, 129, 0.4));
-  }
-  50% {
-    opacity: 1;
-    filter: drop-shadow(0 0 14px rgba(16, 185, 129, 0.9));
-  }
-}
-
-@keyframes tickerMarqueeSlide {
-  0% {
-    transform: translateX(0%);
-  }
-  100% {
-    transform: translateX(-50%);
-  }
-}
-
-@keyframes corporatePulseGlow {
-  0%, 100% {
-    box-shadow: 0 0 20px rgba(16, 185, 129, 0.15), inset 0 0 10px rgba(16, 185, 129, 0.1);
-  }
-  50% {
-    box-shadow: 0 0 45px rgba(16, 185, 129, 0.4), inset 0 0 20px rgba(16, 185, 129, 0.25);
-  }
-}
-
-.animate-radar-sweep {
-  animation: radarScannerSweep 14s linear infinite;
-}
-
-.animate-hud-pulse {
-  animation: hudTelemetryPulse 3s ease-in-out infinite;
-}
-
-.animate-ticker-slide {
-  display: flex;
-  width: 200%;
-  animation: tickerMarqueeSlide 10s linear infinite;
-}
-
-
-.led-matrix-bg {
-  background-color: #040906;
-  background-image: radial-gradient(rgba(16, 185, 129, 0.25) 1px, transparent 0);
-  background-size: 5px 5px;
-}
-
-.led-text-glow-emerald {
-  color: #34d399;
-  text-shadow: 0 0 8px rgba(52, 211, 153, 0.8), 0 0 16px rgba(16, 185, 129, 0.4);
-}
-
-.led-text-glow-amber {
-  color: #fbbf24;
-  text-shadow: 0 0 8px rgba(251, 191, 36, 0.8), 0 0 16px rgba(245, 158, 11, 0.4);
-}
-
-.led-bezel-shadow {
-  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.95), 0 0 10px rgba(16, 185, 129, 0.15);
-}
-
-
-
-
-
-
-
-
-

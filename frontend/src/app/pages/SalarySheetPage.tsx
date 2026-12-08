@@ -1,7 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import {
-  Search, RefreshCw, DollarSign, FileText, Download, Filter, CheckCircle2
-} from "lucide-react";
+import { Search, RefreshCw, DollarSign, FileText, Download, Filter, CircleCheck } from "lucide-react";
 import { toast } from "sonner";
 import type { Voucher } from "../types";
 import type { UserItem } from "./MasterConsoleView";
@@ -196,7 +194,7 @@ function SalarySheetPage({
 
   const handlePostSalaryVoucher = async () => {
     if (activeCompanyId === "all") {
-      toast.warning("🔒 All Companies view is READ-ONLY. Switch to a specific company to post payroll.");
+      toast.warning("All Companies view is READ-ONLY. Switch to a specific company to post payroll.");
       return;
     }
     if (totalNetSalary <= 0) {
@@ -297,7 +295,7 @@ function SalarySheetPage({
   return (
     <div className="space-y-5 max-w-6xl mx-auto font-mono">
       {/* Title Header Bar */}
-      <div className="border-l-4 border-l-teal-500 pl-3.5 py-1.5 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-card border border-border p-4 rounded-2xl shadow-sm">
+      <div className="pl-3.5 py-1.5 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-card border border-border p-4 rounded-lg shadow-sm">
         <div>
           <h1 className="text-2xl font-bold text-foreground font-serif tracking-tight flex items-center gap-2.5">
             <DollarSign className="text-teal-500" size={24} /> Staff Salary Sheet & Wages Register
@@ -313,46 +311,46 @@ function SalarySheetPage({
             type="month"
             value={date}
             onChange={e => setDate(e.target.value)}
-            className="px-3.5 py-1.5 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-teal-500 shadow-sm"
+            className="px-3.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-teal-500 shadow-sm"
           />
         </div>
       </div>
 
       {/* Summary Financial Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-card border border-border p-3.5 rounded-xl shadow-sm">
+        <div className="bg-card border border-border p-3.5 rounded-lg shadow-sm">
           <span className="text-[10px] text-muted-foreground uppercase font-bold block">Total Staff</span>
           <div className="text-2xl font-extrabold text-foreground mt-0.5">{employees.length} Staff</div>
           <span className="text-[10px] text-muted-foreground">Enrolled Employees</span>
         </div>
 
-        <div className="bg-teal-500/10 border border-teal-500/30 p-3.5 rounded-xl shadow-sm">
-          <span className="text-[10px] text-teal-600 dark:text-teal-400 uppercase font-bold block">Total Gross Salary</span>
-          <div className="text-2xl font-extrabold text-teal-600 dark:text-teal-400 mt-0.5">
+        <div className="bg-card border border-border p-3.5 rounded-lg">
+          <span className="text-xs text-muted-foreground font-medium block">Total Gross Salary</span>
+          <div className="text-2xl font-bold font-mono tabular-nums text-foreground mt-0.5">
             MVR {(totalBasic + totalAllowances + totalOt).toLocaleString("en-US", { maximumFractionDigits: 0 })}
           </div>
-          <span className="text-[10px] text-teal-600/80">Basic + Allowances + OT</span>
+          <span className="text-[11px] text-muted-foreground">Basic + Allowances + OT</span>
         </div>
 
-        <div className="bg-red-500/10 border border-red-500/30 p-3.5 rounded-xl shadow-sm">
-          <span className="text-[10px] text-red-600 dark:text-red-400 uppercase font-bold block">Total Deductions</span>
-          <div className="text-2xl font-extrabold text-red-600 dark:text-red-400 mt-0.5">
+        <div className="bg-red-500/10 border border-red-500/30 p-3.5 rounded-lg">
+          <span className="text-xs text-red-700 dark:text-red-400 font-medium block">Total Deductions</span>
+          <div className="text-2xl font-bold font-mono tabular-nums text-red-700 dark:text-red-400 mt-0.5">
             MVR {totalDeductions.toLocaleString("en-US", { maximumFractionDigits: 0 })}
           </div>
-          <span className="text-[10px] text-red-600/80">Leaves & Advances</span>
+          <span className="text-[11px] text-red-700 dark:text-red-300">Leaves &amp; Advances</span>
         </div>
 
-        <div className="bg-emerald-500/15 border-2 border-emerald-500/40 p-3.5 rounded-xl shadow-sm">
-          <span className="text-[10px] text-emerald-700 dark:text-emerald-300 uppercase font-extrabold block">Net Disbursal Payable</span>
-          <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+        <div className="bg-primary/10 border border-primary/30 p-3.5 rounded-lg">
+          <span className="text-xs text-primary font-semibold block">Net Disbursal Payable</span>
+          <div className="text-2xl font-bold font-mono tabular-nums text-primary mt-0.5">
             MVR {totalNetSalary.toLocaleString("en-US", { maximumFractionDigits: 0 })}
           </div>
-          <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80 font-bold">Consolidated Net Wages</span>
+          <span className="text-[11px] text-primary font-medium">Consolidated Net Wages</span>
         </div>
       </div>
 
       {/* Disbursal Action & Filter Bar */}
-      <div className="bg-card border border-border rounded-2xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-card border border-border rounded-lg p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3 flex-wrap">
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-2.5 text-muted-foreground" />
@@ -361,7 +359,7 @@ function SalarySheetPage({
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               placeholder="Search staff in payroll..."
-              className="pl-8 pr-3 py-1.5 border border-border rounded-xl bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 w-52 sm:w-60"
+              className="pl-8 pr-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 w-52 sm:w-60"
             />
           </div>
 
@@ -370,11 +368,11 @@ function SalarySheetPage({
             <select
               value={creditAccount}
               onChange={e => setCreditAccount(e.target.value)}
-              className="px-3 py-1.5 border border-border rounded-xl bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-teal-500"
+              className="px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-teal-500"
             >
-              <option value="Petty Cash">💵 Petty Cash Account</option>
-              <option value="Cash">💰 Cash Reserve Account</option>
-              <option value="Bank Account">🏦 Bank Transfer Account</option>
+              <option value="Petty Cash">Petty Cash Account</option>
+              <option value="Cash">Cash Reserve Account</option>
+              <option value="Bank Account">Bank Transfer Account</option>
             </select>
           </div>
         </div>
@@ -383,7 +381,7 @@ function SalarySheetPage({
           <button
             type="button"
             onClick={handleExportCsv}
-            className="px-3.5 py-2 bg-secondary hover:bg-secondary/70 border border-border rounded-xl text-xs font-bold text-foreground transition-all flex items-center gap-1.5"
+            className="px-3.5 py-2 bg-secondary hover:bg-secondary/70 border border-border rounded-lg text-xs font-bold text-foreground transition-all flex items-center gap-1.5"
           >
             <Download size={14} /> Export CSV
           </button>
@@ -393,18 +391,18 @@ function SalarySheetPage({
             id="btn-post-salary"
             onClick={handlePostSalaryVoucher}
             disabled={submitting}
-            className="px-5 py-2 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold uppercase transition-all shadow-md flex items-center gap-2"
+            className="px-5 py-2 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold uppercase transition-all shadow-md flex items-center gap-2"
           >
-            {submitting ? <RefreshCw size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
+            {submitting ? <RefreshCw size={14} className="animate-spin" /> : <CircleCheck size={14} />}
             {submitting ? "Posting Voucher..." : "Post Disbursal Voucher"}
           </button>
         </div>
       </div>
 
       {/* Salary Table */}
-      <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
+      <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-xs font-mono text-left border-collapse">
+          <table className="w-full text-xs tabular-nums text-left border-collapse">
             <thead>
               <tr className="bg-secondary/40 border-b border-border text-muted-foreground uppercase text-[10px] font-bold">
                 <th className="py-3 px-3">Emp ID</th>
@@ -415,7 +413,7 @@ function SalarySheetPage({
                 <th className="py-3 px-3 text-center">OT Hours</th>
                 <th className="py-3 px-3 text-right">OT Pay</th>
                 <th className="py-3 px-3 text-right font-bold text-red-500">Deductions</th>
-                <th className="py-3 px-3 text-right font-extrabold text-emerald-600">Net Payable</th>
+                <th className="py-3 px-3 text-right font-extrabold text-primary">Net Payable</th>
                 <th className="py-3 px-3 text-center">Slip</th>
               </tr>
             </thead>
@@ -458,7 +456,7 @@ function SalarySheetPage({
                       className="w-20 text-right border border-border rounded-lg bg-input-background text-foreground py-1 px-1.5 font-bold focus:outline-none focus:ring-1 focus:ring-red-500"
                     />
                   </td>
-                  <td className="py-2.5 px-3 text-right font-extrabold text-emerald-600 dark:text-emerald-400 text-sm">
+                  <td className="py-2.5 px-3 text-right font-extrabold text-primary text-sm">
                     MVR {Math.round(emp.net).toLocaleString()}
                   </td>
                   <td className="py-2.5 px-3 text-center">
@@ -480,8 +478,8 @@ function SalarySheetPage({
 
       {/* Pay Slip Modal */}
       {selectedPaySlipEmp && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 text-foreground font-mono">
+        <div className="fixed inset-0 z-[110] bg-[#0d1410]/60 flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-lg shadow-2xl max-w-md w-full p-6 space-y-4 text-foreground font-mono">
             <div className="flex justify-between items-center border-b border-border pb-3">
               <div>
                 <h3 className="font-bold text-sm text-foreground">Employee Pay Slip Slip</h3>
@@ -506,7 +504,7 @@ function SalarySheetPage({
               <div className="pt-2 flex justify-between"><span>Allowances:</span><span>MVR {selectedPaySlipEmp.allowances?.toLocaleString()}</span></div>
               <div className="pt-2 flex justify-between"><span>Overtime Hours:</span><span>{selectedPaySlipEmp.overtimeHours} hrs (MVR {Math.round(selectedPaySlipEmp.earnedOt)})</span></div>
               <div className="pt-2 flex justify-between text-red-500 font-bold"><span>Deductions:</span><span>-MVR {selectedPaySlipEmp.deductions?.toLocaleString()}</span></div>
-              <div className="pt-3 flex justify-between text-emerald-600 dark:text-emerald-400 font-extrabold text-sm border-t-2 border-border">
+              <div className="pt-3 flex justify-between text-primary font-extrabold text-sm border-border">
                 <span>Net Pay Disbursed:</span>
                 <span>MVR {Math.round(selectedPaySlipEmp.net)?.toLocaleString()}</span>
               </div>
@@ -516,7 +514,7 @@ function SalarySheetPage({
               <button
                 type="button"
                 onClick={() => setSelectedPaySlipEmp(null)}
-                className="px-4 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-bold"
+                className="px-4 py-2 bg-primary text-primary-foreground rounded-lg text-xs font-bold"
               >
                 Close Slip
               </button>

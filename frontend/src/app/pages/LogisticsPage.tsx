@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import {
-  Sparkles, ChevronDown, Search, Plus, Check, Truck, RefreshCw, Printer, Trash2, Keyboard, Lock, User, CheckCircle2, History, Zap, CalendarClock, Clock, AlertTriangle
-} from "lucide-react";
+import { SlidersHorizontal, ChevronDown, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, Trash2, Keyboard, Lock, User, CircleCheck, History, Activity, CalendarClock, Clock, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import type { Product, Customer, Supplier, InvoiceItem, StockEntry } from "../types";
 import {
@@ -96,7 +94,7 @@ function LogisticsPage({
     };
     const handleOpenNewEntry = () => {
       if (activeCompanyId === "all") {
-        toast.warning("🔒 All Companies view is READ-ONLY. Please switch to a specific company branch to create or edit records.");
+        toast.warning("All Companies view is READ-ONLY. Please switch to a specific company branch to create or edit records.");
         return;
       }
       if (handleStartNewRef.current) {
@@ -730,24 +728,35 @@ function LogisticsPage({
   // Global keyboard shortcuts inside Logistics Console
   useEffect(() => {
     const handleGlobalKeys = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key === "Enter") {
+      const k = (e.key || "").toLowerCase();
+      const c = e.code || "";
+      const activeEl = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+      const hasInputSelection =
+        activeEl &&
+        typeof activeEl.selectionStart === "number" &&
+        typeof activeEl.selectionEnd === "number" &&
+        activeEl.selectionStart !== activeEl.selectionEnd;
+      const hasSelection = Boolean(window.getSelection()?.toString()) || Boolean(hasInputSelection);
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "Enter" || c === "Enter" || c === "NumpadEnter")) {
         e.preventDefault();
         handleSaveLogisticsPurchase();
-      } else if (e.ctrlKey && (e.key === "c" || e.key === "C")) {
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (k === "c" || c === "KeyC")) {
+        if (hasSelection) return;
         e.preventDefault();
         setIsModalOpen(true);
-      } else if (e.ctrlKey && (e.key === "k" || e.key === "K")) {
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (k === "k" || c === "KeyK")) {
         e.preventDefault();
         productSearchRef.current?.focus();
-      } else if (e.ctrlKey && (e.key === "j" || e.key === "J")) {
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (k === "j" || c === "KeyJ")) {
         e.preventDefault();
         partnerInputRef.current?.focus();
-      } else if (e.ctrlKey && (e.key === "d" || e.key === "D")) {
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (k === "d" || c === "KeyD")) {
         e.preventDefault();
         if (cartItems.length > 0) {
           handleRemoveItem(cartItems.length - 1);
         }
-      } else if (e.ctrlKey && (e.key === "l" || e.key === "L")) {
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (k === "l" || c === "KeyL")) {
         e.preventDefault();
         if (cartItems.length > 0) {
           setCartItems([]);
@@ -819,7 +828,7 @@ function LogisticsPage({
     if (e) e.preventDefault();
 
     if (!selectedSupplierId && !supplierSearch.trim()) {
-      toast.error("⚠️ Please select or enter Supplier Name first!");
+      toast.error("Please select or enter Supplier Name first!");
       if (partnerInputRef.current) {
         partnerInputRef.current.focus();
         setShowSupplierSuggestions(true);
@@ -833,7 +842,7 @@ function LogisticsPage({
     }
     const resolvedEta = itemExpectedDeliveryDate || expectedDeliveryDate;
     if (!resolvedEta) {
-      toast.error("⚠️ Please enter an Expected Delivery Date for the purchase!");
+      toast.error("Please enter an Expected Delivery Date for the purchase!");
       if (itemExpectedDeliveryRef.current) itemExpectedDeliveryRef.current.focus();
       else expectedDeliveryInputRef.current?.focus();
       return;
@@ -935,14 +944,14 @@ function LogisticsPage({
   const renderEtaStatusBadge = (etaStr?: string, isDelivered?: boolean) => {
     if (isDelivered) {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
-          <CheckCircle2 size={11} /> Delivered
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] tabular-nums font-bold bg-primary/15 text-primary border border-primary/25">
+          <CircleCheck size={11} /> Delivered
         </span>
       );
     }
     if (!etaStr) {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-secondary text-muted-foreground border border-border">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] tabular-nums font-bold bg-secondary text-muted-foreground border border-border">
           ETA Pending
         </span>
       );
@@ -951,27 +960,27 @@ function LogisticsPage({
     if (days === undefined) return null;
     if (days < 0) {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] tabular-nums font-bold bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30">
           <AlertTriangle size={11} /> Overdue ({Math.abs(days)}d)
         </span>
       );
     }
     if (days === 0) {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 animate-pulse">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] tabular-nums font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 animate-pulse">
           <Truck size={11} /> Arriving Today
         </span>
       );
     }
     if (days <= 3) {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] tabular-nums font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
           <Clock size={11} /> In {days}d
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] tabular-nums font-bold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30">
         <CalendarClock size={11} /> In {days}d
       </span>
     );
@@ -1123,35 +1132,35 @@ function LogisticsPage({
     setDeliveryStatus(e.deliveryStatus === "delivered" ? "delivered" : "not_delivered");
     setNote(e.note || "");
     setViewMode("new");
-    toast.success(`✏️ Re-opened Logistics Record #${e.invoiceNo || e.id.slice(0, 6)} for editing!`);
+    toast.success(`Re-opened Logistics Record #${e.invoiceNo || e.id.slice(0, 6)} for editing!`);
   };
 
   if (viewMode === "history" || isReadOnlyAll) {
     return (
       <div className="space-y-4 font-sans text-foreground">
         {/* Header Bar with New Logistics Entry Button */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card border border-border p-4 rounded-xl shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card border border-border p-4 rounded-lg shadow-sm">
           <div>
             <h2 className="text-xl font-bold text-foreground font-serif tracking-tight flex items-center gap-2">
               <Truck size={20} className="text-cyan-600" />
               Logistics — Upcoming Deliveries & Purchases History
             </h2>
-            <p className="text-xs text-muted-foreground font-mono mt-0.5">
+            <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
               Track upcoming purchase shipments, expected delivery dates, and supplier arrival schedules
             </p>
           </div>
           {isReadOnlyAll ? (
-            <div className="px-3 py-1.5 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-mono text-xs font-bold">
+            <div className="px-3 py-1.5 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center gap-1.5 text-amber-700 dark:text-amber-400 tabular-nums text-xs font-bold">
               <Lock size={14} /> READ-ONLY VIEW (ALL COMPANIES)
             </div>
           ) : (
             <button
               type="button"
               onClick={handleStartNew}
-              className="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-mono text-xs font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all shrink-0 cursor-pointer"
+              className="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg tabular-nums text-xs font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all shrink-0 cursor-pointer"
             >
               <Plus size={16} /> + New Logistics Purchase{" "}
-              <span className="text-[10px] opacity-90 font-mono bg-rose-800/80 px-1.5 py-0.5 rounded border border-rose-400/40">
+              <span className="text-[10px] opacity-90 tabular-nums bg-rose-800/80 px-1.5 py-0.5 rounded border border-rose-400/40">
                 [Alt + K]
               </span>
             </button>
@@ -1160,15 +1169,15 @@ function LogisticsPage({
 
         {/* Analytics Visualizer Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-card border border-border p-4 rounded-xl shadow-sm border-l-4 border-l-cyan-500">
-            <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest block mb-1 font-bold">
+          <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+            <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">
               Total Tracked Purchases
             </span>
             <span className="text-2xl font-bold font-mono text-foreground">{historyMetrics.totalCount} Shipments</span>
           </div>
 
-          <div className="bg-card border border-border p-4 rounded-xl shadow-sm border-l-4 border-l-amber-500">
-            <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest block mb-1 font-bold">
+          <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+            <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">
               Upcoming / Pending Deliveries
             </span>
             <div className="flex items-baseline gap-2">
@@ -1176,24 +1185,24 @@ function LogisticsPage({
                 {historyMetrics.upcomingCount} Pending
               </span>
               {historyMetrics.overdueCount > 0 && (
-                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-red-500/15 text-red-600 border border-red-500/30">
+                <span className="text-[10px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-red-500/15 text-red-600 border border-red-500/30">
                   {historyMetrics.overdueCount} Overdue
                 </span>
               )}
             </div>
           </div>
 
-          <div className="bg-card border border-border p-4 rounded-xl shadow-sm border-l-4 border-l-emerald-500">
-            <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest block mb-1 font-bold">
+          <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+            <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">
               Tracked Purchase Value
             </span>
-            <span className="text-2xl font-bold font-mono text-emerald-600">
+            <span className="text-2xl font-bold font-mono text-primary">
               Rf {historyMetrics.totalValue.toLocaleString("en-US", { maximumFractionDigits: 2 })}
             </span>
           </div>
 
-          <div className="bg-card border border-border p-4 rounded-xl shadow-sm border-l-4 border-l-purple-500">
-            <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest block mb-1 font-bold">
+          <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+            <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">
               Supplier Accounts
             </span>
             <span className="text-2xl font-bold font-mono text-foreground">{historyMetrics.supplierCount} Vendors</span>
@@ -1201,21 +1210,21 @@ function LogisticsPage({
         </div>
 
         {/* Search & Filter Control Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border p-3 rounded-xl shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border p-3 rounded-lg shadow-sm">
           <div className="relative w-full sm:w-80">
             <input
               type="text"
               value={historySearch}
               onChange={e => setHistorySearch(e.target.value)}
               placeholder="Search ref #, supplier, item, ETA date..."
-              className="w-full pl-9 pr-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ring"
+              className="w-full pl-9 pr-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <Search size={14} className="absolute left-3 top-2.5 text-muted-foreground" />
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1.5">
-              <span className="text-[10px] font-mono text-muted-foreground uppercase">Shipment:</span>
+              <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Shipment:</span>
               {(
                 [
                   { id: "all", label: "All" },
@@ -1228,7 +1237,7 @@ function LogisticsPage({
                   key={st.id}
                   type="button"
                   onClick={() => setHistoryStatusFilter(st.id)}
-                  className={`px-2.5 py-1 rounded-md text-[10px] font-mono font-bold border transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-[10px] tabular-nums font-bold border transition-all cursor-pointer ${
                     historyStatusFilter === st.id
                       ? "bg-cyan-600 text-white border-cyan-600 shadow-sm"
                       : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
@@ -1240,13 +1249,13 @@ function LogisticsPage({
             </div>
 
             <div className="flex items-center gap-1.5">
-              <span className="text-[10px] font-mono text-muted-foreground uppercase">Payment:</span>
+              <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Payment:</span>
               {(["all", "cash", "credit"] as const).map(mode => (
                 <button
                   key={mode}
                   type="button"
                   onClick={() => setHistoryPaymentFilter(mode)}
-                  className={`px-2.5 py-1 rounded-md text-[10px] font-mono font-bold capitalize border transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-[10px] tabular-nums font-bold capitalize border transition-all cursor-pointer ${
                     historyPaymentFilter === mode
                       ? "bg-primary text-primary-foreground border-primary shadow-sm"
                       : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
@@ -1260,10 +1269,10 @@ function LogisticsPage({
         </div>
 
         {/* History Table */}
-        <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+        <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs font-sans">
-              <thead className="bg-secondary/50 text-muted-foreground font-mono text-[10px] uppercase border-b border-border">
+              <thead className="bg-secondary/50 text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Logistics Ref #</th>
                   <th className="px-4 py-3 font-semibold">Purchase Date</th>
@@ -1279,8 +1288,8 @@ function LogisticsPage({
               <tbody className="divide-y divide-border/60">
                 {logisticsHistoryEntries.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground font-mono text-xs">
-                      No logistics records found. Click "+ New Logistics Purchase" to track an upcoming purchase delivery.
+                    <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground tabular-nums text-xs">
+                      Zero shipment entries match the current filter. Select "+ New Logistics Purchase" above to schedule an incoming delivery.
                     </td>
                   </tr>
                 ) : (
@@ -1308,7 +1317,7 @@ function LogisticsPage({
                         }
                       >
                         <td className="px-4 py-3 font-mono font-bold text-rose-600 dark:text-rose-400">
-                          {!isReadOnlyAll && "✏️ "}#{e.invoiceNo || `LOG-${e.id.slice(0, 6)}`}
+                          {!isReadOnlyAll && ""}#{e.invoiceNo || `LOG-${e.id.slice(0, 6)}`}
                         </td>
                         <td className="px-4 py-3 font-mono text-muted-foreground">{formatDDMMYYYY(e.date)}</td>
                         <td className="px-4 py-3 font-mono">
@@ -1357,7 +1366,7 @@ function LogisticsPage({
                             ({itemsCount} {itemsCount === 1 ? "item" : "items"})
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-right font-mono font-bold text-emerald-600">
+                        <td className="px-4 py-3 text-right font-mono font-bold text-primary">
                           {e.currency === "USD"
                             ? `$${amt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                             : `Rf ${amt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
@@ -1369,10 +1378,10 @@ function LogisticsPage({
                         </td>
                         <td className="px-4 py-3 text-center">
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
+                            className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold uppercase ${
                               e.paymentType === "credit"
                                 ? "bg-amber-500/10 text-amber-600 border border-amber-500/30"
-                                : "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
+                                : "bg-primary/10 text-primary border border-primary/25"
                             }`}
                           >
                             {e.paymentType || "Cash"}
@@ -1386,13 +1395,13 @@ function LogisticsPage({
                         >
                           {isReadOnlyAll ? (
                             <span
-                              className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold ${
+                              className={`px-2.5 py-1 rounded-lg text-[10px] tabular-nums font-bold ${
                                 isDelivered
-                                  ? "bg-emerald-500/20 text-emerald-600 border border-emerald-500/40"
+                                  ? "bg-primary/20 text-primary border border-primary/25"
                                   : "bg-amber-500/20 text-amber-600 border border-amber-500/40"
                               }`}
                             >
-                              {isDelivered ? "✓ DELIVERED" : "⏳ UPCOMING"}
+                              {isDelivered ? "✓ DELIVERED" : "UPCOMING"}
                             </span>
                           ) : (
                             <button
@@ -1402,14 +1411,14 @@ function LogisticsPage({
                                   onUpdateDeliveryStatus(e.id, isDelivered ? "not_delivered" : "delivered");
                                 }
                               }}
-                              className={`px-3 py-1 rounded-xl text-[11px] font-mono font-extrabold border shadow-xs cursor-pointer transition-all ${
+                              className={`px-3 py-1 rounded-lg text-[11px] tabular-nums font-extrabold border shadow-xs cursor-pointer transition-all ${
                                 isDelivered
-                                  ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30"
+                                  ? "bg-primary/20 text-primary border-primary/25 hover:bg-primary/30"
                                   : "bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40 hover:bg-amber-500/30"
                               }`}
                               title="Click to toggle shipment delivery status"
                             >
-                              {isDelivered ? "✓ DELIVERED" : "⏳ UPCOMING"}
+                              {isDelivered ? "✓ DELIVERED" : "UPCOMING"}
                             </button>
                           )}
                         </td>
@@ -1426,10 +1435,10 @@ function LogisticsPage({
                                     `Loaded Logistics #${e.invoiceNo || e.id.slice(0, 6)} into Purchase Billing (select Godown to inward stock)`
                                   );
                                 }}
-                                className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-mono font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer"
+                                className="px-2 py-1 bg-primary hover:bg-primary/90 text-white rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer"
                                 title="Convert upcoming purchase into Purchase Billing"
                               >
-                                <Sparkles size={11} /> To Bill
+                                <SlidersHorizontal size={11} /> To Bill
                               </button>
                             )}
                             {!isReadOnlyAll && (
@@ -1439,9 +1448,9 @@ function LogisticsPage({
                                   ev.stopPropagation();
                                   handleSelectEntryForEdit(e);
                                 }}
-                                className="px-2.5 py-1 bg-primary text-primary-foreground hover:bg-primary/90 rounded text-[11px] font-mono font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer"
+                                className="px-2.5 py-1 bg-primary text-primary-foreground hover:bg-primary/90 rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer"
                               >
-                                ✏️ Edit
+                                Edit
                               </button>
                             )}
                             <button
@@ -1450,7 +1459,7 @@ function LogisticsPage({
                                 ev.stopPropagation();
                                 onViewInvoice && onViewInvoice(e);
                               }}
-                              className="px-2.5 py-1 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded text-[11px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer"
+                              className="px-2.5 py-1 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 cursor-pointer"
                             >
                               <Printer size={12} /> Print
                             </button>
@@ -1471,7 +1480,7 @@ function LogisticsPage({
                                     }
                                   }
                                 }}
-                                className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-[11px] font-mono font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer transition-all"
+                                className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer transition-all"
                                 title="Delete logistics record"
                               >
                                 <Trash2 size={12} /> Delete
@@ -1494,10 +1503,10 @@ function LogisticsPage({
             <button
               type="button"
               onClick={handleStartNew}
-              className="px-6 py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-mono text-sm font-bold flex items-center gap-2 shadow-lg hover:shadow-xl transition-all cursor-pointer"
+              className="px-6 py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-mono text-sm font-bold flex items-center gap-2 shadow-lg hover:shadow-xl transition-all cursor-pointer"
             >
               <Plus size={18} /> + Create New Logistics Purchase{" "}
-              <span className="text-[11px] opacity-90 font-mono bg-rose-800/80 px-2 py-0.5 rounded border border-rose-400/40">
+              <span className="text-[11px] opacity-90 tabular-nums bg-rose-800/80 px-2 py-0.5 rounded border border-rose-400/40">
                 [Alt + K]
               </span>
             </button>
@@ -1510,27 +1519,27 @@ function LogisticsPage({
   return (
     <div className="space-y-4">
       {/* Top Navigation Bar with UI Mode Toggles, Currency & AI PDF Reader */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border p-3 rounded-xl shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border p-3 rounded-lg shadow-sm">
         <div className="flex items-center gap-3">
-          <span className="text-xs font-mono text-foreground font-bold pl-2 flex items-center gap-1.5">
-            🚚 Logistics Console ({pageTitle} — Upcoming Deliveries & Purchases)
+          <span className="text-xs tabular-nums text-foreground font-bold pl-2 flex items-center gap-1.5">
+            Logistics Console ({pageTitle} — Upcoming Deliveries & Purchases)
           </span>
           <button
             type="button"
             onClick={() => setViewMode("history")}
-            className="px-3 py-1 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer bg-secondary hover:bg-secondary/80 text-foreground border border-border"
+            className="px-3 py-1 rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer bg-secondary hover:bg-secondary/80 text-foreground border border-border"
           >
             <History size={14} />
-            📜 Logistics History [Ctrl+V]
+            Logistics History [Ctrl+V]
           </button>
           {editingEntryId && (
-            <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-500/15 text-amber-600 border border-amber-500/30">
-              ✏️ Editing Existing Shipment
+            <span className="px-2 py-0.5 rounded-md text-[10px] tabular-nums font-bold bg-amber-500/15 text-amber-600 border border-amber-500/30">
+              Editing Existing Shipment
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border shadow-inner">
+        <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border shadow-inner">
           <button
             type="button"
             onClick={() => {
@@ -1538,13 +1547,13 @@ function LogisticsPage({
               localStorage.setItem("logistics_ui_mode", "ui_3");
               toast.info("Switched to UI 3: Widescreen Logistics Ribbon");
             }}
-            className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer ${
+            className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all cursor-pointer ${
               logisticsUiMode === "ui_3"
                 ? "bg-rose-600 text-white shadow-md font-bold"
                 : "text-muted-foreground hover:bg-secondary/70"
             }`}
           >
-            ⚡ UI 3 (WIDESCREEN)
+            UI 3 (WIDESCREEN)
           </button>
           <button
             type="button"
@@ -1553,28 +1562,28 @@ function LogisticsPage({
               localStorage.setItem("logistics_ui_mode", "standard");
               toast.info("Switched to UI 1: Standard Full Page");
             }}
-            className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer ${
+            className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all cursor-pointer ${
               logisticsUiMode === "standard"
                 ? "bg-primary text-primary-foreground shadow-md"
                 : "text-muted-foreground hover:bg-secondary/70"
             }`}
           >
-            📋 UI 1 (FULL)
+            UI 1 (FULL)
           </button>
         </div>
 
         {/* Currency Switcher Toggle */}
-        <div className="flex items-center gap-1.5 bg-secondary/50 p-1 rounded-xl border border-border shadow-inner">
-          <span className="text-[10px] font-mono text-muted-foreground uppercase px-1 font-bold">Currency:</span>
+        <div className="flex items-center gap-1.5 bg-secondary/50 p-1 rounded-lg border border-border shadow-inner">
+          <span className="text-[10px] tabular-nums text-muted-foreground uppercase px-1 font-bold">Currency:</span>
           <button
             type="button"
             onClick={() => {
               setPurchaseCurrency("MVR");
               toast.info("Switched logistics currency to MVR (Rf)");
             }}
-            className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer ${
+            className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all cursor-pointer ${
               purchaseCurrency === "MVR"
-                ? "bg-emerald-600 text-white shadow-md font-bold"
+                ? "bg-primary text-white shadow-md font-bold"
                 : "text-muted-foreground hover:bg-secondary/70"
             }`}
           >
@@ -1586,7 +1595,7 @@ function LogisticsPage({
               setPurchaseCurrency("USD");
               toast.info("Switched logistics currency to USD ($)");
             }}
-            className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer ${
+            className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all cursor-pointer ${
               purchaseCurrency === "USD"
                 ? "bg-blue-600 text-white shadow-md font-bold"
                 : "text-muted-foreground hover:bg-secondary/70"
@@ -1595,7 +1604,7 @@ function LogisticsPage({
             $ USD
           </button>
           {purchaseCurrency === "USD" && (
-            <span className="text-[10px] font-mono font-semibold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20">
+            <span className="text-[10px] tabular-nums font-semibold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20">
               1 USD = {usdToMvrRate} MVR
             </span>
           )}
@@ -1610,34 +1619,34 @@ function LogisticsPage({
             }
             setIsPdfModalOpen(true);
           }}
-          className="px-3.5 py-1.5 bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 text-white rounded-lg text-xs font-mono font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer"
+          className="w-full sm:w-auto justify-center px-3.5 py-1.5 bg-primary text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer"
         >
-          <Sparkles size={14} className="animate-pulse text-yellow-300" />
-          <span>📄 AI PDF Invoice Reader & Auto-Cart Filler</span>
+          <SlidersHorizontal size={14} className="shrink-0 text-yellow-300" />
+          <span className="truncate">AI PDF Invoice Reader & Auto-Cart Filler</span>
         </button>
       </div>
 
       {logisticsUiMode === "ui_3" ? (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-sm p-3 gap-2.5 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-sm p-3 gap-2.5 font-sans text-foreground relative">
           {/* 1. TOP HEADER RIBBON: Supplier Vendor Account, Expected Delivery Date & Controls */}
-          <div className="bg-secondary/20 border border-border p-3 rounded-xl space-y-2.5 flex-shrink-0 shadow-sm relative z-50">
-            <div className="flex flex-wrap items-end gap-3">
+          <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm relative z-20">
+            <div className="flex flex-wrap items-end gap-2.5 sm:gap-3">
               {/* Supplier Search Box + Register Button */}
-              <div className="flex-1 min-w-[260px]">
+              <div className="w-full sm:flex-1 sm:min-w-[260px] min-w-0">
                 <div className="flex items-center gap-1.5 mb-1">
-                  <span className="text-[10px] font-mono text-muted-foreground uppercase font-bold tracking-wider flex items-center gap-1">
+                  <span className="text-[10px] tabular-nums text-muted-foreground font-bold flex items-center gap-1">
                     <User size={12} className="text-rose-500" /> SUPPLIER VENDOR ACCOUNT [ALT + C]
                   </span>
                   {activeSupplier && (
                     <>
-                      <span className="text-[9px] font-mono text-rose-600 dark:text-rose-400 font-bold bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/30 truncate">
-                        📍 {activeSupplier.phone || activeSupplier.gstNo || "VERIFIED VENDOR"}
+                      <span className="text-[9px] tabular-nums text-rose-600 dark:text-rose-400 font-bold bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/30 truncate">
+                        {activeSupplier.phone || activeSupplier.gstNo || "VERIFIED VENDOR"}
                       </span>
                       <span
-                        className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border ${
+                        className={`text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded border ${
                           activeSupplier.currency === "USD"
                             ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30"
-                            : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                            : "bg-primary/10 text-primary border-primary/25"
                         }`}
                       >
                         CURRENCY: {activeSupplier.currency === "USD" ? "$ USD" : "Rf MVR"}
@@ -1646,7 +1655,7 @@ function LogisticsPage({
                   )}
                 </div>
                 <div className="flex gap-2">
-                  <div className="relative flex-1 z-50">
+                  <div className="relative flex-1 min-w-0 z-20">
                     <input
                       ref={partnerInputRef}
                       value={supplierSearch}
@@ -1694,7 +1703,7 @@ function LogisticsPage({
                       <ChevronDown className="w-4 h-4" />
                     </button>
                     {showSupplierSuggestions && supplierSuggestions.length > 0 && (
-                      <div className="absolute left-0 mt-1.5 min-w-[360px] md:min-w-[440px] max-h-72 overflow-y-auto bg-popover dark:bg-slate-900 border-2 border-rose-500/50 rounded-xl shadow-2xl z-[9999] font-sans text-xs divide-y divide-border/60 backdrop-blur-md">
+                      <div className="absolute left-0 right-0 sm:right-auto mt-1.5 w-full sm:min-w-[360px] md:min-w-[440px] max-w-[calc(100vw-2rem)] max-h-72 overflow-y-auto bg-popover dark:bg-secondary border-2 border-rose-500/50 rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/60">
                         {supplierSuggestions.map((s, idx) => (
                           <button
                             key={s.id}
@@ -1703,7 +1712,7 @@ function LogisticsPage({
                             onClick={() => handleSelectSupplier(s)}
                             className={`w-full text-left px-3.5 py-2.5 hover:bg-rose-500/10 dark:hover:bg-rose-500/20 flex items-center justify-between gap-2 transition-all cursor-pointer ${
                               idx === supplierSuggestionIdx
-                                ? "bg-rose-500/20 font-bold text-rose-700 dark:text-rose-300 border-l-4 border-l-rose-600"
+                                ? "bg-rose-500/20 font-bold text-rose-700 dark:text-rose-300"
                                 : "text-foreground"
                             }`}
                             data-active={idx === supplierSuggestionIdx}
@@ -1712,19 +1721,19 @@ function LogisticsPage({
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="font-bold text-foreground text-xs">{s.name}</span>
                                 <span
-                                  className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0 ${
+                                  className={`text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded border shrink-0 ${
                                     s.currency === "USD"
                                       ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30"
-                                      : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                                      : "bg-primary/10 text-primary border-primary/25"
                                   }`}
                                 >
                                   {s.currency === "USD" ? "$ USD" : "Rf MVR"}
                                 </span>
                               </div>
-                              {s.phone && <span className="font-mono text-muted-foreground text-[10px]">📞 {s.phone}</span>}
+                              {s.phone && <span className="tabular-nums text-muted-foreground text-[10px]">{s.phone}</span>}
                             </div>
                             {s.gstNo && (
-                              <span className="font-mono text-rose-600 dark:text-rose-400 text-[10px] font-bold bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 shrink-0">
+                              <span className="tabular-nums text-rose-600 dark:text-rose-400 text-[10px] font-bold bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 shrink-0">
                                 {s.gstNo}
                               </span>
                             )}
@@ -1745,7 +1754,7 @@ function LogisticsPage({
                           <span className="flex items-center gap-1.5">
                             <Plus size={14} /> Register New Supplier Vendor
                           </span>
-                          <span className="font-mono text-[10px] bg-rose-500/20 px-1.5 py-0.5 rounded border border-rose-500/30">
+                          <span className="tabular-nums text-[10px] bg-rose-500/20 px-1.5 py-0.5 rounded border border-rose-500/30">
                             [Ctrl + C]
                           </span>
                         </button>
@@ -1755,7 +1764,7 @@ function LogisticsPage({
                   <button
                     type="button"
                     onClick={() => setIsModalOpen(true)}
-                    className="h-9 px-3 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-mono font-bold transition-all shadow-sm cursor-pointer shrink-0 flex items-center justify-center"
+                    className="h-9 px-3 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow-sm cursor-pointer shrink-0 flex items-center justify-center"
                     title="Add Supplier Vendor"
                   >
                     + NEW
@@ -1764,8 +1773,8 @@ function LogisticsPage({
               </div>
 
               {/* Purchase Date */}
-              <div className="w-36">
-                <span className="block text-[10px] font-mono text-muted-foreground uppercase font-bold tracking-wider mb-1">
+              <div className="w-[calc(50%-0.35rem)] sm:w-36">
+                <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-1">
                   DATE [F2]
                 </span>
                 <DDMMYYYYDateInput
@@ -1781,14 +1790,14 @@ function LogisticsPage({
                       }, 50);
                     }
                   }}
-                  className="w-full h-9 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold flex items-center"
+                  className="w-full h-9 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold flex items-center"
                 />
               </div>
 
               {/* Expected Delivery Date of the Purchase */}
-              <div className="w-48">
+              <div className="w-full sm:w-48">
                 <div className="flex items-center justify-between mb-1 gap-1">
-                  <span className="text-[10px] font-mono text-cyan-600 dark:text-cyan-400 uppercase font-extrabold tracking-wider flex items-center gap-1 whitespace-nowrap">
+                  <span className="text-[10px] tabular-nums text-cyan-600 dark:text-cyan-400 font-extrabold flex items-center gap-1 whitespace-nowrap">
                     <Truck size={12} /> EXPECTED DELIVERY
                   </span>
                   {renderEtaStatusBadge(expectedDeliveryDate, deliveryStatus === "delivered")}
@@ -1807,14 +1816,14 @@ function LogisticsPage({
                       }, 50);
                     }
                   }}
-                  className="w-full h-9 px-2.5 border-2 border-cyan-500/50 rounded-lg bg-input-background text-foreground text-xs font-mono font-bold flex items-center focus:ring-2 focus:ring-cyan-500"
+                  className="w-full h-9 px-2.5 border-2 border-cyan-500/50 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold flex items-center focus:ring-2 focus:ring-cyan-500"
                 />
               </div>
 
               {/* Credit Due Date (Conditional for Credit Payment) */}
               {paymentType === "credit" && (
-                <div className="w-36">
-                  <span className="block text-[10px] font-mono text-rose-600 dark:text-rose-400 uppercase font-bold tracking-wider mb-1">
+                <div className="w-[calc(50%-0.35rem)] sm:w-36">
+                  <span className="block text-[10px] tabular-nums text-rose-600 dark:text-rose-400 font-bold mb-1">
                     CREDIT DUE DATE
                   </span>
                   <DDMMYYYYDateInput
@@ -1828,14 +1837,14 @@ function LogisticsPage({
                         else productSearchRef.current?.focus();
                       }
                     }}
-                    className="w-full h-9 px-2.5 border border-rose-500/40 rounded-lg bg-input-background text-foreground text-xs font-mono font-bold flex items-center"
+                    className="w-full h-9 px-2.5 border border-rose-500/40 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold flex items-center"
                   />
                 </div>
               )}
 
               {/* Purchaser Staff */}
-              <div className="w-48 relative">
-                <span className="block text-[10px] font-mono text-muted-foreground uppercase font-bold tracking-wider mb-1 whitespace-nowrap truncate">
+              <div className="w-full sm:w-48 relative">
+                <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-1 whitespace-nowrap truncate">
                   PURCHASER STAFF [ALT + X]
                 </span>
                 <div className="relative">
@@ -1878,7 +1887,7 @@ function LogisticsPage({
                     className="w-full h-9 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-sm"
                   />
                   {showPurchasePersonSuggestions && filteredPurchasePersonsList.length > 0 && (
-                    <div className="absolute left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-popover dark:bg-slate-900 border border-border rounded-lg shadow-xl z-[9999] font-sans text-xs divide-y divide-border/50">
+                    <div className="absolute left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-popover dark:bg-secondary border border-border rounded-lg shadow-xl z-30 font-sans text-xs divide-y divide-border/50">
                       {filteredPurchasePersonsList.map((u, idx) => {
                         const isHighlighted = idx === purchasePersonSuggestionIdx;
                         return (
@@ -1893,12 +1902,12 @@ function LogisticsPage({
                               else productSearchRef.current?.focus();
                             }}
                             className={`w-full text-left px-3 py-2 hover:bg-secondary/60 flex items-center justify-between transition-colors ${
-                              isHighlighted ? "bg-primary/15 font-bold text-primary border-l-4 border-l-primary" : ""
+                              isHighlighted ? "bg-primary/15 font-bold text-primary" : ""
                             }`}
                           >
                             <span className="font-semibold text-foreground truncate">{u.name}</span>
-                            <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold border border-rose-500/20 shrink-0">
-                              👤 {u.role}
+                            <span className="tabular-nums text-[9px] px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold border border-rose-500/20 shrink-0">
+                              {u.role}
                             </span>
                           </button>
                         );
@@ -1909,59 +1918,59 @@ function LogisticsPage({
               </div>
 
               {/* Payment Mode Selector */}
-              <div className="w-44">
-                <span className="block text-[10px] font-mono text-muted-foreground uppercase font-bold tracking-wider mb-0.5">
+              <div className="w-full sm:w-44">
+                <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">
                   PAYMENT MODE
                 </span>
                 <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
                   <button
                     type="button"
                     onClick={() => setPaymentType("cash")}
-                    className={`h-full rounded-md text-[11px] font-mono font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
+                    className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
                       paymentType === "cash"
                         ? "bg-rose-600 text-white border-rose-500 font-bold shadow"
                         : "bg-card text-muted-foreground border-border hover:bg-secondary"
                     }`}
                   >
-                    💵 CASH
+                    CASH
                   </button>
                   <button
                     type="button"
                     onClick={() => setPaymentType("credit")}
-                    className={`h-full rounded-md text-[11px] font-mono font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
+                    className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
                       paymentType === "credit"
                         ? "bg-rose-600 text-white border-rose-500 font-bold shadow"
                         : "bg-card text-muted-foreground border-border hover:bg-secondary"
                     }`}
                   >
-                    📝 CREDIT
+                    CREDIT
                   </button>
                 </div>
               </div>
 
               {/* Delivery Status */}
-              <div className="w-56">
-                <span className="block text-[10px] font-mono text-muted-foreground uppercase font-bold tracking-wider mb-0.5">
+              <div className="w-full sm:w-56">
+                <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">
                   DELIVERY STATUS
                 </span>
                 <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
                   <button
                     type="button"
                     onClick={() => setDeliveryStatus("not_delivered")}
-                    className={`h-full rounded-md text-[11px] font-mono font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
+                    className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
                       deliveryStatus === "not_delivered"
                         ? "bg-amber-600 text-white border-amber-500 font-bold shadow"
                         : "bg-card text-muted-foreground border-border hover:bg-secondary"
                     }`}
                   >
-                    ⏳ UPCOMING
+                    UPCOMING
                   </button>
                   <button
                     type="button"
                     onClick={() => setDeliveryStatus("delivered")}
-                    className={`h-full rounded-md text-[11px] font-mono font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
+                    className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
                       deliveryStatus === "delivered"
-                        ? "bg-emerald-600 text-white border-emerald-500 font-bold shadow"
+                        ? "bg-primary text-white border-primary/25 font-bold shadow"
                         : "bg-card text-muted-foreground border-border hover:bg-secondary"
                     }`}
                   >
@@ -1972,16 +1981,16 @@ function LogisticsPage({
             </div>
 
             {/* Lower Row: Supplier Invoice #, Remarks & Pull PO */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-2 text-xs">
-              <div className="w-48">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-t border-border/50 pt-2 text-xs">
+              <div className="w-full sm:w-48">
                 <input
                   value={supplierInvoiceNo}
                   onChange={e => setSupplierInvoiceNo(e.target.value)}
                   placeholder="Supplier Inv # (optional)"
-                  className="w-full h-8 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold"
+                  className="w-full h-9 sm:h-8 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                 />
               </div>
-              <div className="flex-1 min-w-[240px]">
+              <div className="w-full sm:flex-1 sm:min-w-[240px] min-w-0">
                 <input
                   ref={noteInputRef}
                   value={note}
@@ -1993,17 +2002,17 @@ function LogisticsPage({
                     }
                   }}
                   placeholder="Vessel / AWB / container ref, supplier bill no, or delivery remarks..."
-                  className="w-full h-8 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
+                  className="w-full h-9 sm:h-8 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
                 />
               </div>
-              <div className="w-60">
+              <div className="w-full sm:w-60 min-w-0">
                 <select
                   value={selectedPullPoId}
                   onChange={e => handlePullPo(e.target.value)}
-                  className="w-full h-8 px-2 border border-violet-500/30 rounded-lg bg-input-background text-foreground text-xs font-mono font-bold"
+                  className="w-full h-8 px-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                   title="Pull Purchase Order into Logistics"
                 >
-                  <option value="">✨ Pull PO ({poEntries.length}) --</option>
+                  <option value="">Pull PO ({poEntries.length}) --</option>
                   {poEntries.map(p => {
                     const pRef = p.invoiceNo || `PO-${p.id.slice(0, 6)}`;
                     const amt = p.grandTotal || (p.subTotal ? p.subTotal * 1.12 : 0);
@@ -2018,19 +2027,19 @@ function LogisticsPage({
             </div>
           </div>
 
-          {/* 2. HORIZONTAL ITEM SCANNER RIBBON (NO GODOWN, NO PACKING — EXPECTED DELIVERY DATE INSTEAD) */}
-          <div className="bg-secondary/30 border border-border p-2 rounded-xl flex flex-wrap md:flex-nowrap items-end gap-2 shadow-sm flex-shrink-0 relative z-20">
+          {/* 2. Horizontal item input bar (expected delivery date instead of godown/packing) */}
+          <div className="bg-secondary/30 border border-border p-2 rounded-lg flex flex-wrap md:flex-nowrap items-end gap-2 shadow-sm flex-shrink-0 relative z-20">
             {/* Product Search */}
             <div className="flex-1 min-w-[200px]">
               <div className="flex items-center justify-between mb-0.5 gap-1.5 overflow-hidden">
-                <span className="text-[10px] font-mono font-bold text-foreground uppercase tracking-wider flex items-center gap-1 whitespace-nowrap shrink-0">
-                  <Zap size={12} className="text-rose-500 shrink-0" /> SEARCH ITEM [ALT+I]
+                <span className="text-[10px] tabular-nums font-bold text-foreground flex items-center gap-1 whitespace-nowrap shrink-0">
+                  <Activity size={12} className="text-rose-500 shrink-0" /> SEARCH ITEM [CTRL+K]
                 </span>
                 {activeProduct && (
-                  <div className="flex items-center gap-1 overflow-hidden whitespace-nowrap truncate text-[9px] font-mono">
+                  <div className="flex items-center gap-1 overflow-hidden whitespace-nowrap truncate text-[9px] tabular-nums">
                     {activeProduct.category && (
                       <span className="font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1 py-0.2 rounded border border-amber-500/20 shrink-0">
-                        🏷️ {activeProduct.category}
+                        {activeProduct.category}
                       </span>
                     )}
                     <span className="text-muted-foreground font-bold">
@@ -2052,7 +2061,7 @@ function LogisticsPage({
                   onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
                   onKeyDown={handleProductSearchKeyDown}
                   placeholder="Scan barcode or type item name..."
-                  className="w-full pl-3 pr-8 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-rose-500 font-bold shadow-sm"
+                  className="w-full pl-3 pr-8 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-rose-500 font-bold shadow-sm"
                 />
                 <button
                   type="button"
@@ -2067,7 +2076,7 @@ function LogisticsPage({
                   <ChevronDown className="w-4 h-4" />
                 </button>
                 {showSuggestions && suggestions.length > 0 && (
-                  <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-card border border-border rounded-xl shadow-2xl z-40 font-sans text-xs divide-y divide-border/40">
+                  <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
                     {suggestions.map((prod, idx) => (
                       <button
                         key={prod.id}
@@ -2075,18 +2084,18 @@ function LogisticsPage({
                         onMouseDown={e => e.preventDefault()}
                         onClick={() => handleSelectSuggestion(prod)}
                         className={`w-full text-left px-3 py-2 hover:bg-secondary/60 flex items-center justify-between gap-2 transition-colors ${
-                          idx === suggestionIdx ? "bg-primary/15 font-bold text-primary border-l-4 border-l-primary" : ""
+                          idx === suggestionIdx ? "bg-primary/15 font-bold text-primary" : ""
                         }`}
                         data-active={idx === suggestionIdx}
                       >
                         <div className="flex items-center gap-1.5 truncate">
                           <span className="truncate font-bold text-foreground">{prod.name}</span>
-                          <span className="text-[9px] font-mono text-muted-foreground">({prod.unit || "kg"})</span>
-                          <span className="text-[9px] font-mono font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20 flex-shrink-0">
+                          <span className="text-[9px] tabular-nums text-muted-foreground">({prod.unit || "kg"})</span>
+                          <span className="text-[9px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20 flex-shrink-0">
                             GST {prod.gstPercent ?? 0}%
                           </span>
                         </div>
-                        <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20 flex-shrink-0 font-bold">
+                        <span className="tabular-nums text-[10px] text-primary bg-primary/10 px-1.5 py-0.5 rounded border border-primary/25 flex-shrink-0 font-bold">
                           Buy: MVR {prod.buyPrice || 0}
                         </span>
                       </button>
@@ -2098,8 +2107,8 @@ function LogisticsPage({
 
             {/* Expected Delivery Date (replaces Godown & Packing) */}
             <div className="w-36 xl:w-44 shrink-0">
-              <label className="block text-[10px] font-mono text-cyan-600 dark:text-cyan-400 mb-0.5 uppercase font-bold truncate">
-                🚚 Expected Delivery Date
+              <label className="block text-[10px] tabular-nums text-cyan-600 dark:text-cyan-400 mb-0.5 uppercase font-bold truncate">
+                Expected Delivery Date
               </label>
               <DDMMYYYYDateInput
                 inputRef={itemExpectedDeliveryRef}
@@ -2111,13 +2120,13 @@ function LogisticsPage({
                     quantityInputRef.current?.focus();
                   }
                 }}
-                className="w-full px-2 py-2 border border-cyan-500/40 rounded-xl bg-input-background text-foreground text-xs font-mono font-bold"
+                className="w-full px-2 py-2 border border-cyan-500/40 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
               />
             </div>
 
             {/* Quantity */}
             <div className="w-20 xl:w-24 shrink-0">
-              <label className="block text-[10px] font-mono text-muted-foreground mb-0.5 uppercase font-bold truncate">
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">
                 Qty {activeProduct?.unit ? `(${activeProduct.unit})` : ""}
               </label>
               <input
@@ -2133,13 +2142,13 @@ function LogisticsPage({
                   }
                 }}
                 placeholder="Qty..."
-                className="w-full px-2 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold"
+                className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
               />
             </div>
 
             {/* Buy Rate */}
             <div className="w-24 xl:w-28 shrink-0">
-              <label className="block text-[10px] font-mono text-muted-foreground mb-0.5 uppercase font-bold truncate">
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">
                 Buy Rate
               </label>
               <input
@@ -2156,13 +2165,13 @@ function LogisticsPage({
                   }
                 }}
                 placeholder={activeProduct ? `MVR ${activeProduct.buyPrice}` : "Rate"}
-                className="w-full px-2 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold"
+                className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
               />
             </div>
 
             {/* Total Rate */}
             <div className="w-28 xl:w-32 shrink-0">
-              <label className="block text-[10px] font-mono text-emerald-600 dark:text-emerald-400 mb-0.5 uppercase font-bold truncate">
+              <label className="block text-[10px] tabular-nums text-primary mb-0.5 uppercase font-bold truncate">
                 Total Rate ({purchaseCurrency})
               </label>
               <input
@@ -2174,16 +2183,16 @@ function LogisticsPage({
                   maximumFractionDigits: 2,
                 })}
                 placeholder="0.00"
-                className="w-full px-2 py-2 border border-emerald-500/40 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-xs font-mono font-bold text-right cursor-default shadow-inner"
+                className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold text-right cursor-default shadow-inner"
               />
             </div>
 
             {/* Fixed GST % Badge */}
             <div className="w-20 shrink-0">
-              <label className="block text-[10px] font-mono text-emerald-600 dark:text-emerald-400 mb-0.5 uppercase font-bold truncate">
-                📊 GST %
+              <label className="block text-[10px] tabular-nums text-primary mb-0.5 uppercase font-bold truncate">
+                GST %
               </label>
-              <div className="w-full px-2 py-2 border border-emerald-500/30 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs font-mono font-bold flex items-center justify-between shadow-sm">
+              <div className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold flex items-center justify-between shadow-sm">
                 <span>{activeProduct ? activeProduct.gstPercent ?? 0 : gstPercent}%</span>
                 <span className="text-[9px] opacity-70 font-sans uppercase">Fixed</span>
               </div>
@@ -2191,7 +2200,7 @@ function LogisticsPage({
 
             {/* Expiry */}
             <div className="w-28 xl:w-32 shrink-0">
-              <label className="block text-[10px] font-mono text-muted-foreground mb-0.5 uppercase font-bold truncate">
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">
                 Expiry
               </label>
               <DDMMYYYYDateInput
@@ -2204,32 +2213,32 @@ function LogisticsPage({
                     handleAddItem();
                   }
                 }}
-                className="w-full px-1.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold"
+                className="w-full px-1.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
               />
             </div>
 
             <button
               type="button"
               onClick={handleAddItem}
-              className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-mono font-bold shadow transition-all cursor-pointer shrink-0 whitespace-nowrap"
+              className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs tabular-nums font-bold shadow transition-all cursor-pointer shrink-0 whitespace-nowrap"
             >
               + ADD LINE
             </button>
           </div>
 
-          {/* 3. CART ITEMS TABLE (NO GODOWN, NO PACKING — EXPECTED DELIVERY DATE COLUMN) */}
-          <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex-1 flex flex-col">
+          {/* 3. Cart items table (expected delivery date column) */}
+          <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden flex-1 flex flex-col">
             <div className="px-4 py-2.5 bg-secondary/20 border-b border-border flex justify-between items-center">
-              <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest font-bold">
+              <span className="text-[10px] tabular-nums text-muted-foreground font-bold">
                 Logistics Upcoming Purchase & Delivery Ledger
               </span>
-              <span className="text-[10px] font-mono text-muted-foreground">{cartItems.length} lines added</span>
+              <span className="text-[10px] tabular-nums text-muted-foreground">{cartItems.length} lines added</span>
             </div>
 
             <div className="overflow-x-auto flex-1 max-h-[300px]">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-secondary/10 border-b border-border text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
+                  <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
                     <th className="px-4 py-2 text-center w-12">SI No</th>
                     <th className="px-4 py-2">Item Description</th>
                     <th className="px-4 py-2 text-center">Expected Delivery Date</th>
@@ -2273,14 +2282,14 @@ function LogisticsPage({
                             <DDMMYYYYDateInput
                               value={item.expectedDeliveryDate || expectedDeliveryDate || ""}
                               onChange={val => handleUpdateCartItem(idx, { expectedDeliveryDate: val })}
-                              className="w-32 px-1.5 py-0.5 text-center font-mono font-bold text-xs border border-cyan-500/30 hover:border-cyan-500 rounded bg-cyan-500/5"
+                              className="w-32 px-1.5 py-0.5 text-center tabular-nums font-bold text-xs border border-cyan-500/30 hover:border-cyan-500 rounded bg-cyan-500/5"
                             />
                           </td>
                           <td className="px-2 py-1.5 text-center">
                             <DDMMYYYYDateInput
                               value={item.expiryDate || ""}
                               onChange={val => handleUpdateCartItem(idx, { expiryDate: val })}
-                              className="w-28 px-1.5 py-0.5 text-center font-mono text-xs border border-transparent hover:border-border rounded bg-transparent"
+                              className="w-28 px-1.5 py-0.5 text-center tabular-nums text-xs border border-transparent hover:border-border rounded bg-transparent"
                             />
                           </td>
                           <td className="px-2 py-1.5 text-right">
@@ -2295,9 +2304,9 @@ function LogisticsPage({
                                     quantity: Math.max(0.001, parseFloat(e.target.value) || 0),
                                   })
                                 }
-                                className="w-20 px-1.5 py-0.5 text-right font-mono font-bold bg-transparent border border-transparent hover:border-border rounded text-xs"
+                                className="w-20 px-1.5 py-0.5 text-right tabular-nums font-bold bg-transparent border border-transparent hover:border-border rounded text-xs"
                               />
-                              <span className="text-[10px] text-muted-foreground font-mono">
+                              <span className="text-[10px] text-muted-foreground tabular-nums">
                                 {item.unit || prod?.unit || "units"}
                               </span>
                             </div>
@@ -2313,7 +2322,7 @@ function LogisticsPage({
                                   pricePerUnit: Math.max(0, parseFloat(e.target.value) || 0),
                                 })
                               }
-                              className="w-20 px-1.5 py-0.5 text-right font-mono bg-transparent border border-transparent hover:border-border rounded text-xs"
+                              className="w-20 px-1.5 py-0.5 text-right tabular-nums bg-transparent border border-transparent hover:border-border rounded text-xs"
                             />
                           </td>
                           <td className="px-2 py-1.5 text-center">
@@ -2324,14 +2333,14 @@ function LogisticsPage({
                                   : prod?.gstPercent ?? 0
                               }
                               onChange={e => handleUpdateCartItem(idx, { gstPercent: Number(e.target.value) })}
-                              className="bg-transparent font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 border border-transparent hover:border-border rounded px-1 py-0.5 cursor-pointer focus:outline-none"
+                              className="bg-transparent tabular-nums font-bold text-xs text-primary border border-transparent hover:border-border rounded px-1 py-0.5 cursor-pointer focus:outline-none"
                             >
-                              <option value="0">0%</option>
-                              <option value="5">5%</option>
-                              <option value="8">8%</option>
-                              <option value="12">12%</option>
-                              <option value="18">18%</option>
-                              <option value="28">28%</option>
+                              <option value="0">0% GST</option>
+                              <option value="5">5% GST</option>
+                              <option value="8">8% GST</option>
+                              <option value="12">12% GST</option>
+                              <option value="18">18% GST</option>
+                              <option value="28">28% GST</option>
                             </select>
                           </td>
                           <td className="px-2 py-1.5 text-right font-mono font-bold text-foreground">
@@ -2357,24 +2366,24 @@ function LogisticsPage({
           </div>
 
           {/* 4. BOTTOM ACTION & SUMMARY BAR */}
-          <div className="bg-secondary/40 border border-border p-2.5 rounded-xl flex flex-wrap items-center justify-between gap-4 flex-shrink-0 shadow-sm">
-            <div className="flex items-center gap-8">
+          <div className="bg-secondary/40 border border-border p-3 sm:p-2.5 rounded-lg flex flex-wrap items-center justify-between gap-3 sm:gap-4 flex-shrink-0 shadow-sm">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 sm:gap-8">
               <div>
-                <span className="text-[9px] font-mono text-muted-foreground uppercase font-bold block">
+                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">
                   ITEMS TRACKED
                 </span>
                 <span className="text-base font-bold font-mono text-foreground">{cartItems.length} Line Items</span>
               </div>
               <div>
-                <span className="text-[9px] font-mono text-muted-foreground uppercase font-bold block">SUB TOTAL</span>
+                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">SUB TOTAL</span>
                 <span className="text-base font-bold font-mono text-foreground">{fmt(invoiceTotals.subTotal)}</span>
               </div>
               <div>
-                <span className="text-[9px] font-mono text-muted-foreground uppercase font-bold block">TAX GST</span>
+                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">TAX GST</span>
                 <span className="text-base font-bold font-mono text-muted-foreground">{fmt(invoiceTotals.tax)}</span>
               </div>
-              <div className="border-l border-border pl-5">
-                <span className="text-[10px] font-mono text-rose-600 dark:text-rose-400 uppercase font-extrabold block">
+              <div className="w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 sm:border-l border-border sm:pl-5">
+                <span className="text-[10px] tabular-nums text-rose-600 dark:text-rose-400 uppercase font-extrabold block">
                   NET GRAND TOTAL ({purchaseCurrency})
                 </span>
                 <div className="flex items-baseline gap-2">
@@ -2382,7 +2391,7 @@ function LogisticsPage({
                     {fmt(invoiceTotals.grandTotal)}
                   </span>
                   {purchaseCurrency === "USD" && (
-                    <span className="text-xs font-mono font-bold text-muted-foreground">
+                    <span className="text-xs tabular-nums font-bold text-muted-foreground">
                       (≈ MVR{" "}
                       {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-US", {
                         minimumFractionDigits: 2,
@@ -2395,14 +2404,14 @@ function LogisticsPage({
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => {
                   clearLogisticsForm();
                   toast.info("Cleared logistics sheet.");
                 }}
-                className="px-3.5 py-2 bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-xl text-xs font-mono font-bold transition-all cursor-pointer"
+                className="px-3.5 py-2 bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold transition-all cursor-pointer"
               >
                 CLEAR SHEET
               </button>
@@ -2412,11 +2421,11 @@ function LogisticsPage({
                 data-shortcut="save"
                 onClick={handleSaveLogisticsPurchase}
                 disabled={submitting}
-                className="px-6 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-mono text-xs font-bold rounded-xl shadow-md flex items-center gap-2 transition-all transform active:scale-95 cursor-pointer btn-save-bill"
+                className="flex-1 sm:flex-initial justify-center px-4 sm:px-6 py-2.5 bg-rose-600 hover:bg-rose-700 text-white tabular-nums text-xs font-bold rounded-lg shadow-md flex items-center gap-2 transition-all transform active:scale-95 cursor-pointer btn-save-bill"
               >
-                <CheckCircle2 size={18} />{" "}
-                {editingEntryId ? "UPDATE LOGISTICS SHIPMENT" : "SAVE LOGISTICS PURCHASE"}{" "}
-                <span className="text-[9px] opacity-90 font-mono bg-black/30 px-1.5 py-0.5 rounded text-white">
+                <CircleCheck size={18} className="shrink-0" />{" "}
+                <span>{editingEntryId ? "UPDATE LOGISTICS SHIPMENT" : "SAVE LOGISTICS PURCHASE"}</span>{" "}
+                <span className="hidden sm:inline text-[9px] opacity-90 tabular-nums bg-[#0d1410]/30 px-1.5 py-0.5 rounded text-white">
                   [CTRL + ENTER]
                 </span>
               </button>
@@ -2427,10 +2436,10 @@ function LogisticsPage({
         /* UI 1: STANDARD FULL PAGE MODE */
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-12 space-y-4 min-h-[500px] flex flex-col">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-card border border-border p-4 rounded-xl shadow-sm">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-card border border-border p-4 rounded-lg shadow-sm">
               <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div className="sm:col-span-2">
-                  <label className="block text-[10px] font-mono text-muted-foreground uppercase tracking-wider font-bold mb-1">
+                  <label className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-1">
                     Supplier Vendor
                   </label>
                   <div className="flex gap-2">
@@ -2471,7 +2480,7 @@ function LogisticsPage({
                               }`}
                             >
                               <span>{s.name}</span>
-                              <span className="font-mono text-muted-foreground text-[10px]">{s.phone || "No phone"}</span>
+                              <span className="tabular-nums text-muted-foreground text-[10px]">{s.phone || "No phone"}</span>
                             </button>
                           ))}
                         </div>
@@ -2489,7 +2498,7 @@ function LogisticsPage({
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider font-bold">
+                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                     Purchase Date
                   </label>
                   <DDMMYYYYDateInput
@@ -2501,7 +2510,7 @@ function LogisticsPage({
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-mono text-cyan-600 dark:text-cyan-400 mb-1 uppercase tracking-wider font-bold">
+                  <label className="block text-[10px] tabular-nums text-cyan-600 dark:text-cyan-400 mb-1 font-bold">
                     Expected Delivery Date
                   </label>
                   <DDMMYYYYDateInput
@@ -2513,57 +2522,57 @@ function LogisticsPage({
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider font-bold">
+                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                     Payment Mode
                   </label>
                   <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
                     <button
                       type="button"
                       onClick={() => setPaymentType("cash")}
-                      className={`h-full rounded-md text-[11px] font-mono font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
+                      className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
                         paymentType === "cash"
                           ? "bg-rose-600 text-white border-rose-500 font-bold shadow"
                           : "bg-card text-muted-foreground border-border hover:bg-secondary"
                       }`}
                     >
-                      💵 CASH
+                      CASH
                     </button>
                     <button
                       type="button"
                       onClick={() => setPaymentType("credit")}
-                      className={`h-full rounded-md text-[11px] font-mono font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
+                      className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
                         paymentType === "credit"
                           ? "bg-rose-600 text-white border-rose-500 font-bold shadow"
                           : "bg-card text-muted-foreground border-border hover:bg-secondary"
                       }`}
                     >
-                      📝 CREDIT
+                      CREDIT
                     </button>
                   </div>
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider font-bold">
+                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                     Delivery Status
                   </label>
                   <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
                     <button
                       type="button"
                       onClick={() => setDeliveryStatus("not_delivered")}
-                      className={`h-full rounded-md text-[11px] font-mono font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
+                      className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
                         deliveryStatus === "not_delivered"
                           ? "bg-amber-600 text-white border-amber-500 font-bold shadow"
                           : "bg-card text-muted-foreground border-border hover:bg-secondary"
                       }`}
                     >
-                      ⏳ UPCOMING
+                      UPCOMING
                     </button>
                     <button
                       type="button"
                       onClick={() => setDeliveryStatus("delivered")}
-                      className={`h-full rounded-md text-[11px] font-mono font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
+                      className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
                         deliveryStatus === "delivered"
-                          ? "bg-emerald-600 text-white border-emerald-500 font-bold shadow"
+                          ? "bg-primary text-white border-primary/25 font-bold shadow"
                           : "bg-card text-muted-foreground border-border hover:bg-secondary"
                       }`}
                     >
@@ -2573,7 +2582,7 @@ function LogisticsPage({
                 </div>
 
                 <div className="sm:col-span-4">
-                  <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider">
+                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">
                     Logistics / Shipment Notes
                   </label>
                   <input
@@ -2587,36 +2596,36 @@ function LogisticsPage({
               </div>
 
               {/* Live Total Display Panel */}
-              <div className="bg-black/95 text-green-400 rounded-xl p-4 flex flex-col justify-between shadow-inner border border-gray-800 h-full min-h-[110px]">
+              <div className="bg-[#0d1410]/95 text-green-400 rounded-lg p-4 flex flex-col justify-between shadow-inner border border-gray-800 h-full min-h-[110px]">
                 <div className="flex items-center justify-between">
-                  <div className="text-[10px] font-mono tracking-widest text-green-500 uppercase font-bold">
+                  <div className="text-[10px] tabular-nums text-green-500 font-bold">
                     UPCOMING PURCHASE TOTAL
                   </div>
-                  <div className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border bg-emerald-500/20 text-emerald-400 border-emerald-500/40">
+                  <div className="text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded border bg-primary/20 text-primary border-primary/25">
                     {purchaseCurrency}
                   </div>
                 </div>
                 <div className="text-2xl md:text-3xl font-mono font-extrabold text-right tracking-tight select-all">
                   {fmt(invoiceTotals.grandTotal)}
                 </div>
-                <div className="text-[10px] font-mono text-cyan-400 text-right">
+                <div className="text-[10px] tabular-nums text-cyan-400 text-right">
                   ETA: {expectedDeliveryDate ? formatDDMMYYYY(expectedDeliveryDate) : "Not set"} • {cartItems.length} lines
                 </div>
               </div>
             </div>
 
             {/* Product Quick-Add Row (NO Godown, NO Packing) */}
-            <div className="bg-card border border-border p-4 rounded-xl shadow-sm space-y-3">
-              <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest font-bold border-b border-border/50 pb-1.5 flex justify-between items-center">
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm space-y-3">
+              <div className="text-[10px] tabular-nums text-muted-foreground font-bold border-b border-border/50 pb-1.5 flex justify-between items-center">
                 <span>Add Upcoming Purchase Line</span>
                 <span className="text-[9px] text-muted-foreground font-normal">
                   Use [Arrow Keys] + [Enter] to select & jump
                 </span>
               </div>
 
-              <form onSubmit={handleAddItem} className="flex flex-wrap md:flex-nowrap items-end gap-2 w-full text-xs font-mono pb-1 relative z-30">
+              <form onSubmit={handleAddItem} className="flex flex-wrap md:flex-nowrap items-end gap-2 w-full text-xs tabular-nums pb-1 relative z-30">
                 <div className="flex-[3] min-w-[180px] relative">
-                  <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold mb-1">
+                  <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">
                     1. Search Product
                   </label>
                   <input
@@ -2632,10 +2641,10 @@ function LogisticsPage({
                     onChange={e => handleProductSearchChange(e.target.value)}
                     onKeyDown={handleProductSearchKeyDown}
                     placeholder="Type product name..."
-                    className="w-full pl-3 pr-8 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold"
+                    className="w-full pl-3 pr-8 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                   />
                   {showSuggestions && suggestions.length > 0 && (
-                    <div className="absolute left-0 right-0 mt-1 max-h-64 overflow-y-auto bg-card border border-border rounded-xl shadow-2xl z-50 font-sans text-xs divide-y divide-border/40">
+                    <div className="absolute left-0 right-0 mt-1 max-h-64 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
                       {suggestions.map((prod, idx) => (
                         <button
                           key={prod.id}
@@ -2643,11 +2652,11 @@ function LogisticsPage({
                           onMouseDown={e => e.preventDefault()}
                           onClick={() => handleSelectSuggestion(prod)}
                           className={`w-full text-left px-3.5 py-2.5 hover:bg-secondary/70 flex items-center justify-between gap-2 font-bold ${
-                            idx === suggestionIdx ? "bg-primary/20 text-primary border-l-4 border-l-primary" : "text-foreground"
+                            idx === suggestionIdx ? "bg-primary/20 text-primary" : "text-foreground"
                           }`}
                         >
                           <span>{prod.name}</span>
-                          <span className="font-mono text-[10px] text-emerald-600">MVR {prod.buyPrice || 0}</span>
+                          <span className="tabular-nums text-[10px] text-primary">MVR {prod.buyPrice || 0}</span>
                         </button>
                       ))}
                     </div>
@@ -2655,19 +2664,19 @@ function LogisticsPage({
                 </div>
 
                 <div className="flex-[1.5] min-w-[130px]">
-                  <label className="block text-[10px] font-mono text-cyan-600 dark:text-cyan-400 mb-1 uppercase font-bold truncate">
+                  <label className="block text-[10px] tabular-nums text-cyan-600 dark:text-cyan-400 mb-1 uppercase font-bold truncate">
                     2. Expected Delivery
                   </label>
                   <DDMMYYYYDateInput
                     inputRef={itemExpectedDeliveryRef}
                     value={itemExpectedDeliveryDate}
                     onChange={setItemExpectedDeliveryDate}
-                    className="w-full px-2.5 py-2 border border-cyan-500/40 rounded-xl bg-input-background text-foreground text-xs font-mono font-bold"
+                    className="w-full px-2.5 py-2 border border-cyan-500/40 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                   />
                 </div>
 
                 <div className="flex-[1] min-w-[70px]">
-                  <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold">
+                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">
                     3. Qty
                   </label>
                   <input
@@ -2677,12 +2686,12 @@ function LogisticsPage({
                     value={quantity}
                     onChange={e => setQuantity(e.target.value)}
                     placeholder="Qty..."
-                    className="w-full px-2 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold"
+                    className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                   />
                 </div>
 
                 <div className="flex-[1] min-w-[80px]">
-                  <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold">
+                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">
                     4. Rate ({currSymbol.trim()})
                   </label>
                   <input
@@ -2692,12 +2701,12 @@ function LogisticsPage({
                     value={rate}
                     onChange={e => setRate(e.target.value)}
                     placeholder="Rate"
-                    className="w-full px-2 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold"
+                    className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                   />
                 </div>
 
                 <div className="flex-[1] min-w-[75px] relative">
-                  <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold">
+                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">
                     GST %
                   </label>
                   <input
@@ -2708,25 +2717,25 @@ function LogisticsPage({
                     onBlur={() => setTimeout(() => setShowGstSuggestions(false), 200)}
                     onKeyDown={handleGstKeyDown}
                     readOnly
-                    className="w-full px-2 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold cursor-pointer"
+                    className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold cursor-pointer"
                   />
                 </div>
 
                 <div className="flex-[1.2] min-w-[110px]">
-                  <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold">
+                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">
                     Expiry Date
                   </label>
                   <DDMMYYYYDateInput
                     inputRef={itemExpiryDateInputRef}
                     value={itemExpiryDate}
                     onChange={setItemExpiryDate}
-                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold"
+                    className="w-full px-2.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                   />
                 </div>
 
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-mono font-bold shadow cursor-pointer"
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs tabular-nums font-bold shadow cursor-pointer"
                 >
                   + Add
                 </button>
@@ -2734,17 +2743,17 @@ function LogisticsPage({
             </div>
 
             {/* Items Table (Standard Mode) */}
-            <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex-1 flex flex-col">
+            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden flex-1 flex flex-col">
               <div className="px-4 py-3 bg-secondary/20 border-b border-border flex justify-between items-center">
-                <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest font-bold">
+                <span className="text-[10px] tabular-nums text-muted-foreground font-bold">
                   Logistics Items Ledger
                 </span>
-                <span className="text-[10px] font-mono text-muted-foreground">{cartItems.length} lines added</span>
+                <span className="text-[10px] tabular-nums text-muted-foreground">{cartItems.length} lines added</span>
               </div>
               <div className="overflow-x-auto flex-1 max-h-[300px]">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-secondary/10 border-b border-border text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
+                    <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
                       <th className="px-4 py-2 text-center w-12">SI No</th>
                       <th className="px-4 py-2">Item Description</th>
                       <th className="px-4 py-2 text-center">Expected Delivery Date</th>
@@ -2778,14 +2787,14 @@ function LogisticsPage({
                               <DDMMYYYYDateInput
                                 value={item.expectedDeliveryDate || expectedDeliveryDate || ""}
                                 onChange={val => handleUpdateCartItem(idx, { expectedDeliveryDate: val })}
-                                className="w-32 px-1.5 py-0.5 text-center font-mono text-xs border border-cyan-500/30 rounded bg-transparent"
+                                className="w-32 px-1.5 py-0.5 text-center tabular-nums text-xs border border-cyan-500/30 rounded bg-transparent"
                               />
                             </td>
                             <td className="px-2 py-1.5 text-center">
                               <DDMMYYYYDateInput
                                 value={item.expiryDate || ""}
                                 onChange={val => handleUpdateCartItem(idx, { expiryDate: val })}
-                                className="w-28 px-1.5 py-0.5 text-center font-mono text-xs border border-transparent hover:border-border rounded bg-transparent"
+                                className="w-28 px-1.5 py-0.5 text-center tabular-nums text-xs border border-transparent hover:border-border rounded bg-transparent"
                               />
                             </td>
                             <td className="px-2 py-1.5 text-right font-mono font-bold">
@@ -2815,25 +2824,25 @@ function LogisticsPage({
             </div>
 
             {/* Summary Row */}
-            <div className="bg-card border border-border p-4 rounded-xl shadow-sm flex flex-col md:flex-row justify-between items-center gap-4">
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm flex flex-col md:flex-row justify-between items-center gap-4">
               <div className="grid grid-cols-3 gap-6 text-xs w-full md:w-auto items-center">
                 <div>
-                  <span className="text-muted-foreground block text-[9px] font-mono uppercase tracking-wider mb-0.5">
+                  <span className="text-muted-foreground block text-[9px] tabular-nums mb-0.5">
                     Subtotal ({purchaseCurrency})
                   </span>
                   <span className="font-mono font-semibold text-foreground text-sm">{fmt(invoiceTotals.subTotal)}</span>
                 </div>
                 <div>
-                  <span className="text-muted-foreground block text-[9px] font-mono uppercase tracking-wider mb-0.5">
+                  <span className="text-muted-foreground block text-[9px] tabular-nums mb-0.5">
                     Tax (GST)
                   </span>
                   <span className="font-mono font-semibold text-foreground text-sm">{fmt(invoiceTotals.tax)}</span>
                 </div>
                 <div>
-                  <span className="text-muted-foreground block text-[9px] font-mono uppercase tracking-wider mb-0.5">
+                  <span className="text-muted-foreground block text-[9px] tabular-nums mb-0.5">
                     Total Value ({purchaseCurrency})
                   </span>
-                  <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 text-sm">
+                  <span className="font-mono font-bold text-primary text-sm">
                     {fmt(invoiceTotals.grandTotal)}
                   </span>
                 </div>
@@ -2845,7 +2854,7 @@ function LogisticsPage({
                   data-shortcut="save"
                   onClick={handleSaveLogisticsPurchase}
                   disabled={submitting || cartItems.length === 0}
-                  className="flex-1 md:flex-none px-6 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg shadow-md flex items-center justify-center gap-1.5 uppercase tracking-wider cursor-pointer btn-save-bill"
+                  className="flex-1 md:flex-none px-6 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-xs font-bold rounded-lg shadow-md flex items-center justify-center gap-1.5 cursor-pointer btn-save-bill"
                 >
                   {submitting ? (
                     <>
@@ -2853,7 +2862,7 @@ function LogisticsPage({
                     </>
                   ) : (
                     <>
-                      <Check size={13} /> Save Logistics Purchase [Ctrl + Enter]
+                      <CheckCheck size={13} /> Save Logistics Purchase [Ctrl + Enter]
                     </>
                   )}
                 </button>
@@ -2863,9 +2872,9 @@ function LogisticsPage({
             <div className="bg-secondary/20 border border-border p-3 rounded-lg flex items-center gap-3 text-xs text-muted-foreground no-print mt-auto">
               <Keyboard className="text-primary" size={16} />
               <div>
-                <span className="font-semibold text-foreground">Keyboard Logistics Cockpit: </span>
-                <span className="font-mono">
-                  [Ctrl + J] Supplier · [Ctrl + K] Search Item · [Ctrl + D] remove last · [Ctrl + L] clear cart · [Ctrl + Enter] save logistics purchase
+                <span className="font-semibold text-foreground">Shortcuts: </span>
+                <span className="tabular-nums">
+                  Ctrl+J Supplier | Ctrl+K Search Item | Ctrl+D Remove Last | Ctrl+L Clear Cart | Ctrl+Enter Save Purchase
                 </span>
               </div>
             </div>

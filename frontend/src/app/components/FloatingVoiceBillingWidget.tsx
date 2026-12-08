@@ -1,16 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from "react";
-import {
-  Mic,
-  MicOff,
-  X,
-  Check,
-  Sparkles,
-  RefreshCw,
-  AlertTriangle,
-  Trash2,
-  ArrowRight,
-  ChevronDown,
-} from "lucide-react";
+import { Mic, MicOff, X, CheckCheck, SlidersHorizontal, RefreshCw, AlertTriangle, Trash2, ChevronRight, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import type { Customer, Godown, InvoiceItem, Product, Supplier } from "../types";
 
@@ -458,7 +447,7 @@ export default function FloatingVoiceBillingWidget({
 
     let finalText = (liveTranscriptRef.current || transcript).trim();
 
-    // Seamless REST flush via Sarvam saaras:v4 if short clip or WS hadn't emitted final text yet
+    // Direct REST flush via Sarvam saaras:v4 if short clip or WS hadn't emitted final text yet
     if (!finalText && capturedPcm.length > 0) {
       setIsExtracting(true);
       try {
@@ -695,21 +684,21 @@ export default function FloatingVoiceBillingWidget({
   };
 
   return (
-    <div className="fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-[95] flex flex-col items-end font-mono pb-[env(safe-area-inset-bottom,0px)]">
+    <div className="fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-[60] flex flex-col items-end font-mono pb-[env(safe-area-inset-bottom,0px)]">
       {/* Expanded Floating Drawer */}
       {isOpen && (
         <div
           onKeyDown={(e) => e.stopPropagation()}
           role="dialog"
           aria-label={`Live voice dictation for ${screenTitle}`}
-          className="mb-3 w-[calc(100vw-1.5rem)] max-w-[540px] rounded-2xl border border-primary/40 bg-card text-foreground shadow-2xl overflow-hidden overscroll-contain animate-in fade-in slide-in-from-bottom-3 duration-200"
+          className="mb-3 w-[calc(100vw-1.5rem)] max-w-[540px] rounded-lg border border-primary/40 bg-card text-foreground shadow-2xl overflow-hidden overscroll-contain animate-in fade-in slide-in-from-bottom-3 duration-200"
         >
           {/* Header */}
           <div className="px-4 py-3 bg-secondary/40 border-b border-border flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div
-                className={`w-8 h-8 rounded-xl flex items-center justify-center text-white shadow ${
-                  mode === "sales" ? "bg-emerald-600" : "bg-indigo-600"
+                className={`w-8 h-8 rounded-lg flex items-center justify-center text-white shadow ${
+                  mode === "sales" ? "bg-primary" : "bg-primary"
                 }`}
               >
                 <Mic size={16} />
@@ -720,8 +709,8 @@ export default function FloatingVoiceBillingWidget({
                   <span
                     className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
                       mode === "sales"
-                        ? "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30"
-                        : "bg-indigo-500/15 text-indigo-400 border border-indigo-500/30"
+                        ? "bg-primary/15 text-primary border border-primary/25"
+                        : "bg-primary/15 text-primary border border-border"
                     }`}
                   >
                     {screenTitle}
@@ -765,7 +754,7 @@ export default function FloatingVoiceBillingWidget({
           {/* Body */}
           <div className="p-4 space-y-3.5 max-h-[72vh] overflow-y-auto text-xs">
             {/* Mic & Live Transcript Row */}
-            <div className="flex items-start gap-3 bg-secondary/20 border border-border rounded-xl p-3">
+            <div className="flex items-start gap-3 bg-secondary/20 border border-border rounded-lg p-3">
               <button
                 type="button"
                 onClick={isRecording ? stopLiveRecordingAndExtract : startLiveRecording}
@@ -786,7 +775,7 @@ export default function FloatingVoiceBillingWidget({
                   <span className="text-[10px] uppercase font-bold text-muted-foreground">
                     {isRecording ? (
                       <span className="text-red-500 flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
+                        <span className="w-2 h-2 rounded-full bg-red-500" />
                         Listening ({recordSeconds}s) {streamConnected ? "• Live Stream" : "• Connecting"}
                       </span>
                     ) : isExtracting ? (
@@ -818,7 +807,7 @@ export default function FloatingVoiceBillingWidget({
                     disabled={isRecording || isExtracting || !transcript.trim()}
                     className="px-3 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-bold hover:opacity-90 disabled:opacity-40 flex items-center gap-1 transition-opacity"
                   >
-                    <Sparkles size={12} /> Extract to Draft
+                    <SlidersHorizontal size={12} /> Extract to Draft
                   </button>
                 </div>
               </div>
@@ -826,7 +815,7 @@ export default function FloatingVoiceBillingWidget({
 
             {/* Unsupported Feature Guardrail Banner */}
             {draft && draft.unsupportedFeature !== "none" && (
-              <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300 text-[11px] flex items-start gap-2">
+              <div className="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300 text-[11px] flex items-start gap-2">
                 <AlertTriangle size={15} className="shrink-0 mt-0.5" />
                 <span>{draft.unsupportedReason}</span>
               </div>
@@ -834,14 +823,14 @@ export default function FloatingVoiceBillingWidget({
 
             {/* Extracted Draft Review */}
             {draft && draft.unsupportedFeature === "none" && (
-              <div className="space-y-3 border border-border rounded-xl p-3 bg-secondary/10">
+              <div className="space-y-3 border border-border rounded-lg p-3 bg-secondary/10">
                 {/* Party & Payment Controls */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div className="sm:col-span-2 space-y-1">
                     <label className="text-[10px] font-bold uppercase text-muted-foreground flex items-center justify-between">
                       <span>{mode === "sales" ? "Customer" : "Supplier"}</span>
                       {draft.party.status === "RESOLVED" && (
-                        <span className="text-[9px] text-emerald-500">Matched ({draft.party.confidence}%)</span>
+                        <span className="text-[9px] text-primary">Matched ({draft.party.confidence}%)</span>
                       )}
                       {draft.party.status === "AMBIGUOUS" && (
                         <span className="text-[9px] text-amber-500">Pick Match</span>
@@ -909,7 +898,7 @@ export default function FloatingVoiceBillingWidget({
                                   <span
                                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                                       it.matchedProductId
-                                        ? "bg-emerald-500"
+                                        ? "bg-primary"
                                         : it.status === "AMBIGUOUS"
                                           ? "bg-amber-500"
                                           : "bg-red-500"
@@ -990,7 +979,7 @@ export default function FloatingVoiceBillingWidget({
                             {it.warnings && it.warnings.length > 0 && (
                               <tr>
                                 <td colSpan={6} className="px-2.5 py-1 bg-amber-500/10 text-amber-500 text-[10px]">
-                                  ⚠️ {it.warnings.join(" • ")}
+                                  {it.warnings.join(" • ")}
                                 </td>
                               </tr>
                             )}
@@ -1008,7 +997,7 @@ export default function FloatingVoiceBillingWidget({
                       Draft Total ({editableItems.length} item{editableItems.length === 1 ? "" : "s"}) •{" "}
                       {draft.processingTimeMs}ms
                     </span>
-                    <span className="text-sm font-extrabold text-emerald-500">
+                    <span className="text-sm font-extrabold text-primary">
                       {computedGrandTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
@@ -1017,13 +1006,13 @@ export default function FloatingVoiceBillingWidget({
                     type="button"
                     onClick={handleApplyDraftToCart}
                     disabled={editableItems.length === 0 || unresolvedCount > 0}
-                    className={`px-4 py-2 rounded-xl text-white text-xs font-bold shadow-md flex items-center gap-1.5 transition-all disabled:opacity-40 ${
+                    className={`px-4 py-2 rounded-lg text-white text-xs font-bold shadow-md flex items-center gap-1.5 transition-all disabled:opacity-40 ${
                       mode === "sales"
-                        ? "bg-emerald-600 hover:bg-emerald-700"
-                        : "bg-indigo-600 hover:bg-indigo-700"
+                        ? "bg-primary hover:bg-primary/90"
+                        : "bg-primary hover:bg-primary/90"
                     }`}
                   >
-                    <Check size={14} /> Add to {screenTitle} Cart <ArrowRight size={13} />
+                    <CheckCheck size={14} /> Add to {screenTitle} Cart <ChevronRight size={13} />
                   </button>
                 </div>
               </div>
@@ -1043,8 +1032,8 @@ export default function FloatingVoiceBillingWidget({
           isRecording
             ? "bg-red-600 border-red-400 text-white animate-pulse"
             : mode === "sales"
-              ? "bg-emerald-600 hover:bg-emerald-700 border-emerald-400/40 text-white"
-              : "bg-indigo-600 hover:bg-indigo-700 border-indigo-400/40 text-white"
+              ? "bg-primary hover:bg-primary/90 border-primary/25 text-white"
+              : "bg-primary hover:bg-primary/90 border-border text-white"
         }`}
         title={`Voice Dictation for ${screenTitle} [Alt + Shift + V]`}
       >
@@ -1054,7 +1043,7 @@ export default function FloatingVoiceBillingWidget({
         <div className="hidden sm:block text-left pr-1">
           <div className="text-[11px] font-extrabold leading-tight flex items-center gap-1.5">
             <span>{isRecording ? `Listening (${recordSeconds}s)` : "Voice Bill"}</span>
-            <span className="px-1.5 py-0.2 rounded bg-black/20 text-[8px] font-bold tracking-tight uppercase">
+            <span className="px-1.5 py-0.2 rounded bg-[#0d1410]/20 text-[8px] font-bold tracking-tight uppercase">
               Alt+Shift+V
             </span>
             {isOpen ? <ChevronDown size={13} aria-hidden="true" /> : null}

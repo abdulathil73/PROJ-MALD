@@ -1,7 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import {
-  Warehouse, Sparkles, RefreshCw, Database as DbIcon, History, RotateCcw
-} from "lucide-react";
+import { Warehouse, SlidersHorizontal, RefreshCw, Database as DbIcon, History, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Product, StockEntry, Voucher } from "../types";
 
@@ -20,19 +18,19 @@ const QUICK_PROMPTS = [
 function AIChartCard({ chart }: { chart: { type: "bar" | "pie"; title: string; dataset: { label: string; value: number }[] } }) {
   const { title, dataset, type } = chart;
   const colors = [
-    "bg-emerald-200 border-emerald-300 text-emerald-800",
-    "bg-rose-200 border-rose-300 text-rose-800",
-    "bg-amber-200 border-amber-300 text-amber-800",
-    "bg-purple-200 border-purple-300 text-purple-800",
-    "bg-sky-200 border-sky-300 text-sky-800",
-    "bg-orange-200 border-orange-300 text-orange-800"
+    "bg-primary border-primary text-primary",
+    "bg-rose-600 border-rose-600 text-rose-700",
+    "bg-amber-600 border-amber-600 text-amber-800",
+    "bg-sky-700 border-sky-700 text-sky-800",
+    "bg-slate-600 border-slate-600 text-slate-700",
+    "bg-teal-700 border-teal-700 text-teal-800"
   ];
   const maxVal = Math.max(...dataset.map(d => Math.abs(d.value)), 1);
 
   if (type === "pie") {
     return (
-      <div className="mt-4 p-4 bg-white/70 border border-emerald-100/50 rounded-2xl shadow-sm space-y-4 text-gray-800 font-sans max-w-md">
-        <h4 className="text-xs font-bold font-serif text-emerald-800 uppercase tracking-wider">{title}</h4>
+      <div className="mt-4 p-4 bg-card border border-border rounded-lg space-y-4 text-foreground font-sans max-w-md">
+        <h4 className="text-xs font-semibold text-primary">{title}</h4>
         <div className="space-y-3">
           {dataset.map((d, i) => {
             const pct = Math.min((Math.abs(d.value) / maxVal) * 100, 100);
@@ -40,12 +38,12 @@ function AIChartCard({ chart }: { chart: { type: "bar" | "pie"; title: string; d
             return (
               <div key={i} className="space-y-1">
                 <div className="flex justify-between items-center text-xs">
-                  <span className="font-semibold text-gray-700">{d.label}</span>
-                  <span className="font-mono font-bold text-gray-900">{d.value.toLocaleString()}</span>
+                  <span className="font-medium text-foreground">{d.label}</span>
+                  <span className="font-mono font-semibold text-foreground tabular-nums">{d.value.toLocaleString()}</span>
                 </div>
-                <div className="h-3 w-full bg-gray-100/60 rounded-full overflow-hidden border border-gray-200/20">
+                <div className="h-2.5 w-full bg-secondary rounded-full overflow-hidden border border-border">
                   <div 
-                    className={`h-full rounded-full transition-all duration-1000 ${colorClass.split(" ")[0]} border-r ${colorClass.split(" ")[1]}`}
+                    className={`h-full rounded-full transition-all duration-300 ${colorClass.split(" ")[0]}`}
                     style={{ width: `${pct}%` }}
                   />
                 </div>
@@ -59,31 +57,31 @@ function AIChartCard({ chart }: { chart: { type: "bar" | "pie"; title: string; d
 
   // Bar chart
   const barColors = [
-    "from-emerald-400 to-teal-500",
-    "from-rose-400 to-pink-500",
-    "from-amber-400 to-orange-500",
-    "from-purple-400 to-indigo-500",
-    "from-sky-400 to-blue-500",
-    "from-orange-400 to-red-500"
+    "bg-primary",
+    "bg-amber-600",
+    "bg-sky-700",
+    "bg-slate-600",
+    "bg-rose-600",
+    "bg-teal-700"
   ];
 
   return (
-    <div className="mt-4 p-4 bg-white/70 border border-emerald-100/50 rounded-2xl shadow-sm space-y-4 text-gray-800 font-sans max-w-md">
-      <h4 className="text-xs font-bold font-serif text-emerald-800 uppercase tracking-wider">{title}</h4>
-      <div className="flex items-end justify-around h-32 pt-4 border-b border-gray-200/50 px-2">
+    <div className="mt-4 p-4 bg-card border border-border rounded-lg space-y-4 text-foreground font-sans max-w-md">
+      <h4 className="text-xs font-semibold text-primary">{title}</h4>
+      <div className="flex items-end justify-around h-32 pt-4 border-b border-border px-2">
         {dataset.map((d, i) => {
           const heightPct = Math.min((Math.abs(d.value) / maxVal) * 80, 100);
-          const bgGradient = barColors[i % barColors.length];
+          const barBg = barColors[i % barColors.length];
           return (
             <div key={i} className="flex flex-col items-center group relative w-12">
-              <div className="absolute -top-7 scale-0 group-hover:scale-100 transition-transform bg-gray-800 text-white text-[9px] font-mono py-0.5 px-1.5 rounded shadow whitespace-nowrap z-20">
+              <div className="absolute -top-7 scale-0 group-hover:scale-100 transition-transform bg-foreground text-background text-[10px] tabular-nums py-0.5 px-1.5 rounded whitespace-nowrap z-20">
                 {d.value.toLocaleString()}
               </div>
               <div 
-                className={`w-5 bg-gradient-to-t ${bgGradient} rounded-t-md shadow-sm transition-all duration-1000`}
+                className={`w-5 ${barBg} rounded-t transition-all duration-300`}
                 style={{ height: `${heightPct}px`, minHeight: "4px" }}
               />
-              <span className="text-[9px] text-gray-500 mt-2 truncate w-full text-center font-mono uppercase tracking-tight">{d.label.slice(0, 5)}</span>
+              <span className="text-[10px] text-muted-foreground mt-2 truncate w-full text-center tabular-nums">{d.label.slice(0, 6)}</span>
             </div>
           );
         })}
@@ -94,6 +92,7 @@ function AIChartCard({ chart }: { chart: { type: "bar" | "pie"; title: string; d
 
 function AIDraftInvoiceCard({ invoice, onRefresh }: { invoice: any; onRefresh: () => void }) {
   const [loading, setLoading] = useState(false);
+  const [streamingStarted, setStreamingStarted] = useState(false);
   const [posted, setPosted] = useState(false);
 
   const handlePost = async () => {
@@ -134,18 +133,18 @@ function AIDraftInvoiceCard({ invoice, onRefresh }: { invoice: any; onRefresh: (
   const fmtMoney = (n: number) => `MVR ${(typeof n === "number" && !isNaN(n) ? n : 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   return (
-    <div className="mt-2 p-4 bg-white border border-emerald-100 rounded-2xl shadow-sm text-gray-800 font-sans max-w-sm relative overflow-hidden">
-      <div className={`absolute top-0 left-0 right-0 h-1 ${invoice.type === "in" ? "bg-emerald-400" : "bg-rose-400"}`} />
+    <div className="mt-2 p-4 bg-white border border-primary/25 rounded-lg shadow-sm text-gray-800 font-sans max-w-sm relative overflow-hidden">
+      <div className={`absolute top-0 left-0 right-0 h-1 ${invoice.type === "in" ? "bg-primary" : "bg-rose-400"}`} />
 
       <div className="flex justify-between items-start mb-2">
         <div>
-          <span className={`text-[9px] font-mono px-2 py-0.5 rounded-full uppercase tracking-wider font-semibold ${
-            invoice.type === "in" ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
+          <span className={`text-[9px] tabular-nums px-2 py-0.5 rounded-full font-semibold ${
+            invoice.type === "in" ? "bg-primary/10 text-primary" : "bg-rose-100 text-rose-800"
           }`}>
-            {invoice.type === "in" ? "📥 Purchase Voucher Draft" : "📤 Sales Invoice Draft"}
+            {invoice.type === "in" ? "Purchase Voucher Draft" : "Sales Invoice Draft"}
           </span>
         </div>
-        <span className="text-[9px] text-gray-400 font-mono">AI-BUILT</span>
+        <span className="text-[9px] text-gray-400 tabular-nums">AI-BUILT</span>
       </div>
 
       <div className="space-y-1.5 text-[11px] border-y border-gray-100 py-2.5 mb-3">
@@ -166,8 +165,8 @@ function AIDraftInvoiceCard({ invoice, onRefresh }: { invoice: any; onRefresh: (
           <span className="font-mono text-gray-800">{fmtMoney(invoice.pricePerUnit)}</span>
         </div>
         <div className="flex justify-between border-t border-dashed border-gray-100 pt-1.5 text-xs">
-          <span className="font-bold text-emerald-900">Total Net Amount</span>
-          <span className="font-mono font-extrabold text-emerald-800">{fmtMoney(invoice.quantity * invoice.pricePerUnit)}</span>
+          <span className="font-bold text-primary">Total Net Amount</span>
+          <span className="font-mono font-extrabold text-primary">{fmtMoney(invoice.quantity * invoice.pricePerUnit)}</span>
         </div>
         <div className="flex justify-between text-[9px]">
           <span className="text-gray-400">Target Warehouse</span>
@@ -176,14 +175,14 @@ function AIDraftInvoiceCard({ invoice, onRefresh }: { invoice: any; onRefresh: (
       </div>
 
       {posted ? (
-        <div className="w-full py-1.5 bg-emerald-50 text-emerald-800 text-center rounded-xl text-[10px] font-semibold border border-emerald-100 flex items-center justify-center gap-1">
+        <div className="w-full py-1.5 bg-primary/10 text-primary text-center rounded-lg text-[10px] font-semibold border border-primary/25 flex items-center justify-center gap-1">
           ✓ DRAFT SUCCESSFULLY POSTED TO LEDGER
         </div>
       ) : (
         <button
           onClick={handlePost}
           disabled={loading}
-          className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-xl shadow-md shadow-emerald-700/10 flex items-center justify-center gap-1.5 uppercase tracking-wider transition-colors"
+          className="w-full py-2 bg-primary hover:bg-primary/90 text-white text-[10px] font-bold rounded-lg shadow-md flex items-center justify-center gap-1.5 transition-colors"
         >
           {loading ? (
             <>
@@ -235,7 +234,8 @@ function AIHistoryPanel({
 }) {
   const [roleFilter, setRoleFilter] = useState<"ALL" | "CEO" | "MD">("ALL");
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const visible = roleFilter === "ALL" ? history : history.filter(h => h.role === roleFilter);
+  const safeHistory = Array.isArray(history) ? history : [];
+  const visible = roleFilter === "ALL" ? safeHistory : safeHistory.filter(h => h.role === roleFilter);
 
   return (
     <div className="space-y-3 font-sans text-xs">
@@ -246,21 +246,21 @@ function AIHistoryPanel({
               key={r}
               type="button"
               onClick={() => setRoleFilter(r)}
-              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-colors ${
+              className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold transition-colors ${
                 roleFilter === r ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-secondary"
               }`}
             >
               {r}
             </button>
           ))}
-          <span className="ml-1 text-[10px] font-mono text-muted-foreground">({visible.length})</span>
+          <span className="ml-1 text-[10px] tabular-nums text-muted-foreground">({visible.length})</span>
         </div>
         <button
           type="button"
           onClick={onReset}
           disabled={resetting || history.length === 0}
           title="Clear all CEO & MD AI history"
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-200 text-rose-600 text-[9px] font-mono font-bold uppercase hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-200 text-rose-600 text-[9px] tabular-nums font-bold uppercase hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
         >
           <RotateCcw size={9} className={resetting ? "animate-spin" : ""} />
           Reset
@@ -271,8 +271,8 @@ function AIHistoryPanel({
         <div className="p-3 text-muted-foreground italic">Loading AI history...</div>
       ) : visible.length === 0 ? (
         <div className="flex flex-col justify-center items-center text-center text-muted-foreground py-12">
-          <History size={24} className="mb-2 opacity-50" />
-          <p className="text-xs">No AI history yet. Questions you ask AI Executive will be saved here.</p>
+          <History size={22} className="mb-2 opacity-50" />
+          <p className="text-xs">Ask an operational question above to archive queries for this branch.</p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -286,12 +286,12 @@ function AIHistoryPanel({
                 className="w-full text-left p-2.5 bg-secondary/10 border border-border/60 rounded-lg hover:bg-secondary/20 transition-colors"
               >
                 <div className="flex items-center justify-between mb-1">
-                  <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
-                    h.role === "MD" ? "bg-sky-500/10 text-sky-700" : "bg-emerald-500/10 text-emerald-700"
+                  <span className={`text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded ${
+                    h.role === "MD" ? "bg-sky-500/10 text-sky-700" : "bg-primary/10 text-primary"
                   }`}>
                     {h.role}
                   </span>
-                  <span className="text-[9px] font-mono text-muted-foreground">{formatHistoryTime(h.createdAt)}</span>
+                  <span className="text-[9px] tabular-nums text-muted-foreground">{formatHistoryTime(h.createdAt)}</span>
                 </div>
                 <p className="font-semibold text-foreground leading-snug">{h.question}</p>
                 <p className={`mt-1 text-[11px] text-muted-foreground leading-relaxed whitespace-pre-line ${expanded ? "" : "line-clamp-3"}`}>
@@ -310,6 +310,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
   const [messages, setMessages] = useState<{ role: "user" | "ai"; text: string }[]>([AI_GREETING]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [streamingStarted, setStreamingStarted] = useState(false);
   const [callerRole, setCallerRole] = useState<"CEO" | "MD">("CEO");
   const [telemetry, setTelemetry] = useState<any>(null);
   const [sidebarTab, setSidebarTab] = useState<"history" | "telemetry">("history");
@@ -321,7 +322,17 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
     setHistoryLoading(true);
     try {
       const res = await fetch("/api/ai/history?limit=200");
-      if (res.ok) setHistory(await res.json());
+      if (res.ok) {
+        const data = await res.json().catch(() => []);
+        const list = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.items)
+            ? data.items
+            : Array.isArray(data?.history)
+              ? data.history
+              : [];
+        setHistory(list);
+      }
     } catch (e) {
       console.error("Failed to load AI history:", e);
     } finally {
@@ -358,6 +369,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
     if (!text) return;
     setInput("");
     setLoading(true);
+    setStreamingStarted(false);
     const priorHistory = messages.filter((m, idx) => !(idx === 0 && m.role === "ai")).slice(-6);
     setMessages(m => [...m, { role: "user", text }]);
     
@@ -384,11 +396,10 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
         throw new Error("ReadableStream is not supported by this server");
       }
 
-      setMessages(m => [...m, { role: "ai", text: "" }]);
-
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      let aiBubbleCreated = false;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -407,15 +418,21 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
               const payload = JSON.parse(jsonStr);
               if (payload.type === "telemetry") {
                 setTelemetry(payload.data);
-              } else if (payload.type === "chunk") {
-                setMessages(m => {
-                  const copy = [...m];
-                  const last = copy[copy.length - 1];
-                  if (last && last.role === "ai") {
-                    last.text += payload.data;
-                  }
-                  return copy;
-                });
+              } else if (payload.type === "chunk" && payload.data) {
+                if (!aiBubbleCreated) {
+                  aiBubbleCreated = true;
+                  setStreamingStarted(true);
+                  setMessages(m => [...m, { role: "ai", text: payload.data }]);
+                } else {
+                  setMessages(m => {
+                    const copy = [...m];
+                    const last = copy[copy.length - 1];
+                    if (last && last.role === "ai") {
+                      copy[copy.length - 1] = { ...last, text: last.text + payload.data };
+                    }
+                    return copy;
+                  });
+                }
               } else if (payload.type === "error") {
                 toast.error(`AI Error: ${payload.data}`);
               }
@@ -429,6 +446,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
       setMessages(m => [...m, { role: "ai", text: `Apologies—I could not complete that request right now (${e.message}). Please try again in a moment.` }]);
     } finally {
       setLoading(false);
+      setStreamingStarted(false);
       loadHistory();
     }
   }
@@ -441,13 +459,13 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
           <p className="text-muted-foreground text-sm mt-1">Executive assistant for stocks, godowns, customer accounts, financials, and company operations</p>
         </div>
         <div className="flex items-center gap-2 bg-card border border-border rounded-lg px-3 py-1.5 shadow-sm">
-          <span className="text-[10px] font-mono uppercase text-muted-foreground font-bold">Role:</span>
+          <span className="text-[10px] tabular-nums uppercase text-muted-foreground font-bold">Role:</span>
           {(["CEO", "MD"] as const).map(r => (
             <button
               key={r}
               type="button"
               onClick={() => setCallerRole(r)}
-              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-colors ${
+              className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold transition-colors ${
                 callerRole === r
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:bg-secondary"
@@ -464,7 +482,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
           <button
             key={p}
             onClick={() => send(p)}
-            className="px-3 py-1.5 rounded-full text-xs font-mono bg-card text-muted-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary transition-all border border-border shadow-sm"
+            className="px-3 py-1.5 rounded-full text-xs tabular-nums bg-card text-muted-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary transition-all border border-border shadow-sm"
           >
             {p}
           </button>
@@ -472,7 +490,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 flex-1 min-h-[480px]">
-        <div className="lg:col-span-3 bg-card rounded-xl border border-border flex flex-col overflow-hidden shadow-sm h-full" style={{ minHeight: 450 }}>
+        <div className="lg:col-span-3 bg-card rounded-lg border border-border flex flex-col overflow-hidden shadow-sm h-full" style={{ minHeight: 450 }}>
           <div className="flex-1 overflow-y-auto p-5 space-y-4 max-h-[420px]">
             {messages.map((m, i) => {
               const directiveMatch = m.text.match(/<DIRECTIVE>([\s\S]*?)<\/DIRECTIVE>/);
@@ -491,9 +509,9 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
                 <div key={i} className={`flex flex-col space-y-2 ${m.role === "user" ? "items-end" : "items-start"}`}>
                   <div className={`flex gap-3 w-full ${m.role === "user" ? "flex-row-reverse" : ""}`}>
                     <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${m.role === "ai" ? "bg-primary text-primary-foreground" : "bg-accent text-accent-foreground"}`}>
-                      {m.role === "ai" ? <Sparkles size={14} /> : <span className="text-xs font-mono font-bold">U</span>}
+                      {m.role === "ai" ? <SlidersHorizontal size={14} /> : <span className="text-xs tabular-nums font-bold">U</span>}
                     </div>
-                    <div className={`max-w-[80%] px-4 py-3 rounded-xl text-sm leading-relaxed whitespace-pre-line shadow-sm border ${
+                    <div className={`max-w-[80%] px-4 py-3 rounded-lg text-sm leading-relaxed whitespace-pre-line shadow-sm border ${
                       m.role === "ai" 
                         ? "bg-secondary/40 text-foreground border-border animate-in fade-in duration-300" 
                         : "bg-primary text-primary-foreground border-primary"
@@ -512,22 +530,17 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
                         <AIChartCard chart={directive.chart} />
                       )}
                       {directive.action === "navigate" && (
-                        <div className="p-3.5 bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-primary/10 border border-primary/30 rounded-xl flex items-center justify-between shadow-sm">
-                          <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-bold text-xs shadow-sm">
-                              🧭
-                            </div>
-                            <div>
-                              <div className="text-xs font-bold text-foreground font-mono">{directive.label || `Linked Sidebar Feature: ${directive.page}`}</div>
-                              <div className="text-[10px] text-muted-foreground">Click to jump directly to this navigation module</div>
-                            </div>
+                        <div className="p-3.5 bg-secondary/50 border border-border rounded-lg flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-foreground">{directive.label || `Linked Module: ${directive.page}`}</div>
+                            <div className="text-[11px] text-muted-foreground">Jump directly to this workspace view</div>
                           </div>
                           <button
                             type="button"
                             onClick={() => setPage && setPage(directive.page)}
-                            className="px-3.5 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-mono font-bold hover:scale-105 active:scale-95 transition-all flex items-center gap-1.5 shadow"
+                            className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:opacity-95 transition-opacity flex items-center gap-1.5 shrink-0 cursor-pointer"
                           >
-                            <span>🚀 Open Module</span>
+                            <span>Open Module</span>
                           </button>
                         </div>
                       )}
@@ -536,12 +549,12 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
                 </div>
               );
             })}
-            {loading && (
+            {loading && !streamingStarted && (
               <div className="flex gap-3">
                 <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center animate-pulse">
-                  <Sparkles size={14} />
+                  <SlidersHorizontal size={14} />
                 </div>
-                <div className="px-4 py-3 rounded-xl text-sm bg-secondary/40 text-muted-foreground italic border border-border">
+                <div className="px-4 py-3 rounded-lg text-sm bg-secondary/40 text-muted-foreground italic border border-border">
                   Checking company records...
                 </div>
               </div>
@@ -561,16 +574,16 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
               disabled={loading}
               className="px-4 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity flex items-center gap-2"
             >
-              <Sparkles size={14} /> Ask
+              <SlidersHorizontal size={14} /> Ask
             </button>
           </div>
         </div>
 
-        <div className="lg:col-span-2 bg-card rounded-xl border border-border flex flex-col overflow-hidden shadow-sm h-full" style={{ minHeight: 450 }}>
+        <div className="lg:col-span-2 bg-card rounded-lg border border-border flex flex-col overflow-hidden shadow-sm h-full" style={{ minHeight: 450 }}>
           <div className="bg-secondary/50 border-b border-border flex items-center">
             <button
               onClick={() => setSidebarTab("history")}
-              className={`flex-1 py-3 text-xs font-mono font-bold uppercase tracking-wider border-b-2 text-center transition-colors ${
+              className={`flex-1 py-3 text-xs tabular-nums font-bold border-b-2 text-center transition-colors ${
                 sidebarTab === "history" ? "border-primary text-foreground bg-card" : "border-transparent text-muted-foreground hover:bg-secondary/20"
               }`}
             >
@@ -578,7 +591,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
             </button>
             <button
               onClick={() => setSidebarTab("telemetry")}
-              className={`flex-1 py-3 text-xs font-mono font-bold uppercase tracking-wider border-b-2 text-center transition-colors ${
+              className={`flex-1 py-3 text-xs tabular-nums font-bold border-b-2 text-center transition-colors ${
                 sidebarTab === "telemetry" ? "border-primary text-foreground bg-card" : "border-transparent text-muted-foreground hover:bg-secondary/20"
               }`}
             >
@@ -596,35 +609,35 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
               />
             ) : telemetry ? (
               <div className="space-y-4 font-sans text-xs">
-                <div className="grid grid-cols-2 gap-3 p-3 bg-secondary/25 border rounded-xl">
+                <div className="grid grid-cols-2 gap-3 p-3 bg-secondary/25 border rounded-lg">
                   <div>
-                    <span className="text-muted-foreground block text-[10px] uppercase font-mono">Assistant</span>
+                    <span className="text-muted-foreground block text-[10px] uppercase tabular-nums">Assistant</span>
                     <span className="font-semibold text-foreground">AI Executive</span>
                   </div>
                   <div>
-                    <span className="text-muted-foreground block text-[10px] uppercase font-mono">Access Clearance</span>
+                    <span className="text-muted-foreground block text-[10px] uppercase tabular-nums">Access Clearance</span>
                     <span className="font-semibold text-primary uppercase">{telemetry.role || callerRole}</span>
                   </div>
                 </div>
 
                 {telemetry.governance && (
-                  <div className="grid grid-cols-3 gap-2 p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-xs">
+                  <div className="grid grid-cols-3 gap-2 p-3 bg-primary/10 border border-primary/25 rounded-lg text-xs">
                     <div>
-                      <span className="text-muted-foreground block text-[9px] uppercase font-mono">Accuracy Check</span>
-                      <span className="font-bold text-emerald-700">{Math.round((telemetry.governance.groundednessScore ?? 1) * 100)}% Verified</span>
+                      <span className="text-muted-foreground block text-[9px] uppercase tabular-nums">Accuracy Check</span>
+                      <span className="font-bold text-primary">{Math.round((telemetry.governance.groundednessScore ?? 1) * 100)}% Verified</span>
                     </div>
                     <div>
-                      <span className="text-muted-foreground block text-[9px] uppercase font-mono">Governance</span>
+                      <span className="text-muted-foreground block text-[9px] uppercase tabular-nums">Governance</span>
                       <span className="font-bold uppercase">{telemetry.governance.policyDecision === "allowed" ? "Approved" : "Protected"}</span>
                     </div>
                     <div>
-                      <span className="text-muted-foreground block text-[9px] uppercase font-mono">Response Time</span>
+                      <span className="text-muted-foreground block text-[9px] uppercase tabular-nums">Response Time</span>
                       <span className="font-bold">{telemetry.processingTimeMs} ms</span>
                     </div>
                   </div>
                 )}
 
-                <div className="p-3 bg-secondary/15 rounded-xl border border-border/60 text-[11px] text-muted-foreground leading-relaxed">
+                <div className="p-3 bg-secondary/15 rounded-lg border border-border/60 text-[11px] text-muted-foreground leading-relaxed">
                   All figures reported by AI Executive are cross-checked directly against live company records under your active role permissions before delivery.
                 </div>
               </div>

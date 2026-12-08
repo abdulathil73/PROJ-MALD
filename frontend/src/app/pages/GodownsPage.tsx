@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  Warehouse, Search, Plus, LayoutGrid, X, PlusCircle, Trash2, Keyboard, Filter, Layers, Boxes
+  Warehouse, Search, Plus, LayoutGrid, X, PlusCircle, Trash2, Layers, Boxes
 } from "lucide-react";
 import { toast } from "sonner";
-import type { Godown, Category, Product, Analytics } from "../types";
+import type { Godown, Product, Analytics } from "../types";
 import {
-  PRECONFIGURED_COMPANIES, getCompanyGodowns, CATEGORY_COLORS, getGodownClimateLabel
+  PRECONFIGURED_COMPANIES, getCompanyGodowns, CATEGORY_COLORS
 } from "../utils/appUtils";
 import {
   Badge
@@ -129,7 +129,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
     }
 
     window.dispatchEvent(new Event("godowns_updated"));
-    toast.success(`Godown "${code}" completely removed from data.`);
+    toast.success(`Godown "${code}" removed.`);
   };
 
   // Helper for climate label
@@ -149,9 +149,15 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
   // Global Keyboard Shortcut: Ctrl + C (or Cmd + C) to trigger Godown Creation Modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === "c" || e.code === "KeyC")) {
+        const activeEl = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+        const hasInputSelection =
+          (activeEl?.tagName === "INPUT" || activeEl?.tagName === "TEXTAREA") &&
+          typeof activeEl.selectionStart === "number" &&
+          typeof activeEl.selectionEnd === "number" &&
+          activeEl.selectionStart !== activeEl.selectionEnd;
         const selection = window.getSelection()?.toString();
-        if (!selection) {
+        if (!selection && !hasInputSelection) {
           e.preventDefault();
           setIsCreateModalOpen(true);
         }
@@ -165,7 +171,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
     e.preventDefault();
     const code = godownCode.trim().toUpperCase();
     if (!code) {
-      toast.error("Please enter a Godown Code or Designation.");
+      toast.error("Please enter a godown code or designation.");
       return;
     }
     if (godownsList.includes(code)) {
@@ -218,7 +224,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
     try {
       const s = localStorage.getItem(masterKey) || localStorage.getItem("master_godowns");
       if (s) currentMaster = JSON.parse(s);
-    } catch(e){}
+    } catch (e) {}
 
     if (!currentMaster.some(g => (g.code || "").toUpperCase() === code)) {
       currentMaster.push({
@@ -235,7 +241,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
     window.dispatchEvent(new Event("godowns_updated"));
 
     setActiveGodown(code);
-    toast.success(`New Warehouse Godown "${code}" created for ${activeCompany.name}!`);
+    toast.success(`Godown "${code}" created for ${activeCompany.name}.`);
 
     setGodownCode("");
     setGodownName("");
@@ -307,102 +313,105 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
   const currentActiveStats = godownStats.find(gs => gs.godown === activeGodown);
 
   return (
-    <div className="space-y-6">
-      {/* Header Cockpit Title */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-4">
+    <div className="space-y-4">
+      {/* Header Bar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border pb-3">
         <div>
-          <h1 className="text-3xl font-semibold text-foreground font-serif flex items-center gap-2.5">
-            <Warehouse className="text-primary" size={28} /> {activeCompany.name} — Godowns Hub ({godownsList.length} Dedicated Godowns)
+          <h1 className="text-lg font-semibold tracking-[-0.015em] text-foreground flex items-center gap-2">
+            <Warehouse className="text-primary" size={18} /> Godown locations ({godownsList.length} active)
           </h1>
-          <p className="text-muted-foreground text-sm mt-1">
-            Real-time stock location tracking for {activeCompany.name} across Godowns ({godownsList.join(", ")}) • Press <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded border text-xs">Ctrl + C</kbd> to add godown
+          <p className="text-muted-foreground text-xs mt-0.5">
+            {activeCompany.name} warehouse manifest ({godownsList.join(", ") || "None"}). Press <kbd className="bg-secondary px-1.5 py-0.5 rounded border border-border text-[11px] text-foreground">Ctrl + C</kbd> to register a godown.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {/* View Mode Switchers */}
-          <div className="bg-secondary/40 border border-border p-1 rounded-xl flex items-center gap-1 font-mono text-xs font-bold">
+          <div className="bg-secondary p-1 rounded-md border border-border flex items-center gap-1 text-xs font-medium">
             <button
               type="button"
               onClick={() => setActiveViewMode("grid")}
-              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
-                activeViewMode === "grid" ? "bg-primary text-primary-foreground shadow" : "text-muted-foreground hover:text-foreground"
+              className={`px-2.5 py-1.5 rounded flex items-center gap-1.5 transition-colors ${
+                activeViewMode === "grid" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <LayoutGrid size={14} /> All {godownsList.length} Godowns Grid
+              <LayoutGrid size={14} /> Godowns grid ({godownsList.length})
             </button>
             <button
               type="button"
               onClick={() => setActiveViewMode("matrix")}
-              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
-                activeViewMode === "matrix" ? "bg-primary text-primary-foreground shadow" : "text-muted-foreground hover:text-foreground"
+              className={`px-2.5 py-1.5 rounded flex items-center gap-1.5 transition-colors ${
+                activeViewMode === "matrix" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <Boxes size={14} /> Products Matrix Table
+              <Boxes size={14} /> Stock matrix
             </button>
             <button
               type="button"
               onClick={() => setActiveViewMode("focus")}
-              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
-                activeViewMode === "focus" ? "bg-primary text-primary-foreground shadow" : "text-muted-foreground hover:text-foreground"
+              className={`px-2.5 py-1.5 rounded flex items-center gap-1.5 transition-colors ${
+                activeViewMode === "focus" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <Layers size={14} /> Single Inspector
+              <Layers size={14} /> Single inspector
             </button>
           </div>
 
           <button
             type="button"
             onClick={() => setIsCreateModalOpen(true)}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-mono font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-2"
-            title="Create New Godown [Shortcut: Ctrl + C]"
+            className="px-3.5 py-2 bg-primary text-primary-foreground hover:opacity-95 font-medium text-xs rounded-md transition-opacity flex items-center gap-1.5"
+            title="Create new godown (Shortcut: Ctrl + C)"
           >
-            <Plus size={16} /> + New Godown <span className="text-[10px] opacity-80 border border-emerald-400/40 px-1.5 py-0.5 rounded">[Ctrl + C]</span>
+            <Plus size={15} /> New godown <kbd className="text-[11px] opacity-85 border border-primary-foreground/30 px-1 py-0.2 rounded">Ctrl+C</kbd>
           </button>
         </div>
       </div>
 
       {/* KPI Stats Summary Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
-        <div className="bg-card border border-border p-4 rounded-xl shadow-sm space-y-1">
-          <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Total Warehouses Monitored</span>
-          <div className="text-2xl font-extrabold text-foreground">{totalsSummary.totalGodowns} Dedicated Godowns</div>
-          <span className="text-[10px] text-emerald-600 font-semibold">{totalsSummary.occupiedGodowns} Occupied • {totalsSummary.emptyGodowns} Empty</span>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-card border border-border p-3.5 rounded-lg space-y-1">
+          <span className="text-xs font-medium text-muted-foreground">Warehouses monitored</span>
+          <div className="text-[22px] leading-tight font-semibold tabular-nums tracking-[-0.02em] text-foreground">{totalsSummary.totalGodowns} godowns</div>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+            <span className="text-primary font-medium">{totalsSummary.occupiedGodowns} occupied</span>
+            <span className="border-l border-border pl-2">{totalsSummary.emptyGodowns} empty</span>
+          </div>
         </div>
 
-        <div className="bg-card border border-border p-4 rounded-xl shadow-sm space-y-1">
-          <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Total Units Stored</span>
-          <div className="text-2xl font-extrabold text-emerald-600">{totalsSummary.grandQty.toLocaleString()} Units</div>
-          <span className="text-[10px] text-muted-foreground">Consolidated physical inventory</span>
+        <div className="bg-card border border-border p-3.5 rounded-lg space-y-1">
+          <span className="text-xs font-medium text-muted-foreground">Total units stored</span>
+          <div className="text-[22px] leading-tight font-semibold tabular-nums tracking-[-0.02em] text-foreground">{totalsSummary.grandQty.toLocaleString()} units</div>
+          <span className="text-xs text-muted-foreground block">Consolidated physical inventory</span>
         </div>
 
-        <div className="bg-card border border-border p-4 rounded-xl shadow-sm space-y-1">
-          <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Total Stock Value in Vaults</span>
-          <div className="text-2xl font-extrabold text-primary">
+        <div className="bg-card border border-border p-3.5 rounded-lg space-y-1">
+          <span className="text-xs font-medium text-muted-foreground">Total stock selling value</span>
+          <div className="text-[22px] leading-tight font-semibold tabular-nums tracking-[-0.02em] text-primary">
             MVR {totalsSummary.grandValue.toLocaleString("en-US", { maximumFractionDigits: 0 })}
           </div>
-          <span className="text-[10px] text-muted-foreground">Estimated selling value</span>
+          <span className="text-xs text-muted-foreground block">Estimated catalog selling value</span>
         </div>
 
-        <div className="bg-card border border-border p-4 rounded-xl shadow-sm flex flex-col justify-center space-y-2">
-          <label className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider flex items-center gap-1">
-            <Search size={12} /> Filter Products Across All {godownsList.length} Godowns
+        <div className="bg-card border border-border p-3.5 rounded-lg flex flex-col justify-center space-y-1.5">
+          <label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+            <Search size={13} /> Filter across {godownsList.length} godowns
           </label>
           <div className="relative">
             <input
               type="text"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search product (e.g. Cardamom, Rice)..."
-              className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-bold"
+              placeholder="Search product or category..."
+              className="w-full px-3 py-1.5 pr-7 border border-border rounded-md bg-input-background text-foreground text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-ring"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-2 top-1.5 text-xs text-muted-foreground hover:text-foreground font-bold"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               >
-                ✕
+                <X size={13} />
               </button>
             )}
           </div>
@@ -410,13 +419,13 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
       </div>
 
       {/* GODOWN NAVIGATION RIBBON */}
-      <div className="bg-card border border-border p-3 rounded-xl shadow-sm space-y-2">
-        <div className="flex justify-between items-center text-[10px] font-mono text-muted-foreground uppercase font-bold tracking-wider">
-          <span>Quick Select {godownsList.length} Godowns Layout</span>
-          <span>Click any Godown designation below to jump or inspect</span>
+      <div className="bg-card border border-border p-3 rounded-lg space-y-2">
+        <div className="flex justify-between items-center text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">Quick godown selector ({godownsList.length})</span>
+          <span>Select a godown code to focus its manifest</span>
         </div>
 
-        <div className="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-9 lg:grid-cols-18 gap-2 font-mono">
+        <div className="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-9 lg:grid-cols-12 gap-2">
           {godownsList.map(g => {
             const gData = allGodownsData.find(d => d.godown === g);
             const currentQty = gData?.totalQty || 0;
@@ -430,16 +439,16 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
                   setActiveGodown(g);
                   if (activeViewMode === "matrix") setActiveViewMode("grid");
                 }}
-                className={`p-2 rounded-lg border text-center transition-all hover:scale-105 ${
-                  isCurrentActive 
-                    ? "border-primary bg-primary text-primary-foreground font-bold shadow-md ring-2 ring-primary/30" 
-                    : currentQty > 0 
-                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold" 
-                      : "border-border bg-card text-muted-foreground opacity-60 hover:opacity-100"
+                className={`p-2 rounded-md border text-center transition-colors ${
+                  isCurrentActive
+                    ? "border-primary bg-primary text-primary-foreground font-semibold"
+                    : currentQty > 0
+                      ? "border-primary/30 bg-primary/5 text-foreground font-medium hover:bg-primary/10"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary/50"
                 }`}
               >
-                <div className="text-xs font-bold font-serif">{g}</div>
-                <div className="text-[9px] truncate font-mono mt-0.5">
+                <div className="text-xs font-semibold">{g}</div>
+                <div className="text-[11px] truncate tabular-nums mt-0.5 opacity-85">
                   {currentQty > 0 ? `${currentQty}` : "0"}
                 </div>
               </button>
@@ -448,37 +457,37 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
         </div>
       </div>
 
-      {/* VIEW MODE 1: ALL GODOWNS GRID OVERVIEW (DEFAULT & PROMINENT) */}
+      {/* VIEW MODE 1: ALL GODOWNS GRID OVERVIEW */}
       {activeViewMode === "grid" && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           <div className="flex justify-between items-center border-b border-border pb-2">
-            <h2 className="text-lg font-bold text-foreground font-serif flex items-center gap-2">
-              <Boxes size={20} className="text-primary" /> Master Inventory Manifest ({godownsList.length} Dedicated Vaults)
+            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+              <Boxes size={16} className="text-primary" /> Warehouse storage manifest ({godownsList.length} dedicated vaults)
             </h2>
-            <span className="text-xs font-mono text-muted-foreground">
-              Showing stored products for active company godowns
+            <span className="text-xs text-muted-foreground">
+              Stored balances for active company godowns
             </span>
           </div>
 
           {allGodownsData.length === 0 ? (
-            <div className="bg-card border border-dashed border-border rounded-2xl p-12 text-center space-y-4">
-              <Warehouse size={48} className="mx-auto text-muted-foreground/40" />
+            <div className="bg-card border border-border rounded-lg p-10 text-center space-y-3">
+              <Warehouse size={32} className="mx-auto text-muted-foreground/50" />
               <div className="space-y-1">
-                <h3 className="text-lg font-bold text-foreground">No Godowns Configured</h3>
-                <p className="text-xs text-muted-foreground font-mono">
-                  All default godowns have been removed. Click below or press Ctrl+C to create your dedicated warehouse godown.
+                <h3 className="text-sm font-semibold text-foreground">No godowns configured for this company</h3>
+                <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                  Register a warehouse godown code using the button below or press Ctrl+C so inward purchase bills can allocate stock.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(true)}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-mono font-bold text-xs rounded-xl shadow-md transition-all inline-flex items-center gap-2"
+                className="px-3.5 py-2 bg-primary text-primary-foreground hover:opacity-95 font-medium text-xs rounded-md transition-opacity inline-flex items-center gap-1.5"
               >
-                <PlusCircle size={14} /> + New Godown
+                <PlusCircle size={14} /> Register godown
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {allGodownsData.map(gData => {
                 const { godown: g, climate, items, totalQty, totalValue, uniqueProductsCount } = gData;
                 const isSelected = activeGodown === g;
@@ -487,61 +496,61 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
                   <div
                     key={g}
                     onClick={() => setActiveGodown(g)}
-                    className={`bg-card border rounded-2xl p-5 shadow-sm transition-all flex flex-col justify-between space-y-4 cursor-pointer relative overflow-hidden group ${
-                      isSelected ? "border-primary ring-2 ring-primary/20 shadow-md" : "border-border hover:border-primary/50"
+                    className={`bg-card border rounded-lg p-4 transition-colors flex flex-col justify-between space-y-3 cursor-pointer ${
+                      isSelected ? "border-primary ring-1 ring-primary/30" : "border-border hover:border-primary/40"
                     }`}
                   >
                     <div className="space-y-3">
                       {/* Card Top Banner */}
-                      <div className="flex justify-between items-start border-b border-border/60 pb-3">
+                      <div className="flex justify-between items-start border-b border-border/70 pb-2.5">
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="font-serif font-extrabold text-xl text-foreground">Godown {g}</span>
-                            <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full uppercase border ${
-                              totalQty > 0 ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30" : "bg-muted text-muted-foreground border-border"
+                            <span className="font-semibold text-base text-foreground">Godown {g}</span>
+                            <span className={`text-[11px] font-medium tabular-nums px-2 py-0.5 rounded border ${
+                              totalQty > 0 ? "bg-primary/10 text-primary border-primary/25" : "bg-secondary text-muted-foreground border-border"
                             }`}>
-                              {totalQty > 0 ? `${totalQty} Units` : "Empty"}
+                              {totalQty > 0 ? `${totalQty} units` : "Empty"}
                             </span>
                           </div>
-                          <span className="text-[10.5px] font-mono text-muted-foreground block mt-1">
-                            🌡️ {climate}
+                          <span className="text-xs text-muted-foreground block mt-0.5">
+                            {climate}
                           </span>
                         </div>
 
-                        <div className="text-right font-mono">
-                          <span className="text-xs font-bold text-primary block">
+                        <div className="text-right tabular-nums">
+                          <span className="text-xs font-semibold text-primary block">
                             MVR {totalValue.toLocaleString("en-US", { maximumFractionDigits: 0 })}
                           </span>
-                          <span className="text-[10px] text-muted-foreground">
+                          <span className="text-[11px] text-muted-foreground">
                             {uniqueProductsCount} product{uniqueProductsCount === 1 ? "" : "s"}
                           </span>
                         </div>
                       </div>
 
                       {/* Products List inside this Godown */}
-                      <div className="space-y-2 min-h-[140px] max-h-[220px] overflow-y-auto pr-1">
+                      <div className="space-y-1.5 min-h-[140px] max-h-[220px] overflow-y-auto pr-1">
                         {items.length === 0 ? (
-                          <div className="h-32 flex flex-col justify-center items-center text-center text-muted-foreground italic border border-dashed border-border/60 rounded-xl p-4">
-                            <Warehouse size={24} className="opacity-30 mb-1.5" />
-                            <span className="text-xs font-mono">No products stored in Godown {g}</span>
-                            <span className="text-[10px] opacity-75 mt-0.5">Ready to receive cargo stock</span>
+                          <div className="h-32 flex flex-col justify-center items-center text-center text-muted-foreground border border-dashed border-border rounded-md p-4">
+                            <Warehouse size={20} className="opacity-40 mb-1.5" />
+                            <span className="text-xs font-medium text-foreground">Godown {g} has no allocated stock</span>
+                            <span className="text-[11px] text-muted-foreground mt-0.5">Post a purchase entry or stock transfer to allocate units here</span>
                           </div>
                         ) : (
                           items.map(({ product: p, qty }) => (
                             <div
                               key={p.id}
-                              className="p-2.5 bg-secondary/20 hover:bg-secondary/40 border border-border/50 rounded-xl flex justify-between items-center transition-colors font-sans text-xs"
+                              className="p-2 bg-secondary/30 hover:bg-secondary/55 border border-border/60 rounded-md flex justify-between items-center transition-colors text-xs"
                             >
                               <div className="flex items-center gap-2 truncate">
-                                <span className="font-semibold text-foreground truncate">{p.name}</span>
+                                <span className="font-medium text-foreground truncate">{p.name}</span>
                                 <Badge label={p.category} color={CATEGORY_COLORS[p.category]} />
                               </div>
 
-                              <div className="text-right font-mono flex-shrink-0 ml-2">
-                                <span className="font-extrabold text-foreground text-xs block">
+                              <div className="text-right tabular-nums flex-shrink-0 ml-2">
+                                <span className="font-semibold text-foreground text-xs block">
                                   {qty} {p.unit}
                                 </span>
-                                <span className="text-[9px] text-muted-foreground">
+                                <span className="text-[11px] text-muted-foreground">
                                   MVR {(qty * (p.sellPrice || 0)).toLocaleString("en-US")}
                                 </span>
                               </div>
@@ -552,7 +561,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
                     </div>
 
                     {/* Card Footer Actions */}
-                    <div className="pt-3 border-t border-border/50 flex justify-between items-center text-xs font-mono">
+                    <div className="pt-2.5 border-t border-border/70 flex justify-between items-center text-xs">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -560,9 +569,9 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
                           setActiveGodown(g);
                           setActiveViewMode("focus");
                         }}
-                        className="text-primary hover:underline font-bold text-[11px] flex items-center gap-1"
+                        className="text-primary hover:underline font-medium text-xs flex items-center gap-1"
                       >
-                        <Layers size={13} /> Deep Inspector →
+                        <Layers size={13} /> Inspect allocation
                       </button>
                       <div className="flex items-center gap-2">
                         <button
@@ -571,13 +580,13 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
                             e.stopPropagation();
                             handleDeleteGodown(g);
                           }}
-                          className="p-1 hover:bg-red-500/10 text-red-500 rounded transition-colors"
+                          className="p-1 hover:bg-destructive/10 text-destructive rounded transition-colors"
                           title={`Delete Godown ${g}`}
                         >
                           <Trash2 size={13} />
                         </button>
-                        <span className="text-[10px] text-muted-foreground font-semibold">
-                          {totalQty > 0 ? `${uniqueProductsCount} Types Allocated` : "0 Stock"}
+                        <span className="text-[11px] text-muted-foreground tabular-nums">
+                          {totalQty > 0 ? `${uniqueProductsCount} SKUs` : "0 stock"}
                         </span>
                       </div>
                     </div>
@@ -591,58 +600,58 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
 
       {/* VIEW MODE 2: SINGLE GODOWN FOCUS INSPECTOR */}
       {activeViewMode === "focus" && (
-        <div className="bg-card rounded-2xl border border-border p-6 space-y-6 shadow-sm">
-          <div className="flex flex-col sm:flex-row justify-between sm:items-center border-b border-border pb-4 gap-2">
+        <div className="bg-card rounded-lg border border-border p-4 space-y-4">
+          <div className="flex flex-col sm:flex-row justify-between sm:items-center border-b border-border pb-3 gap-2">
             <div>
-              <h3 className="font-semibold text-2xl text-foreground font-serif flex items-center gap-2">
-                Detailed Stock Allocations in Godown {activeGodown}
+              <h3 className="font-semibold text-base text-foreground">
+                Stock allocations in Godown {activeGodown}
               </h3>
-              <p className="text-xs font-mono text-muted-foreground mt-0.5">
-                Climate environment: <strong className="text-foreground">{getGodownClimateLabel(activeGodown)}</strong>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Climate specification: <strong className="text-foreground font-medium">{getGodownClimateLabel(activeGodown)}</strong>
               </p>
             </div>
             <button
               type="button"
               onClick={() => setActiveViewMode("grid")}
-              className="px-3.5 py-1.5 bg-secondary hover:bg-secondary/80 border border-border rounded-lg text-xs font-mono font-bold self-start sm:self-auto"
+              className="px-3 py-1.5 bg-card hover:bg-secondary border border-border rounded-md text-xs font-medium text-foreground self-start sm:self-auto"
             >
-              ← Back to Godowns Grid
+              Return to godowns grid
             </button>
           </div>
 
           {activeProducts.length === 0 ? (
-            <div className="text-center py-16 text-muted-foreground text-sm font-mono space-y-2">
-              <Warehouse size={36} className="mx-auto opacity-40 mb-2" />
-              <p className="font-bold text-foreground">No products stored in Godown {activeGodown} currently.</p>
-              <p className="text-xs opacity-75">Use Sales & Purchase Billing or Master Console to allocate stock to Godown {activeGodown}.</p>
+            <div className="text-center py-12 text-muted-foreground text-xs space-y-1.5">
+              <Warehouse size={28} className="mx-auto opacity-40 mb-1.5" />
+              <p className="font-semibold text-foreground text-sm">Godown {activeGodown} currently holds zero units</p>
+              <p>Record an inward purchase bill or physical stock adjustment targeting Godown {activeGodown} to populate this view.</p>
             </div>
           ) : (
-            <div className="divide-y divide-border/60">
+            <div className="divide-y divide-border/70">
               {activeProducts.map(p => {
                 const totalGodownStock = currentActiveStats?.current || 1;
                 const pctOfGodown = Math.round((p.current / totalGodownStock) * 100);
                 return (
-                  <div key={p.id} className="py-4 flex items-center gap-4">
+                  <div key={p.id} className="py-3 flex items-center gap-4">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1.5">
-                        <span className="font-semibold text-sm text-foreground">{p.name}</span>
+                        <span className="font-medium text-sm text-foreground">{p.name}</span>
                         <Badge label={p.category} color={CATEGORY_COLORS[p.category]} />
                         {p.isPerishable && (
-                          <span className="text-[9px] font-mono text-red-600 bg-red-50 dark:bg-red-950/40 px-1.5 py-0.2 rounded border border-red-200 dark:border-red-800">
+                          <span className="text-[11px] text-destructive bg-destructive/10 px-1.5 py-0.5 rounded border border-destructive/25 font-medium">
                             Perishable
                           </span>
                         )}
                       </div>
-                      <div className="w-full bg-muted rounded-full h-2 overflow-hidden">
+                      <div className="w-full bg-secondary rounded h-1.5 overflow-hidden">
                         <div
-                          className="h-full rounded-full transition-all"
-                          style={{ width: `${pctOfGodown}%`, background: CATEGORY_COLORS[p.category] || "#10b981" }}
+                          className="h-full rounded transition-all"
+                          style={{ width: `${pctOfGodown}%`, background: CATEGORY_COLORS[p.category] || "#1F543D" }}
                         />
                       </div>
                     </div>
-                    <div className="text-right flex-shrink-0 font-mono">
-                      <div className="text-base font-bold text-foreground">{p.current} {p.unit}</div>
-                      <div className="text-[10px] text-muted-foreground">{pctOfGodown}% of Godown space</div>
+                    <div className="text-right flex-shrink-0 tabular-nums">
+                      <div className="text-sm font-semibold text-foreground">{p.current} {p.unit}</div>
+                      <div className="text-xs text-muted-foreground">{pctOfGodown}% of godown units</div>
                     </div>
                   </div>
                 );
@@ -654,44 +663,44 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
 
       {/* VIEW MODE 3: PRODUCTS X GODOWNS CROSS-TABULATION MATRIX TABLE */}
       {activeViewMode === "matrix" && (
-        <div className="bg-card rounded-2xl border border-border overflow-hidden shadow-sm space-y-4 p-5">
+        <div className="bg-card rounded-lg border border-border overflow-hidden space-y-3 p-4">
           <div className="flex flex-col sm:flex-row justify-between sm:items-center border-b border-border pb-3 gap-2">
             <div>
-              <h3 className="font-bold text-base text-foreground font-serif flex items-center gap-2">
-                <Boxes size={18} className="text-primary" /> Master Stock Matrix Across All Godowns ({godownsList.length})
+              <h3 className="font-semibold text-sm text-foreground flex items-center gap-2">
+                <Boxes size={16} className="text-primary" /> Product by godown stock matrix ({godownsList.length} godowns)
               </h3>
-              <p className="text-xs font-mono text-muted-foreground mt-0.5">
-                Full spreadsheet matrix showing exact inventory levels for every product across active godowns
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Cross-tabulation of unit balances for each catalog SKU across active godowns
               </p>
             </div>
             <button
               type="button"
               onClick={() => setActiveViewMode("grid")}
-              className="px-3 py-1.5 bg-secondary hover:bg-secondary/80 border border-border rounded-lg text-xs font-mono font-bold"
+              className="px-3 py-1.5 bg-card hover:bg-secondary border border-border rounded-md text-xs font-medium text-foreground"
             >
-              ← Back to Grid View
+              Return to godowns grid
             </button>
           </div>
 
-          <div className="overflow-x-auto border border-border rounded-xl">
-            <table className="w-full text-left font-mono text-xs border-collapse">
+          <div className="overflow-x-auto border border-border rounded-lg">
+            <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
-                  <th className="p-3 min-w-[160px] sticky left-0 bg-secondary/80 backdrop-blur z-10 border-r border-border">Product Name</th>
-                  <th className="p-3">Category</th>
-                  <th className="p-3 text-right">Total Stock</th>
+                <tr className="bg-secondary/60 border-b border-border text-xs font-medium text-muted-foreground">
+                  <th className="px-3.5 py-2.5 min-w-[160px] sticky left-0 bg-secondary z-10 border-r border-border">Product name</th>
+                  <th className="px-3.5 py-2.5">Category</th>
+                  <th className="px-3.5 py-2.5 text-right">Total stock</th>
                   {godownsList.map(g => (
-                    <th key={g} className="p-2.5 text-center min-w-[50px] border-l border-border/40">
+                    <th key={g} className="px-2.5 py-2.5 text-center min-w-[56px] border-l border-border/60">
                       Gdn {g}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-border/70">
                 {products.length === 0 ? (
                   <tr>
-                    <td colSpan={3 + godownsList.length} className="p-8 text-center text-muted-foreground italic">
-                      No products found in inventory catalog.
+                    <td colSpan={3 + godownsList.length} className="p-8 text-center text-muted-foreground">
+                      No catalog items registered for this company branch. Open Inventory and click Add product to begin tracking godown balances.
                     </td>
                   </tr>
                 ) : (
@@ -703,14 +712,14 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
                     const totalQty = Number(p?.stock || 0);
 
                     return (
-                      <tr key={p.id || idx} className="hover:bg-secondary/20 transition-colors">
-                        <td className="p-3 font-semibold text-foreground sticky left-0 bg-card border-r border-border z-10">
+                      <tr key={p.id || idx} className="hover:bg-secondary/40 transition-colors">
+                        <td className="px-3.5 py-2.5 font-medium text-foreground sticky left-0 bg-card border-r border-border z-10">
                           {p.name}
                         </td>
-                        <td className="p-3">
+                        <td className="px-3.5 py-2.5">
                           <Badge label={p.category} color={CATEGORY_COLORS[p.category]} />
                         </td>
-                        <td className="p-3 text-right font-extrabold text-emerald-600">
+                        <td className="px-3.5 py-2.5 text-right tabular-nums font-semibold text-primary">
                           {totalQty} {p.unit}
                         </td>
 
@@ -719,11 +728,11 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
                           return (
                             <td
                               key={g}
-                              className={`p-2.5 text-center border-l border-border/30 font-bold ${
-                                val > 0 ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "text-muted-foreground/30"
+                              className={`px-2.5 py-2.5 text-center border-l border-border/50 tabular-nums font-medium ${
+                                val > 0 ? "bg-primary/10 text-primary font-semibold" : "text-muted-foreground/40"
                               }`}
                             >
-                              {val > 0 ? val : "-"}
+                              {val > 0 ? val : "—"}
                             </td>
                           );
                         })}
@@ -739,53 +748,53 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
 
       {/* GODOWN CREATION MODAL */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-card border border-border rounded-2xl p-6 shadow-2xl w-full max-w-lg space-y-4 text-left">
+        <div className="fixed inset-0 z-[110] bg-black/55 flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-lg p-5 shadow-lg w-full max-w-lg space-y-4 text-left">
             <div className="flex justify-between items-center border-b border-border pb-3">
               <div className="flex items-center gap-2">
-                <Warehouse className="text-primary" size={20} />
-                <h3 className="font-bold text-base text-foreground font-serif">Create New Warehouse Godown</h3>
+                <Warehouse className="text-primary" size={18} />
+                <h3 className="font-semibold text-sm text-foreground">Register warehouse godown</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(false)}
-                className="text-muted-foreground hover:text-foreground text-sm font-mono p-1"
+                className="text-muted-foreground hover:text-foreground p-1 rounded"
               >
-                ✕
+                <X size={16} />
               </button>
             </div>
 
-            <form onSubmit={handleCreateGodown} className="space-y-4">
+            <form onSubmit={handleCreateGodown} className="space-y-3.5">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1 font-bold">Godown Code / ID *</label>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1">Godown code *</label>
                   <input
                     type="text"
                     required
                     placeholder="e.g. S, T, W-1"
                     value={godownCode}
                     onChange={e => setGodownCode(e.target.value)}
-                    className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-xs font-medium focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1 font-bold">Godown Full Name</label>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1">Godown full name</label>
                   <input
                     type="text"
                     placeholder="e.g. South Logistics Vault"
                     value={godownName}
                     onChange={e => setGodownName(e.target.value)}
-                    className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1 font-bold">Climate Category & Atmosphere</label>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Climate category</label>
                 <select
                   value={climateCategory}
                   onChange={e => setClimateCategory(e.target.value)}
-                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-xs font-medium focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <option value="Ambient Dry Storage (20-25°C)">Ambient Dry Storage (20-25°C)</option>
                   <option value="Cold Storage (2-8°C)">Cold Storage (2-8°C)</option>
@@ -797,23 +806,23 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1 font-bold">Max Storage Capacity (Units/Bags)</label>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1">Max storage capacity (units/bags)</label>
                   <input
                     type="number"
                     placeholder="e.g. 5000"
                     value={maxCapacity}
                     onChange={e => setMaxCapacity(e.target.value)}
-                    className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-mono text-muted-foreground uppercase mb-1 font-bold">Warehouse Sector / Address</label>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1">Warehouse sector / address</label>
                   <input
                     type="text"
                     placeholder="e.g. Zone 4, Dock 12"
                     value={locationAddress}
                     onChange={e => setLocationAddress(e.target.value)}
-                    className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </div>
               </div>
@@ -822,15 +831,15 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
                 <button
                   type="button"
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 border border-border rounded-lg text-xs font-mono text-muted-foreground hover:bg-secondary"
+                  className="px-3.5 py-2 border border-border bg-card rounded-md text-xs font-medium text-foreground hover:bg-secondary"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-primary text-primary-foreground font-mono font-bold text-xs rounded-lg shadow uppercase tracking-wider hover:opacity-90 transition-opacity"
+                  className="px-4 py-2 bg-primary text-primary-foreground font-medium text-xs rounded-md hover:opacity-95 transition-opacity"
                 >
-                  Register Godown
+                  Register godown
                 </button>
               </div>
             </form>
@@ -840,6 +849,5 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
     </div>
   );
 }
-
 
 export default GodownsPage;

@@ -21,47 +21,49 @@ class PageErrorBoundary extends Component<{ children: React.ReactNode; pageName?
   render() {
     if (this.state.hasError) {
       return (
-        <div className="p-8 max-w-2xl mx-auto my-12 bg-card border border-red-500/30 rounded-2xl shadow-2xl space-y-4 text-foreground font-sans">
-          <div className="flex items-center gap-3 text-red-500 font-serif font-bold text-xl border-b border-border pb-3">
-            <AlertTriangle size={24} />
-            <span>Console Auto-Recovery Intercepted an Error</span>
+        <div className="p-6 max-w-2xl mx-auto my-10 bg-card border border-border rounded-lg space-y-4 text-foreground font-sans">
+          <div className="flex items-center gap-2.5 text-destructive font-semibold text-base border-b border-border pb-3">
+            <AlertTriangle size={18} />
+            <span>Module render error intercepted</span>
           </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            A temporary render error occurred while loading the {this.props.pageName || "active"} module.
+          <p className="text-sm text-muted-foreground">
+            A rendering exception stopped the {this.props.pageName || "active"} workspace module. Reload the module below or clear local browser state if cached data is corrupted.
           </p>
-          <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-xs font-mono text-red-400 overflow-x-auto select-all space-y-2">
-            <div className="font-bold">{this.state.error?.toString() || "Unknown error"}</div>
+          <div className="p-3 bg-destructive/10 border border-destructive/25 rounded-md text-destructive overflow-x-auto select-all space-y-2">
+            <div className="text-[13px] font-semibold">{this.state.error?.toString() || "Unknown runtime error"}</div>
             {this.state.error?.stack && (
-              <pre className="text-[10px] opacity-80 whitespace-pre-wrap font-mono select-all overflow-x-auto max-h-40">{this.state.error.stack}</pre>
+              <pre className="text-[13px] font-mono opacity-85 whitespace-pre-wrap select-all overflow-x-auto max-h-40">
+                {this.state.error.stack}
+              </pre>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <button
               type="button"
               onClick={() => {
                 this.setState({ hasError: false, error: null });
                 if (this.props.onReset) this.props.onReset();
               }}
-              className="px-4 py-2 bg-primary text-primary-foreground rounded-xl font-mono text-xs font-bold hover:opacity-90 transition-all flex items-center gap-2 shadow"
+              className="px-3.5 py-2 bg-primary text-primary-foreground rounded-md text-xs font-medium hover:opacity-95 transition-opacity flex items-center gap-1.5 cursor-pointer"
             >
-              <RefreshCw size={14} /> Reload Module Console
+              <RefreshCw size={13} /> Reload module
             </button>
             <button
               type="button"
               onClick={() => {
-                try { localStorage.clear(); sessionStorage.clear(); } catch(e){}
+                try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}
                 window.location.reload();
               }}
-              className="px-4 py-2 bg-amber-600 text-white border border-amber-500 rounded-xl font-mono text-xs font-bold hover:bg-amber-700 transition-all shadow flex items-center gap-2"
+              className="px-3.5 py-2 bg-card text-destructive border border-destructive/30 rounded-md text-xs font-medium hover:bg-destructive/10 transition-colors flex items-center gap-1.5 cursor-pointer"
             >
-              <Trash2 size={14} /> Hard Reset & Clear Cache
+              <Trash2 size={13} /> Clear cache & reload
             </button>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-4 py-2 bg-secondary text-foreground border border-border rounded-xl font-mono text-xs font-bold hover:bg-secondary/80 transition-all"
+              className="px-3.5 py-2 bg-card text-foreground border border-border rounded-md text-xs font-medium hover:bg-secondary transition-colors cursor-pointer"
             >
-              Full Browser Refresh
+              Refresh browser
             </button>
           </div>
         </div>

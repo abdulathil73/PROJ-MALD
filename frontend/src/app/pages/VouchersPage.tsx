@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import {
-  Warehouse, Search, Lock, FileText, CheckCircle2, Receipt
-} from "lucide-react";
+import { Warehouse, Search, Lock, FileText, CircleCheck, Receipt } from "lucide-react";
 import { toast } from "sonner";
 import type { VoucherType, Customer, Supplier, StockEntry, Voucher } from "../types";
 import {
@@ -252,7 +250,7 @@ function VouchersPage({
   const handleSaveVoucher = async (e: React.FormEvent) => {
     e.preventDefault();
     if (activeCompanyId === "all") {
-      toast.error("🔒 Read-Only Mode: Posting vouchers is disabled in All Companies combined view. Switch to a specific company branch to post vouchers.");
+      toast.error("Read-Only Mode: Posting vouchers is disabled in All Companies combined view. Switch to a specific company branch to post vouchers.");
       return;
     }
     if (!formDebit.trim()) {
@@ -323,7 +321,7 @@ function VouchersPage({
 
         const invTypeStr = matchedInvoice.type === "out" ? "Receivable" : "Payable";
         toast.success(
-          `✓ ${formType.toUpperCase()} Voucher ${created.voucherNo} posted! Deducted MVR ${vAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} from ${invTypeStr} #${matchedInvoice.invoiceNo || matchedInvoice.id.slice(0, 8)}. Remaining: MVR ${newRemaining.toLocaleString("en-US", { minimumFractionDigits: 2 })}${isFullyPaid ? " (Fully Settled 🎉)" : ""}`
+          `✓ ${formType.toUpperCase()} Voucher ${created.voucherNo} posted! Deducted MVR ${vAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} from ${invTypeStr} #${matchedInvoice.invoiceNo || matchedInvoice.id.slice(0, 8)}. Remaining: MVR ${newRemaining.toLocaleString("en-US", { minimumFractionDigits: 2 })}${isFullyPaid ? " (Fully Settled )" : ""}`
         );
       } else {
         toast.success(`${formType.toUpperCase()} Voucher ${created.voucherNo} successfully created & posted!`);
@@ -367,23 +365,23 @@ function VouchersPage({
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       {/* Title Header & Type Selectors */}
-      <div className="bg-card border border-border p-5 rounded-2xl shadow-sm space-y-5">
+      <div className="bg-card border border-border p-5 rounded-lg shadow-sm space-y-5">
         <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 border-b border-border/60 pb-4">
           <div>
             <h1 className="text-2xl font-bold text-foreground font-serif tracking-tight flex items-center gap-2.5">
               <Receipt className="text-primary" size={24} /> Accounting Voucher Entry Console
             </h1>
-            <p className="text-xs text-muted-foreground font-mono mt-0.5">
+            <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
               Directly fill and post Payment, Receipt, Contra, and Journal Vouchers to General Ledger
             </p>
           </div>
 
-          <div className="flex bg-secondary/50 p-1 rounded-xl gap-1 text-xs font-mono font-bold flex-wrap">
+          <div className="flex bg-secondary/50 p-1 rounded-lg gap-1 text-xs tabular-nums font-semibold flex-wrap">
             {[
-              { type: "payment", label: "Payment", keyBadge: "F5 / Ctrl+1", color: "bg-red-600 text-white shadow font-bold", icon: "💳" },
-              { type: "receipt", label: "Receipt", keyBadge: "F6 / Ctrl+2", color: "bg-emerald-600 text-white shadow font-bold", icon: "📥" },
-              { type: "contra", label: "Contra", keyBadge: "F4 / Ctrl+3", color: "bg-blue-600 text-white shadow font-bold", icon: "🔄" },
-              { type: "journal", label: "Journal", keyBadge: "F7 / Ctrl+4", color: "bg-purple-600 text-white shadow font-bold", icon: "📑" },
+              { type: "payment", label: "Payment", keyBadge: "F5 / Ctrl+1", color: "bg-red-700 text-white font-semibold", icon: "" },
+              { type: "receipt", label: "Receipt", keyBadge: "F6 / Ctrl+2", color: "bg-primary text-primary-foreground font-semibold", icon: "" },
+              { type: "contra", label: "Contra", keyBadge: "F4 / Ctrl+3", color: "bg-sky-700 text-white font-semibold", icon: "" },
+              { type: "journal", label: "Journal", keyBadge: "F7 / Ctrl+4", color: "bg-slate-700 text-white font-semibold", icon: "" },
             ].map(item => {
               const active = formType === item.type && currentPage !== "vouchers-all";
               const activeColor = active ? item.color : "text-muted-foreground hover:text-foreground";
@@ -393,10 +391,10 @@ function VouchersPage({
                   key={item.type}
                   type="button"
                   onClick={() => { selectVoucherType(item.type as VoucherType); setPage(`vouchers-${item.type}`); }}
-                  className={`px-3 py-1.5 rounded-lg transition-all capitalize flex items-center gap-1.5 ${activeColor}`}
+                  className={`px-3 py-1.5 rounded-md transition-colors capitalize flex items-center gap-1.5 cursor-pointer ${activeColor}`}
                 >
-                  <span>{item.icon} {item.label}</span>
-                  <span className={`text-[9px] px-1 py-0.2 rounded font-mono font-bold ${active ? "bg-white/20 text-white" : "bg-muted text-muted-foreground"}`}>
+                  <span>{item.label}</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded tabular-nums font-medium ${active ? "bg-black/20 text-white" : "bg-card border border-border text-muted-foreground"}`}>
                     {item.keyBadge}
                   </span>
                 </button>
@@ -405,10 +403,10 @@ function VouchersPage({
             <button
               type="button"
               onClick={() => setPage("vouchers-all")}
-              className={`px-3 py-1.5 rounded-lg transition-all capitalize flex items-center gap-1.5 ${currentPage === "vouchers-all" ? "bg-amber-600 text-white shadow font-bold" : "text-muted-foreground hover:text-foreground"}`}
+              className={`px-3 py-1.5 rounded-md transition-colors capitalize flex items-center gap-1.5 cursor-pointer ${currentPage === "vouchers-all" ? "bg-primary text-primary-foreground font-semibold" : "text-muted-foreground hover:text-foreground"}`}
             >
-              <span>📋 All Vouchers</span>
-              <span className={`text-[9px] px-1 py-0.2 rounded font-mono font-bold ${currentPage === "vouchers-all" ? "bg-white/20 text-white" : "bg-muted text-muted-foreground"}`}>
+              <span>All Vouchers</span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded tabular-nums font-medium ${currentPage === "vouchers-all" ? "bg-black/20 text-white" : "bg-card border border-border text-muted-foreground"}`}>
                 Alt+V / Ctrl+5
               </span>
             </button>
@@ -417,7 +415,7 @@ function VouchersPage({
 
         {/* Direct Voucher Entry Form */}
         {activeCompanyId === "all" ? (
-          <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono text-amber-700 dark:text-amber-400">
+          <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs tabular-nums text-amber-700 dark:text-amber-400">
             <div className="flex items-center gap-2 font-bold">
               <Lock size={16} /> READ-ONLY DISPLAY MODE (ALL COMPANIES)
             </div>
@@ -429,35 +427,35 @@ function VouchersPage({
         <form onSubmit={handleSaveVoucher} className="space-y-4 text-xs font-sans pt-1">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">Voucher Type</label>
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">Voucher Type</label>
               <select
                 value={formType}
                 onChange={e => { selectVoucherType(e.target.value as VoucherType); setPage(`vouchers-${e.target.value}`); }}
-                className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full px-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
               >
-                <option value="payment">💳 PAYMENT VOUCHER (DISBURSAL) [F5 / CTRL+1]</option>
-                <option value="receipt">📥 RECEIPT VOUCHER (COLLECTION) [F6 / CTRL+2]</option>
-                <option value="contra">🔄 CONTRA VOUCHER (INTERNAL TRANSFER) [F4 / CTRL+3]</option>
-                <option value="journal">📑 JOURNAL VOUCHER (ADJUSTMENT) [F7 / CTRL+4]</option>
+                <option value="payment">PAYMENT VOUCHER (DISBURSAL) [F5 / CTRL+1]</option>
+                <option value="receipt">RECEIPT VOUCHER (COLLECTION) [F6 / CTRL+2]</option>
+                <option value="contra">CONTRA VOUCHER (INTERNAL TRANSFER) [F4 / CTRL+3]</option>
+                <option value="journal">JOURNAL VOUCHER (ADJUSTMENT) [F7 / CTRL+4]</option>
               </select>
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">Voucher Date</label>
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">Voucher Date</label>
               <DDMMYYYYDateInput
                 value={formDate}
                 onChange={setFormDate}
-                className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold"
+                className="w-full px-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-secondary/15 p-4 rounded-xl border border-border/70">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-secondary/15 p-4 rounded-lg border border-border/70">
             {/* Debit Account (Dr) Dropdown */}
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider flex items-center justify-between">
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold flex items-center justify-between">
                 <span>Debit Account (Dr)</span>
-                <span className="text-emerald-600 dark:text-emerald-400 font-mono text-[9px] font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                <span className="text-primary tabular-nums text-[9px] font-bold bg-primary/10 px-1.5 py-0.5 rounded">
                   {formType === "payment" || formType === "journal" ? "• Ledgers Except Bank/Cash" : "• Only Bank & Petty Cash"}
                 </span>
               </label>
@@ -471,7 +469,7 @@ function VouchersPage({
                     setFormMode(val.toLowerCase().includes("bank") || val.toLowerCase().includes("hdfc") || val.toLowerCase().includes("sbi") ? "bank" : "cash");
                   }
                 }}
-                className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
+                className="w-full px-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
               >
                 <option value="">-- Select Debit Account --</option>
                 {debitAccountOptions.map((acc, i) => (
@@ -482,9 +480,9 @@ function VouchersPage({
 
             {/* Credit Account (Cr) Dropdown */}
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider flex items-center justify-between">
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold flex items-center justify-between">
                 <span>Credit Account (Cr)</span>
-                <span className="text-emerald-600 dark:text-emerald-400 font-mono text-[9px] font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                <span className="text-primary tabular-nums text-[9px] font-bold bg-primary/10 px-1.5 py-0.5 rounded">
                   {formType === "payment" || formType === "contra" ? "• Only Bank & Petty Cash" : "• Ledgers Except Bank/Cash"}
                 </span>
               </label>
@@ -497,7 +495,7 @@ function VouchersPage({
                     setFormMode(val.toLowerCase().includes("bank") || val.toLowerCase().includes("hdfc") || val.toLowerCase().includes("sbi") ? "bank" : "cash");
                   }
                 }}
-                className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
+                className="w-full px-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
               >
                 <option value="">-- Select Credit Account --</option>
                 {creditAccountOptions.map((acc, i) => (
@@ -509,11 +507,11 @@ function VouchersPage({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                 Voucher Amount (MVR) <span className="text-red-500">*</span>
               </label>
               <div className="relative">
-                <span className="absolute left-3 top-2.5 text-muted-foreground font-mono font-bold text-xs">MVR</span>
+                <span className="absolute left-3 top-2.5 text-muted-foreground tabular-nums font-bold text-xs">MVR</span>
                 <input
                   type="number"
                   step="0.01"
@@ -521,16 +519,16 @@ function VouchersPage({
                   value={formAmount}
                   onChange={e => setFormAmount(e.target.value)}
                   placeholder="0.00"
-                  className="w-full pl-12 pr-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-sm font-mono font-extrabold focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
+                  className="w-full pl-12 pr-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-sm font-mono font-extrabold focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider flex items-center justify-between">
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold flex items-center justify-between">
                 <span>Cheque / UTR / Reference No</span>
                 {outstandingInvoices.length > 0 && (
-                  <span className="text-[9px] text-primary font-mono font-bold">
+                  <span className="text-[9px] text-primary tabular-nums font-bold">
                     ({outstandingInvoices.length} Outstanding Invoices Available)
                   </span>
                 )}
@@ -565,7 +563,7 @@ function VouchersPage({
                   }
                 }}
                 placeholder="Enter or select Invoice # (e.g. INV-261008-0001, BILL-001)"
-                className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
+                className="w-full px-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
               />
               <datalist id="outstanding-invoices-datalist">
                 {outstandingInvoices.map(inv => (
@@ -587,14 +585,14 @@ function VouchersPage({
                 const newBalanceAfter = Math.max(0, currentBalance - enteredAmt);
 
                 return (
-                  <div className={`mt-2 p-3 rounded-xl border text-xs font-mono shadow-xs transition-all ${
+                  <div className={`mt-2 p-3 rounded-lg border text-xs tabular-nums shadow-xs transition-all ${
                     isSales 
-                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-950 dark:text-emerald-200" 
+                      ? "bg-primary/10 border-primary/25 text-primary" 
                       : "bg-blue-500/10 border-blue-500/30 text-blue-950 dark:text-blue-200"
                   }`}>
                     <div className="flex items-center justify-between gap-2 font-bold mb-1.5 border-b border-border/40 pb-1">
                       <span className="flex items-center gap-1.5">
-                        <span>{isSales ? "📈 Sales Invoice (Receivable)" : "📦 Purchase Bill (Payable)"}</span>
+                        <span>{isSales ? "Sales Invoice (Receivable)" : "Purchase Bill (Payable)"}</span>
                         <span className="underline font-bold">#{matchedInvoice.invoiceNo || matchedInvoice.id}</span>
                       </span>
                       <span className="text-[10px] px-2 py-0.5 rounded bg-background/80 border border-border text-foreground font-semibold">
@@ -616,7 +614,7 @@ function VouchersPage({
                       </div>
                       <div>
                         <span className="text-muted-foreground block text-[9px] uppercase font-bold">After This Voucher:</span>
-                        <span className={`font-bold ${newBalanceAfter <= 0.01 ? "text-emerald-600 dark:text-emerald-400" : "text-foreground"}`}>
+                        <span className={`font-bold ${newBalanceAfter <= 0.01 ? "text-primary" : "text-foreground"}`}>
                           {enteredAmt > 0 ? `MVR ${newBalanceAfter.toLocaleString("en-US", { minimumFractionDigits: 2 })}` : "—"}
                           {enteredAmt > 0 && newBalanceAfter <= 0.01 && " (Fully Settled)"}
                         </span>
@@ -624,7 +622,7 @@ function VouchersPage({
                     </div>
                     <div className="mt-2 pt-1.5 border-t border-border/30 flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-[10px] text-muted-foreground font-sans">
-                        💡 Amount MVR {enteredAmt > 0 ? enteredAmt.toFixed(2) : "0.00"} will be subtracted from this invoice's {isSales ? "receivable" : "payable"} balance upon posting.
+                        Amount MVR {enteredAmt > 0 ? enteredAmt.toFixed(2) : "0.00"} will be subtracted from this invoice's {isSales ? "receivable" : "payable"} balance upon posting.
                       </span>
                       {currentBalance > 0 && (
                         <button
@@ -644,7 +642,7 @@ function VouchersPage({
           </div>
 
           <div>
-            <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+            <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
               Narration / Ledger Remarks
             </label>
             <textarea
@@ -652,7 +650,7 @@ function VouchersPage({
               value={formNarration}
               onChange={e => setFormNarration(e.target.value)}
               placeholder="Enter detailed narration note for general ledger..."
-              className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
+              className="w-full px-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
             />
           </div>
 
@@ -666,7 +664,7 @@ function VouchersPage({
                 setLinkedEntryId(null);
                 toast.info("Cleared voucher form.");
               }}
-              className="w-full sm:w-auto px-4 py-2 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-xl text-xs font-mono font-bold"
+              className="w-full sm:w-auto px-4 py-2 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-lg text-xs tabular-nums font-bold"
             >
               Reset Form
             </button>
@@ -674,9 +672,9 @@ function VouchersPage({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full sm:w-auto px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl font-mono text-xs font-bold flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all uppercase tracking-wider"
+              className="w-full sm:w-auto px-6 py-2.5 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white rounded-lg tabular-nums text-xs font-bold flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all"
             >
-              <CheckCircle2 size={16} /> {submitting ? "POSTING VOUCHER..." : `POST ${formType.toUpperCase()} VOUCHER ENTRY [CTRL + ENTER]`}
+              <CircleCheck size={16} /> {submitting ? "POSTING VOUCHER..." : `POST ${formType.toUpperCase()} VOUCHER ENTRY [CTRL + ENTER]`}
             </button>
           </div>
         </form>
@@ -684,7 +682,7 @@ function VouchersPage({
       </div>
 
       {/* Posted Vouchers Register Table */}
-      <div className="bg-card border border-border p-5 rounded-2xl shadow-sm space-y-4 font-mono text-xs">
+      <div className="bg-card border border-border p-5 rounded-lg shadow-sm space-y-4 tabular-nums text-xs">
         <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 border-b border-border/60 pb-3">
           <div>
             <h3 className="text-base font-bold text-foreground font-serif tracking-tight flex items-center gap-2">
@@ -703,7 +701,7 @@ function VouchersPage({
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Search voucher # or account..."
-                className="pl-8 pr-3 py-1.5 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono focus:outline-none focus:ring-1 focus:ring-primary w-48 sm:w-64"
+                className="pl-8 pr-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-primary w-48 sm:w-64"
               />
             </div>
           </div>
@@ -731,9 +729,9 @@ function VouchersPage({
         </div>
 
         {/* Table of Vouchers */}
-        <div className="overflow-x-auto border border-border/60 rounded-xl">
+        <div className="overflow-x-auto border border-border/60 rounded-lg">
           <table className="w-full text-left text-xs">
-            <thead className="bg-secondary/40 text-muted-foreground font-mono font-bold uppercase text-[10px] border-b border-border/60">
+            <thead className="bg-secondary/40 text-muted-foreground tabular-nums font-bold uppercase text-[10px] border-b border-border/60">
               <tr>
                 <th className="px-3.5 py-2.5">Date</th>
                 <th className="px-3.5 py-2.5">Voucher #</th>
@@ -748,8 +746,8 @@ function VouchersPage({
             <tbody className="divide-y divide-border/50">
               {filteredVouchers.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-8 text-muted-foreground font-mono text-xs">
-                    No voucher logs found matching filter criteria.
+                  <td colSpan={8} className="text-center py-8 text-muted-foreground tabular-nums text-xs">
+                    Zero voucher entries match the current register filters.
                   </td>
                 </tr>
               ) : (
@@ -758,11 +756,11 @@ function VouchersPage({
                     <td className="px-3.5 py-2 whitespace-nowrap font-mono">{v.date}</td>
                     <td className="px-3.5 py-2 font-mono font-bold text-primary whitespace-nowrap">{v.voucherNo}</td>
                     <td className="px-3.5 py-2 whitespace-nowrap">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
+                      <span className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold uppercase ${
                         v.type === "payment" ? "bg-red-500/10 text-red-600 border border-red-500/30" :
-                        v.type === "receipt" ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30" :
+                        v.type === "receipt" ? "bg-primary/10 text-primary border border-primary/25" :
                         v.type === "contra" ? "bg-blue-500/10 text-blue-600 border border-blue-500/30" :
-                        "bg-purple-500/10 text-purple-600 border border-purple-500/30"
+                        "bg-primary/10 text-primary border border-border"
                       }`}>
                         {v.type}
                       </span>
@@ -772,7 +770,7 @@ function VouchersPage({
                     <td className="px-3.5 py-2 text-right font-mono font-bold text-foreground whitespace-nowrap">
                       MVR {(v.amount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                     </td>
-                    <td className="px-3.5 py-2 font-mono text-[11px] text-muted-foreground uppercase">{v.mode} {v.referenceNo ? `(${v.referenceNo})` : ""}</td>
+                    <td className="px-3.5 py-2 tabular-nums text-[11px] text-muted-foreground uppercase">{v.mode} {v.referenceNo ? `(${v.referenceNo})` : ""}</td>
                     <td className="px-3.5 py-2 text-muted-foreground truncate max-w-xs">{v.narration || "-"}</td>
                   </tr>
                 ))

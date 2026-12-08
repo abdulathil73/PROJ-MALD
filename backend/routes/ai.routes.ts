@@ -63,10 +63,13 @@ router.post("/query/stream", async (req, res) => {
 
     res.writeHead(200, {
       "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
+      "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
       "X-AI-Disclosure": "Governed-Agentic-RAG",
     });
+    res.flushHeaders?.();
+    res.write(`: connected\n\n`);
 
     await queryAIStream(
       question,

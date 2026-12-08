@@ -1,9 +1,9 @@
 import { useState, useMemo, useEffect } from "react";
 import {
-  Warehouse, Sparkles, Search, Calendar, Lock, User, Filter, CheckCircle2, History, Boxes
+  Calendar, Lock, CircleCheck, History, Boxes, RefreshCw
 } from "lucide-react";
 import { toast } from "sonner";
-import type { Godown, Category, Product, StockEntry } from "../types";
+import type { Product, StockEntry } from "../types";
 import {
   isFinancialEntry, fmt, getAvailableMasterCategories, getAvailableMasterGodowns
 } from "../utils/appUtils";
@@ -118,9 +118,7 @@ function ClosingStockPage({
       }
     }
 
-    // 2. Accounting Derivation from Live Stock:
-    // If no sales or purchase bills are posted on targetDateStr, Opening Stock strictly equals Closing Stock.
-    // If transactions occurred on targetDateStr, Opening Stock = Live Stock - Inward + Outward on targetDateStr.
+    // 2. Accounting Derivation from Live Stock
     const prod = products.find(p => p && p.id === productId);
     if (!prod) return 0;
     const currentStock = (godownId !== "all" && prod.godownStocks) ? (prod.godownStocks[godownId] || 0) : (prod.stock || 0);
@@ -185,7 +183,6 @@ function ClosingStockPage({
         }
       }
 
-      // Accounting & User formula:
       // OPENING STOCK + TOTAL PURCHASES - CLOSING STOCK = CONSUMPTION
       const consumption = Math.max(0, opening + stockIn - physical);
       const pricePerUnit = Number(prod.buyPrice) || 0;
@@ -254,7 +251,7 @@ function ClosingStockPage({
 
   const handleAutoFillExpected = () => {
     if (activeCompanyId === "all") {
-      toast.warning("🔒 All Companies view is READ-ONLY. Switch to a specific company branch to auto-fill or reconcile stock.");
+      toast.warning("All Companies view is read-only. Switch to a specific company branch to auto-fill or reconcile stock.");
       return;
     }
     const newInputs: Record<string, number> = {};
@@ -262,12 +259,12 @@ function ClosingStockPage({
       newInputs[item.productId] = item.expectedClosing;
     });
     setPhysicalInputs(prev => ({ ...prev, ...newInputs }));
-    toast.success("Auto-filled physical closing stock to match calculated expected stock!");
+    toast.success("Filled physical closing stock to match calculated expected stock.");
   };
 
   const handlePostClosingStock = async () => {
     if (activeCompanyId === "all") {
-      toast.warning("🔒 All Companies view is READ-ONLY. Switch to a specific company branch to post closing stock.");
+      toast.warning("All Companies view is read-only. Switch to a specific company branch to post closing stock.");
       return;
     }
     const recordId = `closing-${selectedDate}-${selectedGodown}-${Date.now()}`;
@@ -305,48 +302,48 @@ function ClosingStockPage({
     nextDate.setDate(nextDate.getDate() + 1);
     const nextDateStr = nextDate.toISOString().split("T")[0];
 
-    toast.success(`Closing Stock saved to PostgreSQL for ${selectedDate}! Tomorrow's Opening Stock (${nextDateStr}) is locked & inherited!`);
+    toast.success(`Closing stock saved for ${selectedDate}. Opening stock for ${nextDateStr} is now locked.`);
   };
 
   const masterCategories = getAvailableMasterCategories(products);
 
   return (
-    <div className="space-y-5 font-mono">
-      {/* Header Banner */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-card border border-border p-5 rounded-2xl shadow-sm">
+    <div className="space-y-4">
+      {/* Header Bar */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border-b border-border pb-3">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold font-serif text-foreground tracking-tight flex items-center gap-2">
-              <Boxes className="text-emerald-600" size={24} /> Daily Physical Stock Entry & Opening Balance Ledger
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="text-lg font-semibold tracking-[-0.015em] text-foreground flex items-center gap-2">
+              <Boxes className="text-primary" size={18} /> Daily closing stock & opening balance ledger
             </h1>
-            <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold rounded border border-emerald-500/30 uppercase">
-              Sales Cockpit Feature
+            <span className="px-2 py-0.5 bg-secondary text-muted-foreground text-[11px] font-medium rounded border border-border">
+              Daily reconciliation
             </span>
           </div>
-          <p className="text-xs text-muted-foreground font-mono mt-1">
-            Enforces the core rule: <strong className="text-emerald-600">Yesterday's Closing Stock = Today's Opening Stock</strong> &bull; Strict Formula: <strong className="text-purple-600 dark:text-purple-400">Opening Stock + Total Purchases - Closing Stock = Consumption</strong>.
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Yesterday's closing stock carries forward as today's opening stock. Formula: <strong className="text-foreground font-medium">Opening + Purchases - Closing = Consumption</strong>.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="bg-secondary p-1 rounded-md border border-border flex items-center gap-1 text-xs font-medium">
           <button
             type="button"
             onClick={() => setActiveTab("reconciliation")}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-              activeTab === "reconciliation" ? "bg-emerald-600 text-white shadow" : "bg-secondary text-foreground hover:bg-secondary/80"
+            className={`px-3 py-1.5 rounded transition-colors flex items-center gap-1.5 ${
+              activeTab === "reconciliation" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <Boxes size={14} /> Stock Entry & Reconciliation
+            <Boxes size={14} /> Stock reconciliation
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab("history")}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-              activeTab === "history" ? "bg-emerald-600 text-white shadow" : "bg-secondary text-foreground hover:bg-secondary/80"
+            className={`px-3 py-1.5 rounded transition-colors flex items-center gap-1.5 tabular-nums ${
+              activeTab === "history" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <History size={14} /> Closing Logs History ({closingRecords.length})
+            <History size={14} /> Closing logs ({closingRecords.length})
           </button>
         </div>
       </div>
@@ -355,71 +352,72 @@ function ClosingStockPage({
         <>
           {/* Summary Metric Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="bg-card border border-border p-3.5 rounded-xl shadow-xs space-y-1">
-              <span className="text-[10px] text-muted-foreground uppercase font-bold">Monitored Products</span>
-              <span className="text-lg font-bold text-foreground block">{summaryMetrics.totalProds} Items</span>
-              <span className="text-[9px] text-emerald-600 font-semibold block">Date: {selectedDate}</span>
+            <div className="bg-card border border-border p-3.5 rounded-lg space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">Monitored products</span>
+              <span className="text-xl font-semibold tabular-nums tracking-[-0.02em] text-foreground block">{summaryMetrics.totalProds} items</span>
+              <span className="text-xs text-muted-foreground tabular-nums block">Date: {selectedDate}</span>
             </div>
 
-            <div className="bg-card border border-blue-500/25 bg-blue-500/5 p-3.5 rounded-xl shadow-xs space-y-1">
+            <div className="bg-card border border-border p-3.5 rounded-lg space-y-1">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] text-blue-600 dark:text-blue-400 uppercase font-bold">Yesterday's Closing (Opening)</span>
-                <span className="px-1.5 py-0.2 rounded text-[8px] bg-blue-500/20 text-blue-700 dark:text-blue-300 font-bold uppercase">Carried</span>
+                <span className="text-xs font-medium text-muted-foreground">Opening balance</span>
+                <span className="px-1.5 py-0.2 rounded text-[11px] bg-secondary text-muted-foreground border border-border font-medium">T-1</span>
               </div>
-              <span className="text-lg font-bold text-blue-600 dark:text-blue-400 block">{fmt(summaryMetrics.totalOpeningVal)}</span>
-              <span className="text-[9px] text-muted-foreground font-semibold flex items-center justify-between">
-                <span>{summaryMetrics.totalOpeningQty.toLocaleString()} units carried</span>
-                <span className="text-[9px] text-blue-600">Day (T-1)</span>
+              <span className="text-xl font-semibold tabular-nums tracking-[-0.02em] text-foreground block">{fmt(summaryMetrics.totalOpeningVal)}</span>
+              <span className="text-xs text-muted-foreground tabular-nums block">
+                {summaryMetrics.totalOpeningQty.toLocaleString()} units carried
               </span>
             </div>
 
-            <div className="bg-card border border-emerald-500/30 bg-emerald-500/5 p-3.5 rounded-xl shadow-xs space-y-1">
-              <span className="text-[10px] text-emerald-700 dark:text-emerald-300 uppercase font-bold">Physical Closing Valuation</span>
-              <span className="text-lg font-bold text-emerald-600 dark:text-emerald-400 block">{fmt(summaryMetrics.totalPhysicalVal)}</span>
-              <span className="text-[9px] text-emerald-600 font-semibold block">{summaryMetrics.totalPhysicalQty.toLocaleString()} units counted</span>
+            <div className="bg-card border border-border p-3.5 rounded-lg space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">Physical closing value</span>
+              <span className="text-xl font-semibold tabular-nums tracking-[-0.02em] text-primary block">{fmt(summaryMetrics.totalPhysicalVal)}</span>
+              <span className="text-xs text-muted-foreground tabular-nums block">{summaryMetrics.totalPhysicalQty.toLocaleString()} units counted</span>
             </div>
 
-            <div className="bg-card border border-purple-500/30 bg-purple-500/5 p-3.5 rounded-xl shadow-xs space-y-1">
+            <div className="bg-card border border-border p-3.5 rounded-lg space-y-1">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] text-purple-700 dark:text-purple-300 uppercase font-bold">Total Stock Consumption</span>
-                <span className="px-1.5 py-0.2 rounded text-[8px] bg-purple-500/20 text-purple-700 dark:text-purple-300 font-bold uppercase">COGS</span>
+                <span className="text-xs font-medium text-muted-foreground">Stock consumption</span>
+                <span className="px-1.5 py-0.2 rounded text-[11px] bg-secondary text-muted-foreground border border-border font-medium">COGS</span>
               </div>
-              <span className="text-lg font-bold text-purple-700 dark:text-purple-300 block">{fmt(summaryMetrics.totalConsumptionVal)}</span>
-              <span className="text-[9px] text-purple-600 dark:text-purple-400 font-semibold block truncate" title="Formula: Opening + Total Purchases - Closing Stock = Consumption">
+              <span className="text-xl font-semibold tabular-nums tracking-[-0.02em] text-foreground block">{fmt(summaryMetrics.totalConsumptionVal)}</span>
+              <span className="text-xs text-muted-foreground tabular-nums block truncate" title="Formula: Opening + Total Purchases - Closing Stock = Consumption">
                 {summaryMetrics.totalConsumptionQty.toLocaleString()} units consumed
               </span>
             </div>
 
-            <div className={`border p-3.5 rounded-xl shadow-xs space-y-1 ${
-              summaryMetrics.totalDiscrepantCount > 0 ? "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300" : "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
-            }`}>
-              <span className="text-[10px] uppercase font-bold block">Reconciliation Discrepancies</span>
-              <span className="text-lg font-bold block">{summaryMetrics.totalDiscrepantCount} Products</span>
-              <span className="text-[9px] font-semibold block">Net Val Variance: {fmt(summaryMetrics.netVarianceVal)}</span>
+            <div className="bg-card border border-border p-3.5 rounded-lg space-y-1">
+              <span className="text-xs font-medium text-muted-foreground block">Discrepancies</span>
+              <span className={`text-xl font-semibold tabular-nums tracking-[-0.02em] block ${
+                summaryMetrics.totalDiscrepantCount > 0 ? "text-amber-700 dark:text-amber-400" : "text-primary"
+              }`}>
+                {summaryMetrics.totalDiscrepantCount} products
+              </span>
+              <span className="text-xs text-muted-foreground tabular-nums block">Net variance: {fmt(summaryMetrics.netVarianceVal)}</span>
             </div>
           </div>
 
           {/* Filters Bar & Post Button */}
-          <div className="bg-card border border-border p-4 rounded-2xl shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
-            <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+          <div className="bg-card border border-border p-3.5 rounded-lg flex flex-col md:flex-row justify-between items-start md:items-end gap-3">
+            <div className="flex flex-wrap items-end gap-3 w-full md:w-auto">
               <div>
-                <label className="block text-[9px] text-muted-foreground uppercase font-bold mb-1">Select Date</label>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Reconciliation date</label>
                 <input
                   type="date"
                   value={selectedDate}
                   onChange={e => setSelectedDate(e.target.value)}
-                  className="px-3 py-1.5 bg-background border border-border rounded-xl text-xs font-bold text-foreground focus:outline-none focus:border-emerald-500"
+                  className="px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs tabular-nums font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
 
               <div>
-                <label className="block text-[9px] text-muted-foreground uppercase font-bold mb-1">Godown / Warehouse</label>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Godown</label>
                 <select
                   value={selectedGodown}
                   onChange={e => setSelectedGodown(e.target.value)}
-                  className="px-3 py-1.5 bg-background border border-border rounded-xl text-xs font-bold text-foreground focus:outline-none focus:border-emerald-500"
+                  className="px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="all">All Godowns</option>
+                  <option value="all">All godowns</option>
                   {getAvailableMasterGodowns().map(g => (
                     <option key={g.id} value={g.id}>{g.name} ({g.code})</option>
                   ))}
@@ -427,13 +425,13 @@ function ClosingStockPage({
               </div>
 
               <div>
-                <label className="block text-[9px] text-muted-foreground uppercase font-bold mb-1">Category</label>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Category</label>
                 <select
                   value={selectedCategory}
                   onChange={e => setSelectedCategory(e.target.value)}
-                  className="px-3 py-1.5 bg-background border border-border rounded-xl text-xs font-bold text-foreground focus:outline-none focus:border-emerald-500"
+                  className="px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="all">All Categories</option>
+                  <option value="all">All categories</option>
                   {masterCategories.map(c => (
                     <option key={c} value={c}>{c}</option>
                   ))}
@@ -441,38 +439,38 @@ function ClosingStockPage({
               </div>
 
               <div>
-                <label className="block text-[9px] text-muted-foreground uppercase font-bold mb-1">Search Product</label>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Search product</label>
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Filter name..."
-                  className="px-3 py-1.5 bg-background border border-border rounded-xl text-xs font-bold text-foreground focus:outline-none focus:border-emerald-500 w-36"
+                  className="px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring w-40"
                 />
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 w-full md:w-auto justify-end">
+            <div className="flex items-center gap-2 w-full md:w-auto justify-end">
               {activeCompanyId === "all" ? (
-                <div className="px-3.5 py-2 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-mono text-xs font-bold">
-                  <Lock size={14} /> READ-ONLY VIEW (ALL COMPANIES)
+                <div className="px-3 py-1.5 bg-amber-500/10 border border-amber-500/25 rounded-md flex items-center gap-1.5 text-amber-700 dark:text-amber-400 text-xs font-medium">
+                  <Lock size={14} /> Read-only view (All companies)
                 </div>
               ) : (
                 <>
                   <button
                     type="button"
                     onClick={handleAutoFillExpected}
-                    className="px-3.5 py-2 bg-secondary hover:bg-secondary/80 text-foreground text-xs font-bold rounded-xl border border-border transition-all flex items-center gap-1.5"
+                    className="px-3 py-2 bg-card hover:bg-secondary text-foreground text-xs font-medium rounded-md border border-border transition-colors flex items-center gap-1.5"
                   >
-                    <Sparkles size={13} className="text-amber-500" /> Auto-Fill Expected Stock
+                    <RefreshCw size={13} /> Fill expected stock
                   </button>
 
                   <button
                     type="button"
                     onClick={handlePostClosingStock}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-md transition-all flex items-center gap-1.5"
+                    className="px-3.5 py-2 bg-primary text-primary-foreground hover:opacity-95 text-xs font-medium rounded-md transition-opacity flex items-center gap-1.5"
                   >
-                    <CheckCircle2 size={15} /> Post Closing & Set Tomorrow's Opening
+                    <CircleCheck size={14} /> Post closing & lock tomorrow's opening
                   </button>
                 </>
               )}
@@ -480,145 +478,153 @@ function ClosingStockPage({
           </div>
 
           {/* Daily Closing Stock Reconciliation Table */}
-          <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
-            <div className="p-3.5 border-b border-border bg-secondary/30 flex justify-between items-center text-xs font-bold">
-              <div className="flex items-center gap-2">
-                <Boxes size={15} className="text-emerald-600" />
-                <span>Daily Stock Reconciliation Table ({filteredItems.length} Products)</span>
+          <div className="bg-card border border-border rounded-lg overflow-hidden">
+            <div className="px-4 py-3 border-b border-border bg-secondary/40 flex flex-wrap justify-between items-center gap-2 text-xs">
+              <div className="flex items-center gap-2 font-semibold text-foreground">
+                <Boxes size={15} className="text-primary" />
+                <span>Daily stock reconciliation ({filteredItems.length} products)</span>
               </div>
-              <span className="text-[10px] text-muted-foreground">
-                Inheritance Active: Opening Stock Date ({selectedDate}) = Physical Closing Date ({getPreviousDateStr(selectedDate)})
+              <span className="text-xs text-muted-foreground tabular-nums">
+                Opening balance ({selectedDate}) inherits physical closing ({getPreviousDateStr(selectedDate)})
               </span>
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-secondary/50 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-secondary/60 border-b border-border text-xs font-medium text-muted-foreground">
                   <tr>
-                    <th className="p-3">Product Item</th>
-                    <th className="p-3 text-center bg-blue-500/5 text-blue-700 dark:text-blue-300">Opening Stock (Yesterday's Closing)</th>
-                    <th className="p-3 text-center bg-emerald-500/5 text-emerald-700 dark:text-emerald-300">Purchases (+In)</th>
-                    <th className="p-3 text-center bg-rose-500/5 text-rose-700 dark:text-rose-300">Sales (-Out)</th>
-                    <th className="p-3 text-center font-extrabold">Expected Closing</th>
-                    <th className="p-3 text-center bg-amber-500/10 text-amber-800 dark:text-amber-200">Physical Closing Stock</th>
-                    <th className="p-3 text-center bg-purple-500/10 text-purple-800 dark:text-purple-200 font-extrabold">Consumption (Opening + In - Closing)</th>
-                    <th className="p-3 text-center">Variance</th>
-                    <th className="p-3 text-right bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 font-extrabold">Total Amount of Physical Closing Stock</th>
+                    <th className="px-3.5 py-2.5">Product item</th>
+                    <th className="px-3.5 py-2.5 text-right">Opening stock (T-1)</th>
+                    <th className="px-3.5 py-2.5 text-right">Purchases (+In)</th>
+                    <th className="px-3.5 py-2.5 text-right">Sales (-Out)</th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold text-foreground">Expected closing</th>
+                    <th className="px-3.5 py-2.5 text-center">Physical closing</th>
+                    <th className="px-3.5 py-2.5 text-right">Consumption</th>
+                    <th className="px-3.5 py-2.5 text-center">Variance</th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold text-foreground">Physical closing value</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border">
-                  {filteredItems.map(item => {
-                    const isMatched = Math.abs(item.variance) < 0.001;
-                    const isSurplus = item.variance > 0.001;
+                <tbody className="divide-y divide-border/70">
+                  {filteredItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-10 px-4 text-center text-muted-foreground text-xs">
+                        No products match the selected category or search query. Adjust the filters above to reconcile closing stock.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredItems.map(item => {
+                      const isMatched = Math.abs(item.variance) < 0.001;
+                      const isSurplus = item.variance > 0.001;
 
-                    return (
-                      <tr key={item.productId} className="hover:bg-secondary/20 transition-colors">
-                        <td className="p-3 font-semibold text-foreground">
-                          <div>{item.productName}</div>
-                          <span className="text-[9px] text-muted-foreground font-normal">{item.category} ({item.unit})</span>
-                        </td>
+                      return (
+                        <tr key={item.productId} className="hover:bg-secondary/40 transition-colors">
+                          <td className="px-3.5 py-2.5 font-medium text-foreground">
+                            <div>{item.productName}</div>
+                            <span className="text-[11px] text-muted-foreground font-normal">{item.category} ({item.unit})</span>
+                          </td>
 
-                        <td className="p-3 text-center font-bold text-blue-600 dark:text-blue-400 bg-blue-500/5">
-                          <div>{item.openingStock} {item.unit}</div>
-                          <span className="text-[9px] text-muted-foreground font-mono">{fmt(item.openingStock * item.pricePerUnit)}</span>
-                        </td>
+                          <td className="px-3.5 py-2.5 text-right tabular-nums text-foreground">
+                            <div className="font-medium">{item.openingStock} {item.unit}</div>
+                            <span className="text-[11px] text-muted-foreground">{fmt(item.openingStock * item.pricePerUnit)}</span>
+                          </td>
 
-                        <td className="p-3 text-center font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/5">
-                          <div>+{item.stockIn}</div>
-                          <span className="text-[9px] text-muted-foreground font-mono">+{fmt(item.stockIn * item.pricePerUnit)}</span>
-                        </td>
+                          <td className="px-3.5 py-2.5 text-right tabular-nums text-primary">
+                            <div className="font-medium">+{item.stockIn}</div>
+                            <span className="text-[11px] text-muted-foreground">+{fmt(item.stockIn * item.pricePerUnit)}</span>
+                          </td>
 
-                        <td className="p-3 text-center font-bold text-rose-600 dark:text-rose-400 bg-rose-500/5">
-                          -{item.stockOut}
-                        </td>
+                          <td className="px-3.5 py-2.5 text-right tabular-nums text-destructive font-medium">
+                            -{item.stockOut}
+                          </td>
 
-                        <td className="p-3 text-center font-extrabold text-foreground">
-                          {item.expectedClosing} {item.unit}
-                        </td>
+                          <td className="px-3.5 py-2.5 text-right tabular-nums font-semibold text-foreground">
+                            {item.expectedClosing} {item.unit}
+                          </td>
 
-                        <td className="p-3 text-center bg-amber-500/5">
-                          <input
-                            type="number"
-                            step="any"
-                            disabled={activeCompanyId === "all"}
-                            value={item.physicalClosing}
-                            onChange={e => {
-                              const val = parseFloat(e.target.value) || 0;
-                              setPhysicalInputs(prev => ({ ...prev, [item.productId]: val }));
-                            }}
-                            className={`w-24 px-2 py-1 bg-background border border-amber-500/50 rounded-lg text-center font-bold text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-amber-500 ${activeCompanyId === "all" ? "opacity-60 cursor-not-allowed bg-secondary/30" : ""}`}
-                          />
-                        </td>
+                          <td className="px-3.5 py-2.5 text-center">
+                            <input
+                              type="number"
+                              step="any"
+                              disabled={activeCompanyId === "all"}
+                              value={item.physicalClosing}
+                              onChange={e => {
+                                const val = parseFloat(e.target.value) || 0;
+                                setPhysicalInputs(prev => ({ ...prev, [item.productId]: val }));
+                              }}
+                              className={`w-24 px-2 py-1 bg-input-background border border-border rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${activeCompanyId === "all" ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""}`}
+                            />
+                          </td>
 
-                        <td className="p-3 text-center font-extrabold text-purple-700 dark:text-purple-300 bg-purple-500/5">
-                          <div>{item.consumption} {item.unit}</div>
-                          <span className="text-[9px] text-purple-600 dark:text-purple-400 font-mono font-bold block">{fmt(item.consumptionVal)}</span>
-                        </td>
+                          <td className="px-3.5 py-2.5 text-right tabular-nums text-foreground">
+                            <div className="font-semibold">{item.consumption} {item.unit}</div>
+                            <span className="text-[11px] text-muted-foreground block">{fmt(item.consumptionVal)}</span>
+                          </td>
 
-                        <td className="p-3 text-center">
-                          <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
-                            isMatched
-                              ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                              : isSurplus
-                              ? "bg-blue-500/10 text-blue-600 border border-blue-500/30"
-                              : "bg-rose-500/10 text-rose-600 border border-rose-500/30"
-                          }`}>
-                            {isMatched ? "0.00 (Matched)" : isSurplus ? `+${item.variance.toFixed(2)} (Surplus)` : `${item.variance.toFixed(2)} (Deficit)`}
-                          </span>
-                        </td>
+                          <td className="px-3.5 py-2.5 text-center">
+                            <span className={`inline-block px-2 py-0.5 rounded text-[11px] tabular-nums font-medium border ${
+                              isMatched
+                                ? "bg-primary/10 text-primary border-primary/25"
+                                : isSurplus
+                                ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25"
+                                : "bg-destructive/10 text-destructive border-destructive/25"
+                            }`}>
+                              {isMatched ? "0.00 (Matched)" : isSurplus ? `+${item.variance.toFixed(2)} (Surplus)` : `${item.variance.toFixed(2)} (Deficit)`}
+                            </span>
+                          </td>
 
-                        <td className="p-3 text-right font-black text-emerald-600 dark:text-emerald-400 font-mono bg-emerald-500/5">
-                          {fmt(item.physicalClosing * item.pricePerUnit)}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                          <td className="px-3.5 py-2.5 text-right tabular-nums font-semibold text-primary bg-secondary/20">
+                            {fmt(item.physicalClosing * item.pricePerUnit)}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
-                <tfoot className="bg-secondary/70 border-t-2 border-border font-mono font-bold text-xs sticky bottom-0 z-10 shadow-md backdrop-blur-xs">
-                  <tr className="bg-secondary/90">
-                    <td className="p-3 uppercase text-foreground">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-extrabold">GRAND TOTAL (CLOSING STOCK)</span>
-                        <span className="px-1.5 py-0.5 rounded text-[9px] bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 uppercase">
-                          SYNCHRONIZED WITH INVENTORY
+                <tfoot className="bg-secondary border-t border-border font-semibold text-xs sticky bottom-0 z-10">
+                  <tr>
+                    <td className="px-3.5 py-3 text-foreground">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-sm">Grand total (Closing stock)</span>
+                        <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-primary/10 text-primary border border-primary/25">
+                          Synced with inventory
                         </span>
                       </div>
                     </td>
-                    <td className="p-3 text-center text-blue-600 dark:text-blue-400 font-extrabold bg-blue-500/5">
+                    <td className="px-3.5 py-3 text-right tabular-nums text-foreground">
                       <div>{summaryMetrics.totalOpeningQty.toLocaleString()}</div>
-                      <span className="text-[9px] font-normal block">{fmt(summaryMetrics.totalOpeningVal)}</span>
+                      <span className="text-[11px] font-normal text-muted-foreground block">{fmt(summaryMetrics.totalOpeningVal)}</span>
                     </td>
-                    <td className="p-3 text-center text-emerald-600 dark:text-emerald-400 font-extrabold bg-emerald-500/5">
+                    <td className="px-3.5 py-3 text-right tabular-nums text-primary">
                       <div>+{summaryMetrics.totalInQty.toLocaleString()}</div>
-                      <span className="text-[9px] font-normal block">+{fmt(summaryMetrics.totalInVal)}</span>
+                      <span className="text-[11px] font-normal text-muted-foreground block">+{fmt(summaryMetrics.totalInVal)}</span>
                     </td>
-                    <td className="p-3 text-center text-rose-600 dark:text-rose-400 font-extrabold bg-rose-500/5">
+                    <td className="px-3.5 py-3 text-right tabular-nums text-destructive">
                       -{summaryMetrics.totalOutQty.toLocaleString()}
                     </td>
-                    <td className="p-3 text-center text-foreground font-black">
+                    <td className="px-3.5 py-3 text-right tabular-nums text-foreground">
                       {summaryMetrics.totalExpectedQty.toLocaleString()}
                     </td>
-                    <td className="p-3 text-center font-black text-amber-700 dark:text-amber-300 bg-amber-500/5">
+                    <td className="px-3.5 py-3 text-center tabular-nums text-foreground">
                       {summaryMetrics.totalPhysicalQty.toLocaleString()}
                     </td>
-                    <td className="p-3 text-center text-purple-700 dark:text-purple-300 font-black bg-purple-500/5">
+                    <td className="px-3.5 py-3 text-right tabular-nums text-foreground">
                       <div>{summaryMetrics.totalConsumptionQty.toLocaleString()}</div>
-                      <span className="text-[9px] text-purple-600 dark:text-purple-400 font-bold block">{fmt(summaryMetrics.totalConsumptionVal)}</span>
+                      <span className="text-[11px] text-muted-foreground font-medium block">{fmt(summaryMetrics.totalConsumptionVal)}</span>
                     </td>
-                    <td className="p-3 text-center font-bold">
-                      <span className={`inline-block px-2 py-0.5 rounded text-[10px] ${
+                    <td className="px-3.5 py-3 text-center tabular-nums">
+                      <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium border ${
                         Math.abs(summaryMetrics.netVarianceVal) < 0.01
-                          ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
+                          ? "bg-primary/10 text-primary border-primary/25"
                           : summaryMetrics.netVarianceVal > 0
-                          ? "bg-blue-500/10 text-blue-600 border border-blue-500/30"
-                          : "bg-rose-500/10 text-rose-600 border border-rose-500/30"
+                          ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25"
+                          : "bg-destructive/10 text-destructive border-destructive/25"
                       }`}>
                         {Math.abs(summaryMetrics.netVarianceVal) < 0.01 ? "0.00 (Matched)" : fmt(summaryMetrics.netVarianceVal)}
                       </span>
                     </td>
-                    <td className="p-3 text-right font-black text-emerald-600 dark:text-emerald-400 font-mono text-base bg-emerald-500/10 border-l border-emerald-500/20">
-                      <div className="text-[9px] uppercase tracking-wider text-emerald-600 font-bold leading-none mb-0.5">
-                        Closing Stock Valuation
+                    <td className="px-3.5 py-3 text-right tabular-nums text-base font-semibold text-primary border-l border-border">
+                      <div className="text-[11px] text-muted-foreground font-medium leading-none mb-0.5">
+                        Closing valuation
                       </div>
                       <div>{fmt(summaryMetrics.totalPhysicalVal)}</div>
                     </td>
@@ -631,39 +637,39 @@ function ClosingStockPage({
       )}
 
       {activeTab === "history" && (
-        <div className="bg-card border border-border rounded-2xl shadow-sm p-4 space-y-4">
+        <div className="bg-card border border-border rounded-lg p-4 space-y-4">
           <div className="flex justify-between items-center border-b border-border pb-3">
-            <h3 className="font-bold text-sm flex items-center gap-2">
-              <History size={16} className="text-emerald-600" /> Saved Daily Closing Stock Logs ({closingRecords.length})
+            <h3 className="font-semibold text-sm text-foreground flex items-center gap-2">
+              <History size={16} className="text-primary" /> Saved daily closing stock logs ({closingRecords.length})
             </h3>
           </div>
 
           {closingRecords.length === 0 ? (
-            <div className="p-12 text-center text-muted-foreground text-xs space-y-2">
-              <Boxes size={36} className="mx-auto opacity-30 mb-2" />
-              <p>No daily closing stock entries posted yet.</p>
-              <p className="text-[10px]">Use the "Stock Entry & Reconciliation" tab above to record your first daily closing stock.</p>
+            <div className="py-12 px-4 text-center text-muted-foreground text-xs space-y-1.5">
+              <Boxes size={28} className="mx-auto opacity-35 mb-1.5" />
+              <p className="font-semibold text-foreground text-sm">No daily closing stock entries posted yet</p>
+              <p>Switch to the Stock reconciliation tab, verify physical counts, and click Post closing to lock your first daily snapshot.</p>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {closingRecords.map(rec => (
-                <div key={rec.id} className="p-4 bg-secondary/30 border border-border rounded-xl space-y-2 text-xs">
-                  <div className="flex justify-between items-center border-b border-border/60 pb-2">
-                    <div className="flex items-center gap-2 font-bold text-foreground">
-                      <Calendar size={14} className="text-emerald-600" />
+                <div key={rec.id} className="p-3.5 bg-secondary/35 border border-border rounded-lg space-y-2 text-xs">
+                  <div className="flex flex-wrap justify-between items-center gap-2 border-b border-border/70 pb-2">
+                    <div className="flex items-center gap-2 font-semibold text-foreground tabular-nums">
+                      <Calendar size={14} className="text-primary" />
                       <span>Date: {rec.date}</span>
-                      <span className="text-[10px] px-2 py-0.5 bg-emerald-500/20 text-emerald-700 rounded">
-                        {rec.godownId === "all" ? "All Godowns" : `Godown ${rec.godownId}`}
+                      <span className="text-[11px] font-medium px-2 py-0.5 bg-primary/10 text-primary border border-primary/25 rounded">
+                        {rec.godownId === "all" ? "All godowns" : `Godown ${rec.godownId}`}
                       </span>
                     </div>
-                    <span className="text-[10px] text-muted-foreground">Posted At: {new Date(rec.postedAt).toLocaleString()}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">Posted: {new Date(rec.postedAt).toLocaleString()}</span>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] pt-1">
-                    <div>Total Items: <strong>{rec.items?.length || 0}</strong></div>
-                    <div>Matched Items: <strong>{rec.items?.filter(i => Math.abs(i.variance) < 0.001).length || 0}</strong></div>
-                    <div>Variance Items: <strong className="text-amber-600">{rec.items?.filter(i => Math.abs(i.variance) >= 0.001).length || 0}</strong></div>
-                    <div>Status: <strong className="text-emerald-600">Locked as Opening Stock for Next Day</strong></div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs tabular-nums pt-1">
+                    <div>Total items: <strong className="text-foreground">{rec.items?.length || 0}</strong></div>
+                    <div>Matched items: <strong className="text-foreground">{rec.items?.filter(i => Math.abs(i.variance) < 0.001).length || 0}</strong></div>
+                    <div>Variance items: <strong className="text-amber-700 dark:text-amber-400">{rec.items?.filter(i => Math.abs(i.variance) >= 0.001).length || 0}</strong></div>
+                    <div>Status: <strong className="text-primary">Locked for next day opening</strong></div>
                   </div>
                 </div>
               ))}
@@ -674,6 +680,5 @@ function ClosingStockPage({
     </div>
   );
 }
-
 
 export default ClosingStockPage;

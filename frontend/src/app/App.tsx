@@ -89,14 +89,14 @@ function preloadWorkspaceChunk(pageId: string) {
 
 function PageLoadingSkeleton() {
   return (
-    <div className="space-y-4 py-4 animate-pulse" role="status" aria-live="polite" aria-label="Loading module">
+    <div className="space-y-4 py-3 animate-pulse" role="status" aria-live="polite" aria-label="Loading module">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="h-20 rounded-xl bg-secondary/60 border border-border/50" />
-        <div className="h-20 rounded-xl bg-secondary/60 border border-border/50" />
-        <div className="h-20 rounded-xl bg-secondary/60 border border-border/50" />
-        <div className="h-20 rounded-xl bg-secondary/60 border border-border/50" />
+        <div className="h-20 rounded-lg bg-card border border-border" />
+        <div className="h-20 rounded-lg bg-card border border-border" />
+        <div className="h-20 rounded-lg bg-card border border-border" />
+        <div className="h-20 rounded-lg bg-card border border-border" />
       </div>
-      <div className="h-64 rounded-xl bg-secondary/40 border border-border/50" />
+      <div className="h-64 rounded-lg bg-card border border-border" />
       <span className="sr-only">Loading page…</span>
     </div>
   );
@@ -125,14 +125,25 @@ export default function App() {
     setActiveCompanyId(id);
     localStorage.setItem("active_company_id", id);
     if (id === "all") {
-      toast.success(`🌐 Company View switched to "ALL" (Combined Enterprise Suite - All 4 Companies Data)`);
+      toast.success("Switched to All Companies combined read-only view");
     } else {
       const targetComp = PRECONFIGURED_COMPANIES.find(c => c && c.id === id);
-      toast.success(`🏢 Active Company switched to "${targetComp?.name}" (${targetComp?.godownCount} Godowns)`);
+      toast.success(`Active branch switched to ${targetComp?.name} (${targetComp?.godownCount} godowns)`);
     }
   };
 
   const [appState, setAppState] = useState<"intro" | "login" | "main">("intro");
+
+  useEffect(() => {
+    if (appState === "main") {
+      document.documentElement.dataset.workspace = "true";
+    } else {
+      delete document.documentElement.dataset.workspace;
+    }
+    return () => {
+      delete document.documentElement.dataset.workspace;
+    };
+  }, [appState]);
 
   const [currentUser, setCurrentUser] = useState<any>(() => {
     try {
@@ -185,6 +196,25 @@ export default function App() {
     }
   }, [page]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // Close mobile sidebar drawer automatically when resizing to desktop and prevent background scroll while open
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth >= 1024) setSidebarOpen(false);
+    };
+    window.addEventListener("resize", onResize, { passive: true });
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  useEffect(() => {
+    if (!sidebarOpen || typeof window === "undefined") return;
+    if (window.innerWidth >= 1024) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [sidebarOpen]);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem("rjgoc_theme") === "dark";
@@ -293,10 +323,12 @@ export default function App() {
     };
   }, [page, appState]);
 
-  // ⌨️ Global ESC Key Shortcut: Close active modals / drawers or navigate back to Dashboard
+  // Global ESC Key Shortcut: Close active modals / drawers or navigate back to Dashboard
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (appState !== "main") return;
       if (e.key === "Escape") {
+        if (e.defaultPrevented) return;
         if (isShortcutsModalOpen) {
           setIsShortcutsModalOpen(false);
           return;
@@ -329,11 +361,15 @@ export default function App() {
           setSidebarOpen(false);
           return;
         }
+        // Do not jump back to Dashboard if a page-local dialog/modal is currently open
+        if (document.querySelector('[role="dialog"], [aria-modal="true"]')) {
+          return;
+        }
 
         // Navigate back to Dashboard if on a sub-page
         if (page !== "dashboard") {
           setPage("dashboard");
-          toast.info("🔙 Navigated back to Dashboard (Esc)");
+          toast.info("Returned to Dashboard [Esc]");
         }
       }
     };
@@ -341,6 +377,7 @@ export default function App() {
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
   }, [
+    appState,
     isShortcutsModalOpen,
     isAiHubModalOpen,
     isAiWhatsappModalOpen,
@@ -708,26 +745,68 @@ export default function App() {
   // Global Keyboard Shortcuts Listener (Comprehensive Tally & ERP Standard)
   useEffect(() => {
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
+      if (appState !== "main") return;
+
       const activePg = page;
       const isSales = Boolean(activePg && (activePg === "sales" || activePg.startsWith("sales") || activePg === "billing"));
+      const isSalesBilling = activePg === "sales" || activePg === "sales-billing" || activePg === "billing";
       const isPurchase = Boolean(activePg && (activePg === "purchase" || activePg.startsWith("purchase")));
+      const isPurchaseBilling = activePg === "purchase" || activePg === "purchase-billing";
       const isLogistics = activePg === "logistics";
-      const targetTag = (e.target as HTMLElement)?.tagName?.toLowerCase();
-      const isInputFocused = targetTag === "input" || targetTag === "textarea" || targetTag === "select";
+      const isCurrentPageHistory =
+        (isSales && salesViewMode === "history") ||
+        (isPurchase && activePg === "purchase-spoilage" && spoilageViewMode === "history") ||
+        (isPurchase && activePg !== "purchase-spoilage" && purchaseViewMode === "history") ||
+        (isLogistics && logisticsViewMode === "history");
+      const targetEl = e.target as HTMLElement | null;
+      const targetTag = targetEl?.tagName?.toLowerCase();
+      const isInputFocused =
+        targetTag === "input" ||
+        targetTag === "textarea" ||
+        targetTag === "select" ||
+        Boolean(targetEl?.isContentEditable);
+      const hasOpenModal =
+        isShortcutsModalOpen ||
+        isInvoiceOpen ||
+        isLoginModalOpen ||
+        Boolean(document.querySelector('[role="dialog"], [aria-modal="true"]'));
+
       const keyLower = (e.key || "").toLowerCase();
       const codeStr = e.code || "";
+      const codeKey = codeStr.startsWith("Key") ? codeStr.slice(3).toLowerCase() : "";
+      const isKey = (ch: string) => keyLower === ch || codeKey === ch;
+      const digit = codeStr.startsWith("Digit")
+        ? codeStr.slice(5)
+        : codeStr.startsWith("Numpad")
+          ? codeStr.slice(6)
+          : keyLower;
 
-      // ── 0. Universal Action Shortcuts (Ctrl + Enter, F1, Esc) ───────────────────
-      // F1 or Shift + ? -> Open Keyboard Shortcuts Guide Modal
-      if (e.key === "F1" || codeStr === "F1" || (e.shiftKey && (e.key === "?" || codeStr === "Slash"))) {
+      // ── 0. Universal Action Shortcuts (F1, Ctrl + Enter, Esc) ───────────────────
+      // F1 or Shift + ? (outside text inputs) -> Open Keyboard Shortcuts Guide Modal
+      if (
+        e.key === "F1" ||
+        codeStr === "F1" ||
+        (!isInputFocused && !e.ctrlKey && !e.altKey && !e.metaKey && e.shiftKey && (e.key === "?" || codeStr === "Slash"))
+      ) {
         e.preventDefault();
-        setIsShortcutsModalOpen(prev => !prev);
-        toast.info("⚡ [F1] Keyboard Shortcuts Guide Opened");
+        setIsShortcutsModalOpen(prev => {
+          const next = !prev;
+          if (next) toast.info("[F1] Keyboard shortcuts reference");
+          return next;
+        });
         return;
       }
 
-      // Ctrl + Enter -> Universal Submit / Save Bill / Save Master Form
-      if (e.ctrlKey && (e.key === "Enter" || codeStr === "Enter" || codeStr === "NumpadEnter")) {
+      // Ctrl + Enter -> Universal Submit / Save Master Form (pages with native Ctrl+Enter handlers handle their own submit)
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "Enter" || codeStr === "Enter" || codeStr === "NumpadEnter")) {
+        if (
+          hasOpenModal ||
+          (isSales && salesViewMode === "new") ||
+          (isPurchase && activePg !== "purchase-spoilage" && purchaseViewMode === "new") ||
+          (isLogistics && logisticsViewMode === "new")
+        ) {
+          return;
+        }
         e.preventDefault();
         const saveBtn = document.querySelector<HTMLButtonElement>(
           'button[data-shortcut="save"], form button[type="submit"], button.btn-save-bill, button.btn-submit-form'
@@ -737,12 +816,12 @@ export default function App() {
         });
         if (saveBtn) {
           saveBtn.click();
-          toast.success("⚡ [Ctrl + Enter] Submit / Save Triggered!");
+          toast.success("[Ctrl + Enter] Save triggered");
         }
         return;
       }
 
-      // Esc -> Close Modals
+      // Esc -> Close App-level Modals
       if (e.key === "Escape" || codeStr === "Escape") {
         if (isShortcutsModalOpen) {
           e.preventDefault();
@@ -763,14 +842,14 @@ export default function App() {
 
       // ── 1. Function Keys (F2 - F12) ──────────────────────────────────────────
       // F2 -> Focus Date Input
-      if (e.key === "F2" || codeStr === "F2") {
+      if ((e.key === "F2" || codeStr === "F2") && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         const dateInput = document.querySelector<HTMLInputElement>('input[placeholder*="DD"], input[type="date"], input[name="date"], .ddmmyyyy-date-input');
         if (dateInput) {
           dateInput.focus();
           dateInput.select?.();
+          toast.info("[F2] Focused date input");
         }
-        toast.info("📅 [F2] Focused Billing Date Input");
         return;
       }
 
@@ -778,7 +857,7 @@ export default function App() {
       if ((e.key === "F3" || codeStr === "F3") && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         setPage("sales-quotation");
-        toast.info("⚡ [F3] Switched to Sales Quotation");
+        toast.info("[F3] Sales Quotation");
         return;
       }
 
@@ -786,7 +865,7 @@ export default function App() {
       if ((e.key === "F4" || codeStr === "F4") && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         setPage("vouchers-contra");
-        toast.info("⚡ [F4] Switched to Contra Voucher Console");
+        toast.info("[F4] Contra Voucher");
         return;
       }
 
@@ -794,7 +873,7 @@ export default function App() {
       if ((e.key === "F5" || codeStr === "F5") && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         setPage("vouchers-payment");
-        toast.info("⚡ [F5] Switched to Payment Voucher Console");
+        toast.info("[F5] Payment Voucher");
         return;
       }
 
@@ -802,7 +881,7 @@ export default function App() {
       if ((e.key === "F6" || codeStr === "F6") && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         setPage("vouchers-receipt");
-        toast.info("⚡ [F6] Switched to Receipt Voucher Console");
+        toast.info("[F6] Receipt Voucher");
         return;
       }
 
@@ -814,54 +893,58 @@ export default function App() {
         e.preventDefault();
         if (e.ctrlKey && e.altKey) {
           setPage("inventory-godowns");
-          toast.info("⚡ [Ctrl + Alt + F7] Physical Stock Entry / Godown Hub");
+          toast.info("[Ctrl + Alt + F7] Godowns");
         } else if (e.ctrlKey) {
           setPage("sales-transfer");
-          toast.info("⚡ [Ctrl + F7] Stock Transfer Console");
+          toast.info("[Ctrl + F7] Stock Transfer");
         } else {
           setPage("vouchers-journal");
-          toast.info("⚡ [F7] Switched to Journal Voucher Console");
+          toast.info("[F7] Journal Voucher");
         }
         return;
       }
 
-      // F8 variations (Sales Billing & Payment Mode Toggle):
+      // F8 variations (Sales Billing Cash / Credit / Credit Note):
       if (keyUpper === "F8" || codeUpper === "F8" || keyUpper === "KEYF8") {
         e.preventDefault();
         if (e.ctrlKey && e.altKey) {
           setPage("sales-credit");
-          toast.info("⚡ [Ctrl + Alt + F8] Credit Note (Sales Return)");
-        } else if (isSales) {
+          toast.info("[Ctrl + Alt + F8] Credit Note");
+        } else if (e.ctrlKey) {
+          setPage("sales-billing");
+          setSalesPaymentType("credit");
+          toast.info("[Ctrl + F8] Sales Billing (Credit)");
+        } else if (isSalesBilling) {
           setSalesPaymentType(prev => {
             const next = prev === "cash" ? "credit" : "cash";
-            toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [F8]`);
+            toast.success(`Payment mode switched to ${next.toUpperCase()} [F8]`);
             return next;
           });
         } else {
           setPage("sales-billing");
-          toast.info("⚡ [F8] Sales Billing Console");
+          toast.info("[F8] Sales Billing");
         }
         return;
       }
 
-      // F9 variations (Purchase Billing & Payment Mode Toggle):
+      // F9 variations (Purchase Billing / GRN / Debit Note):
       if (keyUpper === "F9" || codeUpper === "F9" || keyUpper === "KEYF9") {
         e.preventDefault();
         if (e.ctrlKey && e.altKey) {
           setPage("purchase-debit");
-          toast.info("⚡ [Ctrl + Alt + F9] Debit Note (Purchase Return)");
+          toast.info("[Ctrl + Alt + F9] Debit Note");
         } else if (e.ctrlKey) {
           setPage("purchase-grn");
-          toast.info("⚡ [Ctrl + F9] GRN (Goods Receipt Note)");
-        } else if (isPurchase) {
+          toast.info("[Ctrl + F9] Goods Receipt (GRN)");
+        } else if (isPurchaseBilling) {
           setPurchasePaymentType(prev => {
             const next = prev === "cash" ? "credit" : "cash";
-            toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [F9]`);
+            toast.success(`Payment mode switched to ${next.toUpperCase()} [F9]`);
             return next;
           });
         } else {
           setPage("purchase-billing");
-          toast.info("⚡ [F9] Purchase Billing Console");
+          toast.info("[F9] Purchase Billing");
         }
         return;
       }
@@ -870,43 +953,40 @@ export default function App() {
       if (keyUpper === "F10" || codeUpper === "F10") {
         e.preventDefault();
         setPage("master-godowns");
-        toast.info("⚡ [F10] Switched to Godown / Warehouse Master");
+        toast.info("[F10] Godown Master");
         return;
       }
 
-      // F11 reserved (previously Masters Setup) - no action
-
-      // F12 -> Switch Cash vs Credit on current active feature page
+      // F12 -> Toggle Cash vs Credit on active billing page
       if (keyUpper === "F12" || codeUpper === "F12") {
         e.preventDefault();
         if (isSales) {
           setSalesPaymentType(prev => {
             const next = prev === "cash" ? "credit" : "cash";
-            toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [F12]`);
+            toast.success(`Payment mode switched to ${next.toUpperCase()} [F12]`);
             return next;
           });
         } else if (isPurchase) {
           setPurchasePaymentType(prev => {
             const next = prev === "cash" ? "credit" : "cash";
-            toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [F12]`);
+            toast.success(`Payment mode switched to ${next.toUpperCase()} [F12]`);
             return next;
           });
         } else if (isLogistics) {
           setLogisticsPaymentType(prev => {
             const next = prev === "cash" ? "credit" : "cash";
-            toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [F12]`);
+            toast.success(`Payment mode switched to ${next.toUpperCase()} [F12]`);
             return next;
           });
         } else {
-          toast.info("⚡ [F12] Toggle Cash/Credit (Open Sales or Purchase feature page to use)");
+          toast.info("[F12] Open Sales, Purchase, or Logistics to toggle Cash/Credit");
         }
         return;
       }
 
+      // ── 2. Alt + Shift + Key Shortcuts ───────────────────────────────────────
       if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey) {
-        const k = keyLower;
-        const isKeyV = k === "v" || codeStr.toLowerCase() === "keyv";
-        if (isKeyV) {
+        if (isKey("v")) {
           e.preventDefault();
           try { (e as any).stopImmediatePropagation(); } catch {}
           const allowedVoicePages = new Set([
@@ -922,11 +1002,11 @@ export default function App() {
             "purchase-debit",
           ]);
           if (!allowedVoicePages.has(page)) {
-            toast.info("⚡ [Alt + Shift + V] Voice to Invoice is active on Sales Cockpit & Purchase Management screens.");
+            toast.info("[Alt + Shift + V] Voice billing is available on Sales and Purchase screens.");
             return;
           }
           if (activeCompanyId === "all") {
-            toast.warning("🔒 Switch from 'ALL' to a specific company branch to use Voice to Invoice [Alt + Shift + V].");
+            toast.warning("Switch from All Branches to a specific branch to use Voice Billing [Alt + Shift + V].");
             return;
           }
           const wasInHistory =
@@ -943,33 +1023,39 @@ export default function App() {
           }
           return;
         }
-        if (k === "t") { e.preventDefault(); setPage("sales-transfer"); toast.info("⚡ [Alt + Shift + T] Stock Transfer Console"); return; }
-        if (k === "l") { e.preventDefault(); setPage("logistics"); toast.info("⚡ [Alt + Shift + L] Logistics Console"); return; }
-        if (k === "c") { e.preventDefault(); setPage("master-inventory-categories"); toast.info("⚡ [Alt + Shift + C] Categories Master"); return; }
-        if (k === "s") { e.preventDefault(); setPage("reports-sales-person"); toast.info("⚡ [Alt + Shift + S] Sales Person Report"); return; }
-        if (k === "p") { e.preventDefault(); setPage("reports-purchase-person"); toast.info("⚡ [Alt + Shift + P] Purchase Person Report"); return; }
-        if (k === "u") { e.preventDefault(); setPage("reports-under-cost"); toast.info("⚡ [Alt + Shift + U] Undercost Report"); return; }
+        if (isKey("z")) { e.preventDefault(); setPage("ai"); toast.info("[Alt + Shift + Z] AI Assistant"); return; }
+        if (isKey("i")) { e.preventDefault(); setPage("closing-stock-entry"); toast.info("[Alt + Shift + I] Physical Stock Entry"); return; }
+        if (isKey("t")) { e.preventDefault(); setPage("sales-transfer"); toast.info("[Alt + Shift + T] Stock Transfer"); return; }
+        if (isKey("l")) { e.preventDefault(); setPage("logistics"); toast.info("[Alt + Shift + L] Logistics"); return; }
+        if (isKey("c")) { e.preventDefault(); setPage("master-inventory-categories"); toast.info("[Alt + Shift + C] Categories Master"); return; }
+        if (isKey("s")) { e.preventDefault(); setPage("reports-sales-person"); toast.info("[Alt + Shift + S] Salesperson Report"); return; }
+        if (isKey("p")) { e.preventDefault(); setPage("reports-purchase-person"); toast.info("[Alt + Shift + P] Purchase Person Report"); return; }
+        if (isKey("u")) { e.preventDefault(); setPage("reports-under-cost"); toast.info("[Alt + Shift + U] Undercost Report"); return; }
       }
 
+      // ── 3. Ctrl + Shift + Z (OS-conflict-free AI Assistant fallback) ─────────
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && !isInputFocused && isKey("z")) {
+        e.preventDefault();
+        setPage("ai");
+        toast.info("[Ctrl + Shift + Z] AI Assistant");
+        return;
+      }
+
+      // ── 4. Ctrl + Alt + Key Shortcuts ────────────────────────────────────────
       if (e.ctrlKey && e.altKey) {
-        const k = keyLower;
-        if (k === "t") { e.preventDefault(); setPage("sales-transfer"); toast.info("⚡ [Ctrl + Alt + T] Stock Transfer Console"); return; }
+        if (isKey("t")) { e.preventDefault(); setPage("sales-transfer"); toast.info("[Ctrl + Alt + T] Stock Transfer"); return; }
+        if (isKey("z")) { e.preventDefault(); setPage("ai"); toast.info("[Ctrl + Alt + Z] AI Assistant"); return; }
       }
 
-      // ── 2. Navigation & Feature Shortcuts (Ctrl + V / Alt + I for History, Alt + K for New Bill) ────
-      const isK = keyLower === "k" || codeStr.toLowerCase() === "keyk";
-      const isV = keyLower === "v" || codeStr.toLowerCase() === "keyv";
-      const isI = keyLower === "i" || codeStr.toLowerCase() === "keyi";
-
-      // Ctrl + V or Alt + I -> Switch to History View across all Sales, Purchase, and Logistics features
-      if (((e.ctrlKey || e.metaKey) && !e.altKey && isV) || (e.altKey && !e.ctrlKey && isI && (isSales || isPurchase || isLogistics))) {
+      // ── 5. View-Mode Shortcuts (Ctrl + V for History outside inputs/modals, Alt + K for New Bill) ──
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !isInputFocused && !hasOpenModal && isKey("v")) {
         try { (e as any).stopImmediatePropagation(); } catch (err) {}
         e.preventDefault();
         window.dispatchEvent(new CustomEvent("open-history"));
 
         if (isLogistics) {
           setLogisticsViewMode("history");
-          toast.info("Switched to Logistics History View [Ctrl + V]");
+          toast.info("Logistics History [Ctrl + V]");
           return;
         }
 
@@ -979,45 +1065,48 @@ export default function App() {
                         page === "sales-delivery" ? "Delivery Notes" :
                         page === "sales-transfer" ? "Stock Transfer" :
                         page === "sales-credit" ? "Credit Notes" : "Sales Invoices";
-          toast.info(`Switched to ${label} History View [Ctrl + V]`);
+          toast.info(`${label} History [Ctrl + V]`);
           return;
         }
 
         if (isPurchase) {
           if (page === "purchase-spoilage") {
             setSpoilageViewMode("history");
-            toast.info("Switched to Spoilage History [Ctrl + V]");
+            toast.info("Spoilage History [Ctrl + V]");
           } else {
             setPurchaseViewMode("history");
             const label = page === "purchase-order" ? "Purchase Orders" :
                           page === "purchase-grn" ? "Goods Receipt Notes (GRN)" :
                           page === "purchase-debit" ? "Debit Notes" : "Purchase Invoices";
-            toast.info(`Switched to ${label} History View [Ctrl + V]`);
+            toast.info(`${label} History [Ctrl + V]`);
           }
           return;
         }
 
-        // Outside Sales & Purchase: navigate to Sales Billing History
         skipViewModeResetRef.current = true;
         setPage("sales-billing");
         setSalesViewMode("history");
-        toast.info("Switched to Sales Invoices History View [Ctrl + V]");
+        toast.info("Sales Invoices History [Ctrl + V]");
         return;
       }
 
-      // Alt + K or (Ctrl + K while in History) -> Open New Entry / Bill Console across all Sales, Purchase, and Logistics features
-      if (((e.altKey && !e.ctrlKey) || ((e.ctrlKey || e.metaKey) && (salesViewMode === "history" || purchaseViewMode === "history" || logisticsViewMode === "history" || spoilageViewMode === "history"))) && isK) {
+      // Alt + K or (Ctrl + K while current page is in History) -> Open New Entry / Bill Console
+      if (
+        ((e.altKey && !e.ctrlKey && !e.shiftKey) ||
+          ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && isCurrentPageHistory)) &&
+        isKey("k")
+      ) {
         try { (e as any).stopImmediatePropagation(); } catch (err) {}
         e.preventDefault();
         if (activeCompanyId === "all") {
-          toast.warning("🔒 All Companies view is READ-ONLY. Please switch to a specific company branch to create or edit records.");
+          toast.warning("All Branches view is read-only. Select a branch to create or edit records.");
           return;
         }
         window.dispatchEvent(new CustomEvent("open-new-entry"));
 
         if (isLogistics) {
           setLogisticsViewMode("new");
-          toast.success("Opened New Logistics Console [Alt + K]");
+          toast.success("New Logistics Entry [Alt + K]");
           return;
         }
 
@@ -1027,137 +1116,155 @@ export default function App() {
                         page === "sales-delivery" ? "Delivery Note" :
                         page === "sales-transfer" ? "Stock Transfer" :
                         page === "sales-credit" ? "Credit Note" : "Sales Billing";
-          toast.success(`Opened New ${label} POS Console [Alt + K]`);
+          toast.success(`New ${label} [Alt + K]`);
           return;
         }
 
         if (isPurchase) {
           if (page === "purchase-spoilage") {
             setSpoilageViewMode("new");
-            toast.success("Switched to New Spoilage Entry [Alt + K]");
+            toast.success("New Spoilage Entry [Alt + K]");
           } else {
             setPurchaseViewMode("new");
             const label = page === "purchase-order" ? "Purchase Order" :
-                          page === "purchase-grn" ? "Goods Receipt Note (GRN)" :
+                          page === "purchase-grn" ? "Goods Receipt (GRN)" :
                           page === "purchase-debit" ? "Debit Note" : "Purchase Billing";
-            toast.success(`Opened New ${label} POS Console [Alt + K]`);
+            toast.success(`New ${label} [Alt + K]`);
           }
           return;
         }
 
-        // Outside Sales & Purchase: navigate to Sales Billing New POS Console
         setPage("sales-billing");
         setSalesViewMode("new");
-        toast.success("Opened New Sales Billing POS Console [Alt + K]");
+        toast.success("New Sales Billing [Alt + K]");
         return;
       }
 
-      if (e.altKey && !e.ctrlKey) {
-        const k = keyLower;
-        const digit = codeStr.replace("Digit", "").replace("Numpad", "");
+      // ── 6. Alt + Key Navigation & Report Shortcuts ───────────────────────────
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        // Allow Credit Recovery page's local Alt+M / Alt+W / Alt+V / Alt+P action shortcuts when on Credit Recovery
+        if (activePg === "credit-recovery" && (isKey("m") || isKey("w") || isKey("v") || isKey("p"))) {
+          return;
+        }
+        // Allow Spoilage Entry page's Alt+H to switch to Spoilage Logs
+        if (activePg === "purchase-spoilage" && isKey("h")) {
+          e.preventDefault();
+          setSpoilageViewMode("history");
+          toast.info("Spoilage Logs [Alt + H]");
+          return;
+        }
 
-        if (k === "d") { e.preventDefault(); setPage("dashboard"); toast.info("⚡ [Alt + D] Dashboard Overview"); return; }
-        if (k === "n") { e.preventDefault(); setPage("sales-delivery"); toast.info("⚡ [Alt + N] Delivery Note / Stock Transfer"); return; }
-        if (k === "t" || k === "q") { e.preventDefault(); setPage("master-inventory-categories"); toast.info("⚡ [Alt + Q] Categories Master"); return; }
-        if (k === "g") { e.preventDefault(); setPage("master-accounts-groups"); toast.info("⚡ [Alt + G] Groups Master"); return; }
-        if (k === "l") { e.preventDefault(); setPage("master-accounts-ledger"); toast.info("⚡ [Alt + L] Ledger Master"); return; }
-        if (k === "u") { e.preventDefault(); setPage("master-accounts-customer"); toast.info("⚡ [Alt + U] Customer Master"); return; }
-        if (k === "b") { e.preventDefault(); setPage("master-accounts-supplier"); toast.info("⚡ [Alt + B] Supplier Master"); return; }
-        if (k === "i") { e.preventDefault(); setPage("inventory"); toast.info("⚡ [Alt + I] Stock Inventory"); return; }
-        if (k === "c") {
+        if (isKey("d")) { e.preventDefault(); setPage("dashboard"); toast.info("[Alt + D] Dashboard"); return; }
+        if (isKey("n")) { e.preventDefault(); setPage("sales-delivery"); toast.info("[Alt + N] Delivery Note"); return; }
+        if (isKey("t") || isKey("q")) { e.preventDefault(); setPage("master-inventory-categories"); toast.info("[Alt + Q] Categories Master"); return; }
+        if (isKey("g")) { e.preventDefault(); setPage("reports-gst-submission"); toast.info("[Alt + G] GST Submission"); return; }
+        if (isKey("l")) { e.preventDefault(); setPage("master-accounts-ledger"); toast.info("[Alt + L] Ledgers Master"); return; }
+        if (isKey("u")) { e.preventDefault(); setPage("master-accounts-customer"); toast.info("[Alt + U] Customers Master"); return; }
+        if (isKey("b")) { e.preventDefault(); setPage("master-accounts-supplier"); toast.info("[Alt + B] Suppliers Master"); return; }
+        if (isKey("i")) { e.preventDefault(); setPage("inventory"); toast.info("[Alt + I] Inventory"); return; }
+        if (isKey("c")) {
           e.preventDefault();
           if (page && page.startsWith("sales")) {
             setSalesPaymentType(prev => {
               const next = prev === "cash" ? "credit" : "cash";
-              toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [Alt + C]`);
+              toast.success(`Payment mode switched to ${next.toUpperCase()} [Alt + C]`);
               return next;
             });
           } else if (page && page.startsWith("purchase")) {
             setPurchasePaymentType(prev => {
               const next = prev === "cash" ? "credit" : "cash";
-              toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [Alt + C]`);
+              toast.success(`Payment mode switched to ${next.toUpperCase()} [Alt + C]`);
               return next;
             });
           } else if (page === "logistics") {
             setLogisticsPaymentType(prev => {
               const next = prev === "cash" ? "credit" : "cash";
-              toast.success(`⚡ Payment Mode toggled to ${next.toUpperCase()} [Alt + C]`);
+              toast.success(`Payment mode switched to ${next.toUpperCase()} [Alt + C]`);
               return next;
             });
           } else {
             setPage("costing");
-            toast.info("⚡ [Alt + C] Costing & Margins");
+            toast.info("[Alt + C] Costing & Margins");
           }
           return;
         }
-        if (k === "x") { e.preventDefault(); setPage("currency-convert"); toast.info("⚡ [Alt + X] Currency Converter"); return; }
-        if (k === "e") { e.preventDefault(); setPage("expiry"); toast.info("⚡ [Alt + E] Expiry Tracker"); return; }
-        if (k === "h") { e.preventDefault(); setPage("offers"); toast.info("⚡ [Alt + H] Offers & Discounts"); return; }
-        if (k === "r") { e.preventDefault(); setPage("credit-recovery"); toast.info("⚡ [Alt + R] Credit Recovery"); return; }
-        if (k === "m") { e.preventDefault(); setPage("perishables"); toast.info("⚡ [Alt + M] Perishable Monitor"); return; }
-        if (k === "f") { e.preventDefault(); setPage("reports"); toast.info("⚡ [Alt + F] Financial Reports"); return; }
-        if (k === "z") { e.preventDefault(); setPage("ai"); toast.info("⚡ [Alt + Z] AI Executive"); return; }
-        if (k === "v") { e.preventDefault(); setPage("vouchers-all"); toast.info("⚡ [Alt + V] All Vouchers Register"); return; }
-        if (k === "o" || codeStr.toLowerCase() === "keyo") { e.preventDefault(); setPage("purchase-order"); toast.info("⚡ [Alt + O] Purchase Order"); return; }
-        if (k === "y" || codeStr.toLowerCase() === "keyy") { e.preventDefault(); setPage("purchase-spoilage"); toast.info("⚡ [Alt + Y] Spoilage Entry"); return; }
-        if (k === "j") { e.preventDefault(); setPage("master-inventory-items"); toast.info("⚡ [Alt + J] Items Master"); return; }
-        if (k === "w") { e.preventDefault(); setPage("master-godowns"); toast.info("⚡ [Alt + W] Godown Master"); return; }
-        if (k === "s") {
+        if (isKey("x")) { e.preventDefault(); setPage("currency-convert"); toast.info("[Alt + X] Currency Converter"); return; }
+        if (isKey("e")) { e.preventDefault(); setPage("expiry"); toast.info("[Alt + E] Expiry Tracker"); return; }
+        if (isKey("h")) { e.preventDefault(); setPage("offers"); toast.info("[Alt + H] Offers & Discounts"); return; }
+        if (isKey("r")) { e.preventDefault(); setPage("credit-recovery"); toast.info("[Alt + R] Credit Recovery"); return; }
+        if (isKey("m")) { e.preventDefault(); setPage("perishables"); toast.info("[Alt + M] Perishable Spoilage"); return; }
+        if (isKey("f")) { e.preventDefault(); setPage("reports"); toast.info("[Alt + F] Financial Reports"); return; }
+        if (isKey("z")) { e.preventDefault(); setPage("ai"); toast.info("[Alt + Z] AI Assistant"); return; }
+        if (isKey("v")) { e.preventDefault(); setPage("vouchers-all"); toast.info("[Alt + V] Voucher Register"); return; }
+        if (isKey("o")) { e.preventDefault(); setPage("purchase-order"); toast.info("[Alt + O] Purchase Order"); return; }
+        if (isKey("y")) { e.preventDefault(); setPage("purchase-spoilage"); toast.info("[Alt + Y] Spoilage Entry"); return; }
+        if (isKey("j")) { e.preventDefault(); setPage("master-inventory-items"); toast.info("[Alt + J] Items Master"); return; }
+        if (isKey("w")) { e.preventDefault(); setPage("master-godowns"); toast.info("[Alt + W] Godown Master"); return; }
+        if (isKey("s")) {
           e.preventDefault();
           if (isSales) {
             window.dispatchEvent(new CustomEvent("open-order-slip-scanner"));
-            toast.info("⚡ [Alt + S] Opened AI Order Slip Scanner");
+            toast.info("[Alt + S] Order Slip Scanner");
             return;
           }
           setPage("sales-billing");
-          toast.info("⚡ [Alt + S] Sales Billing");
+          toast.info("[Alt + S] Sales Billing");
           return;
         }
-        if (k === "g") { e.preventDefault(); setPage("reports-gst-submission"); toast.info("⚡ [Alt + G] GST Submission Report & Tax Return"); return; }
-        if (k === "p") { e.preventDefault(); setPage("purchase-billing"); toast.info("⚡ [Alt + P] Purchase Billing"); return; }
-        if (k === "a") { e.preventDefault(); setPage("payroll-attendance"); toast.info("⚡ [Alt + A] Attendance Ledger"); return; }
+        if (isKey("p")) { e.preventDefault(); setPage("purchase-billing"); toast.info("[Alt + P] Purchase Billing"); return; }
+        if (isKey("a")) { e.preventDefault(); setPage("payroll-attendance"); toast.info("[Alt + A] Attendance Ledger"); return; }
 
         // Financial Reports Number Shortcuts (Alt + 1-0 or Alt + Numpad 1-0)
-        if (k === "1" || digit === "1") { e.preventDefault(); setPage("reports-pl"); toast.info("⚡ [Alt + 1] Profit & Loss"); return; }
-        if (k === "2" || digit === "2") { e.preventDefault(); setPage("reports-bs"); toast.info("⚡ [Alt + 2] Balance Sheet"); return; }
-        if (k === "3" || digit === "3") { e.preventDefault(); setPage("reports-tb"); toast.info("⚡ [Alt + 3] Trial Balance"); return; }
-        if (k === "4" || digit === "4") { e.preventDefault(); setPage("reports-ledger"); toast.info("⚡ [Alt + 4] Ledger Reports"); return; }
-        if (k === "5" || digit === "5") { e.preventDefault(); setPage("reports-group"); toast.info("⚡ [Alt + 5] Group Reports"); return; }
-        if (k === "6" || digit === "6") { e.preventDefault(); setPage("reports-payable"); toast.info("⚡ [Alt + 6] Accounts Payable"); return; }
-        if (k === "7" || digit === "7") { e.preventDefault(); setPage("reports-receivable"); toast.info("⚡ [Alt + 7] Accounts Receivable"); return; }
-        if (k === "8" || digit === "8") { e.preventDefault(); setPage("reports-outstanding"); toast.info("⚡ [Alt + 8] Outstanding Analysis"); return; }
-        if (k === "9" || digit === "9") { e.preventDefault(); setPage("reports-closing-stock"); toast.info("⚡ [Alt + 9] Closing Stock"); return; }
-        if (k === "0" || digit === "0") { e.preventDefault(); setPage("reports-day-book"); toast.info("⚡ [Alt + 0] Day Book Register"); return; }
+        if (digit === "1") { e.preventDefault(); setPage("reports-pl"); toast.info("[Alt + 1] Profit & Loss"); return; }
+        if (digit === "2") { e.preventDefault(); setPage("reports-bs"); toast.info("[Alt + 2] Balance Sheet"); return; }
+        if (digit === "3") { e.preventDefault(); setPage("reports-tb"); toast.info("[Alt + 3] Trial Balance"); return; }
+        if (digit === "4") { e.preventDefault(); setPage("reports-ledger"); toast.info("[Alt + 4] Ledger Report"); return; }
+        if (digit === "5") { e.preventDefault(); setPage("reports-group"); toast.info("[Alt + 5] Group Report"); return; }
+        if (digit === "6") { e.preventDefault(); setPage("reports-payable"); toast.info("[Alt + 6] Accounts Payable"); return; }
+        if (digit === "7") { e.preventDefault(); setPage("reports-receivable"); toast.info("[Alt + 7] Accounts Receivable"); return; }
+        if (digit === "8") { e.preventDefault(); setPage("reports-outstanding"); toast.info("[Alt + 8] Outstanding Summary"); return; }
+        if (digit === "9") { e.preventDefault(); setPage("reports-closing-stock"); toast.info("[Alt + 9] Closing Stock"); return; }
+        if (digit === "0") { e.preventDefault(); setPage("reports-day-book"); toast.info("[Alt + 0] Day Book"); return; }
       }
 
-      // ── 3. Ctrl + Key Master Shortcuts & Voucher Sub-Tabs ──────────────────
-      if (e.ctrlKey && !e.altKey) {
-        const k = keyLower;
-        const digit = codeStr.replace("Digit", "").replace("Numpad", "");
-
+      // ── 7. Ctrl + Key Master Shortcuts & Voucher Sub-Tabs ──────────────────
+      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
         // Voucher sub-tab shortcuts (Ctrl + 1 to Ctrl + 5)
-        if (k === "1" || digit === "1") { e.preventDefault(); setPage("vouchers-payment"); toast.info("⚡ [Ctrl + 1] Switched to Payment Voucher Console"); return; }
-        if (k === "2" || digit === "2") { e.preventDefault(); setPage("vouchers-receipt"); toast.info("⚡ [Ctrl + 2] Switched to Receipt Voucher Console"); return; }
-        if (k === "3" || digit === "3") { e.preventDefault(); setPage("vouchers-contra"); toast.info("⚡ [Ctrl + 3] Switched to Contra Voucher Console"); return; }
-        if (k === "4" || digit === "4") { e.preventDefault(); setPage("vouchers-journal"); toast.info("⚡ [Ctrl + 4] Switched to Journal Voucher Console"); return; }
-        if (k === "5" || digit === "5") { e.preventDefault(); setPage("vouchers-all"); toast.info("⚡ [Ctrl + 5] Switched to All Vouchers Register"); return; }
+        if (digit === "1") { e.preventDefault(); setPage("vouchers-payment"); toast.info("[Ctrl + 1] Payment Voucher"); return; }
+        if (digit === "2") { e.preventDefault(); setPage("vouchers-receipt"); toast.info("[Ctrl + 2] Receipt Voucher"); return; }
+        if (digit === "3") { e.preventDefault(); setPage("vouchers-contra"); toast.info("[Ctrl + 3] Contra Voucher"); return; }
+        if (digit === "4") { e.preventDefault(); setPage("vouchers-journal"); toast.info("[Ctrl + 4] Journal Voucher"); return; }
+        if (digit === "5") { e.preventDefault(); setPage("vouchers-all"); toast.info("[Ctrl + 5] Voucher Register"); return; }
 
-        if (k === "g") { e.preventDefault(); setPage("master-accounts-groups"); toast.info("⚡ [Ctrl + G] Groups Master"); return; }
-        if (k === "l") { e.preventDefault(); setPage("master-accounts-ledger"); toast.info("⚡ [Ctrl + L] Ledger Master"); return; }
-        if (k === "u") { e.preventDefault(); setPage("master-accounts-customer"); toast.info("⚡ [Ctrl + U] Customer Master"); return; }
-        if (k === "b") { e.preventDefault(); setPage("master-accounts-supplier"); toast.info("⚡ [Ctrl + B] Supplier Master"); return; }
-        if (k === "t") { e.preventDefault(); setPage("master-inventory-categories"); toast.info("⚡ [Ctrl + T] Categories Master"); return; }
-        if (k === "m") { e.preventDefault(); setPage("master-inventory-unit"); toast.info("⚡ [Ctrl + M] Unit Master"); return; }
-        if (k === "p") { e.preventDefault(); setPage("master-inventory-packing"); toast.info("⚡ [Ctrl + P] Packing Type Master"); return; }
-        if (k === "e") { e.preventDefault(); setPage("master-users"); toast.info("⚡ [Ctrl + E] Users Master"); return; }
-        if (k === "a") { e.preventDefault(); setPage("payroll-attendance"); toast.info("⚡ [Ctrl + A] Attendance Ledger"); return; }
-        if (k === "s" && !isInputFocused) { e.preventDefault(); setPage("payroll-salary-sheet"); toast.info("⚡ [Ctrl + S] Salary Sheet"); return; }
+        if (isKey("g")) { e.preventDefault(); setPage("master-accounts-groups"); toast.info("[Ctrl + G] Account Groups"); return; }
+        if (isKey("l")) {
+          // Let active POS pages handle Ctrl+L (Clear Cart) without navigating away
+          if (
+            (isSales && salesViewMode === "new") ||
+            (isPurchase && activePg !== "purchase-spoilage" && purchaseViewMode === "new") ||
+            (isLogistics && logisticsViewMode === "new")
+          ) {
+            return;
+          }
+          e.preventDefault();
+          setPage("master-accounts-ledger");
+          toast.info("[Ctrl + L] Account Ledgers");
+          return;
+        }
+        if (isKey("u")) { e.preventDefault(); setPage("master-accounts-customer"); toast.info("[Ctrl + U] Customers"); return; }
+        if (isKey("b")) { e.preventDefault(); setPage("master-accounts-supplier"); toast.info("[Ctrl + B] Suppliers"); return; }
+        if (isKey("t")) { e.preventDefault(); setPage("master-inventory-categories"); toast.info("[Ctrl + T] Categories"); return; }
+        if (isKey("m")) { e.preventDefault(); setPage("master-inventory-unit"); toast.info("[Ctrl + M] Units"); return; }
+        if (isKey("p")) { e.preventDefault(); setPage("master-inventory-packing"); toast.info("[Ctrl + P] Packing Types"); return; }
+        if (isKey("e")) { e.preventDefault(); setPage("master-users"); toast.info("[Ctrl + E] Users & Access"); return; }
+        if (isKey("a") && !isInputFocused) { e.preventDefault(); setPage("payroll-attendance"); toast.info("[Ctrl + A] Attendance Ledger"); return; }
+        if (isKey("s") && !isInputFocused) { e.preventDefault(); setPage("payroll-salary-sheet"); toast.info("[Ctrl + S] Salary Sheet"); return; }
       }
     };
 
     window.addEventListener("keydown", handleGlobalShortcuts, { capture: true });
     return () => window.removeEventListener("keydown", handleGlobalShortcuts, { capture: true });
-  }, [page, salesViewMode, purchaseViewMode, logisticsViewMode, spoilageViewMode, salesPaymentType, purchasePaymentType, logisticsPaymentType, isShortcutsModalOpen, isInvoiceOpen, isLoginModalOpen, activeCompanyId]);
+  }, [appState, page, salesViewMode, purchaseViewMode, logisticsViewMode, spoilageViewMode, salesPaymentType, purchasePaymentType, logisticsPaymentType, isShortcutsModalOpen, isInvoiceOpen, isLoginModalOpen, activeCompanyId]);
 
   const handleAddProduct = async (prod: any) => {
     if (activeCompanyId === "all") {
@@ -2649,30 +2756,30 @@ export default function App() {
   function renderPage() {
     if (loading) {
       return (
-        <div className="flex flex-col items-center justify-center py-24 text-muted-foreground gap-3">
-          <RefreshCw size={24} className="animate-spin text-primary" />
-          <span className="text-sm font-mono">Syncing database assets...</span>
+        <div className="flex flex-col items-center justify-center py-24 text-muted-foreground gap-2.5">
+          <RefreshCw size={20} className="animate-spin text-primary" />
+          <span className="text-xs font-medium">Loading ledger records…</span>
         </div>
       );
     }
 
     if (!isFeaturePermitted(page)) {
       return (
-        <div className="p-8 max-w-xl mx-auto my-12 bg-card border border-red-500/30 rounded-2xl shadow-xl text-center space-y-4 font-mono text-foreground">
-          <div className="w-16 h-16 bg-red-500/10 text-red-500 rounded-full flex items-center justify-center mx-auto border border-red-500/30">
-            <Lock size={32} />
+        <div className="p-6 max-w-lg mx-auto my-12 bg-card border border-border rounded-lg text-center space-y-3 text-foreground">
+          <div className="w-10 h-10 bg-secondary text-muted-foreground rounded-md flex items-center justify-center mx-auto border border-border">
+            <Lock size={18} />
           </div>
-          <h2 className="text-lg font-bold">Feature Disabled / Access Restricted</h2>
+          <h2 className="text-base font-semibold">Module access restricted</h2>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            The module <b>"{page}"</b> is restricted for employee account <b>{currentUser?.employeeName}</b> ({currentUser?.role}).
-            To enable access, request an Administrator to check this responsibility feature box in <b>Master ➔ User Master</b>.
+            Access to <span className="font-mono text-foreground">{page}</span> is not enabled for <strong>{currentUser?.employeeName}</strong> ({currentUser?.role}).
+            Ask an administrator to grant permission in <strong>Master Data &rsaquo; Users</strong>.
           </p>
           <button
             type="button"
             onClick={() => setPage("dashboard")}
-            className="px-4 py-2 bg-primary text-primary-foreground rounded-lg text-xs font-bold shadow hover:bg-primary/90 transition-all"
+            className="px-3.5 py-2 bg-primary text-primary-foreground rounded-md text-xs font-medium hover:opacity-95 transition-opacity cursor-pointer"
           >
-            Return to Authorized Dashboard
+            Return to Dashboard
           </button>
         </div>
       );
@@ -2901,7 +3008,7 @@ export default function App() {
       >
         Skip to main content
       </a>
-      <Toaster position="top-right" offset="72px" richColors />
+      <Toaster position="top-right" offset="72px" richColors theme={darkMode ? "dark" : "light"} />
 
       {/* Sidebar */}
       <Sidebar
@@ -2931,7 +3038,7 @@ export default function App() {
       {/* Overlay */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/45 lg:hidden no-print"
+          className="fixed inset-0 z-[70] bg-black/50 lg:hidden no-print"
           onClick={() => setSidebarOpen(false)}
           aria-hidden="true"
         />
@@ -2957,21 +3064,21 @@ export default function App() {
         />
         {/* Content */}
         {activeCompanyId === "all" && (
-          <div className="bg-amber-500/15 border-b border-amber-500/30 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-amber-800 dark:text-amber-300 font-mono text-xs font-semibold shadow-sm z-30 no-print">
+          <div className="bg-amber-500/10 border-b border-amber-600/25 px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 text-amber-900 dark:text-amber-200 text-xs z-30 no-print">
             <div className="flex items-center gap-2 min-w-0">
-              <Lock size={15} className="text-amber-600 dark:text-amber-400 flex-shrink-0 animate-pulse" aria-hidden="true" />
+              <Lock size={14} className="text-amber-700 dark:text-amber-400 flex-shrink-0" aria-hidden="true" />
               <span>
-                <strong>ALL COMPANIES VIEW (READ ONLY):</strong> Viewing combined enterprise data across all 4 branches. Creating new transactions, editing records, or billing is disabled in All Company mode.
+                <strong className="font-semibold">Combined read-only view:</strong> Showing aggregated records across all 4 branches. Select a branch to create or edit entries.
               </span>
             </div>
             <div className="flex items-center flex-wrap gap-1.5 shrink-0">
-              <span className="text-[10px] opacity-75 font-normal">Switch branch:</span>
+              <span className="text-[11px] text-amber-800/80 dark:text-amber-300/80">Select branch:</span>
               {PRECONFIGURED_COMPANIES.map(c => (
                 <button
                   key={c.id}
                   type="button"
                   onClick={() => handleSelectCompany(c.id)}
-                  className="px-2.5 py-1 min-h-[32px] bg-amber-500/20 hover:bg-amber-500/40 text-amber-900 dark:text-amber-200 border border-amber-500/40 rounded text-[11px] font-bold transition-colors cursor-pointer"
+                  className="px-2.5 py-1 min-h-[28px] bg-card hover:bg-secondary text-foreground border border-border rounded text-[11px] font-mono font-medium transition-colors cursor-pointer"
                 >
                   {c.code}
                 </button>
@@ -2982,7 +3089,7 @@ export default function App() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 sm:px-4 md:px-6 pt-2.5 pb-24 lg:pb-6 bg-background/50 focus:outline-none"
+          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 sm:px-5 pt-3 pb-24 lg:pb-6 bg-background focus:outline-none"
         >
           {renderPage()}
         </main>
@@ -2991,16 +3098,16 @@ export default function App() {
       {/* Switch Employee Account Modal */}
       {isLoginModalOpen && (
         <div
-          className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain"
+          className="fixed inset-0 z-[120] bg-black/55 flex items-center justify-center p-4 overscroll-contain"
           role="dialog"
           aria-modal="true"
           aria-label="Switch employee account"
         >
-          <div className="relative w-full max-w-md">
+          <div className="relative w-full max-w-md legacy-auth-scope">
             <button
               type="button"
               onClick={() => setIsLoginModalOpen(false)}
-              className="absolute top-3 right-3 w-10 h-10 bg-card/90 border border-border rounded-full flex items-center justify-center text-foreground hover:bg-secondary transition-colors z-20 cursor-pointer"
+              className="absolute top-3 right-3 w-9 h-9 bg-white/90 border border-gray-200 rounded-full flex items-center justify-center text-gray-700 hover:bg-gray-100 transition-colors z-20 cursor-pointer"
               aria-label="Close switch account dialog"
               title="Close Modal"
             >

@@ -1,7 +1,5 @@
 import React, { useState, useMemo } from "react";
-import {
-  Package, Warehouse, ArrowDownToLine, ArrowUpFromLine, Sparkles, ChevronDown, Search, Plus, Menu, RefreshCw, X, PlusCircle, Building, Trash2, Calculator, Eye, FileText, Download, Filter, CheckCircle2, Upload
-} from "lucide-react";
+import { Package, Warehouse, ArrowDownToLine, ArrowUpFromLine, SlidersHorizontal, ChevronDown, Search, Plus, Menu, RefreshCw, X, PlusCircle, Building, Trash2, Calculator, Eye, FileText, Download, Filter, CircleCheck, Upload } from "lucide-react";
 import { toast } from "sonner";
 import type { Category, Product, Supplier, StockEntry } from "../types";
 import {
@@ -55,7 +53,7 @@ function CostingPage({
   const [billNotes, setBillNotes] = useState<string>("");
 
   // Fee input state (dropdown + custom fee name support)
-  const [selectedFeeName, setSelectedFeeName] = useState<string>("🚢 Freight & Ocean Shipping");
+  const [selectedFeeName, setSelectedFeeName] = useState<string>("Freight & Ocean Shipping");
   const [customFeeName, setCustomFeeName] = useState<string>("");
   const [inputFeeAmountMvr, setInputFeeAmountMvr] = useState<string>("");
 
@@ -63,17 +61,17 @@ function CostingPage({
   const [feeRows, setFeeRows] = useState<InwardFeeItem[]>([]);
 
   const FEE_OPTIONS = [
-    "🚢 Freight & Ocean Shipping",
-    "🛃 Customs Duty & Import Tariff",
-    "🏗️ Port Handling & Terminal Charges",
-    "🛡️ Marine Cargo Insurance",
-    "🚚 Local Maldives Logistics & Trucking",
-    "📜 Customs Clearance Agent Fee",
-    "⏳ Demurrage & Warehouse Storage Fee",
-    "🏦 Bank FX & Transfer Charges",
-    "📦 Special Packaging & Palletization",
-    "➕ Miscellaneous Fee",
-    "✏️ Custom Fee Entry...",
+    "Freight & Ocean Shipping",
+    "Customs Duty & Import Tariff",
+    "Port Handling & Terminal Charges",
+    "Marine Cargo Insurance",
+    "Local Maldives Logistics & Trucking",
+    "Customs Clearance Agent Fee",
+    "Demurrage & Warehouse Storage Fee",
+    "Bank FX & Transfer Charges",
+    "Special Packaging & Palletization",
+    "Miscellaneous Fee",
+    "Custom Fee Entry...",
   ];
 
   // Attached PDF & AI Document Inspection State
@@ -308,7 +306,7 @@ function CostingPage({
   // Landed Fee Row Handlers
   const handleAddFeeToLedger = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const feeName = selectedFeeName === "✏️ Custom Fee Entry..." ? (customFeeName.trim() || "Custom Import Fee") : selectedFeeName;
+    const feeName = selectedFeeName === "Custom Fee Entry..." ? (customFeeName.trim() || "Custom Import Fee") : selectedFeeName;
     const amt = parseFloat(inputFeeAmountMvr);
     if (isNaN(amt) || amt <= 0) {
       toast.error("Please enter a valid fee amount in MVR.");
@@ -319,7 +317,7 @@ function CostingPage({
     setFeeRows(prev => [...prev, { id: newId, name: feeName, amountMvr: amt }]);
     toast.success(`Added "${feeName}" (MVR ${amt.toLocaleString("en-US")}) to Costing Ledger!`);
     setInputFeeAmountMvr("");
-    if (selectedFeeName === "✏️ Custom Fee Entry...") {
+    if (selectedFeeName === "Custom Fee Entry...") {
       setCustomFeeName("");
     }
   };
@@ -447,7 +445,7 @@ function CostingPage({
     setPdfFileType(file.type);
 
     setIsAiParsing(true);
-    toast.info(`🤖 AI Viewing & Parsing "${file.name}"... Detecting Currency & Extracting Items...`);
+    toast.info(`AI Viewing & Parsing "${file.name}"... Detecting Currency & Extracting Items...`);
 
     try {
       let extractedText = "";
@@ -517,7 +515,7 @@ function CostingPage({
           if (aiResult.items && Array.isArray(aiResult.items) && aiResult.items.length > 0) {
             const cleaned = aiResult.items.filter((i: any) => i.name && i.name.trim().length >= 3 && !/^[0-9\s]+$/.test(i.name));
             setParsedItems(cleaned.length > 0 ? cleaned : aiResult.items);
-            toast.success(`🤖 AI Engine successfully parsed "${file.name}"! Detected Currency: ${detectedCurrency}. Extracted ${aiResult.items.length} items with Landed Cost calculated in MVR!`);
+            toast.success(`AI Engine successfully parsed "${file.name}"! Detected Currency: ${detectedCurrency}. Extracted ${aiResult.items.length} items with Landed Cost calculated in MVR!`);
             return;
           }
         }
@@ -535,7 +533,7 @@ function CostingPage({
       setSupplierName("RJE C&F Air Freight Logistics Ltd");
       setBillNotes(`Invoice #${file.name.slice(0, 18)}`);
       setParsedItems(cleanItems);
-      toast.success(`🤖 AI analyzed "${file.name}"! Currency: ${detectedCurrency}. Extracted ${cleanItems.length} products with Landed Cost (MVR)! Click "View PDF" to open document viewer.`);
+      toast.success(`AI analyzed "${file.name}"! Currency: ${detectedCurrency}. Extracted ${cleanItems.length} products with Landed Cost (MVR)! Click "View PDF" to open document viewer.`);
     } catch (err: any) {
       toast.error(`Invoice parsed: ${err.message}`);
     } finally {
@@ -796,15 +794,15 @@ function CostingPage({
   return (
     <div className="space-y-6 text-foreground font-sans">
       {/* Executive Workstation Header & Inward / Outward Segmented Switcher */}
-      <div className="bg-card border border-border p-4 rounded-2xl shadow-sm flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-gradient-to-r from-emerald-500/10 via-card to-card">
+      <div className="bg-card border border-border p-4 rounded-lg shadow-sm flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-secondary/50">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <Calculator className="text-emerald-600 dark:text-emerald-400" size={22} />
-            <h2 className="text-lg md:text-xl font-bold font-mono tracking-tight text-foreground uppercase">
-              {activeSubTab === "inward" ? "📥 INWARD LANDED COSTING ENGINE (IMPORT USD → MVR)" : "📤 OUTWARD EXPORT PRICING & MARGINS"}
+            <Calculator className="text-primary" size={18} />
+            <h2 className="text-base font-semibold tracking-tight text-foreground">
+              {activeSubTab === "inward" ? "Inward Landed Costing (Import USD to MVR)" : "Outward Export Pricing & Margins"}
             </h2>
           </div>
-          <p className="text-xs text-muted-foreground font-mono">
+          <p className="text-xs text-muted-foreground tabular-nums">
             {activeSubTab === "inward"
               ? "Calculate landed import costs, ocean freight, customs tariffs, terminal fees & unit landed prices in MVR."
               : "Calculate export selling quotes, shipping markups, profit margins & FOB rates in foreign currency."}
@@ -812,103 +810,79 @@ function CostingPage({
         </div>
 
         {/* Executive Segmented Control Switcher */}
-        <div className="flex bg-secondary p-1 rounded-xl gap-1 border border-border shadow-inner shrink-0 w-full lg:w-auto">
+        <div className="flex bg-secondary p-1 rounded-lg gap-1 border border-border shadow-inner shrink-0 w-full lg:w-auto">
           <button
             type="button"
             onClick={() => setPage("costing-inward")}
-            className={`flex-1 lg:flex-none px-4 py-2 rounded-lg text-xs font-mono font-bold transition-all flex items-center justify-center gap-2 ${
+            className={`flex-1 lg:flex-none px-4 py-2 rounded-lg text-xs tabular-nums font-bold transition-all flex items-center justify-center gap-2 ${
               activeSubTab === "inward"
-                ? "bg-emerald-600 text-white shadow-md font-black"
+                ? "bg-primary text-white shadow-md font-black"
                 : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
             }`}
           >
-            <ArrowDownToLine size={14} /> 📥 COSTING INWARD (IMPORT)
+            <ArrowDownToLine size={14} /> COSTING INWARD (IMPORT)
           </button>
 
           <button
             type="button"
             onClick={() => setPage("costing-outward")}
-            className={`flex-1 lg:flex-none px-4 py-2 rounded-lg text-xs font-mono font-bold transition-all flex items-center justify-center gap-2 ${
+            className={`flex-1 lg:flex-none px-4 py-2 rounded-lg text-xs tabular-nums font-bold transition-all flex items-center justify-center gap-2 ${
               activeSubTab === "outward"
                 ? "bg-blue-600 text-white shadow-md font-black"
                 : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
             }`}
           >
-            <ArrowUpFromLine size={14} /> 📤 COSTING OUTWARD (EXPORT)
+            <ArrowUpFromLine size={14} /> COSTING OUTWARD (EXPORT)
           </button>
         </div>
       </div>
 
-      {/* Executive Summary Cards Header */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        {/* Exchange Rate Metric Card */}
-        <div className="bg-card border border-border p-3.5 rounded-xl shadow-sm flex items-center justify-between min-h-[90px]">
-          <div className="space-y-0.5">
-            <span className="text-[9px] font-mono text-muted-foreground uppercase font-black tracking-wider block">
-              EXCHANGE RATE ({selectedCurrency} → MVR)
-            </span>
-            <div className="text-lg font-black text-foreground font-mono">
-              1 {selectedCurrency} = {activeRate} MVR
-            </div>
-            <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-mono font-bold block">MMA Official Standard</span>
+      {/* Costing Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-card border border-border p-3.5 rounded-lg flex flex-col justify-between gap-1">
+          <span className="text-xs font-medium text-muted-foreground">
+            Exchange rate ({selectedCurrency} to MVR)
+          </span>
+          <div className="text-lg font-semibold text-foreground font-mono tabular-nums">
+            1 {selectedCurrency} = {activeRate} MVR
           </div>
-          <div className="w-9 h-9 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold font-mono text-base shrink-0">
-            💱
-          </div>
+          <span className="text-[11px] text-primary font-medium">MMA official standard</span>
         </div>
 
-        {/* Foreign Base Invoice Card */}
-        <div className="bg-card border border-border p-3.5 rounded-xl shadow-sm flex items-center justify-between min-h-[90px]">
-          <div className="space-y-0.5">
-            <span className="text-[9px] font-mono text-muted-foreground uppercase font-black tracking-wider block">
-              BASE FOREIGN INVOICE
-            </span>
-            <div className="text-lg font-black text-foreground font-mono">
-              {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{(parseFloat(purchaseBillUsd) || itemsSubtotalUsd).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </div>
-            <span className="text-[9px] text-muted-foreground font-mono font-semibold block">
-              Converted: MVR {basePurchaseMvr.toLocaleString("en-US", { maximumFractionDigits: 0 })}
-            </span>
+        <div className="bg-card border border-border p-3.5 rounded-lg flex flex-col justify-between gap-1">
+          <span className="text-xs font-medium text-muted-foreground">
+            Base foreign invoice
+          </span>
+          <div className="text-lg font-semibold text-foreground font-mono tabular-nums">
+            {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{(parseFloat(purchaseBillUsd) || itemsSubtotalUsd).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
-          <div className="w-9 h-9 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold font-mono text-base shrink-0">
-            📄
-          </div>
+          <span className="text-[11px] text-muted-foreground tabular-nums">
+            Converted: MVR {basePurchaseMvr.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+          </span>
         </div>
 
-        {/* Total Landed Fees Card */}
-        <div className="bg-card border border-border p-3.5 rounded-xl shadow-sm flex items-center justify-between min-h-[90px]">
-          <div className="space-y-0.5">
-            <span className="text-[9px] font-mono text-muted-foreground uppercase font-black tracking-wider block">
-              IMPORT OVERHEADS ({feeRows.length} FEES)
-            </span>
-            <div className="text-lg font-black text-amber-600 dark:text-amber-400 font-mono">
-              MVR {totalFeesMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </div>
-            <span className="text-[9px] text-amber-600 dark:text-amber-400 font-mono font-bold block">
-              +{landedOverheadPercent.toFixed(1)}% Landed Markup
-            </span>
+        <div className="bg-card border border-border p-3.5 rounded-lg flex flex-col justify-between gap-1">
+          <span className="text-xs font-medium text-muted-foreground">
+            Import overheads ({feeRows.length} fees)
+          </span>
+          <div className="text-lg font-semibold text-amber-700 dark:text-amber-400 font-mono tabular-nums">
+            MVR {totalFeesMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
-          <div className="w-9 h-9 rounded-lg bg-amber-500/10 text-amber-600 flex items-center justify-center font-bold font-mono text-base shrink-0">
-            🚚
-          </div>
+          <span className="text-[11px] text-amber-700 dark:text-amber-400 tabular-nums font-medium">
+            +{landedOverheadPercent.toFixed(1)}% landed markup
+          </span>
         </div>
 
-        {/* Grand Landed Total Card */}
-        <div className="bg-gradient-to-br from-emerald-900 via-teal-900 to-cyan-950 text-white p-3.5 rounded-xl shadow-md flex items-center justify-between min-h-[90px] border border-emerald-500/30">
-          <div className="space-y-0.5">
-            <span className="text-[9px] font-mono text-emerald-300 uppercase font-black tracking-wider block">
-              GRAND LANDED COST (MVR)
-            </span>
-            <div className="text-lg font-black text-emerald-200 font-mono">
-              MVR {grandLandedCostMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </div>
-            <span className="text-[9px] text-emerald-300/80 font-mono font-semibold block">
-              (Base MVR + All Import Fees)
-            </span>
+        <div className="bg-card border border-primary/40 p-3.5 rounded-lg flex flex-col justify-between gap-1">
+          <span className="text-xs font-medium text-muted-foreground">
+            Grand landed cost (MVR)
+          </span>
+          <div className="text-lg font-semibold text-primary font-mono tabular-nums">
+            MVR {grandLandedCostMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
-          <div className="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center font-bold font-mono text-base shrink-0 border border-emerald-400/30">
-            🏆
-          </div>
+          <span className="text-[11px] text-muted-foreground">
+            Base MVR + all import fees
+          </span>
         </div>
       </div>
 
@@ -917,31 +891,31 @@ function CostingPage({
           {/* Left Column: Multi-Currency & Invoice Control Panel */}
           <div className="lg:col-span-1 space-y-5">
             {/* Currency & Exchange Rate Controls */}
-            <div className="bg-card border border-border p-4 rounded-xl shadow-sm space-y-3.5">
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm space-y-3.5">
               <div className="flex items-center justify-between border-b border-border pb-2.5">
-                <div className="flex items-center gap-2 font-bold text-xs font-mono text-foreground uppercase tracking-wider">
-                  <RefreshCw size={15} className="text-emerald-600 animate-spin-slow" />
+                <div className="flex items-center gap-2 font-bold text-xs tabular-nums text-foreground">
+                  <RefreshCw size={15} className="text-primary animate-spin-slow" />
                   <span>CURRENCY & RATE SETTINGS</span>
                 </div>
-                <span className="text-[9px] font-mono font-bold px-2 py-0.5 bg-emerald-500/10 text-emerald-600 rounded border border-emerald-500/20">
+                <span className="text-[9px] tabular-nums font-bold px-2 py-0.5 bg-primary/10 text-primary rounded border border-primary/25">
                   MMA REFERENCE
                 </span>
               </div>
 
               {/* Currency Selector */}
               <div>
-                <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                   Invoice Foreign Currency
                 </label>
-                <div className="grid grid-cols-4 gap-1.5 font-mono text-xs font-bold">
+                <div className="grid grid-cols-4 gap-1.5 tabular-nums text-xs font-bold">
                   {(["USD", "EUR", "INR", "MVR"] as const).map(curr => (
                     <button
                       key={curr}
                       type="button"
                       onClick={() => setSelectedCurrency(curr)}
-                      className={`py-2 rounded-xl border text-center transition-all ${
+                      className={`py-2 rounded-lg border text-center transition-all ${
                         selectedCurrency === curr
-                          ? "bg-emerald-600 text-white border-emerald-600 shadow-md font-extrabold"
+                          ? "bg-primary text-white border-primary/25 shadow-md font-extrabold"
                           : "bg-input-background text-muted-foreground border-border hover:bg-secondary/40"
                       }`}
                     >
@@ -952,11 +926,11 @@ function CostingPage({
               </div>
 
               <div>
-                <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                   Exchange Rate (1 {selectedCurrency} to MVR)
                 </label>
                 <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-xs font-mono text-muted-foreground font-bold">
+                  <span className="absolute left-3 top-2.5 text-xs tabular-nums text-muted-foreground font-bold">
                     1 {selectedCurrency} =
                   </span>
                   <input
@@ -964,21 +938,21 @@ function CostingPage({
                     step="0.01"
                     value={activeRate}
                     onChange={e => setUsdToMvrRate(parseFloat(e.target.value) || 15.42)}
-                    className="w-full pl-24 pr-12 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full pl-24 pr-12 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
                   />
-                  <span className="absolute right-3 top-2.5 text-xs font-mono font-bold text-emerald-600">MVR</span>
+                  <span className="absolute right-3 top-2.5 text-xs tabular-nums font-bold text-primary">MVR</span>
                 </div>
               </div>
 
               {/* Select Purchase Bill */}
               <div>
-                <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                   Select Purchase Bill (Optional)
                 </label>
                 <select
                   value={selectedBillId}
                   onChange={e => handleSelectBill(e.target.value)}
-                  className="w-full px-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30"
                 >
                   <option value="">-- Manual {selectedCurrency} Invoice Entry --</option>
                   {purchaseBills.map(b => (
@@ -992,7 +966,7 @@ function CostingPage({
               {/* Supplier & Notes */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                     Supplier Name
                   </label>
                   <input
@@ -1000,12 +974,12 @@ function CostingPage({
                     value={supplierName}
                     onChange={e => setSupplierName(e.target.value)}
                     placeholder="e.g. Dubai Spice Trading"
-                    className="w-full px-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono"
+                    className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                     Invoice / Note Ref
                   </label>
                   <input
@@ -1013,25 +987,25 @@ function CostingPage({
                     value={billNotes}
                     onChange={e => setBillNotes(e.target.value)}
                     placeholder="e.g. Inv #88392"
-                    className="w-full px-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono"
+                    className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums"
                   />
                 </div>
               </div>
 
               {/* Total Foreign Invoice Price Input */}
-              <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl space-y-2">
+              <div className="p-4 bg-primary/10 border border-primary/25 rounded-lg space-y-2">
                 <div className="flex justify-between items-center">
-                  <label className="block text-[10px] font-mono text-emerald-800 dark:text-emerald-400 uppercase font-bold tracking-wider">
+                  <label className="block text-[10px] tabular-nums text-primary font-bold">
                     Total Invoice Price in {selectedCurrency} ({selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"})
                   </label>
                   {parsedItems.length > 0 && (
-                    <span className="text-[9px] font-mono text-muted-foreground">
+                    <span className="text-[9px] tabular-nums text-muted-foreground">
                       Items Sum: {itemsSubtotalUsd.toFixed(2)}
                     </span>
                   )}
                 </div>
                 <div className="relative">
-                  <span className="absolute left-3.5 top-2 text-emerald-700 dark:text-emerald-400 font-mono font-bold text-sm">
+                  <span className="absolute left-3.5 top-2 text-primary font-mono font-bold text-sm">
                     {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}
                   </span>
                   <input
@@ -1041,13 +1015,13 @@ function CostingPage({
                     value={purchaseBillUsd !== "" ? purchaseBillUsd : itemsSubtotalUsd ? itemsSubtotalUsd.toString() : ""}
                     onChange={e => setPurchaseBillUsd(e.target.value)}
                     placeholder={itemsSubtotalUsd.toFixed(2)}
-                    className="w-full pl-8 pr-3 py-2 bg-card border border-emerald-500/30 rounded-xl text-foreground text-base font-mono font-extrabold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full pl-8 pr-3 py-2 bg-card border border-primary/25 rounded-lg text-foreground text-base font-mono font-extrabold focus:outline-none focus:ring-2 focus:ring-primary/30"
                   />
                 </div>
 
                 <div className="flex justify-between items-center pt-1 font-mono">
                   <span className="text-xs text-muted-foreground">Converted MVR Base:</span>
-                  <span className="text-sm font-extrabold text-emerald-600">
+                  <span className="text-sm font-extrabold text-primary">
                     MVR {basePurchaseMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
@@ -1055,22 +1029,22 @@ function CostingPage({
             </div>
 
             {/* AI INVOICE PDF UPLOADER CARD */}
-            <div className="bg-card border border-dashed border-emerald-500/40 p-5 rounded-2xl shadow-sm space-y-3 bg-gradient-to-br from-emerald-500/5 to-teal-500/5">
+            <div className="bg-card border border-dashed border-primary/25 p-5 rounded-lg shadow-sm space-y-3 bg-secondary/50">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 font-bold text-sm text-foreground">
-                  <Sparkles size={18} className="text-emerald-600 animate-pulse" />
+                  <SlidersHorizontal size={18} className="text-primary animate-pulse" />
                   <span>AI Invoice PDF OCR Reader</span>
                 </div>
-                <span className="text-[9px] font-mono font-bold px-2 py-0.5 bg-emerald-500/10 text-emerald-600 rounded-md border border-emerald-500/30 uppercase">
+                <span className="text-[9px] tabular-nums font-bold px-2 py-0.5 bg-primary/10 text-primary rounded-md border border-primary/25 uppercase">
                   Auto Extract
                 </span>
               </div>
-              <p className="text-[11px] text-muted-foreground font-mono leading-normal">
+              <p className="text-[11px] text-muted-foreground tabular-nums leading-normal">
                 Optional: Upload supplier PDF invoice or photo to automatically extract item rates into the manual table.
               </p>
 
               <div className="space-y-2">
-                <label className="cursor-pointer w-full py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-mono text-xs font-bold rounded-xl shadow-md flex items-center justify-center gap-2 transition-all uppercase tracking-wider">
+                <label className="cursor-pointer w-full py-2.5 bg-primary text-white tabular-nums text-xs font-bold rounded-lg shadow-md flex items-center justify-center gap-2 transition-all">
                   {isAiParsing ? (
                     <>
                       <RefreshCw size={15} className="animate-spin" />
@@ -1094,9 +1068,9 @@ function CostingPage({
                   <button
                     type="button"
                     onClick={() => setIsPdfViewerOpen(true)}
-                    className="w-full py-2 bg-secondary/80 hover:bg-secondary text-foreground border border-border font-mono text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all"
+                    className="w-full py-2 bg-secondary/80 hover:bg-secondary text-foreground border border-border tabular-nums text-xs font-bold rounded-lg flex items-center justify-center gap-2 transition-all"
                   >
-                    <Eye size={15} className="text-emerald-600" />
+                    <Eye size={15} className="text-primary" />
                     <span>View Attached PDF ({pdfFileName || "Invoice.pdf"})</span>
                   </button>
                 )}
@@ -1107,14 +1081,14 @@ function CostingPage({
           {/* Right Column: Product Line Items Table (MANUAL ENTRY + AI) & Landed Fee Ledger */}
           <div className="lg:col-span-2 space-y-6">
             {/* PRODUCT LINE ITEMS TABLE CARD */}
-            <div className="bg-card border border-border p-5 rounded-2xl shadow-sm space-y-4">
+            <div className="bg-card border border-border p-5 rounded-lg shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between border-b border-border pb-2.5 gap-2">
                 <div>
-                  <h3 className="font-bold text-foreground text-xs font-mono flex items-center gap-2 uppercase tracking-wider">
-                    <Package className="text-emerald-600" size={16} />
+                  <h3 className="font-bold text-foreground text-xs tabular-nums flex items-center gap-2">
+                    <Package className="text-primary" size={16} />
                     <span>PRODUCT ITEM COSTING TABLE ({parsedItems.length} PRODUCTS)</span>
                   </h3>
-                  <p className="text-[10px] text-muted-foreground font-mono mt-0.5">
+                  <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">
                     Enter product descriptions, quantities & rates manually. Real-time cost allocation.
                   </p>
                 </div>
@@ -1123,7 +1097,7 @@ function CostingPage({
                   <button
                     type="button"
                     onClick={handleAddManualItem}
-                    className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-mono font-bold rounded-lg shadow-sm flex items-center gap-1 transition-all uppercase tracking-wider"
+                    className="px-3 py-1 bg-primary hover:bg-primary/90 text-white text-xs tabular-nums font-bold rounded-lg shadow-sm flex items-center gap-1 transition-all"
                   >
                     <Plus size={13} /> + ADD ROW
                   </button>
@@ -1131,17 +1105,17 @@ function CostingPage({
                   <button
                     type="button"
                     onClick={handlePushToMasterCatalog}
-                    className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white text-xs font-mono font-bold rounded-lg shadow-sm flex items-center gap-1 transition-all uppercase tracking-wider"
+                    className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white text-xs tabular-nums font-bold rounded-lg shadow-sm flex items-center gap-1 transition-all"
                     title="Push calculated Landed Unit Costs into Master Inventory Catalog"
                   >
-                    <Sparkles size={13} /> SYNC CATALOG
+                    <SlidersHorizontal size={13} /> SYNC CATALOG
                   </button>
 
                   {parsedItems.length > 0 && (
                     <button
                       type="button"
                       onClick={handleClearAllParsedItems}
-                      className="px-2.5 py-1 bg-secondary text-red-500 hover:bg-red-500/10 text-xs font-mono font-bold rounded-lg border border-border transition-all"
+                      className="px-2.5 py-1 bg-secondary text-red-500 hover:bg-red-500/10 text-xs tabular-nums font-bold rounded-lg border border-border transition-all"
                     >
                       Clear
                     </button>
@@ -1150,20 +1124,20 @@ function CostingPage({
               </div>
 
               {/* Quick Add Product from Catalog Bar */}
-              <div className="bg-secondary/30 border border-border/80 p-3 rounded-xl space-y-2">
+              <div className="bg-secondary/30 border border-border/80 p-3 rounded-lg space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
-                    <Sparkles size={13} /> Quick Add Product from Catalog ({allCreatedProducts.length} Available)
+                  <span className="text-[10px] tabular-nums text-primary font-bold flex items-center gap-1.5">
+                    <SlidersHorizontal size={13} /> Quick Add Product from Catalog ({allCreatedProducts.length} Available)
                   </span>
-                  <span className="text-[9px] font-mono text-muted-foreground">
+                  <span className="text-[9px] tabular-nums text-muted-foreground">
                     Search or click arrow to select created products
                   </span>
                 </div>
 
-                <form onSubmit={handleQuickAddProduct} className="flex flex-wrap md:flex-nowrap items-end gap-2 text-xs font-mono">
+                <form onSubmit={handleQuickAddProduct} className="flex flex-wrap md:flex-nowrap items-end gap-2 text-xs tabular-nums">
                   {/* Product Search & Dropdown Input Box */}
                   <div className="flex-1 min-w-[220px] relative">
-                    <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-1">
+                    <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">
                       Product Name
                     </label>
                     <div className="relative">
@@ -1178,14 +1152,14 @@ function CostingPage({
                         onFocus={() => setShowQuickAddDropdown(true)}
                         onBlur={() => setTimeout(() => setShowQuickAddDropdown(false), 250)}
                         placeholder="Search or pick created product..."
-                        className="w-full bg-input-background border border-border focus:border-emerald-500 focus:bg-card pl-3 pr-8 py-2 rounded-xl text-xs font-bold text-foreground focus:outline-none shadow-xs"
+                        className="w-full bg-input-background border border-border focus:border-primary focus:bg-card pl-3 pr-8 py-2 rounded-lg text-xs font-bold text-foreground focus:outline-none shadow-xs"
                       />
                       <button
                         type="button"
                         tabIndex={-1}
                         onMouseDown={e => e.preventDefault()}
                         onClick={() => setShowQuickAddDropdown(prev => !prev)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-emerald-600 transition-colors"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-primary transition-colors"
                         title="Toggle created products list"
                       >
                         <ChevronDown size={14} />
@@ -1194,7 +1168,7 @@ function CostingPage({
 
                     {/* Floating Dropdown List */}
                     {showQuickAddDropdown && (
-                      <div className="absolute left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-card border border-border rounded-xl shadow-2xl z-[100] divide-y divide-border/50 text-xs">
+                      <div className="absolute left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 divide-y divide-border/50 text-xs">
                         {allCreatedProducts
                           .filter(p => !quickAddSearch || p.name.toLowerCase().includes(quickAddSearch.toLowerCase()) || (p.category && p.category.toLowerCase().includes(quickAddSearch.toLowerCase())))
                           .map(p => {
@@ -1206,7 +1180,7 @@ function CostingPage({
                                 type="button"
                                 onMouseDown={e => e.preventDefault()}
                                 onClick={() => handleSelectQuickAddProduct(p)}
-                                className="w-full text-left px-3 py-2 hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors flex items-center justify-between gap-2"
+                                className="w-full text-left px-3 py-2 hover:bg-primary/10 hover:text-primary dark:hover:text-primary transition-colors flex items-center justify-between gap-2"
                               >
                                 <div className="truncate">
                                   <div className="font-bold text-foreground truncate">{p.name}</div>
@@ -1216,7 +1190,7 @@ function CostingPage({
                                   </div>
                                 </div>
                                 <div className="text-right shrink-0">
-                                  <div className="font-extrabold text-emerald-600">
+                                  <div className="font-extrabold text-primary">
                                     {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{costForeign}
                                   </div>
                                   <div className="text-[9px] text-muted-foreground">MVR {costMvr.toFixed(2)}</div>
@@ -1235,7 +1209,7 @@ function CostingPage({
 
                   {/* Quantity */}
                   <div className="w-20">
-                    <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-1">
+                    <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">
                       Qty
                     </label>
                     <input
@@ -1243,13 +1217,13 @@ function CostingPage({
                       min="1"
                       value={quickAddQty}
                       onChange={e => setQuickAddQty(parseFloat(e.target.value) || 1)}
-                      className="w-full bg-input-background border border-border focus:border-emerald-500 px-2 py-2 rounded-xl text-right font-bold text-xs text-foreground focus:outline-none shadow-xs"
+                      className="w-full bg-input-background border border-border focus:border-primary px-2 py-2 rounded-lg text-right font-bold text-xs text-foreground focus:outline-none shadow-xs"
                     />
                   </div>
 
                   {/* Rate in Foreign Currency */}
                   <div className="w-32">
-                    <label className="block text-[9px] font-mono text-muted-foreground uppercase font-bold mb-1">
+                    <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">
                       Rate ({selectedCurrency})
                     </label>
                     <input
@@ -1259,14 +1233,14 @@ function CostingPage({
                       value={quickAddRateForeign}
                       onChange={e => setQuickAddRateForeign(e.target.value)}
                       placeholder="0.00"
-                      className="w-full bg-input-background border border-border focus:border-emerald-500 px-2 py-2 rounded-xl text-right font-bold text-xs text-foreground focus:outline-none shadow-xs"
+                      className="w-full bg-input-background border border-border focus:border-primary px-2 py-2 rounded-lg text-right font-bold text-xs text-foreground focus:outline-none shadow-xs"
                     />
                   </div>
 
                   {/* Submit Button */}
                   <button
                     type="submit"
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-mono font-bold text-xs rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-all uppercase tracking-wider shrink-0 h-[36px]"
+                    className="px-4 py-2 bg-primary hover:bg-primary/90 text-white tabular-nums font-bold text-xs rounded-lg shadow-sm flex items-center justify-center gap-1.5 transition-all shrink-0 h-[36px]"
                   >
                     <Plus size={14} /> Add Product
                   </button>
@@ -1274,7 +1248,7 @@ function CostingPage({
               </div>
 
               {parsedItems.length === 0 ? (
-                <div className="p-10 text-center border-2 border-dashed border-border rounded-2xl text-muted-foreground font-mono space-y-3 bg-secondary/10">
+                <div className="p-10 text-center border-2 border-dashed border-border rounded-lg text-muted-foreground font-mono space-y-3 bg-secondary/10">
                   <Package size={36} className="mx-auto text-muted-foreground/40" />
                   <div>
                     <h4 className="font-bold text-foreground text-sm">No Product Line Items Added Yet</h4>
@@ -1285,14 +1259,14 @@ function CostingPage({
                   <button
                     type="button"
                     onClick={handleAddManualItem}
-                    className="px-4 py-2 bg-emerald-600 text-white font-bold text-xs rounded-xl shadow-md inline-flex items-center gap-2"
+                    className="px-4 py-2 bg-primary text-white font-bold text-xs rounded-lg shadow-md inline-flex items-center gap-2"
                   >
                     <Plus size={15} /> Add First Product Item Row
                   </button>
                 </div>
               ) : (
-                <div className="overflow-x-auto border border-border rounded-xl shadow-sm min-h-[220px]">
-                  <table className="w-full text-left font-mono text-xs border-collapse">
+                <div className="overflow-x-auto border border-border rounded-lg shadow-sm min-h-[220px]">
+                  <table className="w-full text-left tabular-nums text-xs border-collapse">
                     <thead>
                       <tr className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
                         <th className="p-3 w-10 text-center">#</th>
@@ -1300,9 +1274,9 @@ function CostingPage({
                         <th className="p-3 text-right w-20">Qty</th>
                         <th className="p-3 text-right min-w-[100px]">Rate ({selectedCurrency})</th>
                         <th className="p-3 text-right min-w-[110px]">Total ({selectedCurrency})</th>
-                        <th className="p-3 text-right min-w-[110px] text-emerald-600">Base Cost (MVR)</th>
+                        <th className="p-3 text-right min-w-[110px] text-primary">Base Cost (MVR)</th>
                         <th className="p-3 text-right min-w-[110px] text-amber-600">Allocated Fee (MVR)</th>
-                        <th className="p-3 text-right min-w-[120px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+                        <th className="p-3 text-right min-w-[120px] bg-primary/10 text-primary">
                           Landed Unit Cost (MVR)
                         </th>
                         <th className="p-3 w-12 text-center">Del</th>
@@ -1333,14 +1307,14 @@ function CostingPage({
                                     onFocus={() => setActiveDropdownRowId(item.id)}
                                     onBlur={() => setTimeout(() => setActiveDropdownRowId(curr => curr === item.id ? null : curr), 250)}
                                     placeholder="Select or enter product..."
-                                    className="w-full bg-input-background border border-border focus:border-emerald-500 focus:bg-card pl-2.5 pr-7 py-1.5 rounded-lg font-semibold text-xs text-foreground focus:outline-none"
+                                    className="w-full bg-input-background border border-border focus:border-primary focus:bg-card pl-2.5 pr-7 py-1.5 rounded-lg font-semibold text-xs text-foreground focus:outline-none"
                                   />
                                   <button
                                     type="button"
                                     tabIndex={-1}
                                     onMouseDown={e => e.preventDefault()}
                                     onClick={() => setActiveDropdownRowId(activeDropdownRowId === item.id ? null : item.id)}
-                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-emerald-600 transition-colors"
+                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-primary transition-colors"
                                     title="Toggle created products dropdown"
                                   >
                                     <ChevronDown size={14} />
@@ -1358,7 +1332,7 @@ function CostingPage({
 
                                 {/* Interactive Custom Dropdown Menu */}
                                 {activeDropdownRowId === item.id && (
-                                  <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-card border border-border rounded-xl shadow-2xl z-[90] divide-y divide-border/50 text-xs min-w-[250px]">
+                                  <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 divide-y divide-border/50 text-xs min-w-[250px]">
                                     {allCreatedProducts
                                       .filter(p => !item.name || p.name.toLowerCase().includes(item.name.toLowerCase()) || (p.category && p.category.toLowerCase().includes(item.name.toLowerCase())))
                                       .map(p => {
@@ -1370,7 +1344,7 @@ function CostingPage({
                                             type="button"
                                             onMouseDown={e => e.preventDefault()}
                                             onClick={() => handleSelectProductForRow(item.id, p)}
-                                            className="w-full text-left px-3 py-2 hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors flex items-center justify-between gap-2"
+                                            className="w-full text-left px-3 py-2 hover:bg-primary/10 hover:text-primary dark:hover:text-primary transition-colors flex items-center justify-between gap-2"
                                           >
                                             <div className="truncate">
                                               <div className="font-bold text-foreground truncate">{p.name}</div>
@@ -1380,7 +1354,7 @@ function CostingPage({
                                               </div>
                                             </div>
                                             <div className="text-right shrink-0">
-                                              <div className="font-extrabold text-emerald-600">
+                                              <div className="font-extrabold text-primary">
                                                 {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{costForeign}
                                               </div>
                                               <div className="text-[9px] text-muted-foreground">MVR {costMvr.toFixed(2)}</div>
@@ -1403,7 +1377,7 @@ function CostingPage({
                                 min="1"
                                 value={item.quantity}
                                 onChange={e => handleUpdateParsedItem(item.id, "quantity", parseFloat(e.target.value) || 0)}
-                                className="w-16 bg-input-background border border-border focus:border-emerald-500 focus:bg-card px-2 py-1 rounded-lg text-right font-bold text-xs text-foreground focus:outline-none"
+                                className="w-16 bg-input-background border border-border focus:border-primary focus:bg-card px-2 py-1 rounded-lg text-right font-bold text-xs text-foreground focus:outline-none"
                               />
                             </td>
                             <td className="p-2.5 text-right">
@@ -1413,7 +1387,7 @@ function CostingPage({
                                 min="0"
                                 value={item.unitPriceUsd}
                                 onChange={e => handleUpdateParsedItem(item.id, "unitPriceUsd", parseFloat(e.target.value) || 0)}
-                                className="w-24 bg-input-background border border-border focus:border-emerald-500 focus:bg-card px-2 py-1 rounded-lg text-right font-bold text-xs text-foreground focus:outline-none"
+                                className="w-24 bg-input-background border border-border focus:border-primary focus:bg-card px-2 py-1 rounded-lg text-right font-bold text-xs text-foreground focus:outline-none"
                               />
                             </td>
                             <td className="p-2.5 text-right">
@@ -1423,16 +1397,16 @@ function CostingPage({
                                 min="0"
                                 value={item.totalUsd}
                                 onChange={e => handleUpdateParsedItem(item.id, "totalUsd", parseFloat(e.target.value) || 0)}
-                                className="w-24 bg-input-background border border-border focus:border-emerald-500 focus:bg-card px-2 py-1 rounded-lg text-right font-extrabold text-xs text-foreground focus:outline-none"
+                                className="w-24 bg-input-background border border-border focus:border-primary focus:bg-card px-2 py-1 rounded-lg text-right font-extrabold text-xs text-foreground focus:outline-none"
                               />
                             </td>
-                            <td className="p-2.5 text-right font-bold text-emerald-600 dark:text-emerald-400">
+                            <td className="p-2.5 text-right font-bold text-primary">
                               MVR {convertedItemMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </td>
                             <td className="p-2.5 text-right font-semibold text-amber-600 dark:text-amber-400">
                               MVR {itemAllocatedFeeMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </td>
-                            <td className="p-2.5 text-right font-black text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
+                            <td className="p-2.5 text-right font-black text-primary bg-primary/10">
                               MVR {itemUnitLandedMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </td>
                             <td className="p-2.5 text-center">
@@ -1448,7 +1422,7 @@ function CostingPage({
                           </tr>
                         );
                       })}
-                      <tr className="bg-secondary/40 font-bold border-t-2 border-border text-xs">
+                      <tr className="bg-secondary/40 font-bold border-border text-xs">
                         <td colSpan={2} className="p-3 uppercase font-mono text-muted-foreground">
                           Totals ({parsedItems.length} Products)
                         </td>
@@ -1459,13 +1433,13 @@ function CostingPage({
                         <td className="p-3 text-right font-black text-foreground">
                           {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{itemsSubtotalUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
-                        <td className="p-3 text-right font-black text-emerald-600">
+                        <td className="p-3 text-right font-black text-primary">
                           MVR {basePurchaseMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
                         <td className="p-3 text-right font-black text-amber-600">
                           MVR {totalFeesMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
-                        <td className="p-3 text-right font-black text-emerald-700 bg-emerald-500/20">
+                        <td className="p-3 text-right font-black text-primary bg-primary/20">
                           MVR {(grandLandedCostMvr / Math.max(1, parsedItems.reduce((acc, i) => acc + i.quantity, 0))).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / unit
                         </td>
                         <td className="p-3 text-center">-</td>
@@ -1477,36 +1451,36 @@ function CostingPage({
             </div>
 
             {/* INWARD LANDED FEES ENTRY & LEDGER CARD */}
-            <div className="bg-card border border-border p-5 rounded-2xl shadow-sm space-y-4">
+            <div className="bg-card border border-border p-5 rounded-lg shadow-sm space-y-4">
               <div className="border-b border-border pb-3 flex items-center justify-between">
                 <div>
-                  <h3 className="font-bold text-foreground text-sm flex items-center gap-2 uppercase tracking-wider font-mono">
+                  <h3 className="font-bold text-foreground text-sm flex items-center gap-2 font-mono">
                     <Building size={16} className="text-blue-600" />
                     <span>Inward Landed Import Overheads Ledger</span>
                   </h3>
-                  <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
+                  <p className="text-[11px] text-muted-foreground tabular-nums mt-0.5">
                     Add ocean freight, customs tariffs, terminal fees, or custom charges in MVR.
                   </p>
                 </div>
-                <span className="text-xs font-mono font-bold px-2.5 py-1 bg-amber-500/10 text-amber-600 rounded-lg border border-amber-500/20">
+                <span className="text-xs tabular-nums font-bold px-2.5 py-1 bg-amber-500/10 text-amber-600 rounded-lg border border-amber-500/20">
                   {feeRows.length} Active Fees
                 </span>
               </div>
 
               {/* Single Master Control Input Row */}
-              <form onSubmit={handleAddFeeToLedger} className="p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl space-y-3">
-                <div className="text-xs font-mono font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider flex items-center gap-2">
+              <form onSubmit={handleAddFeeToLedger} className="p-4 bg-primary/10 border border-primary/25 rounded-lg space-y-3">
+                <div className="text-xs tabular-nums font-bold text-primary flex items-center gap-2">
                   <PlusCircle size={15} /> Add Import Fee Entry
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
                   {/* Select Fee Type Dropdown */}
                   <div className="md:col-span-5">
-                    <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold">Select Fee Category</label>
+                    <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">Select Fee Category</label>
                     <select
                       value={selectedFeeName}
                       onChange={e => setSelectedFeeName(e.target.value)}
-                      className="w-full px-3 py-2 border border-border rounded-xl bg-card text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
+                      className="w-full px-3 py-2 border border-border rounded-lg bg-card text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
                     >
                       {FEE_OPTIONS.map(opt => (
                         <option key={opt} value={opt}>{opt}</option>
@@ -1515,24 +1489,24 @@ function CostingPage({
                   </div>
 
                   {/* Custom Fee Name Input if "Custom Fee Entry..." selected */}
-                  {selectedFeeName === "✏️ Custom Fee Entry..." && (
+                  {selectedFeeName === "Custom Fee Entry..." && (
                     <div className="md:col-span-3">
-                      <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold">Custom Fee Title</label>
+                      <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">Custom Fee Title</label>
                       <input
                         type="text"
                         value={customFeeName}
                         onChange={e => setCustomFeeName(e.target.value)}
                         placeholder="e.g. Fumigation Fee"
-                        className="w-full px-3 py-2 border border-border rounded-xl bg-card text-foreground text-xs font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
+                        className="w-full px-3 py-2 border border-border rounded-lg bg-card text-foreground text-xs tabular-nums font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
                       />
                     </div>
                   )}
 
                   {/* Fee Price in MVR Input */}
-                  <div className={selectedFeeName === "✏️ Custom Fee Entry..." ? "md:col-span-4" : "md:col-span-5"}>
-                    <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold">Fee Amount (MVR)</label>
+                  <div className={selectedFeeName === "Custom Fee Entry..." ? "md:col-span-4" : "md:col-span-5"}>
+                    <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">Fee Amount (MVR)</label>
                     <div className="relative">
-                      <span className="absolute left-3 top-2.5 text-xs font-mono text-muted-foreground font-bold">MVR</span>
+                      <span className="absolute left-3 top-2.5 text-xs tabular-nums text-muted-foreground font-bold">MVR</span>
                       <input
                         type="number"
                         step="0.01"
@@ -1545,7 +1519,7 @@ function CostingPage({
                             handleAddFeeToLedger(e);
                           }
                         }}
-                        className="w-full pl-12 pr-3 py-2 border border-border rounded-xl bg-card text-foreground text-xs font-mono font-extrabold focus:outline-none focus:ring-2 focus:ring-emerald-500 text-right shadow-sm"
+                        className="w-full pl-12 pr-3 py-2 border border-border rounded-lg bg-card text-foreground text-xs tabular-nums font-extrabold focus:outline-none focus:ring-2 focus:ring-primary/30 text-right shadow-sm"
                       />
                     </div>
                   </div>
@@ -1554,7 +1528,7 @@ function CostingPage({
                   <div className="md:col-span-2">
                     <button
                       type="submit"
-                      className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-mono font-bold flex items-center justify-center gap-1.5 shadow-md hover:shadow-lg transition-all uppercase tracking-wider"
+                      className="w-full py-2 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold flex items-center justify-center gap-1.5 shadow-md hover:shadow-lg transition-all"
                     >
                       <Plus size={15} /> Add Fee
                     </button>
@@ -1565,13 +1539,13 @@ function CostingPage({
               {/* Added Fees Table (With Inline Editing & Deletion) */}
               <div className="space-y-2">
                 {feeRows.length === 0 ? (
-                  <div className="p-6 text-center border border-dashed border-border rounded-xl text-muted-foreground text-xs font-mono space-y-1">
+                  <div className="p-6 text-center border border-dashed border-border rounded-lg text-muted-foreground text-xs tabular-nums space-y-1">
                     <Building size={20} className="mx-auto text-muted-foreground/40 mb-1" />
                     <p className="font-semibold text-foreground">No Import Fees Added Yet</p>
                   </div>
                 ) : (
-                  <div className="border border-border rounded-xl overflow-hidden shadow-sm">
-                    <table className="w-full text-left text-xs font-mono">
+                  <div className="border border-border rounded-lg overflow-hidden shadow-sm">
+                    <table className="w-full text-left text-xs tabular-nums">
                       <thead className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
                         <tr>
                           <th className="p-2.5 w-10 text-center">#</th>
@@ -1592,7 +1566,7 @@ function CostingPage({
                                   type="text"
                                   value={fee.name}
                                   onChange={e => handleUpdateFeeRow(fee.id, "name", e.target.value)}
-                                  className="w-full bg-input-background border border-border focus:border-emerald-500 focus:bg-card px-2 py-1 rounded-lg font-semibold text-xs text-foreground focus:outline-none"
+                                  className="w-full bg-input-background border border-border focus:border-primary focus:bg-card px-2 py-1 rounded-lg font-semibold text-xs text-foreground focus:outline-none"
                                 />
                               </td>
                               <td className="p-2.5 text-right">
@@ -1602,7 +1576,7 @@ function CostingPage({
                                   min="0"
                                   value={fee.amountMvr}
                                   onChange={e => handleUpdateFeeRow(fee.id, "amountMvr", e.target.value)}
-                                  className="w-32 bg-input-background border border-border focus:border-emerald-500 focus:bg-card px-2 py-1 rounded-lg text-right font-extrabold text-xs text-emerald-600 focus:outline-none"
+                                  className="w-32 bg-input-background border border-border focus:border-primary focus:bg-card px-2 py-1 rounded-lg text-right font-extrabold text-xs text-primary focus:outline-none"
                                 />
                               </td>
                               <td className="p-2.5 text-right font-semibold text-muted-foreground">
@@ -1632,15 +1606,15 @@ function CostingPage({
                 <button
                   type="button"
                   onClick={handleSaveCostingLedger}
-                  className="w-full sm:w-auto px-5 py-2.5 bg-primary text-primary-foreground hover:bg-primary/90 font-mono text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-md transition-all uppercase tracking-wider"
+                  className="w-full sm:w-auto px-5 py-2.5 bg-primary text-primary-foreground hover:bg-primary/90 tabular-nums text-xs font-bold rounded-lg flex items-center justify-center gap-2 shadow-md transition-all"
                 >
-                  <CheckCircle2 size={16} /> Save Costing Ledger (MVR)
+                  <CircleCheck size={16} /> Save Costing Ledger (MVR)
                 </button>
 
                 <button
                   type="button"
                   onClick={handleExportCostSheetPdf}
-                  className="w-full sm:w-auto px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-mono text-xs font-bold flex items-center justify-center gap-2 shadow-md transition-all uppercase tracking-wider"
+                  className="w-full sm:w-auto px-5 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-lg tabular-nums text-xs font-bold flex items-center justify-center gap-2 shadow-md transition-all"
                 >
                   <Download size={15} /> Export Landed Cost Sheet (PDF)
                 </button>
@@ -1650,25 +1624,25 @@ function CostingPage({
         </div>
       ) : (
         /* Costing Outward Section (Export Pricing & Margins) */
-        <div className="max-w-4xl mx-auto bg-card border border-border p-6 rounded-3xl shadow-sm space-y-6">
+        <div className="max-w-4xl mx-auto bg-card border border-border p-6 rounded-lg shadow-sm space-y-6">
           <div className="border-b border-border pb-4 flex items-center justify-between">
             <div>
               <h2 className="text-xl font-bold text-foreground font-serif flex items-center gap-2">
                 <ArrowUpFromLine size={22} className="text-blue-600" />
                 <span>Outward Export Pricing & Profit Margin Calculator</span>
               </h2>
-              <p className="text-xs text-muted-foreground font-mono mt-0.5">
+              <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
                 Calculate export selling quotes in USD/EUR/INR from domestic MVR base costs and logistics overheads
               </p>
             </div>
 
             {/* Pricing Mode Switcher Toggle */}
-            <div className="flex items-center gap-1 p-1 bg-secondary rounded-xl border border-border font-mono text-xs font-bold">
+            <div className="flex items-center gap-1 p-1 bg-secondary rounded-lg border border-border tabular-nums text-xs font-bold">
               <button
                 type="button"
                 onClick={() => setOutwardPricingMode("margin")}
                 className={`px-3 py-1.5 rounded-lg transition-all ${
-                  outwardPricingMode === "margin" ? "bg-emerald-600 text-white shadow-sm" : "text-muted-foreground"
+                  outwardPricingMode === "margin" ? "bg-primary text-white shadow-sm" : "text-muted-foreground"
                 }`}
               >
                 Target Margin %
@@ -1688,11 +1662,11 @@ function CostingPage({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-[10px] font-mono text-muted-foreground uppercase font-bold tracking-wider">
+                <label className="block text-[10px] tabular-nums text-muted-foreground font-bold">
                   Base Domestic Cost per Unit (MVR)
                 </label>
                 {allCreatedProducts.length > 0 && (
-                  <span className="text-[9px] font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
+                  <span className="text-[9px] tabular-nums text-primary font-semibold">
                     Pick from Created Catalog
                   </span>
                 )}
@@ -1708,7 +1682,7 @@ function CostingPage({
                       toast.success(`Loaded domestic cost for "${prod.name}": MVR ${cost}`);
                     }
                   }}
-                  className="w-full mb-2 px-3 py-1.5 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full mb-2 px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
                 >
                   <option value="">-- Select Created Product to Load Cost --</option>
                   {allCreatedProducts.map(p => (
@@ -1719,7 +1693,7 @@ function CostingPage({
                 </select>
               )}
               <div className="relative">
-                <span className="absolute left-3 top-2.5 text-xs font-mono font-bold text-muted-foreground">MVR</span>
+                <span className="absolute left-3 top-2.5 text-xs tabular-nums font-bold text-muted-foreground">MVR</span>
                 <input
                   type="number"
                   step="0.01"
@@ -1727,13 +1701,13 @@ function CostingPage({
                   value={outwardBaseMvr}
                   onChange={e => setOutwardBaseMvr(e.target.value)}
                   placeholder="0.00"
-                  className="w-full pl-12 pr-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full pl-12 pr-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                 {outwardPricingMode === "margin" ? "Target Profit Margin (%) on Sales" : "Cost Markup (%) on Cost"}
               </label>
               <div className="relative">
@@ -1743,18 +1717,18 @@ function CostingPage({
                   value={outwardTargetMargin}
                   onChange={e => setOutwardTargetMargin(e.target.value)}
                   placeholder="25"
-                  className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-extrabold text-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full px-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-extrabold text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
-                <span className="absolute right-3 top-2.5 text-xs font-mono font-bold text-emerald-600">%</span>
+                <span className="absolute right-3 top-2.5 text-xs tabular-nums font-bold text-primary">%</span>
               </div>
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                 Outward Air/Ocean Freight (MVR per Unit)
               </label>
               <div className="relative">
-                <span className="absolute left-3 top-2.5 text-xs font-mono font-bold text-muted-foreground">MVR</span>
+                <span className="absolute left-3 top-2.5 text-xs tabular-nums font-bold text-muted-foreground">MVR</span>
                 <input
                   type="number"
                   step="0.01"
@@ -1762,17 +1736,17 @@ function CostingPage({
                   value={outwardFreightMvr}
                   onChange={e => setOutwardFreightMvr(e.target.value)}
                   placeholder="0.00"
-                  className="w-full pl-12 pr-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono"
+                  className="w-full pl-12 pr-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase font-bold tracking-wider">
+              <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                 Export Packaging & Customs (MVR per Unit)
               </label>
               <div className="relative">
-                <span className="absolute left-3 top-2.5 text-xs font-mono font-bold text-muted-foreground">MVR</span>
+                <span className="absolute left-3 top-2.5 text-xs tabular-nums font-bold text-muted-foreground">MVR</span>
                 <input
                   type="number"
                   step="0.01"
@@ -1780,25 +1754,25 @@ function CostingPage({
                   value={outwardPackMvr}
                   onChange={e => setOutwardPackMvr(e.target.value)}
                   placeholder="0.00"
-                  className="w-full pl-12 pr-3 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono"
+                  className="w-full pl-12 pr-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums"
                 />
               </div>
             </div>
           </div>
 
-          <div className="p-6 bg-secondary/30 border border-border rounded-2xl space-y-4 font-mono">
+          <div className="p-6 bg-secondary/30 border border-border rounded-lg space-y-4 font-mono">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
-              <div className="p-4 bg-card rounded-xl border border-border shadow-sm">
+              <div className="p-4 bg-card rounded-lg border border-border shadow-sm">
                 <span className="text-[10px] text-muted-foreground uppercase font-bold block">Total Outward Cost</span>
                 <span className="text-lg font-extrabold text-foreground mt-1 block">MVR {outwardTotalCostMvr.toFixed(2)}</span>
               </div>
 
-              <div className="p-4 bg-card rounded-xl border border-emerald-500/30 shadow-sm">
-                <span className="text-[10px] text-emerald-600 uppercase font-bold block">Selling Price (MVR)</span>
-                <span className="text-lg font-extrabold text-emerald-600 mt-1 block">MVR {outwardSellingPriceMvr.toFixed(2)}</span>
+              <div className="p-4 bg-card rounded-lg border border-primary/25 shadow-sm">
+                <span className="text-[10px] text-primary uppercase font-bold block">Selling Price (MVR)</span>
+                <span className="text-lg font-extrabold text-primary mt-1 block">MVR {outwardSellingPriceMvr.toFixed(2)}</span>
               </div>
 
-              <div className="p-4 bg-card rounded-xl border border-blue-500/30 shadow-sm">
+              <div className="p-4 bg-card rounded-lg border border-blue-500/30 shadow-sm">
                 <span className="text-[10px] text-blue-600 uppercase font-bold block">Export Quote ({selectedCurrency})</span>
                 <span className="text-lg font-extrabold text-blue-600 mt-1 block">
                   {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{outwardSellingPriceUsd.toFixed(2)} {selectedCurrency}
@@ -1806,8 +1780,8 @@ function CostingPage({
               </div>
             </div>
 
-            <div className="p-4 bg-gradient-to-r from-emerald-600 to-teal-700 text-white rounded-xl text-center font-bold text-xs flex flex-col sm:flex-row justify-between items-center px-6 gap-2 shadow-md">
-              <span className="uppercase tracking-wider">NET PROFIT PER UNIT:</span>
+            <div className="p-4 bg-primary text-white rounded-lg text-center font-bold text-xs flex flex-col sm:flex-row justify-between items-center px-6 gap-2 shadow-md">
+              <span className="">NET PROFIT PER UNIT:</span>
               <span className="text-base font-extrabold">
                 MVR {outwardProfitMvr.toFixed(2)} ({selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{(outwardProfitMvr / activeRate).toFixed(2)} {selectedCurrency})
               </span>
@@ -1818,22 +1792,22 @@ function CostingPage({
 
       {/* ── AI PDF Document Viewer & Inspector Modal ── */}
       {isPdfViewerOpen && (
-        <div className="fixed inset-0 z-[150] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-3xl shadow-2xl w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden text-foreground">
+        <div className="fixed inset-0 z-[150] bg-[#0d1410]/70 flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-lg shadow-2xl w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden text-foreground">
             {/* Modal Header */}
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-secondary/30">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-600 flex items-center justify-center font-bold">
+                <div className="w-10 h-10 rounded-lg bg-primary/20 text-primary flex items-center justify-center font-bold">
                   <FileText size={20} />
                 </div>
                 <div>
                   <h3 className="font-bold text-base font-serif flex items-center gap-2">
                     <span>AI PDF Invoice Inspector & Formula Verifier</span>
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 bg-emerald-500/20 text-emerald-600 rounded-md border border-emerald-500/30 uppercase">
+                    <span className="text-[10px] tabular-nums font-bold px-2 py-0.5 bg-primary/20 text-primary rounded-md border border-primary/25 uppercase">
                       {selectedCurrency} → MVR
                     </span>
                   </h3>
-                  <p className="text-xs text-muted-foreground font-mono">
+                  <p className="text-xs text-muted-foreground tabular-nums">
                     Viewing "{pdfFileName || "Invoice.pdf"}" · Auto-calculated Standard Purchase Cost: (Total Landed Cost MVR ÷ Qty)
                   </p>
                 </div>
@@ -1843,9 +1817,9 @@ function CostingPage({
                 <button
                   type="button"
                   onClick={handlePushToMasterCatalog}
-                  className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-mono font-bold rounded-xl shadow flex items-center gap-1.5 transition-all"
+                  className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs tabular-nums font-bold rounded-lg shadow flex items-center gap-1.5 transition-all"
                 >
-                  <Sparkles size={14} /> Sync to Master Catalog
+                  <SlidersHorizontal size={14} /> Sync to Master Catalog
                 </button>
 
                 <button
@@ -1861,19 +1835,19 @@ function CostingPage({
             {/* Modal Body: Split Screen */}
             <div className="flex-1 grid grid-cols-1 lg:grid-cols-2 overflow-hidden">
               {/* Left Column: PDF Document Viewer */}
-              <div className="border-r border-border bg-slate-900 flex flex-col min-h-0 relative">
-                <div className="p-2 bg-slate-800 border-b border-slate-700 text-slate-300 font-mono text-xs flex justify-between items-center px-4">
-                  <span className="font-bold">📄 Attached Document Preview</span>
+              <div className="border-r border-border bg-secondary flex flex-col min-h-0 relative">
+                <div className="p-2 bg-card border-b border-border text-foreground tabular-nums text-xs flex justify-between items-center px-4">
+                  <span className="font-semibold">Attached Document Preview</span>
                   <a
                     href={pdfPreviewUrl}
                     download={pdfFileName || "Invoice.pdf"}
-                    className="text-emerald-400 hover:underline text-[11px] font-mono flex items-center gap-1"
+                    className="text-primary hover:underline text-[11px] font-medium flex items-center gap-1"
                   >
                     <Download size={12} /> Download PDF
                   </a>
                 </div>
 
-                <div className="flex-1 w-full h-full overflow-auto bg-slate-950 p-2 flex items-center justify-center">
+                <div className="flex-1 w-full h-full overflow-auto bg-secondary p-2 flex items-center justify-center">
                   {pdfPreviewUrl ? (
                     pdfFileType.startsWith("image/") ? (
                       <img src={pdfPreviewUrl} alt="Attached Document" className="max-w-full max-h-full object-contain rounded shadow" />
@@ -1881,7 +1855,7 @@ function CostingPage({
                       <iframe src={pdfPreviewUrl} title="Attached PDF Viewer" className="w-full h-full border-none rounded bg-white" />
                     )
                   ) : (
-                    <div className="text-center p-8 text-slate-400 font-mono text-xs space-y-2">
+                    <div className="text-center p-8 text-slate-400 tabular-nums text-xs space-y-2">
                       <FileText size={48} className="mx-auto opacity-40 mb-2" />
                       <p>No attached PDF document file loaded.</p>
                       <p className="text-[10px] text-slate-500">Upload a PDF invoice using the Document Parser to view here.</p>
@@ -1892,10 +1866,10 @@ function CostingPage({
 
               {/* Right Column: Extracted AI Formula & Line Items Panel */}
               <div className="flex flex-col min-h-0 bg-card overflow-y-auto p-5 space-y-4">
-                <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl font-mono text-xs space-y-2">
-                  <div className="font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider flex items-center justify-between">
-                    <span>⚡ Formula & Currency Parameters</span>
-                    <span className="text-[10px] bg-emerald-600 text-white px-2 py-0.5 rounded font-bold">ACTIVE</span>
+                <div className="p-3 bg-primary/10 border border-primary/25 rounded-lg tabular-nums text-xs space-y-2">
+                  <div className="font-bold text-primary flex items-center justify-between">
+                    <span>Formula & Currency Parameters</span>
+                    <span className="text-[10px] bg-primary text-white px-2 py-0.5 rounded font-bold">ACTIVE</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
                     <div>
@@ -1904,9 +1878,9 @@ function CostingPage({
                     </div>
                     <div>
                       <span className="text-muted-foreground block">Exchange Rate:</span>
-                      <span className="font-extrabold text-emerald-600">1 {selectedCurrency} = {activeRate} MVR</span>
+                      <span className="font-extrabold text-primary">1 {selectedCurrency} = {activeRate} MVR</span>
                     </div>
-                    <div className="col-span-2 pt-1 border-t border-emerald-500/20">
+                    <div className="col-span-2 pt-1 border-t border-primary/25">
                       <span className="text-muted-foreground block">AI Standard Purchase Cost Formula:</span>
                       <code className="font-bold text-amber-600 dark:text-amber-400 block mt-0.5 bg-background p-1.5 rounded border border-amber-500/30">
                         Std Purchase Cost (MVR) = (Item Base Amount MVR + Allocated Overheads MVR) ÷ Quantity
@@ -1917,12 +1891,12 @@ function CostingPage({
 
                 {/* Products Table in Modal */}
                 <div className="space-y-2">
-                  <h4 className="font-bold text-xs font-mono uppercase tracking-wider text-foreground">
+                  <h4 className="font-bold text-xs tabular-nums text-foreground">
                     Extracted Product Line Items ({parsedItems.length})
                   </h4>
 
-                  <div className="border border-border rounded-xl overflow-x-auto">
-                    <table className="w-full text-left font-mono text-xs">
+                  <div className="border border-border rounded-lg overflow-x-auto">
+                    <table className="w-full text-left tabular-nums text-xs">
                       <thead className="bg-secondary/50 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
                         <tr>
                           <th className="p-2">Item</th>
@@ -1944,7 +1918,7 @@ function CostingPage({
                               <td className="p-2 font-semibold text-foreground">{item.name}</td>
                               <td className="p-2 text-right font-bold">{item.quantity}</td>
                               <td className="p-2 text-right">{selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{item.unitPriceUsd.toFixed(2)}</td>
-                              <td className="p-2 text-right font-bold text-emerald-600">MVR {amtMvr.toFixed(2)}</td>
+                              <td className="p-2 text-right font-bold text-primary">MVR {amtMvr.toFixed(2)}</td>
                               <td className="p-2 text-right font-black text-amber-700 bg-amber-500/10">MVR {stdCost.toFixed(2)}</td>
                             </tr>
                           );
@@ -1956,9 +1930,9 @@ function CostingPage({
 
                 {/* Raw OCR Text Collapsible Preview */}
                 {extractedRawText && (
-                  <details className="border border-border rounded-xl p-3 text-xs font-mono space-y-2 bg-secondary/10">
+                  <details className="border border-border rounded-lg p-3 text-xs tabular-nums space-y-2 bg-secondary/10">
                     <summary className="font-bold text-muted-foreground cursor-pointer hover:text-foreground">
-                      🔍 Show Extracted Raw Document Text ({extractedRawText.length} characters)
+                      Show Extracted Raw Document Text ({extractedRawText.length} characters)
                     </summary>
                     <pre className="p-3 bg-card border border-border rounded-lg text-[10px] overflow-x-auto whitespace-pre-wrap max-h-48 text-muted-foreground">
                       {extractedRawText}

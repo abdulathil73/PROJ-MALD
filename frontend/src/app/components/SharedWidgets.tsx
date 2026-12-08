@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
-  Warehouse, Sparkles, Truck, Calendar, AlertTriangle, User, CheckCircle2, ShoppingCart
+  Warehouse, Truck, Calendar, AlertTriangle, CircleCheck, ShoppingCart, Tag
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Product, StockEntry } from "../types";
@@ -36,7 +36,6 @@ export function DDMMYYYYDateInput({
   const commitDate = (textToParse: string) => {
     const trimmed = (textToParse || "").trim();
     if (!trimmed) {
-      // User pressed Enter on empty or kept old date: take old value!
       if (value) {
         onChange(value);
         setLocalText(formatDDMMYYYY(value));
@@ -130,13 +129,13 @@ export function DDMMYYYYDateInput({
         onBlur={handleBlur}
         onKeyDown={handleInternalKeyDown}
         placeholder={placeholder}
-        className={`${className} pr-8 font-mono`}
+        className={`${className || ""} pr-8 font-mono text-[13px] tabular-nums`}
       />
       <button
         type="button"
         onClick={triggerPicker}
         className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 rounded cursor-pointer z-10"
-        title="Open Calendar Picker"
+        title="Open calendar picker"
       >
         <Calendar size={14} />
       </button>
@@ -152,22 +151,30 @@ export function DDMMYYYYDateInput({
   );
 }
 
-// ─── Components ──────────────────────────────────────────────────────────────
-
 export function StatCard({ label, value, sub, icon: Icon, accent = false, className }: {
   label: string; value: string; sub?: string; icon: React.ElementType; accent?: boolean; className?: string;
 }) {
   return (
-    <div className={`rounded-xl border p-3.5 flex flex-col justify-between gap-1.5 transition-all duration-300 hover:shadow-md hover:scale-[1.01] ${className || (accent ? "bg-primary text-primary-foreground border-primary" : "bg-card text-card-foreground border-border")}`}>
-      <div className="flex items-center justify-between gap-1">
-        <span className="text-[10px] font-mono uppercase tracking-wider truncate font-bold opacity-90">{label}</span>
-        <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 bg-black/10 dark:bg-white/10">
-          <Icon size={14} className="currentColor" />
-        </div>
+    <div
+      className={`rounded-lg border p-3.5 flex flex-col justify-between gap-2 ${
+        className || (accent ? "bg-primary text-primary-foreground border-primary" : "bg-card text-card-foreground border-border")
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className={`text-xs font-medium truncate ${accent ? "text-primary-foreground/85" : "text-muted-foreground"}`}>
+          {label}
+        </span>
+        <Icon size={15} className={`shrink-0 ${accent ? "text-primary-foreground/80" : "text-muted-foreground"}`} />
       </div>
       <div>
-        <div className="text-lg font-bold font-serif leading-tight whitespace-nowrap truncate">{value}</div>
-        {sub && <div className="text-[10px] mt-0.5 font-mono truncate opacity-85 font-medium">{sub}</div>}
+        <div className="text-xl font-semibold tabular-nums tracking-tight leading-tight whitespace-nowrap truncate">
+          {value}
+        </div>
+        {sub && (
+          <div className={`text-xs mt-0.5 truncate ${accent ? "text-primary-foreground/80" : "text-muted-foreground"}`}>
+            {sub}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -175,25 +182,24 @@ export function StatCard({ label, value, sub, icon: Icon, accent = false, classN
 
 export function Badge({ label, color }: { label: string; color: string }) {
   return (
-    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-medium" style={{ background: color + "18", color }}>
+    <span
+      className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
+      style={{ background: color + "18", color }}
+    >
       {label}
     </span>
   );
 }
 
-// ─── Live Shipments Status Monitor ──────────────────────────────────────────
-
-// ─── Live Shipments Status Monitor (Theme LED Ticker Display) ────────────────
-
-export function ShipmentLedBoardCard({ ship, products, idx, onOpenLogistics }: { ship: StockEntry; products: Product[]; idx: number; onOpenLogistics?: () => void }) {
+export function ShipmentLedBoardCard({ ship, products, onOpenLogistics }: { ship: StockEntry; products: Product[]; idx: number; onOpenLogistics?: () => void }) {
   if (!ship) return null;
   const isLogisticsShip = ship.subType === "logistics" || (!!ship.invoiceNo && ship.invoiceNo.toUpperCase().startsWith("LOG"));
   const expectedEtaRaw = ship.expectedDeliveryDate || ship.items?.find(i => i.expectedDeliveryDate)?.expectedDeliveryDate || "";
   const expectedEtaIso = expectedEtaRaw ? normalizeToISODate(expectedEtaRaw) : "";
   const etaDaysRemaining = expectedEtaIso ? getDaysRemainingFromExpiry(expectedEtaIso) : undefined;
   const isLogisticsDelivered = ship.deliveryStatus === "delivered";
+  const isOverdue = isLogisticsShip && !isLogisticsDelivered && etaDaysRemaining !== undefined && etaDaysRemaining < 0;
 
-  // Normalize all products in this bill/shipment
   const itemsList = useMemo(() => {
     if (ship.items && ship.items.length > 0) {
       return ship.items.map((it, i) => {
@@ -208,7 +214,7 @@ export function ShipmentLedBoardCard({ ship, products, idx, onOpenLogistics }: {
     }
 
     const matchedProd = products.find(p => p && p.id === ship.productId) || products.find(p => p.name && (ship as any).productName && p.name.toLowerCase() === (ship as any).productName.toLowerCase());
-    const name = matchedProd?.name || (ship as any).productName || "Product Item";
+    const name = matchedProd?.name || (ship as any).productName || "Product item";
     const qty = Number(ship.quantity) || 0;
     const unit = matchedProd?.unit || "kg";
     const rate = Number(ship.pricePerUnit) || Number(matchedProd?.sellPrice) || 0;
@@ -221,106 +227,110 @@ export function ShipmentLedBoardCard({ ship, products, idx, onOpenLogistics }: {
   const mainUnit = itemsList[0]?.unit || "kg";
   const totalBillValue = ship.grandTotal || ship.subTotal || itemsList.reduce((sum, i) => sum + (i.total || i.qty * i.rate), 0);
   const currencyPrefix = ship.currency === "USD" ? "$" : "MVR ";
-
-  // Repeat products list to ensure smooth continuous marquee loop
-  const tickerItems = useMemo(() => {
-    return [...itemsList, ...itemsList, ...itemsList];
-  }, [itemsList]);
+  const visibleItems = itemsList.slice(0, 3);
+  const remainingCount = Math.max(0, itemsList.length - visibleItems.length);
 
   return (
     <div
       onClick={isLogisticsShip && onOpenLogistics ? onOpenLogistics : undefined}
-      className={`p-3.5 bg-card hover:bg-secondary/20 rounded-xl border flex flex-col justify-between shadow-sm hover:shadow-md transition-all duration-200 group font-sans overflow-hidden ${
-        isLogisticsShip
-          ? isLogisticsDelivered
-            ? "border-emerald-500/40"
-            : etaDaysRemaining !== undefined && etaDaysRemaining < 0
-            ? "border-red-500/50 cursor-pointer"
-            : "border-cyan-500/40 cursor-pointer"
+      className={`p-3.5 bg-card rounded-lg border flex flex-col justify-between gap-2.5 transition-colors font-sans ${
+        isLogisticsShip && onOpenLogistics ? "hover:bg-secondary/40 cursor-pointer" : ""
+      } ${
+        isOverdue
+          ? "border-destructive/40"
+          : isLogisticsDelivered
+          ? "border-primary/30"
           : "border-border"
       }`}
     >
-      {/* 1. Header: Partner, Invoice, Date, Badges & Expected Delivery / Godown */}
-      <div className="space-y-1.5 pb-2 border-b border-border/60">
+      <div className="space-y-1.5 pb-2.5 border-b border-border/70">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className={`w-2 h-2 rounded-full shrink-0 ${
-              isLogisticsShip && !isLogisticsDelivered
-                ? etaDaysRemaining !== undefined && etaDaysRemaining < 0
-                  ? "bg-red-500 animate-ping"
-                  : "bg-cyan-500 animate-ping"
-                : idx === 0
-                ? "bg-emerald-500 animate-ping"
-                : "bg-emerald-500"
-            }`} />
-            <span className="text-sm font-extrabold text-foreground truncate group-hover:text-primary transition-colors">
-              {ship.partner || "Direct Trade"}
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                isOverdue
+                  ? "bg-destructive"
+                  : etaDaysRemaining === 0 && !isLogisticsDelivered
+                  ? "bg-amber-600"
+                  : "bg-primary"
+              }`}
+            />
+            <span className="text-sm font-semibold text-foreground truncate">
+              {ship.partner || "Direct trade"}
             </span>
           </div>
           {isLogisticsShip ? (
-            <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-extrabold uppercase tracking-wide shrink-0 ${
-              isLogisticsDelivered
-                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
-                : etaDaysRemaining !== undefined && etaDaysRemaining < 0
-                ? "bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30"
-                : etaDaysRemaining === 0
-                ? "bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40"
-                : "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30"
-            }`}>
+            <span
+              className={`px-2 py-0.5 rounded text-[11px] font-medium shrink-0 border ${
+                isLogisticsDelivered
+                  ? "bg-primary/10 text-primary border-primary/25"
+                  : isOverdue
+                  ? "bg-destructive/10 text-destructive border-destructive/25"
+                  : etaDaysRemaining === 0
+                  ? "bg-amber-500/12 text-amber-800 dark:text-amber-300 border-amber-500/30"
+                  : "bg-secondary text-foreground border-border"
+              }`}
+            >
               {isLogisticsDelivered
-                ? "🚚 DELIVERED"
-                : etaDaysRemaining !== undefined && etaDaysRemaining < 0
-                ? `⚠️ OVERDUE (${Math.abs(etaDaysRemaining)}D)`
+                ? "Delivered"
+                : isOverdue
+                ? `Overdue (${Math.abs(etaDaysRemaining!)}d)`
                 : etaDaysRemaining === 0
-                ? "🚚 DUE TODAY"
+                ? "Due today"
                 : etaDaysRemaining !== undefined
-                ? `🚚 UPCOMING (${etaDaysRemaining}D)`
-                : "🚚 UPCOMING"}
+                ? `Scheduled (${etaDaysRemaining}d)`
+                : "Scheduled"}
             </span>
           ) : (
-            <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-extrabold uppercase tracking-wide shrink-0 ${
-              isImport 
-                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20" 
-                : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-            }`}>
-              {isImport ? "INWARD" : "OUTWARD"}
+            <span
+              className={`px-2 py-0.5 rounded text-[11px] font-medium shrink-0 border ${
+                isImport
+                  ? "bg-primary/10 text-primary border-primary/25"
+                  : "bg-amber-500/12 text-amber-800 dark:text-amber-300 border-amber-500/30"
+              }`}
+            >
+              {isImport ? "Inward" : "Outward"}
             </span>
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-1.5 text-[10.5px] font-mono text-muted-foreground">
-          <div className="truncate">
-            #{ship.invoiceNo || `LOG-${ship.id.slice(0, 6)}`} • {formatDDMMYYYY(ship.date)}
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <div className="truncate tabular-nums">
+            <span className="font-mono text-[13px] text-foreground/90">
+              #{ship.invoiceNo || `LOG-${ship.id.slice(0, 6)}`}
+            </span>
+            <span className="mx-1.5 text-border">|</span>
+            <span>{formatDDMMYYYY(ship.date)}</span>
           </div>
-          <span className="font-bold text-cyan-700 dark:text-cyan-300 bg-cyan-500/10 px-1.5 py-0.5 rounded text-[10px] border border-cyan-500/30 shrink-0 whitespace-nowrap">
-            📅 ETA: {expectedEtaIso ? formatDDMMYYYY(expectedEtaIso) : "Pending"}
+          <span className="px-1.5 py-0.5 rounded bg-secondary text-muted-foreground border border-border text-[11px] tabular-nums shrink-0 whitespace-nowrap">
+            ETA: {expectedEtaIso ? formatDDMMYYYY(expectedEtaIso) : "Pending"}
           </span>
         </div>
       </div>
 
-      {/* 2. RUNNING LED BOARD TICKER DISPLAY */}
-      <div className="my-2 bg-secondary/60 border border-border rounded-lg p-2 font-mono text-xs overflow-hidden relative shadow-inner">
-        <div className="w-full overflow-hidden relative">
-          <div className="flex items-center whitespace-nowrap animate-ticker-slide hover:[animation-play-state:paused] py-0.5">
-            {tickerItems.map((item, i) => (
-              <div key={i} className="inline-flex items-center gap-2 mr-6 text-[11px] bg-background/80 px-2.5 py-1 rounded-md border border-border/60 shadow-xs shrink-0">
-                <span className="text-primary font-bold">▸ {item.name}</span>
-                <span className="text-muted-foreground font-semibold">({item.qty} {item.unit})</span>
-                <span className="text-foreground font-extrabold">{currencyPrefix}{item.total.toLocaleString("en-US")}</span>
-              </div>
-            ))}
+      <div className="bg-secondary/35 border border-border/80 rounded-md divide-y divide-border/60">
+        {visibleItems.map((item, i) => (
+          <div key={i} className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-foreground truncate">{item.name}</span>
+            <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
+              <span className="text-muted-foreground">{item.qty} {item.unit}</span>
+              <span className="font-medium text-foreground">{currencyPrefix}{item.total.toLocaleString("en-US")}</span>
+            </div>
           </div>
-        </div>
+        ))}
+        {remainingCount > 0 && (
+          <div className="px-2.5 py-1 text-[11px] text-muted-foreground">
+            +{remainingCount} additional manifest {remainingCount === 1 ? "line" : "lines"}
+          </div>
+        )}
       </div>
 
-      {/* 3. Footer: Logistics Delivery Status & Grand Total */}
-      <div className="pt-2 border-t border-border/50 flex items-center justify-between text-xs font-mono">
-        <div className="flex items-center gap-2 text-[11px] font-semibold text-muted-foreground">
-          <span>{isLogisticsDelivered ? "Delivered" : "Upcoming Delivery"}</span>
-          <span>•</span>
-          <span className="text-foreground font-bold">{totalQty} {mainUnit}</span>
+      <div className="pt-2 border-t border-border/70 flex items-center justify-between text-xs">
+        <div className="flex items-center gap-1.5 text-muted-foreground">
+          <span>{isLogisticsDelivered ? "Cleared" : "Expected cargo"}:</span>
+          <span className="text-foreground font-medium tabular-nums">{totalQty} {mainUnit}</span>
         </div>
-        <div className="text-sm font-extrabold font-mono text-primary">
+        <div className="text-[13px] font-mono font-semibold tabular-nums text-foreground">
           {currencyPrefix}{totalBillValue.toLocaleString("en-US")}
         </div>
       </div>
@@ -364,19 +374,19 @@ export function ShipmentLedgerBoard({ products, entries, setPage }: { products: 
 
   if (upcomingLogisticsShipments.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-border p-5 text-center space-y-1.5 font-mono text-xs bg-secondary/10">
-        <Truck size={24} className="mx-auto text-cyan-500/70 mb-1" />
-        <p className="font-bold text-foreground">No Upcoming Logistics Shipments Scheduled</p>
-        <p className="text-muted-foreground text-[11px]">
-          Add upcoming shipments & expected delivery dates in{" "}
+      <div className="rounded-lg border border-dashed border-border p-5 text-center space-y-1.5 text-xs bg-card">
+        <Truck size={20} className="mx-auto text-muted-foreground mb-1" />
+        <p className="font-semibold text-foreground">No active inbound shipments scheduled</p>
+        <p className="text-muted-foreground">
+          Record upcoming consignments and expected arrival dates in{" "}
           <button
             type="button"
             onClick={() => setPage?.("logistics")}
-            className="text-cyan-600 dark:text-cyan-400 font-bold underline cursor-pointer"
+            className="text-primary font-medium underline cursor-pointer"
           >
             Logistics
           </button>{" "}
-          to track them here.
+          to monitor arrivals here.
         </p>
       </div>
     );
@@ -396,8 +406,6 @@ export function ShipmentLedgerBoard({ products, entries, setPage }: { products: 
     </div>
   );
 }
-
-// ─── Perishables Freshness Monitor ──────────────────────────────────────────
 
 export function PerishableMonitor({
   products,
@@ -428,16 +436,16 @@ export function PerishableMonitor({
           const prod = products.find(p => p && p.id === prodId);
           if (!prod || !prod.isPerishable) return;
 
-          const currentGodownStock = prod.godownStocks?.[godown] || 0; 
+          const currentGodownStock = prod.godownStocks?.[godown] || 0;
           if (currentGodownStock <= 0) return;
 
           const expiry = new Date(expiryDate).getTime();
           const entered = new Date(e.date).getTime();
           const now = new Date().getTime();
-          
+
           const totalLife = expiry - entered;
           const remainingLife = expiry - now;
-          
+
           const daysRemaining = Math.ceil(remainingLife / (1000 * 60 * 60 * 24));
           const freshnessPercent = Math.max(0, Math.min(100, Math.round((remainingLife / totalLife) * 100)));
           const isExpired = daysRemaining <= 0;
@@ -482,17 +490,17 @@ export function PerishableMonitor({
 
   async function disposeBatch(batch: typeof perishableBatches[0]) {
     try {
-      const clearQty = batch.product.stock; 
+      const clearQty = batch.product.stock;
       if (clearQty <= 0) {
         toast.info("No stock left to dispose.");
         return;
       }
-      
+
       const payload = {
         type: "out" as const,
         date: new Date().toISOString().split("T")[0],
         partner: "Disposal & Spoilage Write-off",
-        note: `Automatic cleanup of expired batch`,
+        note: "Automatic cleanup of expired batch",
         paymentType: "cash" as const,
         partnerAddress: "Warehouse Disposal Area",
         partnerPhone: "N/A",
@@ -527,43 +535,48 @@ export function PerishableMonitor({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-border/80 pb-4">
+    <div className="space-y-5">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border-b border-border pb-3.5">
         <div>
-          <h2 className="text-2xl font-semibold text-foreground font-serif flex items-center gap-2">
-            <AlertTriangle className="text-amber-500" size={24} /> Perishables Freshness & AI Waste Prevention
+          <h2 className="text-lg font-semibold text-foreground tracking-tight flex items-center gap-2">
+            <AlertTriangle className="text-amber-600" size={18} />
+            <span>Perishables freshness & spoilage control</span>
           </h2>
-          <p className="text-muted-foreground text-xs font-mono mt-0.5">
-            Track shelf-life degradation in refrigerated godowns (M–R) and trigger AI clearance promotions.
+          <p className="text-muted-foreground text-xs mt-0.5">
+            Monitor remaining shelf life across refrigerated godowns and apply clearance pricing before expiry.
           </p>
         </div>
       </div>
 
-      {/* AI Clearance Bundle & Waste Mitigation Banner */}
       {clearanceEligible.length > 0 && (
-        <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 space-y-3">
+        <div className="bg-amber-500/10 border border-amber-500/25 rounded-lg p-4 space-y-3">
           <div className="flex justify-between items-center">
-            <span className="text-xs font-mono font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider flex items-center gap-2">
-              <Sparkles size={16} className="text-amber-500 animate-pulse" /> AI Spoilage Waste Prevention & Clearance Suggester ({clearanceEligible.length} Active Deals)
+            <span className="text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-2">
+              <Tag size={14} className="text-amber-600" />
+              <span>Recommended clearance pricing ({clearanceEligible.length} eligible {clearanceEligible.length === 1 ? "lot" : "lots"})</span>
             </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {clearanceEligible.map((b, i) => (
-              <div key={i} className="bg-card border border-amber-200 dark:border-amber-900/40 p-3 rounded-lg flex flex-col justify-between gap-2 shadow-sm">
+              <div key={i} className="bg-card border border-border p-3 rounded-lg flex flex-col justify-between gap-2.5">
                 <div>
-                  <div className="flex justify-between items-start">
+                  <div className="flex justify-between items-start gap-2">
                     <span className="font-semibold text-foreground text-xs">{b.product.name}</span>
-                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-amber-500 text-white rounded">
-                      -{b.suggestedDiscountPercent}% OFF
+                    <span className="text-[11px] font-medium px-1.5 py-0.5 bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 rounded shrink-0 tabular-nums">
+                      -{b.suggestedDiscountPercent}%
                     </span>
                   </div>
-                  <div className="text-[10px] text-muted-foreground font-mono mt-1">
-                    Godown {b.entry.godown} • {b.daysRemaining} days to expire
+                  <div className="text-xs text-muted-foreground mt-1 tabular-nums">
+                    Godown {b.entry.godown} — {b.daysRemaining} {b.daysRemaining === 1 ? "day" : "days"} remaining
                   </div>
-                  <div className="mt-1 flex items-baseline gap-2 font-mono">
-                    <span className="text-xs font-bold text-emerald-600">MVR {b.suggestedClearanceRate}/{b.product.unit}</span>
-                    <span className="text-[10px] line-through text-muted-foreground">MVR {b.product.sellPrice}</span>
+                  <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
+                    <span className="text-[13px] font-mono font-semibold text-primary">
+                      MVR {b.suggestedClearanceRate}/{b.product.unit}
+                    </span>
+                    <span className="text-xs line-through text-muted-foreground">
+                      MVR {b.product.sellPrice}
+                    </span>
                   </div>
                 </div>
 
@@ -571,9 +584,9 @@ export function PerishableMonitor({
                   <button
                     type="button"
                     onClick={() => onLoadClearancePromo(b.product, b.entry.godown, b.suggestedClearanceRate, Math.min(20, b.product.stock))}
-                    className="w-full py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-mono text-[10px] font-bold rounded flex items-center justify-center gap-1 transition-colors uppercase tracking-wider"
+                    className="w-full py-1.5 px-3 bg-primary text-primary-foreground hover:opacity-95 text-xs font-medium rounded-md flex items-center justify-center gap-1.5 transition-opacity cursor-pointer"
                   >
-                    <ShoppingCart size={12} /> Apply Clearance to Sales Billing
+                    <ShoppingCart size={13} /> Apply clearance to sales billing
                   </button>
                 )}
               </div>
@@ -583,9 +596,10 @@ export function PerishableMonitor({
       )}
 
       {perishableBatches.length === 0 ? (
-        <div className="bg-card border border-border rounded-xl p-8 text-center text-muted-foreground">
-          <Warehouse size={32} className="mx-auto mb-2 opacity-50" />
-          <p className="text-sm">No fresh perishable batches (Fruits/Vegetables) are currently tracked.</p>
+        <div className="bg-card border border-border rounded-lg p-8 text-center text-muted-foreground space-y-1">
+          <Warehouse size={24} className="mx-auto mb-1.5 opacity-60" />
+          <p className="text-sm font-medium text-foreground">Zero perishable lots currently in cold storage</p>
+          <p className="text-xs">Record a purchase or goods receipt with an expiry date to track freshness here.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -593,54 +607,57 @@ export function PerishableMonitor({
             const getProgressColor = () => {
               if (batch.status === "expired") return "bg-destructive";
               if (batch.status === "warning") return "bg-amber-500";
-              return "bg-green-600";
+              return "bg-primary";
             };
 
             return (
-              <div key={idx} className="bg-card border border-border rounded-xl p-4 flex flex-col justify-between gap-4 transition-all hover:shadow-md">
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between">
+              <div key={idx} className="bg-card border border-border rounded-lg p-4 flex flex-col justify-between gap-4">
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
                     <div>
                       <h4 className="font-semibold text-foreground text-sm">{batch.product.name}</h4>
-                      <div className="text-[10px] text-muted-foreground font-mono font-medium">Lot Received: {formatDDMMYYYY(batch.entry.date)}</div>
+                      <div className="text-xs text-muted-foreground tabular-nums">
+                        Lot received: {formatDDMMYYYY(batch.entry.date)}
+                      </div>
                     </div>
                     <Badge label={`Godown ${batch.entry.godown}`} color={CATEGORY_COLORS[batch.product.category]} />
                   </div>
 
                   <div className="space-y-1">
-                    <div className="flex justify-between text-xs font-mono">
-                      <span className="text-muted-foreground font-medium">Freshness Level</span>
-                      <span className="font-semibold">{batch.freshnessPercent}%</span>
+                    <div className="flex justify-between text-xs">
+                      <span className="text-muted-foreground">Remaining shelf life</span>
+                      <span className="font-semibold tabular-nums">{batch.freshnessPercent}%</span>
                     </div>
-                    <div className="w-full bg-secondary h-2 rounded-full overflow-hidden">
+                    <div className="w-full bg-secondary h-1.5 rounded-sm overflow-hidden">
                       <div className={`h-full ${getProgressColor()} transition-all`} style={{ width: `${batch.freshnessPercent}%` }} />
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-xs pt-1">
-                    <span className="text-muted-foreground font-mono">Days to Spoil:</span>
-                    <span className={`font-semibold font-mono ${batch.status === "expired" ? "text-destructive" : batch.status === "warning" ? "text-amber-500" : "text-foreground"}`}>
+                  <div className="flex items-center justify-between text-xs pt-0.5">
+                    <span className="text-muted-foreground">Time until expiry</span>
+                    <span className={`font-semibold tabular-nums ${batch.status === "expired" ? "text-destructive" : batch.status === "warning" ? "text-amber-600" : "text-foreground"}`}>
                       {batch.isExpired ? "Expired" : `${batch.daysRemaining} days`}
                     </span>
                   </div>
                 </div>
 
                 <div className="border-t border-border pt-3 flex justify-between items-center">
-                  <div className="text-xs">
-                    <span className="text-muted-foreground font-mono">Qty: </span>
-                    <span className="font-semibold font-mono text-foreground">{batch.product.stock} {batch.product.unit}</span>
+                  <div className="text-xs tabular-nums">
+                    <span className="text-muted-foreground">On hand: </span>
+                    <span className="font-semibold text-foreground">{batch.product.stock} {batch.product.unit}</span>
                   </div>
 
                   {batch.isExpired ? (
                     <button
+                      type="button"
                       onClick={() => disposeBatch(batch)}
-                      className="px-2.5 py-1 bg-destructive/10 text-destructive border border-destructive/20 hover:bg-destructive hover:text-white rounded text-xs font-mono font-semibold transition-colors"
+                      className="px-2.5 py-1 bg-destructive/10 text-destructive border border-destructive/25 hover:bg-destructive hover:text-destructive-foreground rounded-md text-xs font-medium transition-colors cursor-pointer"
                     >
-                      Write-off Stock
+                      Write off stock
                     </button>
                   ) : (
-                    <span className="text-xs font-mono font-bold text-green-600 flex items-center gap-1">
-                      <CheckCircle2 size={12} /> OK
+                    <span className="text-xs font-medium text-primary flex items-center gap-1">
+                      <CircleCheck size={13} /> Clear
                     </span>
                   )}
                 </div>

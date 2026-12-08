@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { pool } from "../../db/index.js";
+import { getActiveCompanyId, pool, runWithCompany, type CompanyId } from "../../db/index.js";
 import { governancePolicy } from "./guardrails.js";
 import { getCacheMetrics } from "./contextManager.js";
 import type { AccessRole } from "./vectorStore.js";
@@ -74,6 +74,7 @@ export class AgentTraceSession {
   readonly startedAt: number;
   readonly userId: string;
   readonly userRole: AccessRole;
+  readonly companyId: CompanyId;
   readonly spans: TraceSpan[] = [];
   inputTokens = 0;
   outputTokens = 0;
@@ -85,6 +86,7 @@ export class AgentTraceSession {
     this.startedAt = Date.now();
     this.userId = userId;
     this.userRole = userRole;
+    this.companyId = getActiveCompanyId();
   }
 
   async withSpan<T>(name: string, fn: () => Promise<T>, meta?: Record<string, any>): Promise<T> {
@@ -165,41 +167,44 @@ export class AgentTraceSession {
       spans: this.spans,
     };
 
-    // Persist append-only audit trail in PostgreSQL
-    try {
-      await pool.query(
-        `INSERT INTO ai_audit_logs (
+    // Persist append-only audit trail in PostgreSQL asynchronously so it never stalls the user's response
+    const companyId = this.companyId;
+    void runWithCompany(companyId, () =>
+      pool
+        .query(
+          `INSERT INTO ai_audit_logs (
           trace_id, user_id, user_role, question_redacted, policy_decision, intent_route,
           tools_called, retrieved_doc_ids, citations, groundedness_score, citation_score,
           input_tokens, output_tokens, embed_tokens, estimated_cost_usd, latency_ms, model_used, metadata
         ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb)`,
-        [
-          record.traceId,
-          record.userId,
-          record.userRole,
-          record.questionRedacted,
-          record.policyDecision,
-          record.intentRoute,
-          JSON.stringify(record.toolsCalled),
-          JSON.stringify(record.retrievedDocIds),
-          JSON.stringify(record.citations),
-          record.groundednessScore,
-          record.citationScore,
-          record.inputTokens,
-          record.outputTokens,
-          record.embedTokens,
-          record.estimatedCostUsd,
-          record.latencyMs,
-          record.modelUsed,
-          JSON.stringify({
-            spans: record.spans,
-            ...(params.extraMeta || {}),
-          }),
-        ]
-      );
-    } catch (err: any) {
-      console.warn("[Observability] Failed to write ai_audit_logs:", err?.message || err);
-    }
+          [
+            record.traceId,
+            record.userId,
+            record.userRole,
+            record.questionRedacted,
+            record.policyDecision,
+            record.intentRoute,
+            JSON.stringify(record.toolsCalled),
+            JSON.stringify(record.retrievedDocIds),
+            JSON.stringify(record.citations),
+            record.groundednessScore,
+            record.citationScore,
+            record.inputTokens,
+            record.outputTokens,
+            record.embedTokens,
+            record.estimatedCostUsd,
+            record.latencyMs,
+            record.modelUsed,
+            JSON.stringify({
+              spans: record.spans,
+              ...(params.extraMeta || {}),
+            }),
+          ]
+        )
+        .catch((err: any) => {
+          console.warn("[Observability] Failed to write ai_audit_logs:", err?.message || err);
+        })
+    );
 
     // Optional async export to Langfuse if configured (`skills/langfuse/SKILL.md`)
     void this.exportToLangfuseIfConfigured(record, params.responsePreview);

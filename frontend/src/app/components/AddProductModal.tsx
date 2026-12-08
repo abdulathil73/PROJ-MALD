@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import {
-  X
-} from "lucide-react";
+import { X } from "lucide-react";
 import { toast } from "sonner";
 import type { Category, Product } from "../types";
 import {
@@ -96,8 +94,8 @@ function AddProductModal({ isOpen, onClose, onSave }: AddProductModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-55 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-card border border-border rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-[110] bg-[#0d1410]/55 flex items-center justify-center p-4">
+      <div className="bg-card border border-border rounded-lg shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         <div className="px-5 py-4 border-b border-border bg-secondary/20 flex justify-between items-center">
           <h3 className="font-semibold text-foreground font-serif text-sm">Register New Product</h3>
           <button type="button" onClick={onClose} className="p-1.5 hover:bg-secondary rounded-lg text-muted-foreground"><X size={16} /></button>
@@ -134,7 +132,7 @@ function AddProductModal({ isOpen, onClose, onSave }: AddProductModalProps) {
 
           {/* Multiple Packing Types Selector */}
           <div className="space-y-1.5 border border-border/80 bg-secondary/10 p-3 rounded-lg">
-            <label className="block font-mono text-xs text-foreground font-bold flex items-center justify-between">
+            <label className="block tabular-nums text-xs text-foreground font-bold flex items-center justify-between">
               <span>Multiple Packing Types</span>
               <span className="text-[10px] text-blue-500 font-bold">{selectedPackingTypes.length} Selected</span>
             </label>
@@ -142,7 +140,7 @@ function AddProductModal({ isOpen, onClose, onSave }: AddProductModalProps) {
               {defaultPackingOptions.map(opt => {
                 const isSelected = selectedPackingTypes.includes(opt);
                 return (
-                  <label key={opt} className={`flex items-center gap-1.5 p-1.5 rounded border text-[11px] font-mono cursor-pointer transition-all ${isSelected ? "bg-blue-600/15 border-blue-500 text-blue-900 dark:text-blue-200 font-bold" : "bg-card border-border hover:bg-secondary/40"}`}>
+                  <label key={opt} className={`flex items-center gap-1.5 p-1.5 rounded border text-[11px] tabular-nums cursor-pointer transition-all ${isSelected ? "bg-blue-600/15 border-blue-500 text-blue-900 dark:text-blue-200 font-bold" : "bg-card border-border hover:bg-secondary/40"}`}>
                     <input
                       type="checkbox"
                       checked={isSelected}
@@ -183,7 +181,7 @@ function AddProductModal({ isOpen, onClose, onSave }: AddProductModalProps) {
               <label className="block font-mono text-muted-foreground mb-1">GST Tax (%)</label>
               <select
                 value={gstPercent} onChange={e => setGstPercent(e.target.value)}
-                className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none font-bold text-emerald-600"
+                className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none font-bold text-primary"
               >
                 <option value="0">0% (Exempt)</option>
                 <option value="5">5% GST</option>

@@ -2,9 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from "recharts";
-import {
-  Package, TrendingUp, TrendingDown, Warehouse, ArrowDownToLine, ChevronRight, ChevronDown, Search, BarChart2, AlertTriangle, Printer, CreditCard, Building, Trash2, User, Coins, Edit, FileText, Download, Filter, CheckCircle2, ShoppingCart, Receipt, History, ShieldCheck, Building2
-} from "lucide-react";
+import { Package, TrendingUp, TrendingDown, Warehouse, ArrowDownToLine, ChevronRight, ChevronDown, Search, BarChart2, AlertTriangle, Printer, CreditCard, Building, Trash2, User, Coins, Edit, FileText, Download, Filter, CircleCheck, ShoppingCart, Receipt, History, ShieldCheck, Building2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, StockEntry, Voucher, SpoilageRecord, Analytics } from "../types";
 import { getPackingMultiplier } from "../packingUtils";
@@ -118,19 +116,19 @@ export function SpoilageReportView({
     <div className="space-y-5 font-mono">
       {/* Summary Cockpit */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-card border border-border p-4 rounded-xl space-y-1 shadow-sm">
+        <div className="bg-card border border-border p-4 rounded-lg space-y-1 shadow-sm">
           <span className="text-[10px] text-muted-foreground uppercase font-bold">Total Spoilage Incidents</span>
           <div className="text-2xl font-extrabold text-foreground">{filtered.length} Entries</div>
           <span className="text-[10px] text-muted-foreground">{totalQtyLoss} total units spoiled</span>
         </div>
 
-        <div className="bg-card border border-border p-4 rounded-xl space-y-1 shadow-sm">
+        <div className="bg-card border border-border p-4 rounded-lg space-y-1 shadow-sm">
           <span className="text-[10px] text-red-600 uppercase font-bold">Total Financial Cost Loss</span>
           <div className="text-2xl font-extrabold text-red-600">{fmt(totalFinancialLoss)}</div>
           <span className="text-[10px] text-red-600/80">Acquisition cost loss</span>
         </div>
 
-        <div className="bg-card border border-border p-4 rounded-xl space-y-1 shadow-sm">
+        <div className="bg-card border border-border p-4 rounded-lg space-y-1 shadow-sm">
           <span className="text-[10px] text-muted-foreground uppercase font-bold">Report Actions</span>
           <button
             type="button"
@@ -143,7 +141,7 @@ export function SpoilageReportView({
       </div>
 
       {/* Filter Controls */}
-      <div className="bg-card border border-border p-4 rounded-xl flex flex-wrap items-center gap-3">
+      <div className="bg-card border border-border p-4 rounded-lg flex flex-wrap items-center gap-3">
         <div className="flex-1 min-w-[200px]">
           <input
             type="text"
@@ -181,7 +179,7 @@ export function SpoilageReportView({
       </div>
 
       {/* Spoilages Table */}
-      <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
+      <div className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
             <tr className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
@@ -199,8 +197,8 @@ export function SpoilageReportView({
           <tbody className="divide-y divide-border">
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={9} className="p-8 text-center text-muted-foreground italic">
-                  No spoilage records found matching filter criteria.
+                <td colSpan={9} className="p-8 text-center text-muted-foreground">
+                  Zero spoilage entries match the active date and branch filter.
                 </td>
               </tr>
             ) : (
@@ -2865,7 +2863,7 @@ function ReportsPage({
           <h1 className="text-3xl font-semibold text-foreground font-serif flex items-center gap-2.5">
             <FileText className="text-primary" size={28} /> Financial Reports & Statements
           </h1>
-          <p className="text-xs text-muted-foreground font-mono mt-1">
+          <p className="text-xs text-muted-foreground tabular-nums mt-1">
             Comprehensive audit reports covering Profit & Loss, Balance Sheet, Trial Balance, and Sales/Purchase Ledgers.
           </p>
         </div>
@@ -2877,26 +2875,26 @@ function ReportsPage({
                 if (onClearHistory) onClearHistory();
               }
             }}
-            className="px-3 py-1.5 bg-destructive/10 text-destructive border border-destructive/30 hover:bg-destructive hover:text-white font-semibold rounded-lg text-xs transition-colors flex items-center gap-1 shadow-sm font-mono uppercase tracking-wider"
+            className="px-3 py-1.5 bg-destructive/10 text-destructive border border-destructive/30 hover:bg-destructive hover:text-white font-semibold rounded-lg text-xs transition-colors flex items-center gap-1 shadow-sm tabular-nums"
             title="Clear all transaction history from reports"
           >
             <Trash2 size={13} /> Clear History
           </button>
           <button
             onClick={handleExportPDF}
-            className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg text-xs transition-colors flex items-center gap-1 shadow-sm font-mono uppercase tracking-wider"
+            className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg text-xs transition-colors flex items-center gap-1 shadow-sm tabular-nums"
           >
             <Download size={13} /> PDF Report
           </button>
           <button
             onClick={handleExportCSV}
-            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs transition-colors flex items-center gap-1 shadow-sm font-mono uppercase tracking-wider"
+            className="px-3 py-1.5 bg-primary hover:bg-primary/90 text-white font-semibold rounded-lg text-xs transition-colors flex items-center gap-1 shadow-sm tabular-nums"
           >
             <Download size={13} /> Export CSV
           </button>
           <button
             onClick={() => window.print()}
-            className="px-3 py-1.5 border border-border bg-card hover:bg-secondary/40 text-foreground font-semibold rounded-lg text-xs transition-colors flex items-center gap-1 shadow-sm font-mono uppercase tracking-wider"
+            className="px-3 py-1.5 border border-border bg-card hover:bg-secondary/40 text-foreground font-semibold rounded-lg text-xs transition-colors flex items-center gap-1 shadow-sm tabular-nums"
           >
             <Printer size={13} /> Print
           </button>
@@ -2907,150 +2905,150 @@ function ReportsPage({
       <div className="flex items-center gap-2 border-b border-border pb-1 overflow-x-auto no-print">
         <button
           onClick={() => { setActiveReportTab("pl"); setPage("reports-pl"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
             activeReportTab === "pl" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          📈 Profit & Loss Statement
+          Profit & Loss Statement
         </button>
 
         <button
           onClick={() => { setActiveReportTab("gst-submission"); setPage("reports-gst-submission"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
-            activeReportTab === "gst-submission" ? "bg-purple-600 text-white shadow-sm font-black" : "text-muted-foreground hover:bg-secondary"
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+            activeReportTab === "gst-submission" ? "bg-primary text-white shadow-sm font-black" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          🏛️ GST Submission Report
+          GST Submission Report
         </button>
 
         <button
           onClick={() => { setActiveReportTab("bs"); setPage("reports-bs"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
             activeReportTab === "bs" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          🏛️ Balance Sheet
+          Balance Sheet
         </button>
 
         <button
           onClick={() => { setActiveReportTab("tb" as any); setPage("reports-tb"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
             activeReportTab === "tb" || activeReportTab === ("tb" as any) ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          ⚖️ Trial Balance
+          Trial Balance
         </button>
 
         <button
           onClick={() => { setActiveReportTab("ledger" as any); setPage("reports-ledger"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
             activeReportTab === "ledger" || activeReportTab === ("ledger" as any) ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          📑 Ledger Reports
+          Ledger Reports
         </button>
 
         <button
           onClick={() => { setActiveReportTab("group" as any); setPage("reports-group"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
             activeReportTab === "group" || activeReportTab === ("group" as any) ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          🗂️ Group Reports
+          Group Reports
         </button>
 
         <button
           onClick={() => { setActiveReportTab("payable" as any); setPage("reports-payable"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
             activeReportTab === "payable" || activeReportTab === ("payable" as any) ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          📉 Accounts Payable
+          Accounts Payable
         </button>
 
         <button
           onClick={() => { setActiveReportTab("receivable" as any); setPage("reports-receivable"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
             activeReportTab === "receivable" || activeReportTab === ("receivable" as any) ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          📈 Accounts Receivable
+          Accounts Receivable
         </button>
 
         <button
           onClick={() => { setActiveReportTab("sales-person"); setPage("reports-sales-person"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
-            activeReportTab === "sales-person" ? "bg-emerald-600 text-white shadow-sm" : "text-muted-foreground hover:bg-secondary"
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+            activeReportTab === "sales-person" ? "bg-primary text-white shadow-sm" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          👤 Sales Person Report
+          Sales Person Report
         </button>
 
         <button
           onClick={() => { setActiveReportTab("purchase-person"); setPage("reports-purchase-person"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
             activeReportTab === "purchase-person" ? "bg-amber-600 text-white shadow-sm" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          🛍️ Purchase Person Report
+          Purchase Person Report
         </button>
 
         <button
           onClick={() => { setActiveReportTab("under-cost"); setPage("reports-under-cost"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
             activeReportTab === "under-cost" ? "bg-red-600 text-white shadow-sm font-black" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          🔻 Undercost Report
+          Undercost Report
         </button>
 
         <button
           onClick={() => { setActiveReportTab("sales-purchase"); setPage("reports-sales-purchase"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
             activeReportTab === "sales-purchase" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          📄 Sales & Purchase Ledger
+          Sales & Purchase Ledger
         </button>
 
         <button
           onClick={() => { setActiveReportTab("outstanding" as any); setPage("reports-outstanding"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
             activeReportTab === "outstanding" || activeReportTab === ("outstanding" as any) ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          🔍 Outstanding OS
+          Outstanding OS
         </button>
 
         <button
           onClick={() => { setActiveReportTab("closing-stock" as any); setPage("reports-closing-stock"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
             activeReportTab === "closing-stock" || activeReportTab === ("closing-stock" as any) ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          📦 Closing Stock
+          Closing Stock
         </button>
 
         <button
           onClick={() => { setActiveReportTab("day-book" as any); setPage("reports-day-book"); }}
-          className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
             activeReportTab === "day-book" || activeReportTab === ("day-book" as any) ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary"
           }`}
         >
-          📅 Day Book
+          Day Book
         </button>
       </div>
 
       {/* DATE RANGE FILTER CONSOLE */}
-      <div className="bg-card border border-border p-4 rounded-xl shadow-sm space-y-3 no-print">
+      <div className="bg-card border border-border p-4 rounded-lg shadow-sm space-y-3 no-print">
         <div className="flex justify-between items-center border-b border-border/60 pb-2">
-          <span className="text-[11px] font-mono font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+          <span className="text-[11px] tabular-nums font-bold text-muted-foreground flex items-center gap-2">
             <Filter size={13} className="text-primary" /> Period Filter ({formatDDMMYYYY(startDate)} → {formatDDMMYYYY(endDate)})
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-mono text-muted-foreground font-semibold mr-1">Quick Period:</span>
+          <span className="text-xs tabular-nums text-muted-foreground font-semibold mr-1">Quick Period:</span>
           {[
             { id: "today", label: "Today" },
             { id: "this_week", label: "This Week" },
@@ -3061,7 +3059,7 @@ function ReportsPage({
             <button
               key={p.id}
               onClick={() => handlePresetChange(p.id as any)}
-              className={`px-2.5 py-1 rounded-md text-xs font-mono font-semibold transition-all ${
+              className={`px-2.5 py-1 rounded-md text-xs tabular-nums font-semibold transition-all ${
                 periodPreset === p.id
                   ? "bg-primary text-primary-foreground shadow"
                   : "bg-secondary/40 hover:bg-secondary text-muted-foreground hover:text-foreground border border-border/50"
@@ -3072,17 +3070,17 @@ function ReportsPage({
           ))}
 
           <div className="flex items-center gap-2 ml-auto">
-            <span className="text-xs font-mono text-muted-foreground">From:</span>
+            <span className="text-xs tabular-nums text-muted-foreground">From:</span>
             <DDMMYYYYDateInput
               value={startDate}
               onChange={val => { setStartDate(val); setPeriodPreset("custom"); }}
-              className="px-2 py-1 border border-border rounded text-xs font-mono w-28"
+              className="px-2 py-1 border border-border rounded text-xs tabular-nums w-28"
             />
-            <span className="text-xs font-mono text-muted-foreground">To:</span>
+            <span className="text-xs tabular-nums text-muted-foreground">To:</span>
             <DDMMYYYYDateInput
               value={endDate}
               onChange={val => { setEndDate(val); setPeriodPreset("custom"); }}
-              className="px-2 py-1 border border-border rounded text-xs font-mono w-28"
+              className="px-2 py-1 border border-border rounded text-xs tabular-nums w-28"
             />
           </div>
         </div>
@@ -3121,44 +3119,44 @@ function ReportsPage({
           </div>
 
           {/* MAIN PROFIT & LOSS / TRADING STATEMENT CARD */}
-          <div className="bg-card border border-border rounded-2xl shadow-sm p-6 space-y-5">
+          <div className="bg-card border border-border rounded-lg shadow-sm p-6 space-y-5">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-border pb-3 gap-2">
               <div>
                 <h3 className="font-serif font-bold text-lg text-foreground flex items-center gap-2">
-                  <TrendingUp className="text-emerald-600" size={20} />
+                  <TrendingUp className="text-primary" size={20} />
                   <span>Audited Profit & Loss Statement (Trading Account)</span>
                 </h3>
-                <p className="text-xs text-muted-foreground font-mono mt-0.5">
+                <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
                   Period: {formatDDMMYYYY(startDate)} → {formatDDMMYYYY(endDate)} • Strict double-entry inventory & billing audit
                 </p>
               </div>
 
-              <span className={`px-3 py-1 text-xs font-mono font-bold rounded-lg border uppercase tracking-wider ${
+              <span className={`px-3 py-1 text-xs tabular-nums font-bold rounded-lg border ${
                 plCalculated.netProfit >= 0
-                  ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                  ? "bg-primary/10 text-primary border-primary/25"
                   : "bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/30"
               }`}>
                 {plCalculated.netProfit >= 0 ? "SURPLUS: " : "DEFICIT: "} {fmt(plCalculated.netProfit)}
               </span>
             </div>
 
-            <div className="space-y-4 font-mono text-xs">
+            <div className="space-y-4 tabular-nums text-xs">
               {/* SECTION 1: TRADING REVENUE */}
               <div className="space-y-2">
                 <div 
                   onClick={() => togglePlSection("1")}
-                  className="flex justify-between items-center font-bold text-foreground bg-emerald-500/10 border border-emerald-500/20 p-3 rounded-xl cursor-pointer hover:bg-emerald-500/20 transition-all select-none"
+                  className="flex justify-between items-center font-bold text-foreground bg-primary/10 border border-primary/25 p-3 rounded-lg cursor-pointer hover:bg-primary/20 transition-all select-none"
                 >
-                  <span className="uppercase tracking-wider flex items-center gap-2">
-                    {expandedPlSections["1"] ? <ChevronDown size={18} className="text-emerald-600" /> : <ChevronRight size={18} className="text-emerald-600" />}
-                    <TrendingUp size={14} className="text-emerald-600" />
+                  <span className="flex items-center gap-2">
+                    {expandedPlSections["1"] ? <ChevronDown size={18} className="text-primary" /> : <ChevronRight size={18} className="text-primary" />}
+                    <TrendingUp size={14} className="text-primary" />
                     1. REVENUE FROM SALES BILLING
                   </span>
                   <div className="flex items-center gap-3">
-                    <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80 bg-emerald-500/15 px-2 py-0.5 rounded-full font-bold">
+                    <span className="text-[10px] text-primary /80 bg-primary/15 px-2 py-0.5 rounded-full font-bold">
                       {plCalculated.salesCount} Bill(s)
                     </span>
-                    <span className="text-emerald-700 dark:text-emerald-300 font-extrabold text-sm">{fmt(plCalculated.salesRevenue)}</span>
+                    <span className="text-primary font-extrabold text-sm">{fmt(plCalculated.salesRevenue)}</span>
                   </div>
                 </div>
 
@@ -3166,13 +3164,13 @@ function ReportsPage({
                   <div className="pl-2 sm:pl-4 space-y-3 animate-in fade-in slide-in-from-top-1 duration-200">
                     <div className="flex justify-between py-1.5 px-3 bg-secondary/30 rounded-lg border-b border-border/40 font-semibold text-foreground">
                       <span>Gross Sales Billing (Exports & Domestic Outward Invoices)</span>
-                      <span className="font-bold text-emerald-600">{fmt(plCalculated.salesRevenue)}</span>
+                      <span className="font-bold text-primary">{fmt(plCalculated.salesRevenue)}</span>
                     </div>
 
                     {/* Itemized Sales Billing Dropdown List */}
-                    <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
-                      <div className="bg-emerald-500/5 border-b border-border p-2.5 flex items-center justify-between">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                    <div className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
+                      <div className="bg-primary/5 border-b border-border p-2.5 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-primary flex items-center gap-1.5">
                           <FileText size={13} /> Detailed Sales Invoices Breakdown ({plCalculated.salesCount})
                         </span>
                         <span className="text-[10px] text-muted-foreground">Total Units Sold: <strong className="text-foreground">{plCalculated.salesQty.toLocaleString()}</strong></span>
@@ -3222,7 +3220,7 @@ function ReportsPage({
                                     : (inv.subTotal ? inv.subTotal * 1.12 : (inv.quantity || 0) * (inv.pricePerUnit || 0) * 1.12);
 
                                 return (
-                                  <tr key={inv.id || idx} className="hover:bg-emerald-500/5 transition-colors">
+                                  <tr key={inv.id || idx} className="hover:bg-primary/5 transition-colors">
                                     <td className="p-2 pl-3 font-bold text-foreground">{inv.invoiceNo || `INV-${inv.id.slice(0, 6)}`}</td>
                                     <td className="p-2 text-muted-foreground whitespace-nowrap">{formatDDMMYYYY(inv.date)}</td>
                                     <td className="p-2 font-medium text-foreground">{inv.partner}</td>
@@ -3232,7 +3230,7 @@ function ReportsPage({
                                         {inv.paymentType || "cash"}
                                       </span>
                                     </td>
-                                    <td className="p-2 pr-3 text-right font-bold text-emerald-600">{fmt(invAmt)}</td>
+                                    <td className="p-2 pr-3 text-right font-bold text-primary">{fmt(invAmt)}</td>
                                   </tr>
                                 );
                               });
@@ -3249,9 +3247,9 @@ function ReportsPage({
               <div className="space-y-2 pt-2">
                 <div 
                   onClick={() => togglePlSection("2")}
-                  className="flex justify-between items-center font-bold text-foreground bg-blue-500/10 border border-blue-500/20 p-3 rounded-xl cursor-pointer hover:bg-blue-500/20 transition-all select-none"
+                  className="flex justify-between items-center font-bold text-foreground bg-blue-500/10 border border-blue-500/20 p-3 rounded-lg cursor-pointer hover:bg-blue-500/20 transition-all select-none"
                 >
-                  <span className="uppercase tracking-wider flex items-center gap-2">
+                  <span className="flex items-center gap-2">
                     {expandedPlSections["2"] ? <ChevronDown size={18} className="text-blue-600" /> : <ChevronRight size={18} className="text-blue-600" />}
                     <Package size={14} className="text-blue-600" />
                     2. LESS: COST OF GOODS SOLD (COGS)
@@ -3279,16 +3277,16 @@ function ReportsPage({
                     <div className="space-y-2">
                       <div className="flex justify-between items-center py-1.5 px-3 bg-secondary/20 rounded-lg border-b border-border/40">
                         <span className="flex items-center gap-2">
-                          <span className="px-1.5 py-0.5 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 rounded text-[10px] font-bold">+ ADD</span>
+                          <span className="px-1.5 py-0.5 bg-primary/20 text-primary rounded text-[10px] font-bold">+ ADD</span>
                           Purchases & Import Inventory Cost (Purchase Billing)
                         </span>
                         <span className="font-semibold text-foreground">{fmt(plCalculated.purchasesRevenue)}</span>
                       </div>
 
                       {/* Itemized Purchases Breakdown Table */}
-                      <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
+                      <div className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
                         <div className="bg-blue-500/5 border-b border-border p-2.5 flex items-center justify-between">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400 flex items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-blue-700 dark:text-blue-400 flex items-center gap-1.5">
                             <ShoppingCart size={13} /> Purchase Invoices Inwarded ({plCalculated.purchaseCount})
                           </span>
                           <span className="text-[10px] text-muted-foreground">Units Bought: <strong className="text-foreground">{plCalculated.purchaseQty.toLocaleString()}</strong></span>
@@ -3381,7 +3379,7 @@ function ReportsPage({
                       <span className="font-bold">- {fmt(plCalculated.closingStockValuation)}</span>
                     </div>
 
-                    <div className="flex justify-between py-2.5 px-3 border-t-2 border-border font-bold text-foreground bg-blue-500/10 rounded-xl">
+                    <div className="flex justify-between py-2.5 px-3 border-border font-bold text-foreground bg-blue-500/10 rounded-lg">
                       <span>TOTAL COST OF GOODS SOLD (COGS)</span>
                       <span className="text-blue-600 font-extrabold text-sm">{fmt(plCalculated.cogs)}</span>
                     </div>
@@ -3390,10 +3388,10 @@ function ReportsPage({
               </div>
 
               {/* GROSS TRADING PROFIT summary bar */}
-              <div className="flex justify-between font-extrabold text-foreground border-2 border-primary/40 py-3 px-4 text-sm bg-primary/10 rounded-xl shadow-sm my-4">
-                <span className="uppercase tracking-wider flex items-center gap-2">
+              <div className="flex justify-between font-extrabold text-foreground border-2 border-primary/40 py-3 px-4 text-sm bg-primary/10 rounded-lg shadow-sm my-4">
+                <span className="flex items-center gap-2">
                   <span>GROSS TRADING PROFIT / MARGIN</span>
-                  <span className="text-xs font-normal text-muted-foreground font-mono">(Sales Revenue - COGS)</span>
+                  <span className="text-xs font-normal text-muted-foreground tabular-nums">(Sales Revenue - COGS)</span>
                 </span>
                 <span className={plCalculated.grossProfit >= 0 ? "text-emerald-700 dark:text-emerald-300 font-black text-base" : "text-red-600 font-black text-base"}>
                   {fmt(plCalculated.grossProfit)} ({plCalculated.grossProfitMarginPct.toFixed(2)}%)
@@ -3404,26 +3402,26 @@ function ReportsPage({
               <div className="space-y-2 pt-2">
                 <div 
                   onClick={() => togglePlSection("3")}
-                  className="flex justify-between items-center font-bold text-foreground bg-emerald-500/10 border border-emerald-500/20 p-3 rounded-xl cursor-pointer hover:bg-emerald-500/20 transition-all select-none"
+                  className="flex justify-between items-center font-bold text-foreground bg-primary/10 border border-primary/25 p-3 rounded-lg cursor-pointer hover:bg-primary/20 transition-all select-none"
                 >
-                  <span className="uppercase tracking-wider flex items-center gap-2">
-                    {expandedPlSections["3"] ? <ChevronDown size={18} className="text-emerald-600" /> : <ChevronRight size={18} className="text-emerald-600" />}
-                    <Coins size={14} className="text-emerald-600" />
+                  <span className="flex items-center gap-2">
+                    {expandedPlSections["3"] ? <ChevronDown size={18} className="text-primary" /> : <ChevronRight size={18} className="text-primary" />}
+                    <Coins size={14} className="text-primary" />
                     3. ADD: OTHER OPERATING & INDIRECT INCOME
                   </span>
                   <div className="flex items-center gap-3">
-                    <span className="text-emerald-600 font-extrabold text-sm">{fmt(plCalculated.otherIncome)}</span>
+                    <span className="text-primary font-extrabold text-sm">{fmt(plCalculated.otherIncome)}</span>
                   </div>
                 </div>
 
                 {expandedPlSections["3"] && (
                   <div className="pl-2 sm:pl-4 space-y-3 animate-in fade-in slide-in-from-top-1 duration-200">
-                    <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
-                      <div className="bg-emerald-500/5 border-b border-border p-2.5 flex items-center justify-between">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                    <div className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
+                      <div className="bg-primary/5 border-b border-border p-2.5 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-primary flex items-center gap-1.5">
                           <Receipt size={13} /> Indirect Income & Receipt Vouchers
                         </span>
-                        <span className="text-[10px] font-bold text-emerald-600">Total: {fmt(plCalculated.otherIncome)}</span>
+                        <span className="text-[10px] font-bold text-primary">Total: {fmt(plCalculated.otherIncome)}</span>
                       </div>
 
                       <div className="overflow-x-auto max-h-56 overflow-y-auto">
@@ -3461,7 +3459,7 @@ function ReportsPage({
                               }
 
                               return incomeVouchers.map((v, idx) => (
-                                <tr key={v.id || idx} className="hover:bg-emerald-500/5 transition-colors">
+                                <tr key={v.id || idx} className="hover:bg-primary/5 transition-colors">
                                   <td className="p-2 pl-3 font-bold text-foreground">{v.voucherNo || `RCT-${v.id.slice(0, 6)}`}</td>
                                   <td className="p-2 text-muted-foreground whitespace-nowrap">{formatDDMMYYYY(v.date)}</td>
                                   <td className="p-2 font-medium text-foreground">{v.creditAccount}</td>
@@ -3471,7 +3469,7 @@ function ReportsPage({
                                       {v.mode || "cash"}
                                     </span>
                                   </td>
-                                  <td className="p-2 pr-3 text-right font-bold text-emerald-600">{fmt(v.amount || 0)}</td>
+                                  <td className="p-2 pr-3 text-right font-bold text-primary">{fmt(v.amount || 0)}</td>
                                 </tr>
                               ));
                             })()}
@@ -3487,9 +3485,9 @@ function ReportsPage({
               <div className="space-y-2 pt-2">
                 <div 
                   onClick={() => togglePlSection("4")}
-                  className="flex justify-between items-center font-bold text-foreground bg-amber-500/10 border border-amber-500/20 p-3 rounded-xl cursor-pointer hover:bg-amber-500/20 transition-all select-none"
+                  className="flex justify-between items-center font-bold text-foreground bg-amber-500/10 border border-amber-500/20 p-3 rounded-lg cursor-pointer hover:bg-amber-500/20 transition-all select-none"
                 >
-                  <span className="uppercase tracking-wider flex items-center gap-2">
+                  <span className="flex items-center gap-2">
                     {expandedPlSections["4"] ? <ChevronDown size={18} className="text-amber-600" /> : <ChevronRight size={18} className="text-amber-600" />}
                     <CreditCard size={14} className="text-amber-600" />
                     4. LESS: INDIRECT OPERATING EXPENSES & LOSSES
@@ -3501,9 +3499,9 @@ function ReportsPage({
 
                 {expandedPlSections["4"] && (
                   <div className="pl-2 sm:pl-4 space-y-3 animate-in fade-in slide-in-from-top-1 duration-200">
-                    <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
+                    <div className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
                       <div className="bg-amber-500/5 border-b border-border p-2.5 flex items-center justify-between">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
                           <Receipt size={13} /> Operating Expense & Payment Vouchers
                         </span>
                         <span className="text-[10px] font-bold text-amber-600">Total: {fmt(plCalculated.totalIndirectExpenses)}</span>
@@ -3567,10 +3565,10 @@ function ReportsPage({
               </div>
 
               {/* FINAL NET OPERATING PROFIT / SURPLUS */}
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center font-extrabold text-foreground border-2 border-emerald-500/50 py-4 px-5 text-base bg-gradient-to-r from-emerald-500/10 via-card to-card rounded-2xl shadow-md gap-2 mt-6">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center font-extrabold text-foreground border-2 border-primary/25 py-4 px-5 text-base bg-secondary/50 rounded-lg shadow-md gap-2 mt-6">
                 <div>
-                  <span className="uppercase tracking-wider block font-serif">NET AUDITED SURPLUS / PROFIT FOR PERIOD</span>
-                  <span className="text-xs font-mono font-normal text-muted-foreground block mt-0.5">
+                  <span className="block font-serif">NET AUDITED SURPLUS / PROFIT FOR PERIOD</span>
+                  <span className="text-xs tabular-nums font-normal text-muted-foreground block mt-0.5">
                     Net Surplus = Gross Trading Profit ({fmt(plCalculated.grossProfit)}) + Other Income ({fmt(plCalculated.otherIncome)}) - Expenses ({fmt(plCalculated.totalIndirectExpenses)})
                   </span>
                 </div>
@@ -3584,9 +3582,9 @@ function ReportsPage({
           {/* STOCK & BILLING AUDIT BREAKDOWN COCKPIT */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* CARD 1: OPENING STOCK */}
-            <div className="bg-card border border-border p-4 rounded-2xl shadow-sm space-y-3 font-mono">
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm space-y-3 font-mono">
               <div className="flex items-center justify-between border-b border-border pb-2">
-                <span className="font-bold text-xs text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <span className="font-bold text-xs text-foreground flex items-center gap-1.5">
                   <Package size={14} className="text-blue-600" /> Opening Stock
                 </span>
                 <span className="text-[10px] font-bold bg-blue-500/10 text-blue-600 px-2 py-0.5 rounded">START PERIOD</span>
@@ -3610,12 +3608,12 @@ function ReportsPage({
             </div>
 
             {/* CARD 2: PURCHASE BILLING */}
-            <div className="bg-card border border-border p-4 rounded-2xl shadow-sm space-y-3 font-mono">
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm space-y-3 font-mono">
               <div className="flex items-center justify-between border-b border-border pb-2">
-                <span className="font-bold text-xs text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                  <ShoppingCart size={14} className="text-emerald-600" /> Purchase Billing
+                <span className="font-bold text-xs text-foreground flex items-center gap-1.5">
+                  <ShoppingCart size={14} className="text-primary" /> Purchase Billing
                 </span>
-                <span className="text-[10px] font-bold bg-emerald-500/10 text-emerald-600 px-2 py-0.5 rounded">PERIOD INWARDS</span>
+                <span className="text-[10px] font-bold bg-primary/10 text-primary px-2 py-0.5 rounded">PERIOD INWARDS</span>
               </div>
               <div>
                 <div className="text-xs text-muted-foreground">Total Purchases Cost:</div>
@@ -3635,9 +3633,9 @@ function ReportsPage({
             </div>
 
             {/* CARD 3: CLOSING STOCK */}
-            <div className="bg-card border border-border p-4 rounded-2xl shadow-sm space-y-3 font-mono">
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm space-y-3 font-mono">
               <div className="flex items-center justify-between border-b border-border pb-2">
-                <span className="font-bold text-xs text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <span className="font-bold text-xs text-foreground flex items-center gap-1.5">
                   <Package size={14} className="text-amber-600" /> Closing Stock
                 </span>
                 <span className="text-[10px] font-bold bg-amber-500/10 text-amber-600 px-2 py-0.5 rounded">END PERIOD</span>
@@ -3661,12 +3659,12 @@ function ReportsPage({
             </div>
 
             {/* CARD 4: SALES BILLING */}
-            <div className="bg-card border border-border p-4 rounded-2xl shadow-sm space-y-3 font-mono">
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm space-y-3 font-mono">
               <div className="flex items-center justify-between border-b border-border pb-2">
-                <span className="font-bold text-xs text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                  <TrendingUp size={14} className="text-emerald-600" /> Sales Billing
+                <span className="font-bold text-xs text-foreground flex items-center gap-1.5">
+                  <TrendingUp size={14} className="text-primary" /> Sales Billing
                 </span>
-                <span className="text-[10px] font-bold bg-emerald-500/10 text-emerald-600 px-2 py-0.5 rounded">PERIOD OUTWARDS</span>
+                <span className="text-[10px] font-bold bg-primary/10 text-primary px-2 py-0.5 rounded">PERIOD OUTWARDS</span>
               </div>
               <div>
                 <div className="text-xs text-muted-foreground">Gross Sales Revenue:</div>
@@ -3721,64 +3719,64 @@ function ReportsPage({
           </div>
 
           {/* MAIN AUDITED BALANCE SHEET STATEMENT CARD */}
-          <div className="bg-card border border-border rounded-2xl shadow-sm p-6 space-y-5">
+          <div className="bg-card border border-border rounded-lg shadow-sm p-6 space-y-5">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-border pb-3 gap-2">
               <div>
                 <h3 className="font-serif font-bold text-lg text-foreground flex items-center gap-2">
-                  <Building2 className="text-emerald-600" size={20} />
+                  <Building2 className="text-primary" size={20} />
                   <span>Audited Statement of Financial Position (Balance Sheet)</span>
                 </h3>
-                <p className="text-xs text-muted-foreground font-mono mt-0.5">
+                <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
                   As of {formatDDMMYYYY(endDate)} • Strict double-entry balance: Assets = Liabilities + Capital Equity
                 </p>
               </div>
 
               {bsCalculated.isBalanced ? (
-                <span className="px-3 py-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 shadow-sm">
-                  <CheckCircle2 size={14} className="text-emerald-600" /> PERFECT AUDIT BALANCE
+                <span className="px-3 py-1 bg-primary/10 text-primary border border-primary/25 rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 shadow-sm">
+                  <CircleCheck size={14} className="text-primary" /> PERFECT AUDIT BALANCE
                 </span>
               ) : (
-                <span className="px-3 py-1 bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 shadow-sm">
+                <span className="px-3 py-1 bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 shadow-sm">
                   <AlertTriangle size={14} className="text-amber-600" /> OUT OF BALANCE ADJUSTMENT
                 </span>
               )}
             </div>
 
-            <div className="space-y-4 font-mono text-xs">
+            <div className="space-y-4 tabular-nums text-xs">
               {/* SECTION 1: ASSETS (DEBIT) */}
               <div className="space-y-2">
                 <div 
                   onClick={() => toggleBsSection("assets")}
-                  className="flex justify-between items-center font-bold text-foreground bg-emerald-500/10 border border-emerald-500/20 p-3 rounded-xl cursor-pointer hover:bg-emerald-500/20 transition-all select-none"
+                  className="flex justify-between items-center font-bold text-foreground bg-primary/10 border border-primary/25 p-3 rounded-lg cursor-pointer hover:bg-primary/20 transition-all select-none"
                 >
-                  <span className="uppercase tracking-wider flex items-center gap-2">
-                    {expandedBsSections.assets ? <ChevronDown size={18} className="text-emerald-600" /> : <ChevronRight size={18} className="text-emerald-600" />}
-                    <TrendingUp size={14} className="text-emerald-600" />
+                  <span className="flex items-center gap-2">
+                    {expandedBsSections.assets ? <ChevronDown size={18} className="text-primary" /> : <ChevronRight size={18} className="text-primary" />}
+                    <TrendingUp size={14} className="text-primary" />
                     1. ASSETS & CURRENT ASSETS (DR)
                   </span>
                   <div className="flex items-center gap-3">
-                    <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80 bg-emerald-500/15 px-2 py-0.5 rounded-full font-bold">
+                    <span className="text-[10px] text-primary /80 bg-primary/15 px-2 py-0.5 rounded-full font-bold">
                       {bsCalculated.closingItems.length} Stock SKU(s) • {bsCalculated.debtorList.length} Debtor(s)
                     </span>
-                    <span className="text-emerald-700 dark:text-emerald-300 font-extrabold text-sm">{fmt(bsCalculated.totalAssets)}</span>
+                    <span className="text-primary font-extrabold text-sm">{fmt(bsCalculated.totalAssets)}</span>
                   </div>
                 </div>
 
                 {expandedBsSections.assets && (
                   <div className="pl-2 sm:pl-4 space-y-3 animate-in fade-in slide-in-from-top-1 duration-200">
                     {/* Closing Inventory Valuation Sub-Accordion Item */}
-                    <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
+                    <div className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
                       <div 
                         onClick={() => toggleBsSection("stock")}
-                        className="bg-emerald-500/5 hover:bg-emerald-500/10 transition-colors border-b border-border p-2.5 flex items-center justify-between cursor-pointer select-none"
+                        className="bg-primary/5 hover:bg-primary/10 transition-colors border-b border-border p-2.5 flex items-center justify-between cursor-pointer select-none"
                       >
                         <div className="flex items-center gap-2">
-                          {expandedBsSections.stock ? <ChevronDown size={15} className="text-emerald-600" /> : <ChevronRight size={15} className="text-emerald-600" />}
-                          <Package size={14} className="text-emerald-600" />
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-foreground">
+                          {expandedBsSections.stock ? <ChevronDown size={15} className="text-primary" /> : <ChevronRight size={15} className="text-primary" />}
+                          <Package size={14} className="text-primary" />
+                          <span className="text-[11px] font-bold text-foreground">
                             Closing Inventory Valuation (Stock in Hand)
                           </span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-bold uppercase">
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-primary/20 text-primary border border-primary/25 font-bold uppercase">
                             DIRECT P&L LINK
                           </span>
                         </div>
@@ -3808,19 +3806,19 @@ function ReportsPage({
                                 </tr>
                               ) : (
                                 bsCalculated.closingItems.map((item, idx) => (
-                                  <tr key={idx} className="hover:bg-emerald-500/5 transition-colors">
+                                  <tr key={idx} className="hover:bg-primary/5 transition-colors">
                                     <td className="p-2 pl-3 font-medium text-foreground">{item.name}</td>
                                     <td className="p-2 text-right font-bold text-foreground">{item.qty.toLocaleString()}</td>
                                     <td className="p-2 text-right text-muted-foreground">{fmt(item.buyPrice)}</td>
-                                    <td className="p-2 pr-3 text-right font-bold text-emerald-600">{fmt(item.totalVal)}</td>
+                                    <td className="p-2 pr-3 text-right font-bold text-primary">{fmt(item.totalVal)}</td>
                                   </tr>
                                 ))
                               )}
-                              <tr className="bg-emerald-500/10 font-bold border-t border-emerald-500/30">
+                              <tr className="bg-primary/10 font-bold border-t border-primary/25">
                                 <td className="p-2 pl-3 text-foreground uppercase">Total Stock in Hand</td>
                                 <td className="p-2 text-right text-foreground">{bsCalculated.closingUnits.toLocaleString()}</td>
                                 <td className="p-2 text-right text-muted-foreground">-</td>
-                                <td className="p-2 pr-3 text-right text-emerald-700 dark:text-emerald-300 font-extrabold">{fmt(bsCalculated.stockValuation)}</td>
+                                <td className="p-2 pr-3 text-right text-primary font-extrabold">{fmt(bsCalculated.stockValuation)}</td>
                               </tr>
                             </tbody>
                           </table>
@@ -3829,7 +3827,7 @@ function ReportsPage({
                     </div>
 
                     {/* Trade Receivables Sub-Accordion Item */}
-                    <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
+                    <div className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
                       <div 
                         onClick={() => toggleBsSection("debtors")}
                         className="bg-secondary/20 hover:bg-secondary/30 transition-colors border-b border-border p-2.5 flex items-center justify-between cursor-pointer select-none"
@@ -3837,7 +3835,7 @@ function ReportsPage({
                         <div className="flex items-center gap-2">
                           {expandedBsSections.debtors ? <ChevronDown size={15} className="text-primary" /> : <ChevronRight size={15} className="text-primary" />}
                           <FileText size={14} className="text-primary" />
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-foreground">
+                          <span className="text-[11px] font-bold text-foreground">
                             Sundry Debtors (Customer Receivables)
                           </span>
                           <span className="text-[9px] px-1.5 py-0.5 rounded bg-secondary text-muted-foreground border border-border font-bold">
@@ -3869,13 +3867,13 @@ function ReportsPage({
                                   <tr key={idx} className="hover:bg-secondary/20 transition-colors">
                                     <td className="p-2 pl-3 font-semibold text-foreground">{debtor.name}</td>
                                     <td className="p-2 text-muted-foreground text-[10px]">{debtor.phone || "No phone listed"}</td>
-                                    <td className="p-2 pr-3 text-right font-bold text-emerald-600">{fmt(debtor.outstanding)}</td>
+                                    <td className="p-2 pr-3 text-right font-bold text-primary">{fmt(debtor.outstanding)}</td>
                                   </tr>
                                 ))
                               )}
                               <tr className="bg-secondary/40 font-bold border-t border-border">
                                 <td colSpan={2} className="p-2 pl-3 text-foreground uppercase">Total Receivables (Debtors)</td>
-                                <td className="p-2 pr-3 text-right text-emerald-600 font-extrabold">{fmt(bsCalculated.debtors)}</td>
+                                <td className="p-2 pr-3 text-right text-primary font-extrabold">{fmt(bsCalculated.debtors)}</td>
                               </tr>
                             </tbody>
                           </table>
@@ -3884,7 +3882,7 @@ function ReportsPage({
                     </div>
 
                     {/* Liquid Cash & Bank Rows */}
-                    <div className="space-y-1.5 bg-secondary/15 p-3 rounded-xl border border-border/60">
+                    <div className="space-y-1.5 bg-secondary/15 p-3 rounded-lg border border-border/60">
                       <div className="flex justify-between py-1 px-2 text-muted-foreground border-b border-border/40">
                         <span className="flex items-center gap-2">
                           <Coins size={13} className="text-muted-foreground" />
@@ -3911,9 +3909,9 @@ function ReportsPage({
                     </div>
 
                     {/* TOTAL ASSETS SUB-BAR */}
-                    <div className="flex justify-between py-2.5 px-3 border-t-2 border-emerald-600 font-bold text-foreground bg-emerald-500/10 rounded-xl">
-                      <span className="uppercase tracking-wider">TOTAL ASSETS (DR)</span>
-                      <span className="text-emerald-700 dark:text-emerald-300 font-extrabold text-sm">{fmt(bsCalculated.totalAssets)}</span>
+                    <div className="flex justify-between py-2.5 px-3 border-primary/25 font-bold text-foreground bg-primary/10 rounded-lg">
+                      <span className="">TOTAL ASSETS (DR)</span>
+                      <span className="text-primary font-extrabold text-sm">{fmt(bsCalculated.totalAssets)}</span>
                     </div>
                   </div>
                 )}
@@ -3923,9 +3921,9 @@ function ReportsPage({
               <div className="space-y-2">
                 <div 
                   onClick={() => toggleBsSection("liabilities")}
-                  className="flex justify-between items-center font-bold text-foreground bg-blue-500/10 border border-blue-500/20 p-3 rounded-xl cursor-pointer hover:bg-blue-500/20 transition-all select-none"
+                  className="flex justify-between items-center font-bold text-foreground bg-blue-500/10 border border-blue-500/20 p-3 rounded-lg cursor-pointer hover:bg-blue-500/20 transition-all select-none"
                 >
-                  <span className="uppercase tracking-wider flex items-center gap-2">
+                  <span className="flex items-center gap-2">
                     {expandedBsSections.liabilities ? <ChevronDown size={18} className="text-blue-600" /> : <ChevronRight size={18} className="text-blue-600" />}
                     <ShieldCheck size={14} className="text-blue-600" />
                     2. LIABILITIES & CAPITAL EQUITY (CR)
@@ -3941,7 +3939,7 @@ function ReportsPage({
                 {expandedBsSections.liabilities && (
                   <div className="pl-2 sm:pl-4 space-y-3 animate-in fade-in slide-in-from-top-1 duration-200">
                     {/* Trade Payables Sub-Accordion Item */}
-                    <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
+                    <div className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
                       <div 
                         onClick={() => toggleBsSection("creditors")}
                         className="bg-blue-500/5 hover:bg-blue-500/10 transition-colors border-b border-border p-2.5 flex items-center justify-between cursor-pointer select-none"
@@ -3949,7 +3947,7 @@ function ReportsPage({
                         <div className="flex items-center gap-2">
                           {expandedBsSections.creditors ? <ChevronDown size={15} className="text-blue-600" /> : <ChevronRight size={15} className="text-blue-600" />}
                           <ShoppingCart size={14} className="text-blue-600" />
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-foreground">
+                          <span className="text-[11px] font-bold text-foreground">
                             Sundry Creditors (Trade Payables / Suppliers)
                           </span>
                           <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/30 font-bold">
@@ -4008,8 +4006,8 @@ function ReportsPage({
                     </div>
 
                     {/* Capital & Reserves Equity Container */}
-                    <div className="bg-card border border-border rounded-xl p-3.5 space-y-2">
-                      <div className="font-bold text-foreground uppercase tracking-wider text-[11px] pb-1 border-b border-border/50 flex items-center justify-between">
+                    <div className="bg-card border border-border rounded-lg p-3.5 space-y-2">
+                      <div className="font-bold text-foreground text-[11px] pb-1 border-b border-border/50 flex items-center justify-between">
                         <span>Capital & Reserves Equity</span>
                         <span className="text-primary font-bold">{fmt(bsCalculated.totalEquity)}</span>
                       </div>
@@ -4020,11 +4018,11 @@ function ReportsPage({
                       </div>
 
                       {/* DIRECT P&L LINK FOR NET PROFIT */}
-                      <div className="flex justify-between items-center py-2 px-2.5 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-emerald-800 dark:text-emerald-200">
+                      <div className="flex justify-between items-center py-2 px-2.5 bg-primary/10 border border-primary/25 rounded-lg text-primary">
                         <div>
                           <div className="flex items-center gap-1.5">
                             <span className="font-bold text-xs">Current Period Net Operating Profit / (Surplus)</span>
-                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 uppercase">
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-primary/20 text-primary border border-primary/25 uppercase">
                               DIRECT P&L LINK
                             </span>
                           </div>
@@ -4032,7 +4030,7 @@ function ReportsPage({
                             Dynamically linked from Audited Profit & Loss Statement ({formatDDMMYYYY(startDate)} → {formatDDMMYYYY(endDate)})
                           </p>
                         </div>
-                        <span className={`font-black text-sm ${bsCalculated.netProfitFromPl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500"}`}>
+                        <span className={`font-black text-sm ${bsCalculated.netProfitFromPl >= 0 ? "text-primary" : "text-red-500"}`}>
                           {fmt(bsCalculated.netProfitFromPl)}
                         </span>
                       </div>
@@ -4044,8 +4042,8 @@ function ReportsPage({
                     </div>
 
                     {/* TOTAL LIABILITIES & EQUITY SUB-BAR */}
-                    <div className="flex justify-between py-2.5 px-3 border-t-2 border-blue-600 font-bold text-foreground bg-blue-500/10 rounded-xl">
-                      <span className="uppercase tracking-wider">TOTAL LIABILITIES & EQUITY (CR)</span>
+                    <div className="flex justify-between py-2.5 px-3 border-blue-600 font-bold text-foreground bg-blue-500/10 rounded-lg">
+                      <span className="">TOTAL LIABILITIES & EQUITY (CR)</span>
                       <span className="text-blue-700 dark:text-blue-300 font-extrabold text-sm">{fmt(bsCalculated.totalLiabilitiesAndEquity)}</span>
                     </div>
                   </div>
@@ -4053,19 +4051,19 @@ function ReportsPage({
               </div>
 
               {/* AUDIT RECONCILIATION SUMMARY BAR */}
-              <div className="flex flex-col sm:flex-row justify-between items-center gap-3 border-2 border-primary/40 py-3 px-4 text-xs bg-primary/10 rounded-xl shadow-sm my-4">
+              <div className="flex flex-col sm:flex-row justify-between items-center gap-3 border-2 border-primary/40 py-3 px-4 text-xs bg-primary/10 rounded-lg shadow-sm my-4">
                 <div className="flex items-center gap-2">
-                  <CheckCircle2 className="text-emerald-600 shrink-0" size={18} />
+                  <CircleCheck className="text-primary shrink-0" size={18} />
                   <div>
-                    <span className="font-bold uppercase tracking-wider text-foreground">DOUBLE-ENTRY EQUATION AUDIT:</span>
+                    <span className="font-bold text-foreground">DOUBLE-ENTRY EQUATION AUDIT:</span>
                     <span className="ml-1 font-mono text-muted-foreground">Assets = Liabilities + Equity</span>
                   </div>
                 </div>
                 <div className="flex items-center gap-4 font-mono font-bold">
-                  <span className="text-emerald-600">Total Assets: {fmt(bsCalculated.totalAssets)}</span>
+                  <span className="text-primary">Total Assets: {fmt(bsCalculated.totalAssets)}</span>
                   <span className="text-muted-foreground">=</span>
                   <span className="text-blue-600">Total Cr: {fmt(bsCalculated.totalLiabilitiesAndEquity)}</span>
-                  <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 rounded text-[10px] font-black uppercase">
+                  <span className="px-2 py-0.5 bg-primary/20 text-primary border border-primary/25 rounded text-[10px] font-black uppercase">
                     Balanced
                   </span>
                 </div>
@@ -4075,36 +4073,36 @@ function ReportsPage({
 
           {/* QUICK FINANCIAL HEALTH METRICS CARDS */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-card border border-border p-4 rounded-xl shadow-sm">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Net Working Capital</span>
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+              <span className="text-[10px] tabular-nums text-muted-foreground">Net Working Capital</span>
               <div className="text-lg font-black text-foreground mt-0.5">
                 {fmt(bsCalculated.currentAssets - bsCalculated.currentLiabilities)}
               </div>
-              <div className="text-[11px] text-muted-foreground mt-1 font-mono">Current Assets - Current Liabilities</div>
+              <div className="text-[11px] text-muted-foreground mt-1 tabular-nums">Current Assets - Current Liabilities</div>
             </div>
 
-            <div className="bg-card border border-border p-4 rounded-xl shadow-sm">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Current Ratio</span>
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+              <span className="text-[10px] tabular-nums text-muted-foreground">Current Ratio</span>
               <div className="text-lg font-black text-foreground mt-0.5">
                 {bsCalculated.currentLiabilities > 0 ? (bsCalculated.currentAssets / bsCalculated.currentLiabilities).toFixed(2) : "∞"} : 1
               </div>
-              <div className="text-[11px] text-muted-foreground mt-1 font-mono">Benchmark: {">"} 1.5 : 1 (Liquidity Health)</div>
+              <div className="text-[11px] text-muted-foreground mt-1 tabular-nums">Benchmark: {">"} 1.5 : 1 (Liquidity Health)</div>
             </div>
 
-            <div className="bg-card border border-border p-4 rounded-xl shadow-sm">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Quick Ratio (Acid Test)</span>
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+              <span className="text-[10px] tabular-nums text-muted-foreground">Quick Ratio (Acid Test)</span>
               <div className="text-lg font-black text-foreground mt-0.5">
                 {bsCalculated.currentLiabilities > 0 ? ((bsCalculated.currentAssets - bsCalculated.stockValuation) / bsCalculated.currentLiabilities).toFixed(2) : "∞"} : 1
               </div>
-              <div className="text-[11px] text-muted-foreground mt-1 font-mono">(Current Assets - Inventory) / Liabilities</div>
+              <div className="text-[11px] text-muted-foreground mt-1 tabular-nums">(Current Assets - Inventory) / Liabilities</div>
             </div>
 
-            <div className="bg-card border border-border p-4 rounded-xl shadow-sm">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Inventory Assets Weight</span>
-              <div className="text-lg font-black text-emerald-600 mt-0.5">
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+              <span className="text-[10px] tabular-nums text-muted-foreground">Inventory Assets Weight</span>
+              <div className="text-lg font-black text-primary mt-0.5">
                 {bsCalculated.totalAssets > 0 ? ((bsCalculated.stockValuation / bsCalculated.totalAssets) * 100).toFixed(1) + "%" : "0.0%"}
               </div>
-              <div className="text-[11px] text-muted-foreground mt-1 font-mono">{fmt(bsCalculated.stockValuation)} / {fmt(bsCalculated.totalAssets)}</div>
+              <div className="text-[11px] text-muted-foreground mt-1 tabular-nums">{fmt(bsCalculated.stockValuation)} / {fmt(bsCalculated.totalAssets)}</div>
             </div>
           </div>
         </div>
@@ -4113,13 +4111,13 @@ function ReportsPage({
       {/* VIEW 3: TRIAL BALANCE */}
       {activeReportTab === ("tb" as any) && (
         <div className="space-y-6 animate-in fade-in duration-200">
-          <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden space-y-3">
+          <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden space-y-3">
             <div className="px-5 py-4 border-b border-border bg-secondary/20 flex justify-between items-center">
               <div>
                 <h3 className="font-serif font-bold text-base text-foreground">Trial Balance Statement</h3>
-                <p className="text-xs text-muted-foreground font-mono">Complete ledger account balances verifying double-entry bookkeeping</p>
+                <p className="text-xs text-muted-foreground tabular-nums">Complete ledger account balances verifying double-entry bookkeeping</p>
               </div>
-              <span className="text-xs font-mono font-bold px-3 py-1 bg-emerald-500/10 text-emerald-600 border border-emerald-500/30 rounded-lg">
+              <span className="text-xs tabular-nums font-bold px-3 py-1 bg-primary/10 text-primary border border-primary/25 rounded-lg">
                 Total Dr: {fmt(trialBalanceRows.totalDr)} | Total Cr: {fmt(trialBalanceRows.totalCr)}
               </span>
             </div>
@@ -4127,7 +4125,7 @@ function ReportsPage({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-secondary/10 border-b border-border text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
+                  <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
                     <th className="px-4 py-2.5">Account Head Description</th>
                     <th className="px-4 py-2.5 text-right">Debit Balance (Dr)</th>
                     <th className="px-4 py-2.5 text-right">Credit Balance (Cr)</th>
@@ -4141,9 +4139,9 @@ function ReportsPage({
                       <td className="px-4 py-2.5 text-right font-bold text-foreground">{r.cr > 0 ? fmt(r.cr) : "-"}</td>
                     </tr>
                   ))}
-                  <tr className="bg-primary/10 font-bold border-t-2 border-primary text-sm">
+                  <tr className="bg-primary/10 font-bold border-primary text-sm">
                     <td className="px-4 py-3 uppercase text-foreground">GRAND TOTAL BALANCE</td>
-                    <td className="px-4 py-3 text-right text-emerald-600">{fmt(trialBalanceRows.totalDr)}</td>
+                    <td className="px-4 py-3 text-right text-primary">{fmt(trialBalanceRows.totalDr)}</td>
                     <td className="px-4 py-3 text-right text-blue-600">{fmt(trialBalanceRows.totalCr)}</td>
                   </tr>
                 </tbody>
@@ -4178,41 +4176,39 @@ function ReportsPage({
 
         return (
           <div className="space-y-6 animate-in fade-in duration-200">
-            <div className="bg-card border border-border p-5 rounded-xl shadow-sm space-y-4">
+            <div className="bg-card border border-border p-5 rounded-lg shadow-sm space-y-4">
               <h3 className="font-serif font-bold text-lg text-foreground">Outstanding Summary Dashboard</h3>
-              <p className="text-xs text-muted-foreground font-mono">Consolidated statement of active accounts receivable (customers) and accounts payable (suppliers)</p>
+              <p className="text-xs text-muted-foreground tabular-nums">Consolidated statement of active accounts receivable (customers) and accounts payable (suppliers)</p>
               
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="bg-emerald-500/10 border border-emerald-500/20 p-4 rounded-lg flex justify-between items-center">
+                <div className="bg-primary/10 border border-primary/25 p-4 rounded-lg flex justify-between items-center">
                   <div>
-                    <span className="text-[10px] font-mono font-bold text-emerald-600 uppercase tracking-widest">Total Outstanding Receivables</span>
-                    <h4 className="text-xl font-bold font-mono text-emerald-600 mt-1">{fmt(totRec)}</h4>
+                    <span className="text-xs font-medium text-primary">Total Outstanding Receivables</span>
+                    <h4 className="text-xl font-semibold font-mono tabular-nums text-primary mt-1">{fmt(totRec)}</h4>
                   </div>
-                  <span className="text-2xl">📈</span>
                 </div>
                 <div className="bg-red-500/10 border border-red-500/20 p-4 rounded-lg flex justify-between items-center">
                   <div>
-                    <span className="text-[10px] font-mono font-bold text-red-600 uppercase tracking-widest">Total Outstanding Payables</span>
-                    <h4 className="text-xl font-bold font-mono text-red-600 mt-1">{fmt(totPay)}</h4>
+                    <span className="text-xs font-medium text-red-700 dark:text-red-400">Total Outstanding Payables</span>
+                    <h4 className="text-xl font-semibold font-mono tabular-nums text-red-700 dark:text-red-400 mt-1">{fmt(totPay)}</h4>
                   </div>
-                  <span className="text-2xl">📉</span>
                 </div>
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Customer Receivables */}
-              <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
-                <div className="px-5 py-4 border-b border-border bg-emerald-500/5">
-                  <h4 className="text-xs font-mono font-bold text-emerald-600 uppercase tracking-widest flex items-center justify-between">
+              <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+                <div className="px-5 py-4 border-b border-border bg-primary/5">
+                  <h4 className="text-xs tabular-nums font-bold text-primary flex items-center justify-between">
                     <span>Outstanding Receivables (Customers)</span>
-                    <span className="bg-emerald-500/20 px-2 py-0.5 rounded text-[10px]">{receivablesList.length} Active</span>
+                    <span className="bg-primary/20 px-2 py-0.5 rounded text-[10px]">{receivablesList.length} Active</span>
                   </h4>
                 </div>
                 <div className="overflow-x-auto max-h-96 overflow-y-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-secondary/15 border-b border-border text-[9px] font-mono text-muted-foreground uppercase tracking-wider sticky top-0">
+                      <tr className="bg-secondary/15 border-b border-border text-[9px] tabular-nums text-muted-foreground sticky top-0">
                         <th className="px-4 py-2">Customer Account</th>
                         <th className="px-4 py-2 text-right">Debit Outstanding</th>
                       </tr>
@@ -4226,7 +4222,7 @@ function ReportsPage({
                         receivablesList.map((r, i) => (
                           <tr key={i} className="hover:bg-secondary/10">
                             <td className="px-4 py-2 font-bold text-foreground">{r.name}</td>
-                            <td className="px-4 py-2 text-right text-emerald-600 font-bold">{fmt(r.outstanding)}</td>
+                            <td className="px-4 py-2 text-right text-primary font-bold">{fmt(r.outstanding)}</td>
                           </tr>
                         ))
                       )}
@@ -4236,9 +4232,9 @@ function ReportsPage({
               </div>
 
               {/* Supplier Payables */}
-              <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+              <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
                 <div className="px-5 py-4 border-b border-border bg-red-500/5">
-                  <h4 className="text-xs font-mono font-bold text-red-600 uppercase tracking-widest flex items-center justify-between">
+                  <h4 className="text-xs tabular-nums font-bold text-red-600 flex items-center justify-between">
                     <span>Outstanding Payables (Suppliers)</span>
                     <span className="bg-red-500/20 px-2 py-0.5 rounded text-[10px]">{payablesList.length} Active</span>
                   </h4>
@@ -4246,7 +4242,7 @@ function ReportsPage({
                 <div className="overflow-x-auto max-h-96 overflow-y-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-secondary/15 border-b border-border text-[9px] font-mono text-muted-foreground uppercase tracking-wider sticky top-0">
+                      <tr className="bg-secondary/15 border-b border-border text-[9px] tabular-nums text-muted-foreground sticky top-0">
                         <th className="px-4 py-2">Supplier Account</th>
                         <th className="px-4 py-2 text-right">Credit Outstanding</th>
                       </tr>
@@ -4287,26 +4283,26 @@ function ReportsPage({
 
         return (
           <div className="space-y-6 animate-in fade-in duration-200">
-            <div className="bg-card border border-border p-5 rounded-xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="bg-card border border-border p-5 rounded-lg shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <h3 className="font-serif font-bold text-lg text-foreground">Closing Stock Inventory Valuation</h3>
-                <p className="text-xs text-muted-foreground font-mono">Consolidated statement of on-hand inventory stock valuation as of period end</p>
+                <p className="text-xs text-muted-foreground tabular-nums">Consolidated statement of on-hand inventory stock valuation as of period end</p>
               </div>
               <div className="bg-primary/10 border border-primary/20 px-4 py-2.5 rounded-lg flex flex-col items-end">
-                <span className="text-[10px] font-mono font-bold text-primary uppercase tracking-widest">Total Inventory Value</span>
+                <span className="text-[10px] tabular-nums font-bold text-primary">Total Inventory Value</span>
                 <span className="text-lg font-mono font-black text-foreground">{fmt(grandValuation)}</span>
               </div>
             </div>
 
-            <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
               <div className="px-5 py-4 border-b border-border bg-secondary/20 flex justify-between items-center">
-                <span className="text-xs font-mono font-bold text-muted-foreground uppercase tracking-widest">📦 Product Stock Sheet</span>
-                <span className="text-xs font-mono text-muted-foreground">Total Quantity: <strong className="text-foreground">{grandQty} units</strong></span>
+                <span className="text-xs tabular-nums font-bold text-muted-foreground">Product Stock Sheet</span>
+                <span className="text-xs tabular-nums text-muted-foreground">Total Quantity: <strong className="text-foreground">{grandQty} units</strong></span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-secondary/10 border-b border-border text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
+                    <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
                       <th className="px-4 py-2.5">Product SKU/ID</th>
                       <th className="px-4 py-2.5">Product Description</th>
                       <th className="px-4 py-2.5">Category</th>
@@ -4332,7 +4328,7 @@ function ReportsPage({
                         </tr>
                       ))
                     )}
-                    <tr className="bg-secondary/20 font-bold border-t-2 border-border text-sm">
+                    <tr className="bg-secondary/20 font-bold border-border text-sm">
                       <td className="px-4 py-3 uppercase text-foreground" colSpan={3}>Grand Total Valuation</td>
                       <td className="px-4 py-3 text-right text-foreground">{grandQty}</td>
                       <td className="px-4 py-3 text-right">-</td>
@@ -4387,29 +4383,29 @@ function ReportsPage({
 
         return (
           <div className="space-y-6 animate-in fade-in duration-200">
-            <div className="bg-card border border-border p-5 rounded-xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="bg-card border border-border p-5 rounded-lg shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <h3 className="font-serif font-bold text-lg text-foreground">Day Book Ledger</h3>
-                <p className="text-xs text-muted-foreground font-mono">Daily chronological log of all accounts transactions and system vouchers</p>
+                <p className="text-xs text-muted-foreground tabular-nums">Daily chronological log of all accounts transactions and system vouchers</p>
               </div>
               <div className="flex gap-4">
-                <div className="bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-lg text-right">
-                  <span className="block text-[9px] font-mono font-bold text-emerald-600 uppercase">Total Debit Entries</span>
-                  <span className="text-sm font-mono font-bold text-emerald-600">{fmt(totalDr)}</span>
+                <div className="bg-primary/10 border border-primary/25 px-3 py-1.5 rounded-lg text-right">
+                  <span className="block text-[9px] tabular-nums font-bold text-primary uppercase">Total Debit Entries</span>
+                  <span className="text-sm font-mono font-bold text-primary">{fmt(totalDr)}</span>
                 </div>
                 <div className="bg-blue-500/10 border border-blue-500/20 px-3 py-1.5 rounded-lg text-right">
-                  <span className="block text-[9px] font-mono font-bold text-blue-600 uppercase">Total Credit Entries</span>
+                  <span className="block text-[9px] tabular-nums font-bold text-blue-600 uppercase">Total Credit Entries</span>
                   <span className="text-sm font-mono font-bold text-blue-600">{fmt(totalCr)}</span>
                 </div>
               </div>
             </div>
 
-            <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
               <div className="px-5 py-4 border-b border-border bg-secondary/20 flex justify-between items-center">
-                <span className="text-xs font-mono font-bold text-muted-foreground uppercase tracking-widest">
-                  📖 Chronological Daily Ledger Entries
+                <span className="text-xs tabular-nums font-bold text-muted-foreground">
+                  Chronological Daily Ledger Entries
                 </span>
-                <span className="text-xs font-mono font-bold px-2 py-0.5 bg-primary/10 text-primary rounded-lg border border-primary/20">
+                <span className="text-xs tabular-nums font-bold px-2 py-0.5 bg-primary/10 text-primary rounded-lg border border-primary/20">
                   {dbTxs.length} Transactions
                 </span>
               </div>
@@ -4417,7 +4413,7 @@ function ReportsPage({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-secondary/10 border-b border-border text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
+                    <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
                       <th className="px-4 py-2.5">Date</th>
                       <th className="px-4 py-2.5">Voucher Type</th>
                       <th className="px-4 py-2.5">Voucher / Invoice Ref</th>
@@ -4445,18 +4441,18 @@ function ReportsPage({
                           <td className="px-4 py-2.5 font-bold text-foreground group-hover:text-blue-600">{t.type}</td>
                           <td className="px-4 py-2.5 font-bold">
                             <span className="text-blue-600 dark:text-blue-400 group-hover:underline flex items-center gap-1">
-                              ✏️ {t.ref}
+                              {t.ref}
                             </span>
                           </td>
                           <td className="px-4 py-2.5 text-muted-foreground group-hover:text-foreground">{t.particulars}</td>
-                          <td className="px-4 py-2.5 text-right text-emerald-600 font-semibold">{t.dr > 0 ? fmt(t.dr) : "-"}</td>
+                          <td className="px-4 py-2.5 text-right text-primary font-semibold">{t.dr > 0 ? fmt(t.dr) : "-"}</td>
                           <td className="px-4 py-2.5 text-right text-blue-600 font-semibold">{t.cr > 0 ? fmt(t.cr) : "-"}</td>
                         </tr>
                       ))
                     )}
-                    <tr className="bg-secondary/20 font-bold border-t-2 border-border text-[13px]">
+                    <tr className="bg-secondary/20 font-bold border-border text-[13px]">
                       <td className="px-4 py-3 uppercase text-foreground" colSpan={4}>GRAND TOTAL BALANCE</td>
-                      <td className="px-4 py-3 text-right text-emerald-600">{fmt(totalDr)}</td>
+                      <td className="px-4 py-3 text-right text-primary">{fmt(totalDr)}</td>
                       <td className="px-4 py-3 text-right text-blue-600">{fmt(totalCr)}</td>
                     </tr>
                   </tbody>
@@ -4470,14 +4466,14 @@ function ReportsPage({
       {/* VIEW: LEDGER REPORTS */}
       {activeReportTab === ("ledger" as any) && (
         <div className="space-y-6 animate-in fade-in duration-200">
-          <div className="bg-card border border-border p-5 rounded-xl shadow-sm space-y-4">
+          <div className="bg-card border border-border p-5 rounded-lg shadow-sm space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <h3 className="font-serif font-bold text-lg text-foreground">General Transaction Ledger Card</h3>
-                <p className="text-xs text-muted-foreground font-mono">Select any account head to audit chronological debit/credit running entries</p>
+                <p className="text-xs text-muted-foreground tabular-nums">Select any account head to audit chronological debit/credit running entries</p>
               </div>
               <div className="w-full md:w-80">
-                <label className="block text-[10px] font-mono text-muted-foreground mb-1 uppercase tracking-wider">Select Account Ledger</label>
+                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">Select Account Ledger</label>
                 <select
                   value={selectedLedger}
                   onChange={e => setSelectedLedger(e.target.value)}
@@ -4491,12 +4487,12 @@ function ReportsPage({
             </div>
           </div>
 
-          <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+          <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
             <div className="px-5 py-4 border-b border-border bg-secondary/20 flex justify-between items-center flex-wrap gap-2">
-              <span className="text-xs font-mono font-bold text-muted-foreground uppercase tracking-widest">
-                📖 Running Account Statement: {selectedLedger}
+              <span className="text-xs tabular-nums font-bold text-muted-foreground">
+                Running Account Statement: {selectedLedger}
               </span>
-              <span className="text-xs font-mono font-bold px-3 py-1 bg-primary/10 text-primary border border-primary/20 rounded-lg">
+              <span className="text-xs tabular-nums font-bold px-3 py-1 bg-primary/10 text-primary border border-primary/20 rounded-lg">
                 Opening Balance: {fmt(ledgerDetails.initialBalance)} ({ledgerDetails.balanceType})
               </span>
             </div>
@@ -4504,7 +4500,7 @@ function ReportsPage({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-secondary/10 border-b border-border text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
+                  <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
                     <th className="px-4 py-2.5">Date</th>
                     <th className="px-4 py-2.5">Particulars / Description</th>
                     <th className="px-4 py-2.5">Voucher / Invoice No</th>
@@ -4538,10 +4534,10 @@ function ReportsPage({
                         <td className="px-4 py-2.5 font-bold text-foreground group-hover:text-blue-600">{t.type}</td>
                         <td className="px-4 py-2.5 font-bold">
                           <span className="text-blue-600 dark:text-blue-400 group-hover:underline flex items-center gap-1">
-                            ✏️ {t.ref}
+                            {t.ref}
                           </span>
                         </td>
-                        <td className="px-4 py-2.5 text-right text-emerald-600 font-semibold">{t.dr > 0 ? fmt(t.dr) : "-"}</td>
+                        <td className="px-4 py-2.5 text-right text-primary font-semibold">{t.dr > 0 ? fmt(t.dr) : "-"}</td>
                         <td className="px-4 py-2.5 text-right text-blue-600 font-semibold">{t.cr > 0 ? fmt(t.cr) : "-"}</td>
                         <td className="px-4 py-2.5 text-right font-bold text-foreground">
                           {fmt(t.balance)} ({ledgerDetails.balanceType})
@@ -4549,9 +4545,9 @@ function ReportsPage({
                       </tr>
                     ))
                   )}
-                  <tr className="bg-primary/5 font-bold border-t-2 border-primary/20 text-[13px]">
+                  <tr className="bg-primary/5 font-bold border-primary/20 text-[13px]">
                     <td className="px-4 py-3" colSpan={3}>CLOSING BALANCE AS OF PERIOD END</td>
-                    <td className="px-4 py-3 text-right text-emerald-600 font-bold">
+                    <td className="px-4 py-3 text-right text-primary font-bold">
                       {fmt(ledgerDetails.finalTxs.reduce((sum, t) => sum + t.dr, 0))} (Dr)
                     </td>
                     <td className="px-4 py-3 text-right text-blue-600 font-bold">
@@ -4574,17 +4570,17 @@ function ReportsPage({
       {/* VIEW: GROUP REPORTS */}
       {activeReportTab === ("group" as any) && (
         <div className="space-y-6 animate-in fade-in duration-200">
-          <div className="bg-card border border-border p-4 rounded-xl shadow-sm">
+          <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
             <h3 className="font-serif font-bold text-lg text-foreground">Summarized Group Balances</h3>
-            <p className="text-xs text-muted-foreground font-mono">Aggregated list of accounting ledger balances organized by primary balance sheet groups</p>
+            <p className="text-xs text-muted-foreground tabular-nums">Aggregated list of accounting ledger balances organized by primary balance sheet groups</p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* Group 1: Current Assets */}
-            <div className="bg-card border border-border rounded-xl shadow-sm p-5 space-y-4">
+            <div className="bg-card border border-border rounded-lg shadow-sm p-5 space-y-4">
               <div 
                 onClick={() => toggleGroupSection("assets")}
-                className="font-mono font-bold text-xs uppercase tracking-widest text-emerald-600 border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-emerald-500 transition-colors select-none"
+                className="tabular-nums font-bold text-xs text-primary border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-primary transition-colors select-none"
               >
                 <span className="flex items-center gap-2">
                   {expandedGroupSections.assets ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
@@ -4594,7 +4590,7 @@ function ReportsPage({
               </div>
 
               {expandedGroupSections.assets && (
-                <div className="space-y-3 font-mono text-xs animate-in fade-in slide-in-from-top-1 duration-200">
+                <div className="space-y-3 tabular-nums text-xs animate-in fade-in slide-in-from-top-1 duration-200">
                   <div className="space-y-2 text-muted-foreground">
                     <div className="flex justify-between hover:bg-secondary/20 p-1.5 rounded border-b border-border/40">
                       <span>Closing Inventory Valuation (Stock)</span>
@@ -4616,7 +4612,7 @@ function ReportsPage({
 
                   {/* Customer Debtors Dropdown Detail */}
                   <div className="bg-secondary/20 p-3 rounded-lg border border-border/50 max-h-48 overflow-y-auto">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 mb-1.5 flex items-center justify-between">
+                    <div className="text-[10px] font-bold text-primary mb-1.5 flex items-center justify-between">
                       <span>Debtor Customer Balances:</span>
                       <span>Total: {fmt(bsCalculated.debtors)}</span>
                     </div>
@@ -4635,7 +4631,7 @@ function ReportsPage({
                       return debtorList.map((d, i) => (
                         <div key={i} className="flex justify-between text-[11px] py-1 border-b border-border/30 last:border-0">
                           <span className="font-bold text-foreground">{d.name}</span>
-                          <span className="font-bold text-emerald-600">{fmt(d.outstanding)}</span>
+                          <span className="font-bold text-primary">{fmt(d.outstanding)}</span>
                         </div>
                       ));
                     })()}
@@ -4645,10 +4641,10 @@ function ReportsPage({
             </div>
 
             {/* Group 2: Equity & Capital */}
-            <div className="bg-card border border-border rounded-xl shadow-sm p-5 space-y-4">
+            <div className="bg-card border border-border rounded-lg shadow-sm p-5 space-y-4">
               <div 
                 onClick={() => toggleGroupSection("equity")}
-                className="font-mono font-bold text-xs uppercase tracking-widest text-blue-600 border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-blue-500 transition-colors select-none"
+                className="tabular-nums font-bold text-xs text-blue-600 border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-blue-500 transition-colors select-none"
               >
                 <span className="flex items-center gap-2">
                   {expandedGroupSections.equity ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
@@ -4658,7 +4654,7 @@ function ReportsPage({
               </div>
 
               {expandedGroupSections.equity && (
-                <div className="space-y-3 font-mono text-xs animate-in fade-in slide-in-from-top-1 duration-200">
+                <div className="space-y-3 tabular-nums text-xs animate-in fade-in slide-in-from-top-1 duration-200">
                   <div className="space-y-2 text-muted-foreground">
                     <div className="flex justify-between hover:bg-secondary/20 p-1.5 rounded border-b border-border/40">
                       <span>Owner's Opening Capital Account</span>
@@ -4671,14 +4667,14 @@ function ReportsPage({
                   </div>
 
                   <div className="bg-secondary/20 p-3 rounded-lg border border-border/50 text-[11px] space-y-1">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-blue-600 mb-1">Capital Ledger Audit:</div>
+                    <div className="text-[10px] font-bold text-blue-600 mb-1">Capital Ledger Audit:</div>
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Initial Capital Contribution:</span>
                       <span className="font-bold text-foreground">{fmt(bsCalculated.capitalAccount)}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Cumulative Operating Surplus:</span>
-                      <span className="font-bold text-emerald-600">{fmt(bsCalculated.retainedEarnings)}</span>
+                      <span className="font-bold text-primary">{fmt(bsCalculated.retainedEarnings)}</span>
                     </div>
                   </div>
                 </div>
@@ -4686,10 +4682,10 @@ function ReportsPage({
             </div>
 
             {/* Group 3: Current Liabilities */}
-            <div className="bg-card border border-border rounded-xl shadow-sm p-5 space-y-4">
+            <div className="bg-card border border-border rounded-lg shadow-sm p-5 space-y-4">
               <div 
                 onClick={() => toggleGroupSection("liabilities")}
-                className="font-mono font-bold text-xs uppercase tracking-widest text-orange-600 border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-orange-500 transition-colors select-none"
+                className="tabular-nums font-bold text-xs text-orange-600 border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-orange-500 transition-colors select-none"
               >
                 <span className="flex items-center gap-2">
                   {expandedGroupSections.liabilities ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
@@ -4699,7 +4695,7 @@ function ReportsPage({
               </div>
 
               {expandedGroupSections.liabilities && (
-                <div className="space-y-3 font-mono text-xs animate-in fade-in slide-in-from-top-1 duration-200">
+                <div className="space-y-3 tabular-nums text-xs animate-in fade-in slide-in-from-top-1 duration-200">
                   <div className="space-y-2 text-muted-foreground">
                     <div className="flex justify-between hover:bg-secondary/20 p-1.5 rounded border-b border-border/40">
                       <span>Sundry Creditors Account (Supplier Payables)</span>
@@ -4709,7 +4705,7 @@ function ReportsPage({
 
                   {/* Supplier Creditors Dropdown Detail */}
                   <div className="bg-secondary/20 p-3 rounded-lg border border-border/50 max-h-48 overflow-y-auto">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-red-500 mb-1.5 flex items-center justify-between">
+                    <div className="text-[10px] font-bold text-red-500 mb-1.5 flex items-center justify-between">
                       <span>Creditor Supplier Balances:</span>
                       <span>Total: {fmt(bsCalculated.creditors)}</span>
                     </div>
@@ -4738,10 +4734,10 @@ function ReportsPage({
             </div>
 
             {/* Group 4: Direct Income */}
-            <div className="bg-card border border-border rounded-xl shadow-sm p-5 space-y-4">
+            <div className="bg-card border border-border rounded-lg shadow-sm p-5 space-y-4">
               <div 
                 onClick={() => toggleGroupSection("income")}
-                className="font-mono font-bold text-xs uppercase tracking-widest text-purple-600 border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-purple-500 transition-colors select-none"
+                className="tabular-nums font-bold text-xs text-primary border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-primary transition-colors select-none"
               >
                 <span className="flex items-center gap-2">
                   {expandedGroupSections.income ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
@@ -4751,7 +4747,7 @@ function ReportsPage({
               </div>
 
               {expandedGroupSections.income && (
-                <div className="space-y-3 font-mono text-xs animate-in fade-in slide-in-from-top-1 duration-200">
+                <div className="space-y-3 tabular-nums text-xs animate-in fade-in slide-in-from-top-1 duration-200">
                   <div className="space-y-2 text-muted-foreground">
                     <div className="flex justify-between hover:bg-secondary/20 p-1.5 rounded border-b border-border/40">
                       <span>Sales Revenue Account</span>
@@ -4764,14 +4760,14 @@ function ReportsPage({
                   </div>
 
                   <div className="bg-secondary/20 p-3 rounded-lg border border-border/50 text-[11px] space-y-1">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-purple-600 mb-1">Income Breakdown:</div>
+                    <div className="text-[10px] font-bold text-primary mb-1">Income Breakdown:</div>
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Sales Billing Revenue:</span>
-                      <span className="font-bold text-emerald-600">{fmt(doubleEntryBalances.salesAccount)}</span>
+                      <span className="font-bold text-primary">{fmt(doubleEntryBalances.salesAccount)}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Receipt Vouchers & Indirect:</span>
-                      <span className="font-bold text-purple-600">{fmt(doubleEntryBalances.otherIncome)}</span>
+                      <span className="font-bold text-primary">{fmt(doubleEntryBalances.otherIncome)}</span>
                     </div>
                   </div>
                 </div>
@@ -4779,10 +4775,10 @@ function ReportsPage({
             </div>
 
             {/* Group 5: Direct Expenses */}
-            <div className="bg-card border border-border rounded-xl shadow-sm p-5 space-y-4 md:col-span-2">
+            <div className="bg-card border border-border rounded-lg shadow-sm p-5 space-y-4 md:col-span-2">
               <div 
                 onClick={() => toggleGroupSection("expenses")}
-                className="font-mono font-bold text-xs uppercase tracking-widest text-red-600 border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-red-500 transition-colors select-none"
+                className="tabular-nums font-bold text-xs text-red-600 border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-red-500 transition-colors select-none"
               >
                 <span className="flex items-center gap-2">
                   {expandedGroupSections.expenses ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
@@ -4792,7 +4788,7 @@ function ReportsPage({
               </div>
 
               {expandedGroupSections.expenses && (
-                <div className="space-y-3 font-mono text-xs animate-in fade-in slide-in-from-top-1 duration-200">
+                <div className="space-y-3 tabular-nums text-xs animate-in fade-in slide-in-from-top-1 duration-200">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-muted-foreground">
                     <div className="flex justify-between hover:bg-secondary/20 p-2 rounded border border-border/40">
                       <span>Purchase Accounts (COGS Inward Bills)</span>
@@ -4840,10 +4836,10 @@ function ReportsPage({
 
         return (
           <div className="space-y-6 animate-in fade-in duration-200">
-            <div className="bg-card border border-border p-5 rounded-xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="bg-card border border-border p-5 rounded-lg shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <h3 className="font-serif font-bold text-lg text-foreground">Accounts Payable Outstanding Statement</h3>
-                <p className="text-xs text-muted-foreground font-mono">Supplier-wise credit outstanding amounts and payment progress logs</p>
+                <p className="text-xs text-muted-foreground tabular-nums">Supplier-wise credit outstanding amounts and payment progress logs</p>
               </div>
               <div className="relative w-full md:w-80">
                 <input
@@ -4855,12 +4851,12 @@ function ReportsPage({
               </div>
             </div>
 
-            <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
               <div className="px-5 py-4 border-b border-border bg-secondary/20 flex justify-between items-center flex-wrap gap-2">
-                <span className="text-xs font-mono font-bold text-muted-foreground uppercase tracking-widest">
-                  📉 Outstandings List ({supplierList.length} Suppliers)
+                <span className="text-xs tabular-nums font-bold text-muted-foreground">
+                  Outstandings List ({supplierList.length} Suppliers)
                 </span>
-                <span className="text-xs font-mono font-bold px-3 py-1 bg-red-500/10 text-red-600 border border-red-500/30 rounded-lg">
+                <span className="text-xs tabular-nums font-bold px-3 py-1 bg-red-500/10 text-red-600 border border-red-500/30 rounded-lg">
                   Total Payable: {fmt(grandTotalPayable)}
                 </span>
               </div>
@@ -4868,7 +4864,7 @@ function ReportsPage({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-secondary/10 border-b border-border text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
+                    <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
                       <th className="px-4 py-2.5">Supplier Name</th>
                       <th className="px-4 py-2.5">GST Number</th>
                       <th className="px-4 py-2.5">Contact Phone</th>
@@ -4891,15 +4887,15 @@ function ReportsPage({
                           <td className="px-4 py-2.5 text-muted-foreground">{s.gstNo}</td>
                           <td className="px-4 py-2.5 text-muted-foreground">{s.phone}</td>
                           <td className="px-4 py-2.5 text-right font-bold text-foreground">{fmt(s.purchases)}</td>
-                          <td className="px-4 py-2.5 text-right text-emerald-600 font-bold">{fmt(s.payments)}</td>
+                          <td className="px-4 py-2.5 text-right text-primary font-bold">{fmt(s.payments)}</td>
                           <td className="px-4 py-2.5 text-right text-red-500 font-extrabold">{fmt(s.outstanding)}</td>
                         </tr>
                       ))
                     )}
-                    <tr className="bg-secondary/20 font-bold border-t-2 border-border text-sm">
+                    <tr className="bg-secondary/20 font-bold border-border text-sm">
                       <td className="px-4 py-3 uppercase text-foreground" colSpan={3}>GRAND TOTAL OUTSTANDING PAYABLE</td>
                       <td className="px-4 py-3 text-right text-foreground">{fmt(supplierList.reduce((sum, s) => sum + s.purchases, 0))}</td>
-                      <td className="px-4 py-3 text-right text-emerald-600">{fmt(supplierList.reduce((sum, s) => sum + s.payments, 0))}</td>
+                      <td className="px-4 py-3 text-right text-primary">{fmt(supplierList.reduce((sum, s) => sum + s.payments, 0))}</td>
                       <td className="px-4 py-3 text-right text-red-600">{fmt(grandTotalPayable)}</td>
                     </tr>
                   </tbody>
@@ -4935,10 +4931,10 @@ function ReportsPage({
 
         return (
           <div className="space-y-6 animate-in fade-in duration-200">
-            <div className="bg-card border border-border p-5 rounded-xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="bg-card border border-border p-5 rounded-lg shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <h3 className="font-serif font-bold text-lg text-foreground">Accounts Receivable Outstanding Statement</h3>
-                <p className="text-xs text-muted-foreground font-mono">Customer-wise credit outstanding receivables and settlement progress</p>
+                <p className="text-xs text-muted-foreground tabular-nums">Customer-wise credit outstanding receivables and settlement progress</p>
               </div>
               <div className="relative w-full md:w-80">
                 <input
@@ -4950,12 +4946,12 @@ function ReportsPage({
               </div>
             </div>
 
-            <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
               <div className="px-5 py-4 border-b border-border bg-secondary/20 flex justify-between items-center flex-wrap gap-2">
-                <span className="text-xs font-mono font-bold text-muted-foreground uppercase tracking-widest">
-                  📈 Receivables List ({customerList.length} Customers)
+                <span className="text-xs tabular-nums font-bold text-muted-foreground">
+                  Receivables List ({customerList.length} Customers)
                 </span>
-                <span className="text-xs font-mono font-bold px-3 py-1 bg-emerald-500/10 text-emerald-600 border border-emerald-500/30 rounded-lg">
+                <span className="text-xs tabular-nums font-bold px-3 py-1 bg-primary/10 text-primary border border-primary/25 rounded-lg">
                   Total Receivable: {fmt(grandTotalReceivable)}
                 </span>
               </div>
@@ -4963,7 +4959,7 @@ function ReportsPage({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-secondary/10 border-b border-border text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
+                    <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
                       <th className="px-4 py-2.5">Customer Name</th>
                       <th className="px-4 py-2.5">GST Number</th>
                       <th className="px-4 py-2.5">Contact Phone</th>
@@ -4986,16 +4982,16 @@ function ReportsPage({
                           <td className="px-4 py-2.5 text-muted-foreground">{c.gstNo}</td>
                           <td className="px-4 py-2.5 text-muted-foreground">{c.phone}</td>
                           <td className="px-4 py-2.5 text-right font-bold text-foreground">{fmt(c.sales)}</td>
-                          <td className="px-4 py-2.5 text-right text-emerald-600 font-bold">{fmt(c.receipts)}</td>
-                          <td className="px-4 py-2.5 text-right text-emerald-600 font-extrabold">{fmt(c.outstanding)}</td>
+                          <td className="px-4 py-2.5 text-right text-primary font-bold">{fmt(c.receipts)}</td>
+                          <td className="px-4 py-2.5 text-right text-primary font-extrabold">{fmt(c.outstanding)}</td>
                         </tr>
                       ))
                     )}
-                    <tr className="bg-secondary/20 font-bold border-t-2 border-border text-sm">
+                    <tr className="bg-secondary/20 font-bold border-border text-sm">
                       <td className="px-4 py-3 uppercase text-foreground" colSpan={3}>GRAND TOTAL OUTSTANDING RECEIVABLE</td>
                       <td className="px-4 py-3 text-right text-foreground">{fmt(customerList.reduce((sum, c) => sum + c.sales, 0))}</td>
-                      <td className="px-4 py-3 text-right text-emerald-600">{fmt(customerList.reduce((sum, c) => sum + c.receipts, 0))}</td>
-                      <td className="px-4 py-3 text-right text-emerald-600 font-black">{fmt(grandTotalReceivable)}</td>
+                      <td className="px-4 py-3 text-right text-primary">{fmt(customerList.reduce((sum, c) => sum + c.receipts, 0))}</td>
+                      <td className="px-4 py-3 text-right text-primary font-black">{fmt(grandTotalReceivable)}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -5009,18 +5005,18 @@ function ReportsPage({
       {activeReportTab === "sales-purchase" && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {/* Detailed Transaction Report Table */}
-          <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+          <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
             <div className="px-4 py-3 bg-secondary/20 border-b border-border flex justify-between items-center">
-              <span className="text-xs font-mono font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+              <span className="text-xs tabular-nums font-bold text-muted-foreground flex items-center gap-2">
                 <FileText size={14} className="text-primary" /> Filtered Transaction Ledger ({filteredEntries.length} Records)
               </span>
-              <span className="text-[10px] font-mono text-muted-foreground">Showing results for {periodPreset.replace("_", " ")} ({formatDDMMYYYY(startDate)} → {formatDDMMYYYY(endDate)})</span>
+              <span className="text-[10px] tabular-nums text-muted-foreground">Showing results for {periodPreset.replace("_", " ")} ({formatDDMMYYYY(startDate)} → {formatDDMMYYYY(endDate)})</span>
             </div>
 
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-secondary/10 border-b border-border text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
+                  <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
                     <th className="px-4 py-3 text-center">Invoice No</th>
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3 text-center">Type</th>
@@ -5034,8 +5030,8 @@ function ReportsPage({
                 <tbody className="divide-y divide-border/60">
                   {filteredEntries.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground italic bg-secondary/5">
-                        No transactions found matching the selected report parameters.
+                      <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground bg-secondary/5">
+                        Zero ledger entries match the active report period and filters.
                       </td>
                     </tr>
                   ) : (
@@ -5059,25 +5055,25 @@ function ReportsPage({
                         >
                           <td className="px-4 py-3 text-center font-mono font-bold">
                             <span className="text-blue-600 dark:text-blue-400 group-hover:underline flex items-center gap-1">
-                              ✏️ {e.invoiceNo || `INV-${e.id.slice(0, 6)}`}
+                              {e.invoiceNo || `INV-${e.id.slice(0, 6)}`}
                             </span>
                           </td>
                           <td className="px-4 py-3 font-mono text-muted-foreground group-hover:text-foreground">{formatDDMMYYYY(e.date)}</td>
                           <td className="px-4 py-3 text-center">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
-                              e.type === "out" ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30" : "bg-blue-500/10 text-blue-600 border border-blue-500/30"
+                            <span className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold uppercase ${
+                              e.type === "out" ? "bg-primary/10 text-primary border border-primary/25" : "bg-blue-500/10 text-blue-600 border border-blue-500/30"
                             }`}>
                               {e.type === "out" ? "Sales" : "Purchase"}
                             </span>
                           </td>
                           <td className="px-4 py-3 font-semibold text-foreground group-hover:text-blue-600 group-hover:underline">{e.partner}</td>
-                          <td className="px-4 py-3 text-muted-foreground font-mono text-[11px] max-w-xs truncate" title={itemsSummary}>
+                          <td className="px-4 py-3 text-muted-foreground tabular-nums text-[11px] max-w-xs truncate" title={itemsSummary}>
                             {itemsSummary}
                           </td>
                           <td className="px-4 py-3 text-center">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border ${
+                            <span className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold uppercase border ${
                               (e.deliveryStatus || "delivered") === "delivered"
-                                ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30 font-black"
+                                ? "bg-primary/10 text-primary border-primary/25 font-black"
                                 : "bg-red-500/10 text-red-600 border-red-500/30 font-black"
                             }`}>
                               {(e.deliveryStatus || "delivered") === "delivered" ? "✓ DELIVERED" : "✕ NOT DELIVERED"}
@@ -5090,9 +5086,9 @@ function ReportsPage({
                             <button
                               type="button"
                               onClick={(ev) => { ev.stopPropagation(); onEditEntryFromHistory && onEditEntryFromHistory(e); }}
-                              className="px-2.5 py-1 bg-primary text-primary-foreground hover:bg-primary/90 border border-border rounded text-[10px] font-mono font-bold transition-colors flex items-center justify-center gap-1 mx-auto shadow-sm"
+                              className="px-2.5 py-1 bg-primary text-primary-foreground hover:bg-primary/90 border border-border rounded text-[10px] tabular-nums font-bold transition-colors flex items-center justify-center gap-1 mx-auto shadow-sm"
                             >
-                              ✏️ Edit & Re-Save
+                              Edit & Re-Save
                             </button>
                           </td>
                         </tr>
@@ -5163,20 +5159,20 @@ function ReportsPage({
         return (
           <div className="space-y-6 animate-in fade-in duration-200">
             {/* Filter Bar */}
-            <div className="bg-card border border-border p-4 rounded-xl shadow-sm flex flex-col md:flex-row gap-3 justify-between items-center no-print">
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm flex flex-col md:flex-row gap-3 justify-between items-center no-print">
               <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-mono font-bold text-muted-foreground flex items-center gap-1">
-                    <User size={14} className="text-emerald-500" /> Sales Rep:
+                  <span className="text-xs tabular-nums font-bold text-muted-foreground flex items-center gap-1">
+                    <User size={14} className="text-primary" /> Sales Rep:
                   </span>
                   <select
                     value={selectedSalesPerson}
                     onChange={e => setSelectedSalesPerson(e.target.value)}
-                    className="px-3 py-1.5 border border-emerald-500/30 rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:ring-2 focus:ring-emerald-500"
+                    className="px-3 py-1.5 border border-primary/25 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:ring-2 focus:ring-primary/30"
                   >
-                    <option value="all">👥 All Sales Persons ({allSalesPersons.length})</option>
+                    <option value="all">All Sales Persons ({allSalesPersons.length})</option>
                     {allSalesPersons.map(sp => (
-                      <option key={sp} value={sp}>👤 {sp}</option>
+                      <option key={sp} value={sp}>{sp}</option>
                     ))}
                   </select>
                 </div>
@@ -5187,7 +5183,7 @@ function ReportsPage({
                     placeholder="Search bill no, customer, agent..."
                     value={salesPersonSearch}
                     onChange={e => setSalesPersonSearch(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-xs font-mono"
+                    className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-xs tabular-nums"
                   />
                 </div>
               </div>
@@ -5196,51 +5192,51 @@ function ReportsPage({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-mono font-bold transition-all shadow flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow flex items-center gap-1.5 cursor-pointer"
                 >
-                  🖨️ Print / Export PDF
+                  Print / Export PDF
                 </button>
               </div>
             </div>
 
             {/* KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-emerald-500/10 border border-emerald-500/20 p-4 rounded-xl">
-                <span className="text-[10px] font-mono text-emerald-600 font-bold uppercase tracking-wider block">Total Sales Revenue</span>
-                <span className="text-xl font-mono font-black text-emerald-600 dark:text-emerald-400 mt-1 block">{fmt(totalRevenue)}</span>
-                <span className="text-[10px] text-muted-foreground font-mono mt-0.5 block">{invoiceCount} invoices processed</span>
+              <div className="bg-primary/10 border border-primary/25 p-4 rounded-lg">
+                <span className="text-[10px] tabular-nums text-primary font-bold block">Total Sales Revenue</span>
+                <span className="text-xl font-mono font-black text-primary mt-1 block">{fmt(totalRevenue)}</span>
+                <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5 block">{invoiceCount} invoices processed</span>
               </div>
-              <div className="bg-blue-500/10 border border-blue-500/20 p-4 rounded-xl">
-                <span className="text-[10px] font-mono text-blue-600 font-bold uppercase tracking-wider block">Invoices / Bills Count</span>
+              <div className="bg-blue-500/10 border border-blue-500/20 p-4 rounded-lg">
+                <span className="text-[10px] tabular-nums text-blue-600 font-bold block">Invoices / Bills Count</span>
                 <span className="text-xl font-mono font-black text-blue-600 dark:text-blue-400 mt-1 block">{invoiceCount}</span>
-                <span className="text-[10px] text-muted-foreground font-mono mt-0.5 block">Issued in selected period</span>
+                <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5 block">Issued in selected period</span>
               </div>
-              <div className="bg-purple-500/10 border border-purple-500/20 p-4 rounded-xl">
-                <span className="text-[10px] font-mono text-purple-600 font-bold uppercase tracking-wider block">Average Invoice Value</span>
-                <span className="text-xl font-mono font-black text-purple-600 dark:text-purple-400 mt-1 block">{fmt(avgInvoiceVal)}</span>
-                <span className="text-[10px] text-muted-foreground font-mono mt-0.5 block">Per sales ticket</span>
+              <div className="bg-primary/10 border border-border p-4 rounded-lg">
+                <span className="text-[10px] tabular-nums text-primary font-bold block">Average Invoice Value</span>
+                <span className="text-xl font-mono font-black text-primary mt-1 block">{fmt(avgInvoiceVal)}</span>
+                <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5 block">Per sales ticket</span>
               </div>
-              <div className="bg-amber-500/10 border border-amber-500/20 p-4 rounded-xl">
-                <span className="text-[10px] font-mono text-amber-600 font-bold uppercase tracking-wider block">Top Sales Representative</span>
-                <span className="text-base font-mono font-black text-amber-600 dark:text-amber-400 mt-1 truncate block" title={topSalesPerson}>🏆 {topSalesPerson}</span>
-                <span className="text-[10px] text-muted-foreground font-mono mt-0.5 block">Highest revenue generator</span>
+              <div className="bg-amber-500/10 border border-amber-500/20 p-4 rounded-lg">
+                <span className="text-[10px] tabular-nums text-amber-600 font-bold block">Top Sales Representative</span>
+                <span className="text-base font-mono font-black text-amber-600 dark:text-amber-400 mt-1 truncate block" title={topSalesPerson}>{topSalesPerson}</span>
+                <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5 block">Highest revenue generator</span>
               </div>
             </div>
 
             {/* Sales Person Performance Summary Table */}
-            <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
-              <div className="px-4 py-3 bg-emerald-500/10 border-b border-border flex justify-between items-center">
-                <span className="text-xs font-mono font-bold text-foreground uppercase tracking-widest flex items-center gap-2">
-                  <User size={14} className="text-emerald-500" /> Sales Representative Performance Breakdown ({personList.length} Reps)
+            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+              <div className="px-4 py-3 bg-primary/10 border-b border-border flex justify-between items-center">
+                <span className="text-xs tabular-nums font-bold text-foreground flex items-center gap-2">
+                  <User size={14} className="text-primary" /> Sales Representative Performance Breakdown ({personList.length} Reps)
                 </span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-secondary/20 border-b border-border text-[10px] font-mono text-muted-foreground uppercase">
+                    <tr className="bg-secondary/20 border-b border-border text-[10px] tabular-nums text-muted-foreground uppercase">
                       <th className="px-4 py-3">Sales Person Name</th>
                       <th className="px-4 py-3 text-center">Bills Count</th>
-                      <th className="px-4 py-3 text-right text-emerald-600">Paid Collections</th>
+                      <th className="px-4 py-3 text-right text-primary">Paid Collections</th>
                       <th className="px-4 py-3 text-right text-amber-600">Credit Outstanding</th>
                       <th className="px-4 py-3 text-right">Total Revenue (MVR)</th>
                       <th className="px-4 py-3 text-center">Contribution %</th>
@@ -5258,14 +5254,14 @@ function ReportsPage({
                           <tr
                             key={p.name}
                             onClick={() => setSelectedSalesPerson(p.name)}
-                            className={`hover:bg-emerald-500/10 transition-colors cursor-pointer ${selectedSalesPerson.toLowerCase() === p.name.toLowerCase() ? "bg-emerald-500/15 font-bold" : ""}`}
+                            className={`hover:bg-primary/10 transition-colors cursor-pointer ${selectedSalesPerson.toLowerCase() === p.name.toLowerCase() ? "bg-primary/15 font-bold" : ""}`}
                           >
                             <td className="px-4 py-3 font-semibold flex items-center gap-2">
-                              <span>👤</span>
+                              <span></span>
                               <span>{p.name}</span>
                             </td>
                             <td className="px-4 py-3 text-center font-mono font-bold">{p.count}</td>
-                            <td className="px-4 py-3 text-right font-mono text-emerald-600 font-bold">{fmt(p.paid)}</td>
+                            <td className="px-4 py-3 text-right font-mono text-primary font-bold">{fmt(p.paid)}</td>
                             <td className="px-4 py-3 text-right font-mono text-amber-600 font-bold">{fmt(p.credit)}</td>
                             <td className="px-4 py-3 text-right font-mono font-black text-foreground">{fmt(p.total)}</td>
                             <td className="px-4 py-3 text-center font-mono">
@@ -5281,16 +5277,16 @@ function ReportsPage({
             </div>
 
             {/* Detailed Transaction List */}
-            <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
               <div className="px-4 py-3 bg-secondary/20 border-b border-border flex justify-between items-center">
-                <span className="text-xs font-mono font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                <span className="text-xs tabular-nums font-bold text-muted-foreground flex items-center gap-2">
                   <FileText size={14} className="text-primary" /> Itemized Invoices List ({salesInvoices.length} Invoices)
                 </span>
                 {selectedSalesPerson !== "all" && (
                   <button
                     type="button"
                     onClick={() => setSelectedSalesPerson("all")}
-                    className="text-[10px] font-mono text-emerald-600 underline font-bold"
+                    className="text-[10px] tabular-nums text-primary underline font-bold"
                   >
                     Reset Filter (Show All Reps)
                   </button>
@@ -5299,7 +5295,7 @@ function ReportsPage({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-secondary/10 border-b border-border text-[10px] font-mono text-muted-foreground uppercase">
+                    <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground uppercase">
                       <th className="px-4 py-3 text-center">Invoice No</th>
                       <th className="px-4 py-3">Date</th>
                       <th className="px-4 py-3">Customer Name</th>
@@ -5312,24 +5308,24 @@ function ReportsPage({
                   <tbody className="divide-y divide-border/60">
                     {salesInvoices.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="px-4 py-12 text-center text-muted-foreground italic">No sales invoices found for selected criteria.</td>
+                        <td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">Zero sales bills match the active report filters.</td>
                       </tr>
                     ) : (
                       salesInvoices.map(e => (
                         <tr key={e.id} className="hover:bg-secondary/30 transition-colors">
-                          <td className="px-4 py-3 text-center font-mono font-bold text-emerald-600">{e.invoiceNo || `INV-${e.id.slice(0, 6)}`}</td>
+                          <td className="px-4 py-3 text-center font-mono font-bold text-primary">{e.invoiceNo || `INV-${e.id.slice(0, 6)}`}</td>
                           <td className="px-4 py-3 font-mono text-muted-foreground">{formatDDMMYYYY(e.date)}</td>
                           <td className="px-4 py-3 font-semibold text-foreground">{e.partner}</td>
-                          <td className="px-4 py-3 font-mono text-emerald-600 font-bold">{e.salesPerson || "Unassigned"}</td>
+                          <td className="px-4 py-3 font-mono text-primary font-bold">{e.salesPerson || "Unassigned"}</td>
                           <td className="px-4 py-3 text-center">
-                            <span className="font-mono text-[10px] uppercase px-1.5 py-0.5 bg-secondary rounded border border-border">{e.paymentType || "cash"}</span>
+                            <span className="tabular-nums text-[10px] uppercase px-1.5 py-0.5 bg-secondary rounded border border-border">{e.paymentType || "cash"}</span>
                           </td>
                           <td className="px-4 py-3 text-right font-mono font-bold text-foreground">{fmt(e.grandTotal || 0)}</td>
                           <td className="px-4 py-3 text-center no-print">
                             <button
                               type="button"
                               onClick={() => onEditEntryFromHistory && onEditEntryFromHistory(e)}
-                              className="px-2 py-0.5 bg-primary text-primary-foreground rounded text-[10px] font-mono font-bold"
+                              className="px-2 py-0.5 bg-primary text-primary-foreground rounded text-[10px] tabular-nums font-bold"
                             >
                               View
                             </button>
@@ -5402,20 +5398,20 @@ function ReportsPage({
         return (
           <div className="space-y-6 animate-in fade-in duration-200">
             {/* Filter Bar */}
-            <div className="bg-card border border-border p-4 rounded-xl shadow-sm flex flex-col md:flex-row gap-3 justify-between items-center no-print">
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm flex flex-col md:flex-row gap-3 justify-between items-center no-print">
               <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-mono font-bold text-muted-foreground flex items-center gap-1">
+                  <span className="text-xs tabular-nums font-bold text-muted-foreground flex items-center gap-1">
                     <User size={14} className="text-amber-500" /> Purchase Officer:
                   </span>
                   <select
                     value={selectedPurchasePerson}
                     onChange={e => setSelectedPurchasePerson(e.target.value)}
-                    className="px-3 py-1.5 border border-amber-500/30 rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:ring-2 focus:ring-amber-500"
+                    className="px-3 py-1.5 border border-amber-500/30 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:ring-2 focus:ring-amber-500"
                   >
-                    <option value="all">🛍️ All Purchase Persons ({allPurchasePersons.length})</option>
+                    <option value="all">All Purchase Persons ({allPurchasePersons.length})</option>
                     {allPurchasePersons.map(pp => (
-                      <option key={pp} value={pp}>🛍️ {pp}</option>
+                      <option key={pp} value={pp}>{pp}</option>
                     ))}
                   </select>
                 </div>
@@ -5426,7 +5422,7 @@ function ReportsPage({
                     placeholder="Search GRN bill, supplier, officer..."
                     value={purchasePersonSearch}
                     onChange={e => setPurchasePersonSearch(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-xs font-mono"
+                    className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-xs tabular-nums"
                   />
                 </div>
               </div>
@@ -5435,51 +5431,51 @@ function ReportsPage({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-mono font-bold transition-all shadow flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow flex items-center gap-1.5 cursor-pointer"
                 >
-                  🖨️ Print / Export PDF
+                  Print / Export PDF
                 </button>
               </div>
             </div>
 
             {/* KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-amber-500/10 border border-amber-500/20 p-4 rounded-xl">
-                <span className="text-[10px] font-mono text-amber-600 font-bold uppercase tracking-wider block">Total Procurement Volume</span>
+              <div className="bg-amber-500/10 border border-amber-500/20 p-4 rounded-lg">
+                <span className="text-[10px] tabular-nums text-amber-600 font-bold block">Total Procurement Volume</span>
                 <span className="text-xl font-mono font-black text-amber-600 dark:text-amber-400 mt-1 block">{fmt(totalSpend)}</span>
-                <span className="text-[10px] text-muted-foreground font-mono mt-0.5 block">{grnCount} inward GRN bills processed</span>
+                <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5 block">{grnCount} inward GRN bills processed</span>
               </div>
-              <div className="bg-blue-500/10 border border-blue-500/20 p-4 rounded-xl">
-                <span className="text-[10px] font-mono text-blue-600 font-bold uppercase tracking-wider block">Inward GRN Bills Count</span>
+              <div className="bg-blue-500/10 border border-blue-500/20 p-4 rounded-lg">
+                <span className="text-[10px] tabular-nums text-blue-600 font-bold block">Inward GRN Bills Count</span>
                 <span className="text-xl font-mono font-black text-blue-600 dark:text-blue-400 mt-1 block">{grnCount}</span>
-                <span className="text-[10px] text-muted-foreground font-mono mt-0.5 block">Recorded in selected period</span>
+                <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5 block">Recorded in selected period</span>
               </div>
-              <div className="bg-purple-500/10 border border-purple-500/20 p-4 rounded-xl">
-                <span className="text-[10px] font-mono text-purple-600 font-bold uppercase tracking-wider block">Average Order Value</span>
-                <span className="text-xl font-mono font-black text-purple-600 dark:text-purple-400 mt-1 block">{fmt(avgOrderVal)}</span>
-                <span className="text-[10px] text-muted-foreground font-mono mt-0.5 block">Per GRN procurement ticket</span>
+              <div className="bg-primary/10 border border-border p-4 rounded-lg">
+                <span className="text-[10px] tabular-nums text-primary font-bold block">Average Order Value</span>
+                <span className="text-xl font-mono font-black text-primary mt-1 block">{fmt(avgOrderVal)}</span>
+                <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5 block">Per GRN procurement ticket</span>
               </div>
-              <div className="bg-emerald-500/10 border border-emerald-500/20 p-4 rounded-xl">
-                <span className="text-[10px] font-mono text-emerald-600 font-bold uppercase tracking-wider block">Top Procurement Officer</span>
-                <span className="text-base font-mono font-black text-emerald-600 dark:text-emerald-400 mt-1 truncate block" title={topProcurementOfficer}>🎖️ {topProcurementOfficer}</span>
-                <span className="text-[10px] text-muted-foreground font-mono mt-0.5 block">Highest acquisition manager</span>
+              <div className="bg-primary/10 border border-primary/25 p-4 rounded-lg">
+                <span className="text-[10px] tabular-nums text-primary font-bold block">Top Procurement Officer</span>
+                <span className="text-base font-mono font-black text-primary mt-1 truncate block" title={topProcurementOfficer}>{topProcurementOfficer}</span>
+                <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5 block">Highest acquisition manager</span>
               </div>
             </div>
 
             {/* Purchase Person Breakdown Table */}
-            <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
               <div className="px-4 py-3 bg-amber-500/10 border-b border-border flex justify-between items-center">
-                <span className="text-xs font-mono font-bold text-foreground uppercase tracking-widest flex items-center gap-2">
+                <span className="text-xs tabular-nums font-bold text-foreground flex items-center gap-2">
                   <User size={14} className="text-amber-500" /> Procurement Officer Performance Breakdown ({personList.length} Officers)
                 </span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-secondary/20 border-b border-border text-[10px] font-mono text-muted-foreground uppercase">
+                    <tr className="bg-secondary/20 border-b border-border text-[10px] tabular-nums text-muted-foreground uppercase">
                       <th className="px-4 py-3">Purchase Officer Name</th>
                       <th className="px-4 py-3 text-center">GRN Bills</th>
-                      <th className="px-4 py-3 text-right text-emerald-600">Paid to Vendors</th>
+                      <th className="px-4 py-3 text-right text-primary">Paid to Vendors</th>
                       <th className="px-4 py-3 text-right text-red-600">Supplier Credit</th>
                       <th className="px-4 py-3 text-right">Total Procurement Value (MVR)</th>
                       <th className="px-4 py-3 text-center">Share %</th>
@@ -5500,11 +5496,11 @@ function ReportsPage({
                             className={`hover:bg-amber-500/10 transition-colors cursor-pointer ${selectedPurchasePerson.toLowerCase() === p.name.toLowerCase() ? "bg-amber-500/15 font-bold" : ""}`}
                           >
                             <td className="px-4 py-3 font-semibold flex items-center gap-2">
-                              <span>🛍️</span>
+                              <span></span>
                               <span>{p.name}</span>
                             </td>
                             <td className="px-4 py-3 text-center font-mono font-bold">{p.count}</td>
-                            <td className="px-4 py-3 text-right font-mono text-emerald-600 font-bold">{fmt(p.paid)}</td>
+                            <td className="px-4 py-3 text-right font-mono text-primary font-bold">{fmt(p.paid)}</td>
                             <td className="px-4 py-3 text-right font-mono text-red-600 font-bold">{fmt(p.credit)}</td>
                             <td className="px-4 py-3 text-right font-mono font-black text-foreground">{fmt(p.total)}</td>
                             <td className="px-4 py-3 text-center font-mono">
@@ -5520,16 +5516,16 @@ function ReportsPage({
             </div>
 
             {/* Detailed Transaction List */}
-            <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
               <div className="px-4 py-3 bg-secondary/20 border-b border-border flex justify-between items-center">
-                <span className="text-xs font-mono font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                <span className="text-xs tabular-nums font-bold text-muted-foreground flex items-center gap-2">
                   <FileText size={14} className="text-primary" /> Itemized Inward GRN Bills List ({purchaseInvoices.length} Bills)
                 </span>
                 {selectedPurchasePerson !== "all" && (
                   <button
                     type="button"
                     onClick={() => setSelectedPurchasePerson("all")}
-                    className="text-[10px] font-mono text-amber-600 underline font-bold"
+                    className="text-[10px] tabular-nums text-amber-600 underline font-bold"
                   >
                     Reset Filter (Show All Officers)
                   </button>
@@ -5538,7 +5534,7 @@ function ReportsPage({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-secondary/10 border-b border-border text-[10px] font-mono text-muted-foreground uppercase">
+                    <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground uppercase">
                       <th className="px-4 py-3 text-center">GRN Bill No</th>
                       <th className="px-4 py-3">Date</th>
                       <th className="px-4 py-3">Supplier Name</th>
@@ -5551,7 +5547,7 @@ function ReportsPage({
                   <tbody className="divide-y divide-border/60">
                     {purchaseInvoices.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="px-4 py-12 text-center text-muted-foreground italic">No purchase bills found for selected criteria.</td>
+                        <td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">Zero purchase bills match the active report filters.</td>
                       </tr>
                     ) : (
                       purchaseInvoices.map(e => (
@@ -5561,14 +5557,14 @@ function ReportsPage({
                           <td className="px-4 py-3 font-semibold text-foreground">{e.partner}</td>
                           <td className="px-4 py-3 font-mono text-amber-600 font-bold">{e.purchasePerson || e.salesPerson || "Unassigned"}</td>
                           <td className="px-4 py-3 text-center">
-                            <span className="font-mono text-[10px] uppercase px-1.5 py-0.5 bg-secondary rounded border border-border">{e.paymentType || "cash"}</span>
+                            <span className="tabular-nums text-[10px] uppercase px-1.5 py-0.5 bg-secondary rounded border border-border">{e.paymentType || "cash"}</span>
                           </td>
                           <td className="px-4 py-3 text-right font-mono font-bold text-foreground">{fmt(e.grandTotal || 0)}</td>
                           <td className="px-4 py-3 text-center no-print">
                             <button
                               type="button"
                               onClick={() => onEditEntryFromHistory && onEditEntryFromHistory(e)}
-                              className="px-2 py-0.5 bg-primary text-primary-foreground rounded text-[10px] font-mono font-bold"
+                              className="px-2 py-0.5 bg-primary text-primary-foreground rounded text-[10px] tabular-nums font-bold"
                             >
                               View
                             </button>
@@ -5773,18 +5769,18 @@ function ReportsPage({
         return (
           <div className="space-y-6 animate-in fade-in duration-200">
             {/* Top Control Header */}
-            <div className="bg-card border border-border p-4 rounded-xl shadow-sm flex flex-col md:flex-row gap-3 justify-between items-center no-print">
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm flex flex-col md:flex-row gap-3 justify-between items-center no-print">
               <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-mono font-bold text-muted-foreground flex items-center gap-1">
+                  <span className="text-xs tabular-nums font-bold text-muted-foreground flex items-center gap-1">
                     <Warehouse size={14} className="text-red-500" /> Godown:
                   </span>
                   <select
                     value={undercostGodown}
                     onChange={e => setUndercostGodown(e.target.value)}
-                    className="px-3 py-1.5 border border-red-500/30 rounded-lg bg-input-background text-foreground text-xs font-mono font-bold focus:ring-2 focus:ring-red-500"
+                    className="px-3 py-1.5 border border-red-500/30 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:ring-2 focus:ring-red-500"
                   >
-                    <option value="all">🏢 All Godowns</option>
+                    <option value="all">All Godowns</option>
                     {getCompanyGodowns(activeCompanyId).map(g => (
                       <option key={g} value={g}>Godown {g}</option>
                     ))}
@@ -5792,17 +5788,17 @@ function ReportsPage({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-mono font-bold text-muted-foreground flex items-center gap-1">
+                  <span className="text-xs tabular-nums font-bold text-muted-foreground flex items-center gap-1">
                     <Filter size={14} className="text-red-500" /> Loss Filter:
                   </span>
                   <select
                     value={undercostLossFilter}
                     onChange={e => setUndercostLossFilter(e.target.value as any)}
-                    className="px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold"
+                    className="px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                   >
-                    <option value="all">🔴 All Undercost Sales</option>
-                    <option value="high">⚠️ High Loss (&gt; MVR 100)</option>
-                    <option value="critical">🚨 Critical Loss (&gt; MVR 500)</option>
+                    <option value="all">All Undercost Sales</option>
+                    <option value="high">High Loss (&gt; MVR 100)</option>
+                    <option value="critical">Critical Loss (&gt; MVR 500)</option>
                   </select>
                 </div>
 
@@ -5812,7 +5808,7 @@ function ReportsPage({
                     placeholder="Search invoice #, customer, product..."
                     value={undercostSearch}
                     onChange={e => setUndercostSearch(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-xs font-mono"
+                    className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-xs tabular-nums"
                   />
                 </div>
               </div>
@@ -5821,21 +5817,21 @@ function ReportsPage({
                 <button
                   type="button"
                   onClick={handleExportCSV}
-                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-mono font-bold transition-all shadow flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download size={13} /> Export CSV
                 </button>
                 <button
                   type="button"
                   onClick={handleSaveAuditRecord}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-mono font-bold transition-all shadow flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow flex items-center gap-1.5 cursor-pointer"
                 >
                   <FileText size={13} /> Save Audit Log
                 </button>
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-mono font-bold transition-all shadow flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer size={13} /> Print Report
                 </button>
@@ -5844,40 +5840,40 @@ function ReportsPage({
 
             {/* KPI Metrics Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-              <div className="bg-red-500/10 border border-red-500/30 p-4 rounded-xl">
-                <span className="text-[10px] font-mono text-red-600 dark:text-red-400 font-bold uppercase tracking-wider block">Undercost Invoices</span>
+              <div className="bg-red-500/10 border border-red-500/30 p-4 rounded-lg">
+                <span className="text-[10px] tabular-nums text-red-600 dark:text-red-400 font-bold block">Undercost Invoices</span>
                 <span className="text-2xl font-mono font-black text-red-600 dark:text-red-400 mt-1 block">{totalInvoices}</span>
-                <span className="text-[10px] text-muted-foreground font-mono mt-0.5 block">Sales bills selling &lt; buy cost</span>
+                <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5 block">Sales bills selling &lt; buy cost</span>
               </div>
-              <div className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-xl">
-                <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 font-bold uppercase tracking-wider block">Loss Units Sold</span>
+              <div className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-lg">
+                <span className="text-[10px] tabular-nums text-amber-600 dark:text-amber-400 font-bold block">Loss Units Sold</span>
                 <span className="text-2xl font-mono font-black text-amber-600 dark:text-amber-400 mt-1 block">{totalUnitsSold.toLocaleString()}</span>
-                <span className="text-[10px] text-muted-foreground font-mono mt-0.5 block">Quantity sold below cost</span>
+                <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5 block">Quantity sold below cost</span>
               </div>
-              <div className="bg-blue-500/10 border border-blue-500/30 p-4 rounded-xl">
-                <span className="text-[10px] font-mono text-blue-600 dark:text-blue-400 font-bold uppercase tracking-wider block">Undercost Sales Revenue</span>
+              <div className="bg-blue-500/10 border border-blue-500/30 p-4 rounded-lg">
+                <span className="text-[10px] tabular-nums text-blue-600 dark:text-blue-400 font-bold block">Undercost Sales Revenue</span>
                 <span className="text-xl font-mono font-black text-blue-600 dark:text-blue-400 mt-1 block">{fmt(totalRevenue)}</span>
-                <span className="text-[10px] text-muted-foreground font-mono mt-0.5 block">Total invoice billing amount</span>
+                <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5 block">Total invoice billing amount</span>
               </div>
-              <div className="bg-purple-500/10 border border-purple-500/30 p-4 rounded-xl">
-                <span className="text-[10px] font-mono text-purple-600 dark:text-purple-400 font-bold uppercase tracking-wider block">Total Acquisition Cost</span>
-                <span className="text-xl font-mono font-black text-purple-600 dark:text-purple-400 mt-1 block">{fmt(totalCost)}</span>
-                <span className="text-[10px] text-muted-foreground font-mono mt-0.5 block">Total original buy price</span>
+              <div className="bg-primary/10 border border-border p-4 rounded-lg">
+                <span className="text-[10px] tabular-nums text-primary font-bold block">Total Acquisition Cost</span>
+                <span className="text-xl font-mono font-black text-primary mt-1 block">{fmt(totalCost)}</span>
+                <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5 block">Total original buy price</span>
               </div>
-              <div className="bg-red-600 text-white p-4 rounded-xl shadow-lg border border-red-700">
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-red-100 flex items-center gap-1">
+              <div className="bg-red-600 text-white p-4 rounded-lg shadow-lg border border-red-700">
+                <span className="text-[10px] tabular-nums font-bold text-red-100 flex items-center gap-1">
                   <AlertTriangle size={13} /> Net Financial Loss
                 </span>
                 <span className="text-2xl font-mono font-black mt-1 block">{fmt(totalFinancialLoss)}</span>
-                <span className="text-[10px] text-red-100 font-mono mt-0.5 block">Direct profit margin loss</span>
+                <span className="text-[10px] text-red-100 tabular-nums mt-0.5 block">Direct profit margin loss</span>
               </div>
             </div>
 
             {/* Recharts Loss Visualization */}
             {topLossProducts.length > 0 && (
-              <div className="bg-card border border-border p-4 rounded-xl shadow-sm space-y-3 no-print">
+              <div className="bg-card border border-border p-4 rounded-lg shadow-sm space-y-3 no-print">
                 <div className="flex justify-between items-center border-b border-border/60 pb-2">
-                  <span className="text-xs font-mono font-bold text-foreground uppercase tracking-widest flex items-center gap-2">
+                  <span className="text-xs tabular-nums font-bold text-foreground flex items-center gap-2">
                     <BarChart2 size={14} className="text-red-500" /> Top Financial Loss Contributing Products (MVR)
                   </span>
                 </div>
@@ -5896,16 +5892,16 @@ function ReportsPage({
             )}
 
             {/* Detailed Transaction Table */}
-            <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
               <div className="px-4 py-3 bg-red-500/10 border-b border-border flex justify-between items-center">
-                <span className="text-xs font-mono font-bold text-foreground uppercase tracking-widest flex items-center gap-2">
+                <span className="text-xs tabular-nums font-bold text-foreground flex items-center gap-2">
                   <FileText size={14} className="text-red-500" /> Itemized Undercost Sales Billing Audit Log ({undercostSales.length} Entries)
                 </span>
                 {undercostSearch && (
                   <button
                     type="button"
                     onClick={() => setUndercostSearch("")}
-                    className="text-[10px] font-mono text-red-600 underline font-bold"
+                    className="text-[10px] tabular-nums text-red-600 underline font-bold"
                   >
                     Clear Search
                   </button>
@@ -5914,7 +5910,7 @@ function ReportsPage({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-secondary/20 border-b border-border text-[10px] font-mono text-muted-foreground uppercase">
+                    <tr className="bg-secondary/20 border-b border-border text-[10px] tabular-nums text-muted-foreground uppercase">
                       <th className="px-4 py-3 text-center">Invoice No</th>
                       <th className="px-4 py-3">Date</th>
                       <th className="px-4 py-3">Customer Name</th>
@@ -5945,7 +5941,7 @@ function ReportsPage({
                           <td className="px-4 py-3 font-semibold text-foreground">{item.partner}</td>
                           <td className="px-4 py-3 font-semibold text-foreground">
                             <div>{item.productName}</div>
-                            <span className="text-[9px] font-mono text-muted-foreground">{item.category}</span>
+                            <span className="text-[9px] tabular-nums text-muted-foreground">{item.category}</span>
                           </td>
                           <td className="px-4 py-3 text-center font-mono font-bold">
                             <span className="px-2 py-0.5 bg-secondary rounded border border-border">Godown {item.godown}</span>
@@ -5954,16 +5950,16 @@ function ReportsPage({
                             {item.quantity} {item.unit}
                           </td>
                           <td className="px-4 py-3 text-right font-mono font-bold text-blue-600">{fmt(item.sellingRate)}</td>
-                          <td className="px-4 py-3 text-right font-mono font-bold text-purple-600">{fmt(item.buyingRate)}</td>
+                          <td className="px-4 py-3 text-right font-mono font-bold text-primary">{fmt(item.buyingRate)}</td>
                           <td className="px-4 py-3 text-right font-mono font-bold text-red-600">-{fmt(item.unitLoss)}</td>
                           <td className="px-4 py-3 text-right font-mono font-semibold">{fmt(item.totalRevenue)}</td>
                           <td className="px-4 py-3 text-right font-mono font-black text-red-600 bg-red-500/10">-{fmt(item.totalLoss)}</td>
-                          <td className="px-4 py-3 font-mono text-emerald-600 font-bold">{item.salesPerson}</td>
+                          <td className="px-4 py-3 font-mono text-primary font-bold">{item.salesPerson}</td>
                           <td className="px-4 py-3 text-center no-print">
                             <button
                               type="button"
                               onClick={() => onEditEntryFromHistory && onEditEntryFromHistory(item.originalEntry)}
-                              className="px-2.5 py-1 bg-primary hover:opacity-90 text-primary-foreground rounded text-[10px] font-mono font-bold transition-all shadow-sm"
+                              className="px-2.5 py-1 bg-primary hover:opacity-90 text-primary-foreground rounded text-[10px] tabular-nums font-bold transition-all shadow-sm"
                             >
                               View Invoice
                             </button>
@@ -6031,17 +6027,17 @@ function ReportsPage({
         return (
           <div className="space-y-6 animate-in fade-in duration-200">
             {/* Header Title Card */}
-            <div className="bg-card border border-border rounded-xl p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="bg-card border border-border rounded-lg p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400">
+                  <div className="p-2 rounded-lg bg-primary/10 text-primary">
                     <Building size={20} />
                   </div>
                   <div>
                     <h3 className="text-base font-bold font-mono text-foreground tracking-tight">
-                      🏛️ OFFICIAL GST TAX SUBMISSION & RETURN STATEMENT
+                      OFFICIAL GST TAX SUBMISSION & RETURN STATEMENT
                     </h3>
-                    <p className="text-xs font-mono text-muted-foreground">
+                    <p className="text-xs tabular-nums text-muted-foreground">
                       Company Branch: <span className="font-bold text-foreground">{companyName}</span> ({postedCompany.gstNo}) • Period: {formatDDMMYYYY(startDate)} to {formatDDMMYYYY(endDate)}
                     </p>
                   </div>
@@ -6052,14 +6048,14 @@ function ReportsPage({
                 <button
                   type="button"
                   onClick={handleExportGstCsv}
-                  className="px-3 py-1.5 bg-secondary hover:bg-secondary/80 text-foreground rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer border border-border"
+                  className="px-3 py-1.5 bg-secondary hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 transition-all cursor-pointer border border-border"
                 >
                   <Download size={14} /> Export CSV
                 </button>
                 <button
                   type="button"
                   onClick={handleExportPDF}
-                  className="px-3.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
+                  className="px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
                 >
                   <FileText size={14} /> Download PDF Submission
                 </button>
@@ -6069,32 +6065,32 @@ function ReportsPage({
             {/* 3 Executive Summary KPI Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {/* Card 1: Output GST Collected */}
-              <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 flex flex-col justify-between space-y-3">
+              <div className="bg-primary/10 border border-primary/25 rounded-lg p-4 flex flex-col justify-between space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                  <span className="text-xs tabular-nums font-bold text-primary">
                     OUTPUT GST COLLECTED (SALES)
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-900 dark:text-emerald-200 text-[10px] font-mono font-bold border border-emerald-500/40">
+                  <span className="px-2 py-0.5 rounded bg-primary/20 text-primary text-[10px] tabular-nums font-bold border border-primary/25">
                     GSTR-1 Outward
                   </span>
                 </div>
                 <div>
-                  <div className="text-2xl font-bold font-mono text-emerald-950 dark:text-emerald-100">
+                  <div className="text-2xl font-bold font-mono text-primary">
                     {fmt(outputGst)}
                   </div>
-                  <div className="text-xs font-mono text-emerald-800/80 dark:text-emerald-300/80 mt-1">
+                  <div className="text-xs tabular-nums text-primary /80 mt-1">
                     Taxable Turnover: <strong>{fmt(outwardTaxable)}</strong> ({salesEntries.length} Invoices)
                   </div>
                 </div>
               </div>
 
               {/* Card 2: Input Tax Credit (ITC) */}
-              <div className="bg-blue-500/10 border border-blue-500/30 rounded-xl p-4 flex flex-col justify-between space-y-3">
+              <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4 flex flex-col justify-between space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-blue-800 dark:text-blue-300">
+                  <span className="text-xs tabular-nums font-bold text-blue-800 dark:text-blue-300">
                     INPUT TAX CREDIT - ITC (PURCHASE)
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-blue-500/20 text-blue-900 dark:text-blue-200 text-[10px] font-mono font-bold border border-blue-500/40">
+                  <span className="px-2 py-0.5 rounded bg-blue-500/20 text-blue-900 dark:text-blue-200 text-[10px] tabular-nums font-bold border border-blue-500/40">
                     GSTR-3B Inward
                   </span>
                 </div>
@@ -6102,19 +6098,19 @@ function ReportsPage({
                   <div className="text-2xl font-bold font-mono text-blue-950 dark:text-blue-100">
                     {fmt(inputGstCredit)}
                   </div>
-                  <div className="text-xs font-mono text-blue-800/80 dark:text-blue-300/80 mt-1">
+                  <div className="text-xs tabular-nums text-blue-800/80 dark:text-blue-300/80 mt-1">
                     Taxable Purchase Base: <strong>{fmt(inwardTaxable)}</strong> ({purchaseEntries.length} GRNs)
                   </div>
                 </div>
               </div>
 
               {/* Card 3: Net GST Payable / Refundable */}
-              <div className={`border rounded-xl p-4 flex flex-col justify-between space-y-3 ${netGstPayable >= 0 ? "bg-purple-500/10 border-purple-500/30" : "bg-teal-500/10 border-teal-500/30"}`}>
+              <div className={`border rounded-lg p-4 flex flex-col justify-between space-y-3 ${netGstPayable >= 0 ? "bg-primary/10 border-border" : "bg-teal-500/10 border-teal-500/30"}`}>
                 <div className="flex items-center justify-between">
-                  <span className={`text-xs font-mono font-bold uppercase tracking-wider ${netGstPayable >= 0 ? "text-purple-800 dark:text-purple-300" : "text-teal-800 dark:text-teal-300"}`}>
+                  <span className={`text-xs tabular-nums font-bold ${netGstPayable >= 0 ? "text-primary" : "text-teal-800 dark:text-teal-300"}`}>
                     NET GST TAX REMITTANCE PAYABLE
                   </span>
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${netGstPayable >= 0 ? "bg-purple-500/20 text-purple-900 dark:text-purple-200 border-purple-500/40" : "bg-teal-500/20 text-teal-900 dark:text-teal-200 border-teal-500/40"}`}>
+                  <span className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold border ${netGstPayable >= 0 ? "bg-primary/20 text-primary border-border" : "bg-teal-500/20 text-teal-900 dark:text-teal-200 border-teal-500/40"}`}>
                     {netGstPayable >= 0 ? "TAX DUE" : "REFUND/CREDIT"}
                   </span>
                 </div>
@@ -6122,7 +6118,7 @@ function ReportsPage({
                   <div className="text-2xl font-bold font-mono text-foreground">
                     {fmt(Math.abs(netGstPayable))}
                   </div>
-                  <div className="text-xs font-mono text-muted-foreground mt-1">
+                  <div className="text-xs tabular-nums text-muted-foreground mt-1">
                     {netGstPayable >= 0 ? "Net Amount Payable to Govt Tax Authority" : "Input Tax Credit Surplus carried forward"}
                   </div>
                 </div>
@@ -6130,21 +6126,21 @@ function ReportsPage({
             </div>
 
             {/* Outward Taxable Sales Table Card */}
-            <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden space-y-4 p-4">
+            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden space-y-4 p-4">
               <div className="flex items-center justify-between border-b border-border/70 pb-3">
                 <div className="flex items-center gap-2">
-                  <TrendingUp className="text-emerald-600" size={18} />
-                  <h4 className="text-sm font-mono font-bold text-foreground uppercase tracking-wider">
+                  <TrendingUp className="text-primary" size={18} />
+                  <h4 className="text-sm font-mono font-bold text-foreground">
                     Schedule 1: Outward Taxable Sales Invoices (Output GST)
                   </h4>
                 </div>
-                <span className="text-xs font-mono text-muted-foreground font-semibold">
+                <span className="text-xs tabular-nums text-muted-foreground font-semibold">
                   Gross Outward Value: <strong>{fmt(outwardGross)}</strong>
                 </span>
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-xs font-mono">
+                <table className="w-full text-xs tabular-nums">
                   <thead>
                     <tr className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-bold border-y border-border">
                       <th className="px-4 py-3 text-left">Bill No</th>
@@ -6152,7 +6148,7 @@ function ReportsPage({
                       <th className="px-4 py-3 text-left">Customer / Partner Name</th>
                       <th className="px-4 py-3 text-left">Customer GSTIN</th>
                       <th className="px-4 py-3 text-right">Taxable Amount</th>
-                      <th className="px-4 py-3 text-right text-emerald-600">Output GST</th>
+                      <th className="px-4 py-3 text-right text-primary">Output GST</th>
                       <th className="px-4 py-3 text-right">Invoice Total</th>
                     </tr>
                   </thead>
@@ -6171,12 +6167,12 @@ function ReportsPage({
                         const gstNum = e.partnerGST || (e as any).gstNo || "GST1004CITY";
                         return (
                           <tr key={`${e.id}-${idx}`} className="hover:bg-secondary/30 transition-colors">
-                            <td className="px-4 py-2.5 font-bold text-emerald-600">{invNo}</td>
+                            <td className="px-4 py-2.5 font-bold text-primary">{invNo}</td>
                             <td className="px-4 py-2.5 text-muted-foreground">{formatDDMMYYYY(e.date)}</td>
                             <td className="px-4 py-2.5 font-semibold text-foreground">{e.partner}</td>
                             <td className="px-4 py-2.5 font-mono text-muted-foreground">{gstNum}</td>
                             <td className="px-4 py-2.5 text-right font-semibold">{fmt(taxable)}</td>
-                            <td className="px-4 py-2.5 text-right font-bold text-emerald-600 bg-emerald-500/5">{fmt(taxAmt)}</td>
+                            <td className="px-4 py-2.5 text-right font-bold text-primary bg-primary/5">{fmt(taxAmt)}</td>
                             <td className="px-4 py-2.5 text-right font-bold text-foreground">{fmt(e.grandTotal || 0)}</td>
                           </tr>
                         );
@@ -6188,21 +6184,21 @@ function ReportsPage({
             </div>
 
             {/* Inward Taxable Purchases Table Card */}
-            <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden space-y-4 p-4">
+            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden space-y-4 p-4">
               <div className="flex items-center justify-between border-b border-border/70 pb-3">
                 <div className="flex items-center gap-2">
                   <TrendingDown className="text-blue-600" size={18} />
-                  <h4 className="text-sm font-mono font-bold text-foreground uppercase tracking-wider">
+                  <h4 className="text-sm font-mono font-bold text-foreground">
                     Schedule 2: Inward Taxable Purchases & GRNs (Input Tax Credit)
                   </h4>
                 </div>
-                <span className="text-xs font-mono text-muted-foreground font-semibold">
+                <span className="text-xs tabular-nums text-muted-foreground font-semibold">
                   Gross Inward Value: <strong>{fmt(inwardGross)}</strong>
                 </span>
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-xs font-mono">
+                <table className="w-full text-xs tabular-nums">
                   <thead>
                     <tr className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-bold border-y border-border">
                       <th className="px-4 py-3 text-left">GRN / Bill No</th>

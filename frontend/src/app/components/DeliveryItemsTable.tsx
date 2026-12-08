@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Camera, Check, ImagePlus, Loader2, Replace, Trash2, X } from "lucide-react";
+import { Camera, CircleCheck, ImagePlus, Loader2, Replace, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import type { InvoiceItem, Product, StockEntry } from "../types";
 
@@ -43,7 +43,7 @@ export function deliveryRowTint(e: StockEntry): string {
 async function compressImage(file: File): Promise<Blob> {
   if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) throw new Error("Please choose a JPG, PNG or WEBP photo.");
   const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) return file; // browser could not decode it: let the server validate the original
+  if (!bitmap) return file;
   const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
@@ -61,7 +61,7 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
   const [preview, setPreview] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const pendingIdx = useRef<number>(0);
-  const notVerb = `Not ${verb}`;
+  const notVerb = `Not ${verb.toLowerCase()}`;
 
   const statusOf = (item: InvoiceItem, idx: number, godown: string): Status =>
     (item.deliveryStatus ||
@@ -108,8 +108,8 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
   };
 
   const gridCols = readOnly
-    ? (allowPhoto ? "36px minmax(160px,2.2fr) 110px 90px 150px minmax(130px,1.4fr)" : "36px minmax(160px,2.2fr) 110px 90px 150px")
-    : (allowPhoto ? "36px minmax(160px,2.2fr) 110px 90px 150px 230px minmax(130px,1.4fr)" : "36px minmax(160px,2.2fr) 110px 90px 150px 230px");
+    ? (allowPhoto ? "36px minmax(160px,2.2fr) 110px 90px 140px minmax(130px,1.4fr)" : "36px minmax(160px,2.2fr) 110px 90px 140px")
+    : (allowPhoto ? "36px minmax(160px,2.2fr) 110px 90px 140px 230px minmax(130px,1.4fr)" : "36px minmax(160px,2.2fr) 110px 90px 140px 230px");
 
   return (
     <div className="overflow-x-auto" role="table">
@@ -123,16 +123,19 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
           onChange={(e) => handleFile(e.target.files?.[0])}
         />
       )}
-      <div className="min-w-[760px] text-xs font-mono">
-        {/* Column headings: plain text, same columns as the rows below */}
-        <div role="row" className="grid items-center gap-3 px-3 py-1.5 text-[10px] uppercase tracking-wider text-muted-foreground font-bold border-b border-border bg-white dark:bg-card" style={{ gridTemplateColumns: gridCols }}>
+      <div className="min-w-[760px] text-[13px] font-sans">
+        <div
+          role="row"
+          className="grid items-center gap-3 px-3 py-2 text-xs text-muted-foreground font-medium border-b border-border bg-secondary/60"
+          style={{ gridTemplateColumns: gridCols }}
+        >
           <div>#</div>
           <div>Product</div>
-          <div className="text-right">Qty</div>
+          <div className="text-right">Quantity</div>
           <div>Godown</div>
           <div>Status</div>
-          {!readOnly && <div>Approve</div>}
-          {allowPhoto && <div>{verb} Photo</div>}
+          {!readOnly && <div>Verification</div>}
+          {allowPhoto && <div>{verb} photo</div>}
         </div>
 
         {items.map((item, idx) => {
@@ -145,26 +148,29 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
             <div
               key={`${item.productId}_${idx}`}
               role="row"
-              className="grid items-center gap-3 px-3 py-2.5 border-b border-border bg-white dark:bg-card"
+              className="grid items-center gap-3 px-3 py-2.5 border-b border-border/70 bg-card hover:bg-secondary/40 transition-colors"
               style={{ gridTemplateColumns: gridCols }}
             >
-              <div className="text-muted-foreground">{idx + 1}</div>
-              <div className="font-bold text-foreground truncate" title={name}>{name}</div>
-              <div className="text-right whitespace-nowrap">
+              <div className="text-muted-foreground tabular-nums">{idx + 1}</div>
+              <div className="font-medium text-foreground truncate" title={name}>{name}</div>
+              <div className="text-right whitespace-nowrap tabular-nums">
                 {item.quantity} {item.packingType || prod?.unit || "units"}
               </div>
               <div>
-                <span className="px-1.5 py-0.5 bg-secondary/40 rounded border border-border text-[10px]">{godown}</span>
+                <span className="px-1.5 py-0.5 bg-secondary rounded border border-border text-[13px] font-mono">
+                  {godown}
+                </span>
               </div>
               <div className="whitespace-nowrap">
                 <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium border ${
                     done
-                      ? "bg-sky-200 text-sky-800 border-sky-300 dark:bg-sky-500/25 dark:text-sky-200 dark:border-sky-500/40"
-                      : "bg-red-200 text-red-800 border-red-300 dark:bg-red-500/25 dark:text-red-200 dark:border-red-500/40"
+                      ? "bg-primary/10 text-primary border-primary/25"
+                      : "bg-destructive/10 text-destructive border-destructive/25"
                   }`}
                 >
-                  {done ? `✓ ${verb}` : `✕ ${notVerb}`}
+                  {done ? <CircleCheck size={12} /> : <X size={12} />}
+                  <span>{done ? verb : notVerb}</span>
                 </span>
               </div>
               {!readOnly && (
@@ -172,17 +178,21 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
                   <button
                     type="button"
                     onClick={(ev) => { ev.stopPropagation(); onUpdateStatus?.(entry.id, "delivered", godown, item.productId, idx); }}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all ${
-                      done ? "bg-sky-600 text-white ring-2 ring-sky-400/60" : "bg-secondary/40 hover:bg-sky-100 border border-border"
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors ${
+                      done
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-card text-foreground hover:bg-secondary border border-border"
                     }`}
                   >
-                    <Check size={12} /> {verb}
+                    <CircleCheck size={12} /> {verb}
                   </button>
                   <button
                     type="button"
                     onClick={(ev) => { ev.stopPropagation(); onUpdateStatus?.(entry.id, "not_delivered", godown, item.productId, idx); }}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all ${
-                      !done ? "bg-red-600 text-white ring-2 ring-red-400/60" : "bg-secondary/40 hover:bg-red-100 border border-border"
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors ${
+                      !done
+                        ? "bg-destructive text-destructive-foreground"
+                        : "bg-card text-foreground hover:bg-secondary border border-border"
                     }`}
                   >
                     <X size={12} /> {notVerb}
@@ -192,30 +202,32 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
               {allowPhoto && (
                 <div>
                   {busyIdx === idx ? (
-                    <span className="flex items-center gap-1.5 text-muted-foreground"><Loader2 size={14} className="animate-spin" /> Uploading…</span>
+                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Loader2 size={14} className="animate-spin" /> Uploading...
+                    </span>
                   ) : photo ? (
                     <div className="flex items-center gap-2">
                       <button type="button" onClick={(ev) => { ev.stopPropagation(); setPreview(photo); }} title="View photo">
-                        <img src={photo} alt={`${name} ${verb.toLowerCase()} photo`} className="h-10 w-10 rounded-md object-cover border border-border" />
+                        <img src={photo} alt={`${name} ${verb.toLowerCase()} photo`} className="h-9 w-9 rounded object-cover border border-border" />
                       </button>
                       {!readOnly && (
                         <>
-                          <button type="button" onClick={(ev) => { ev.stopPropagation(); chooseFile(idx); }} title="Replace photo" className="p-1.5 rounded-md border border-border bg-secondary/40 hover:bg-secondary cursor-pointer">
+                          <button type="button" onClick={(ev) => { ev.stopPropagation(); chooseFile(idx); }} title="Replace photo" className="p-1.5 rounded-md border border-border bg-card hover:bg-secondary cursor-pointer">
                             <Replace size={13} />
                           </button>
-                          <button type="button" onClick={(ev) => { ev.stopPropagation(); removePhoto(idx); }} title="Remove photo" className="p-1.5 rounded-md border border-border text-red-600 bg-secondary/40 hover:bg-red-500/10 cursor-pointer">
+                          <button type="button" onClick={(ev) => { ev.stopPropagation(); removePhoto(idx); }} title="Remove photo" className="p-1.5 rounded-md border border-border text-destructive bg-card hover:bg-destructive/10 cursor-pointer">
                             <Trash2 size={13} />
                           </button>
                         </>
                       )}
                     </div>
                   ) : readOnly ? (
-                    <span className="text-muted-foreground">No photo</span>
+                    <span className="text-xs text-muted-foreground">No photo</span>
                   ) : (
                     <button
                       type="button"
                       onClick={(ev) => { ev.stopPropagation(); chooseFile(idx); }}
-                      className="px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 border border-dashed border-border bg-secondary/40 hover:bg-secondary cursor-pointer"
+                      className="px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 border border-dashed border-border bg-card hover:bg-secondary cursor-pointer"
                     >
                       <Camera size={13} /> <ImagePlus size={13} /> Add photo
                     </button>
@@ -229,10 +241,10 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
 
       {preview && (
         <div
-          className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[100] bg-black/75 flex items-center justify-center p-4"
           onClick={(ev) => { ev.stopPropagation(); setPreview(null); }}
         >
-          <img src={preview} alt="Delivery photo" className="max-h-[90vh] max-w-[90vw] rounded-lg shadow-2xl" />
+          <img src={preview} alt="Delivery verification" className="max-h-[90vh] max-w-[90vw] rounded-lg border border-border shadow-xl" />
         </div>
       )}
     </div>

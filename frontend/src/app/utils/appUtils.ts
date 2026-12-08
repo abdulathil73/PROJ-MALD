@@ -1,5 +1,5 @@
 import {
-  TrendingUp, TrendingDown, Warehouse, Sparkles, Search, Check, LayoutDashboard, BoxIcon, BarChart2, Bot, X, Coins, Calculator, Tag, Clock, ShieldAlert, Receipt, Boxes, Truck
+  TrendingUp, TrendingDown, Warehouse, AlertTriangle, Search, Check, LayoutDashboard, BoxIcon, BarChart2, Bot, X, Coins, Calculator, Tag, Clock, ShieldAlert, Receipt, Boxes, Truck
 } from "lucide-react";
 import type { Godown, Category, CompanyBranch, Product, InvoiceItem, StockEntry, GodownBatchOption, ProductSuggestionItem } from "../types";
 import type { UserItem } from "../pages/MasterConsoleView";
@@ -26,11 +26,11 @@ export const PRECONFIGURED_COMPANIES: CompanyBranch[] = [
     phone: "+960 334 4004",
     gstNo: "GST1004CITY",
     colorName: "gold",
-    rgb: [217, 119, 6], // Gold / Amber
-    themeHex: "#d97706",
-    badgeBg: "bg-amber-500/15",
-    badgeText: "text-amber-700 dark:text-amber-300",
-    borderClass: "border-amber-500/40"
+    rgb: [154, 107, 22],
+    themeHex: "#9A6B16",
+    badgeBg: "bg-amber-600/10",
+    badgeText: "text-amber-800 dark:text-amber-300",
+    borderClass: "border-amber-600/25"
   },
   {
     id: "fb_evening",
@@ -42,11 +42,11 @@ export const PRECONFIGURED_COMPANIES: CompanyBranch[] = [
     phone: "+960 331 4001",
     gstNo: "GST1001FBES",
     colorName: "orange",
-    rgb: [234, 88, 12], // Orange
-    themeHex: "#ea580c",
-    badgeBg: "bg-orange-500/15",
-    badgeText: "text-orange-700 dark:text-orange-300",
-    borderClass: "border-orange-500/40"
+    rgb: [168, 75, 28],
+    themeHex: "#A84B1C",
+    badgeBg: "bg-orange-600/10",
+    badgeText: "text-orange-800 dark:text-orange-300",
+    borderClass: "border-orange-600/25"
   },
   {
     id: "fb_fihara",
@@ -58,11 +58,11 @@ export const PRECONFIGURED_COMPANIES: CompanyBranch[] = [
     phone: "+960 332 4002",
     gstNo: "GST1002FBEF",
     colorName: "green",
-    rgb: [16, 185, 129], // Green / Emerald
-    themeHex: "#10b981",
-    badgeBg: "bg-emerald-500/15",
-    badgeText: "text-emerald-700 dark:text-emerald-300",
-    borderClass: "border-emerald-500/40"
+    rgb: [31, 84, 61],
+    themeHex: "#1F543D",
+    badgeBg: "bg-primary/10",
+    badgeText: "text-primary",
+    borderClass: "border-primary/25"
   },
   {
     id: "annlee",
@@ -74,29 +74,29 @@ export const PRECONFIGURED_COMPANIES: CompanyBranch[] = [
     phone: "+960 333 4003",
     gstNo: "GST1003ANNL",
     colorName: "blue",
-    rgb: [37, 99, 235], // Blue
-    themeHex: "#2563eb",
-    badgeBg: "bg-blue-500/15",
-    badgeText: "text-blue-700 dark:text-blue-300",
-    borderClass: "border-blue-500/40"
+    rgb: [35, 82, 124],
+    themeHex: "#23527C",
+    badgeBg: "bg-sky-700/10",
+    badgeText: "text-sky-800 dark:text-sky-300",
+    borderClass: "border-sky-700/25"
   }
 ];
 
 export const ALL_COMPANIES_OBJECT: CompanyBranch = {
   id: "all",
-  name: "ALL COMPANIES (Combined Enterprise Suite)",
+  name: "All Companies (Combined View)",
   code: "ALL",
   godownCount: 16,
   godowns: ["CGD", "CGP", "CGU", "CSD", "CSU", "1", "2", "3", "4"],
   address: "All 4 Branch Outlets & Godown Hubs",
   phone: "+960 300 0000",
   gstNo: "GST-ENTERPRISE-ALL",
-  colorName: "purple",
-  rgb: [147, 51, 234], // Purple
-  themeHex: "#9333ea",
-  badgeBg: "bg-purple-500/15",
-  badgeText: "text-purple-700 dark:text-purple-300",
-  borderClass: "border-purple-500/40"
+  colorName: "slate",
+  rgb: [71, 85, 105],
+  themeHex: "#475569",
+  badgeBg: "bg-secondary",
+  badgeText: "text-foreground",
+  borderClass: "border-border"
 };
 
 export const COMPANY_OPTIONS: CompanyBranch[] = [
@@ -504,11 +504,11 @@ export const CATEGORIES: Category[] = ["Spices", "Dry Fruits", "Fruits", "Vegeta
 export const ALL_GODOWNS: Godown[] = [];
 
 export const CATEGORY_COLORS: Record<Category, string> = {
-  "Spices": "#c8860a",
-  "Dry Fruits": "#2d4a1e",
-  "Fruits": "#8b3a1a",
-  "Vegetables": "#4a7c3f",
-  "Other": "#7a6e5f",
+  "Spices": "#9A6B16",
+  "Dry Fruits": "#1F543D",
+  "Fruits": "#8C4A32",
+  "Vegetables": "#3E7B5E",
+  "Other": "#64746B",
 };
 
 export function getGodownClimateLabel(g: string): string {
@@ -1052,300 +1052,44 @@ export function parseCustomDateString(text?: string | null, fallbackIso: string 
 
 export const DEFAULT_INITIAL_STOCK_ENTRIES: StockEntry[] = [];
 
-// Helper function to return 5-stage light-to-dark KPI card palettes based on active company branding
+// Helper function returning unified, high-legibility institutional KPI card tokens with subtle branch indicator accents
 export const getCompanyKpiPalette = (company?: CompanyBranch, companyId?: string) => {
   const id = companyId || company?.id || "";
-  let color = company?.colorName?.toLowerCase() || "";
+  let accentBadge = "bg-primary/10 text-primary border-primary/20";
+  let accentIcon = "text-primary";
 
-  // Explicit company ID matching first to ensure guaranteed assignment:
   if (id === "city_sales") {
-    color = "gold";
+    accentBadge = "bg-amber-600/10 text-amber-800 dark:text-amber-300 border-amber-600/20";
+    accentIcon = "text-amber-700 dark:text-amber-400";
   } else if (id === "fb_evening") {
-    color = "orange";
-  } else if (id === "fb_fihara") {
-    color = "green";
+    accentBadge = "bg-orange-600/10 text-orange-800 dark:text-orange-300 border-orange-600/20";
+    accentIcon = "text-orange-700 dark:text-orange-400";
   } else if (id === "annlee") {
-    color = "blue";
+    accentBadge = "bg-sky-700/10 text-sky-800 dark:text-sky-300 border-sky-700/20";
+    accentIcon = "text-sky-700 dark:text-sky-400";
   } else if (id === "all") {
-    color = "purple";
+    accentBadge = "bg-secondary text-muted-foreground border-border";
+    accentIcon = "text-muted-foreground";
   }
 
-  // Fallback aliases:
-  if (color === "yellow" || color === "amber") color = "gold";
-  if (color === "emerald") color = "green";
-  if (color === "violet" || color === "indigo") color = "purple";
+  const baseTile = {
+    bg: "bg-card",
+    border: "border-border",
+    text: "text-foreground",
+    label: "text-muted-foreground",
+    sub: "text-muted-foreground",
+    badge: accentBadge,
+    icon: accentIcon,
+    borderLeft: "border-l-border"
+  };
 
-  switch (color) {
-    case "gold":
-      return {
-        box1: {
-          bg: "bg-[#fefce8] dark:bg-amber-950/25",
-          border: "border-amber-200 dark:border-amber-900/60",
-          text: "text-amber-950 dark:text-amber-100",
-          label: "text-amber-800 dark:text-amber-300",
-          sub: "text-amber-700/80 dark:text-amber-400/80",
-          badge: "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/25",
-          icon: "text-amber-700 dark:text-amber-400",
-          borderLeft: "border-l-amber-400"
-        },
-        box2: {
-          bg: "bg-[#fef08a] dark:bg-amber-900/40",
-          border: "border-amber-300 dark:border-amber-800/70",
-          text: "text-amber-950 dark:text-amber-100",
-          label: "text-amber-900 dark:text-amber-200",
-          sub: "text-amber-800/85 dark:text-amber-300/80",
-          badge: "bg-amber-600/20 text-amber-900 dark:text-amber-200 border-amber-600/30",
-          icon: "text-amber-800 dark:text-amber-300",
-          borderLeft: "border-l-amber-500"
-        },
-        box3: {
-          bg: "bg-[#facc15] dark:bg-amber-800/70",
-          border: "border-amber-500 dark:border-amber-600",
-          text: "text-amber-950 dark:text-white",
-          label: "text-amber-950 dark:text-amber-100",
-          sub: "text-amber-900 dark:text-amber-200/90",
-          badge: "bg-amber-700/25 text-amber-950 dark:text-amber-100 border-amber-700/40",
-          icon: "text-amber-950 dark:text-amber-100",
-          borderLeft: "border-l-amber-600"
-        },
-        box4: {
-          bg: "bg-[#d97706] dark:bg-amber-900",
-          border: "border-amber-700 dark:border-amber-700",
-          text: "text-white",
-          label: "text-amber-100",
-          sub: "text-amber-200/90",
-          badge: "bg-black/20 text-white border-white/20",
-          icon: "text-white",
-          borderLeft: "border-l-amber-300"
-        },
-        box5: {
-          bg: "bg-[#78350f] dark:bg-amber-950",
-          border: "border-amber-950 dark:border-amber-900",
-          text: "text-white",
-          label: "text-amber-200",
-          sub: "text-amber-300/80",
-          badge: "bg-white/20 text-white border-white/30",
-          icon: "text-white",
-          borderLeft: "border-l-amber-400"
-        }
-      };
-
-    case "orange":
-      return {
-        box1: {
-          bg: "bg-[#fff7ed] dark:bg-orange-950/25",
-          border: "border-orange-200 dark:border-orange-900/60",
-          text: "text-orange-950 dark:text-orange-100",
-          label: "text-orange-800 dark:text-orange-300",
-          sub: "text-orange-700/80 dark:text-orange-400/80",
-          badge: "bg-orange-500/15 text-orange-800 dark:text-orange-300 border-orange-500/25",
-          icon: "text-orange-700 dark:text-orange-400",
-          borderLeft: "border-l-orange-400"
-        },
-        box2: {
-          bg: "bg-[#fed7aa] dark:bg-orange-900/40",
-          border: "border-orange-300 dark:border-orange-800/70",
-          text: "text-orange-950 dark:text-orange-100",
-          label: "text-orange-900 dark:text-orange-200",
-          sub: "text-orange-800/85 dark:text-orange-300/80",
-          badge: "bg-orange-600/20 text-orange-900 dark:text-orange-200 border-orange-600/30",
-          icon: "text-orange-800 dark:text-orange-300",
-          borderLeft: "border-l-orange-500"
-        },
-        box3: {
-          bg: "bg-[#fb923c] dark:bg-orange-800/70",
-          border: "border-orange-500 dark:border-orange-600",
-          text: "text-orange-950 dark:text-white",
-          label: "text-orange-950 dark:text-orange-100",
-          sub: "text-orange-900 dark:text-orange-200/90",
-          badge: "bg-orange-700/25 text-orange-950 dark:text-orange-100 border-orange-700/40",
-          icon: "text-orange-950 dark:text-orange-100",
-          borderLeft: "border-l-orange-600"
-        },
-        box4: {
-          bg: "bg-[#ea580c] dark:bg-orange-900",
-          border: "border-orange-700 dark:border-orange-700",
-          text: "text-white",
-          label: "text-orange-100",
-          sub: "text-orange-200/90",
-          badge: "bg-black/20 text-white border-white/20",
-          icon: "text-white",
-          borderLeft: "border-l-orange-300"
-        },
-        box5: {
-          bg: "bg-[#7c2d12] dark:bg-orange-950",
-          border: "border-orange-950 dark:border-orange-900",
-          text: "text-white",
-          label: "text-orange-200",
-          sub: "text-orange-300/80",
-          badge: "bg-white/20 text-white border-white/30",
-          icon: "text-white",
-          borderLeft: "border-l-orange-400"
-        }
-      };
-
-    case "blue":
-      return {
-        box1: {
-          bg: "bg-[#eff6ff] dark:bg-blue-950/25",
-          border: "border-blue-200 dark:border-blue-900/60",
-          text: "text-blue-950 dark:text-blue-100",
-          label: "text-blue-800 dark:text-blue-300",
-          sub: "text-blue-700/80 dark:text-blue-400/80",
-          badge: "bg-blue-500/15 text-blue-800 dark:text-blue-300 border-blue-500/25",
-          icon: "text-blue-700 dark:text-blue-400",
-          borderLeft: "border-l-blue-400"
-        },
-        box2: {
-          bg: "bg-[#bfdbfe] dark:bg-blue-900/40",
-          border: "border-blue-300 dark:border-blue-800/70",
-          text: "text-blue-950 dark:text-blue-100",
-          label: "text-blue-900 dark:text-blue-200",
-          sub: "text-blue-800/85 dark:text-blue-300/80",
-          badge: "bg-blue-600/20 text-blue-900 dark:text-blue-200 border-blue-600/30",
-          icon: "text-blue-800 dark:text-blue-300",
-          borderLeft: "border-l-blue-500"
-        },
-        box3: {
-          bg: "bg-[#60a5fa] dark:bg-blue-800/70",
-          border: "border-blue-500 dark:border-blue-600",
-          text: "text-blue-950 dark:text-white",
-          label: "text-blue-950 dark:text-blue-100",
-          sub: "text-blue-900 dark:text-blue-200/90",
-          badge: "bg-blue-700/25 text-blue-950 dark:text-blue-100 border-blue-700/40",
-          icon: "text-blue-950 dark:text-blue-100",
-          borderLeft: "border-l-blue-600"
-        },
-        box4: {
-          bg: "bg-[#2563eb] dark:bg-blue-900",
-          border: "border-blue-700 dark:border-blue-700",
-          text: "text-white",
-          label: "text-blue-100",
-          sub: "text-blue-200/90",
-          badge: "bg-black/20 text-white border-white/20",
-          icon: "text-white",
-          borderLeft: "border-l-blue-300"
-        },
-        box5: {
-          bg: "bg-[#172554] dark:bg-blue-950",
-          border: "border-blue-950 dark:border-blue-900",
-          text: "text-white",
-          label: "text-blue-200",
-          sub: "text-blue-300/80",
-          badge: "bg-white/20 text-white border-white/30",
-          icon: "text-white",
-          borderLeft: "border-l-blue-400"
-        }
-      };
-
-    case "purple":
-      return {
-        box1: {
-          bg: "bg-[#faf5ff] dark:bg-purple-950/25",
-          border: "border-purple-200 dark:border-purple-900/60",
-          text: "text-purple-950 dark:text-purple-100",
-          label: "text-purple-800 dark:text-purple-300",
-          sub: "text-purple-700/80 dark:text-purple-400/80",
-          badge: "bg-purple-500/15 text-purple-800 dark:text-purple-300 border-purple-500/25",
-          icon: "text-purple-700 dark:text-purple-400",
-          borderLeft: "border-l-purple-400"
-        },
-        box2: {
-          bg: "bg-[#e9d5ff] dark:bg-purple-900/40",
-          border: "border-purple-300 dark:border-purple-800/70",
-          text: "text-purple-950 dark:text-purple-100",
-          label: "text-purple-900 dark:text-purple-200",
-          sub: "text-purple-800/85 dark:text-purple-300/80",
-          badge: "bg-purple-600/20 text-purple-900 dark:text-purple-200 border-purple-600/30",
-          icon: "text-purple-800 dark:text-purple-300",
-          borderLeft: "border-l-purple-500"
-        },
-        box3: {
-          bg: "bg-[#c084fc] dark:bg-purple-800/70",
-          border: "border-purple-500 dark:border-purple-600",
-          text: "text-purple-950 dark:text-white",
-          label: "text-purple-950 dark:text-purple-100",
-          sub: "text-purple-900 dark:text-purple-200/90",
-          badge: "bg-purple-700/25 text-purple-950 dark:text-purple-100 border-purple-700/40",
-          icon: "text-purple-950 dark:text-purple-100",
-          borderLeft: "border-l-purple-600"
-        },
-        box4: {
-          bg: "bg-[#9333ea] dark:bg-purple-900",
-          border: "border-purple-700 dark:border-purple-700",
-          text: "text-white",
-          label: "text-purple-100",
-          sub: "text-purple-200/90",
-          badge: "bg-black/20 text-white border-white/20",
-          icon: "text-white",
-          borderLeft: "border-l-purple-300"
-        },
-        box5: {
-          bg: "bg-[#3b0764] dark:bg-purple-950",
-          border: "border-purple-950 dark:border-purple-900",
-          text: "text-white",
-          label: "text-purple-200",
-          sub: "text-purple-300/80",
-          badge: "bg-white/20 text-white border-white/30",
-          icon: "text-white",
-          borderLeft: "border-l-purple-400"
-        }
-      };
-
-    default: // green (fb_fihara)
-      return {
-        box1: {
-          bg: "bg-[#ecfdf5] dark:bg-emerald-950/25",
-          border: "border-emerald-200 dark:border-emerald-900/60",
-          text: "text-emerald-950 dark:text-emerald-100",
-          label: "text-emerald-800 dark:text-emerald-300",
-          sub: "text-emerald-700/80 dark:text-emerald-400/80",
-          badge: "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/25",
-          icon: "text-emerald-700 dark:text-emerald-400",
-          borderLeft: "border-l-emerald-400"
-        },
-        box2: {
-          bg: "bg-[#a7f3d0] dark:bg-emerald-900/40",
-          border: "border-emerald-300 dark:border-emerald-800/70",
-          text: "text-emerald-950 dark:text-emerald-100",
-          label: "text-emerald-900 dark:text-emerald-200",
-          sub: "text-emerald-800/85 dark:text-emerald-300/80",
-          badge: "bg-emerald-600/20 text-emerald-900 dark:text-emerald-200 border-emerald-600/30",
-          icon: "text-emerald-800 dark:text-emerald-300",
-          borderLeft: "border-l-emerald-500"
-        },
-        box3: {
-          bg: "bg-[#34d399] dark:bg-emerald-800/70",
-          border: "border-emerald-500 dark:border-emerald-600",
-          text: "text-emerald-950 dark:text-white",
-          label: "text-emerald-950 dark:text-emerald-100",
-          sub: "text-emerald-900 dark:text-emerald-200/90",
-          badge: "bg-emerald-700/25 text-emerald-950 dark:text-emerald-100 border-emerald-700/40",
-          icon: "text-emerald-950 dark:text-emerald-100",
-          borderLeft: "border-l-emerald-600"
-        },
-        box4: {
-          bg: "bg-[#059669] dark:bg-emerald-900",
-          border: "border-emerald-700 dark:border-emerald-700",
-          text: "text-white",
-          label: "text-emerald-100",
-          sub: "text-emerald-200/90",
-          badge: "bg-black/20 text-white border-white/20",
-          icon: "text-white",
-          borderLeft: "border-l-emerald-300"
-        },
-        box5: {
-          bg: "bg-[#064e3b] dark:bg-emerald-950",
-          border: "border-emerald-950 dark:border-emerald-900",
-          text: "text-white",
-          label: "text-emerald-200",
-          sub: "text-emerald-300/80",
-          badge: "bg-white/20 text-white border-white/30",
-          icon: "text-white",
-          borderLeft: "border-l-emerald-400"
-        }
-      };
-  }
+  return {
+    box1: baseTile,
+    box2: baseTile,
+    box3: baseTile,
+    box4: baseTile,
+    box5: baseTile,
+  };
 };
 
 // ─── Dashboard Page ──────────────────────────────────────────────────────────
@@ -1355,20 +1099,20 @@ export const getCompanyKpiPalette = (company?: CompanyBranch, companyId?: string
 export const DEFAULT_EMPLOYEES: UserItem[] = [];
 
 export const NAV_ITEMS = [
-  { id: "dashboard", label: "DASHBOARD OVERVIEW", shortcut: "Alt+D", icon: LayoutDashboard },
-  { id: "sales", label: "SALES COCKPIT", shortcut: "F8", icon: TrendingUp },
-  { id: "closing-stock-entry", label: "PHYSICAL STOCK ENTRY", shortcut: "Alt+9", icon: Boxes },
-  { id: "purchase", label: "PURCHASE MANAGEMENT", shortcut: "F9", icon: TrendingDown },
-  { id: "inventory", label: "STOCK INVENTORY", shortcut: "Alt+I", icon: BoxIcon },
-  { id: "logistics", label: "LOGISTICS", shortcut: "Alt+Shift+L", icon: Truck },
-  { id: "godowns", label: "GODOWN HUB", shortcut: "Ctrl+Alt+F7", icon: Warehouse },
-  { id: "costing", label: "COSTING & MARGINS", shortcut: "Alt+C", icon: Calculator },
-  { id: "currency-convert", label: "CURRENCY CONVERTER", shortcut: "Alt+X", icon: Coins },
-  { id: "expiry", label: "EXPIRY TRACKER", shortcut: "Alt+E", icon: Clock },
-  { id: "offers", label: "OFFERS & DISCOUNTS", shortcut: "Alt+H", icon: Tag },
-  { id: "vouchers", label: "ACCOUNTS VOUCHERS", shortcut: "F4-F7", icon: Receipt },
-  { id: "credit-recovery", label: "CREDIT RECOVERY", shortcut: "Alt+R", icon: ShieldAlert },
-  { id: "perishables", label: "PERISHABLE MONITOR", shortcut: "Alt+M", icon: Sparkles },
-  { id: "reports", label: "FINANCIAL REPORTS", shortcut: "Alt+F", icon: BarChart2 },
-  { id: "ai", label: "AI EXECUTIVE", shortcut: "Alt+Z", icon: Bot }
+  { id: "dashboard", label: "Dashboard", shortcut: "Alt+D", icon: LayoutDashboard },
+  { id: "sales", label: "Sales", shortcut: "F8", icon: TrendingUp },
+  { id: "closing-stock-entry", label: "Physical Stock", shortcut: "Alt+Shift+I", icon: Boxes },
+  { id: "purchase", label: "Purchase", shortcut: "F9", icon: TrendingDown },
+  { id: "inventory", label: "Inventory", shortcut: "Alt+I", icon: BoxIcon },
+  { id: "logistics", label: "Logistics", shortcut: "Alt+Shift+L", icon: Truck },
+  { id: "godowns", label: "Godowns", shortcut: "Ctrl+Alt+F7", icon: Warehouse },
+  { id: "costing", label: "Costing & Margins", shortcut: "Alt+C", icon: Calculator },
+  { id: "currency-convert", label: "Currency Converter", shortcut: "Alt+X", icon: Coins },
+  { id: "expiry", label: "Expiry Tracker", shortcut: "Alt+E", icon: Clock },
+  { id: "offers", label: "Offers & Discounts", shortcut: "Alt+H", icon: Tag },
+  { id: "vouchers", label: "Accounts Vouchers", shortcut: "F4-F7", icon: Receipt },
+  { id: "credit-recovery", label: "Credit Recovery", shortcut: "Alt+R", icon: ShieldAlert },
+  { id: "perishables", label: "Perishable Spoilage", shortcut: "Alt+M", icon: AlertTriangle },
+  { id: "reports", label: "Financial Reports", shortcut: "Alt+F", icon: BarChart2 },
+  { id: "ai", label: "AI Assistant", shortcut: "Alt+Z", icon: Bot }
 ];

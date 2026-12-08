@@ -16,6 +16,22 @@
       "source": "wshobson/agents",
       "sourceType": "github"
     },
+    "antislopui": {
+      "commit": "d12026c34452d797a63e5261cda5280ed56279b2",
+      "computedHash": "5d5d5146ccd1b142710a4b2965990eccda91ab260db8d4f6d4c6ddfd2a24108e",
+      "installMode": "copy",
+      "skillPath": "plugins/antislopui/skills/antislopui/SKILL.md",
+      "source": "Adefebrian/AntislopUI",
+      "sourceType": "github"
+    },
+    "avoid-ai-design": {
+      "commit": "2cac8120da96b10101b38b4a3941ae3d781e6326",
+      "computedHash": "491e2fafdf80b0e3843eae040bdaa4ae562cfd8291f3f3c1bb6a0a7fd659e805",
+      "installMode": "copy",
+      "skillPath": "SKILL.md",
+      "source": "funboy322/avoid-ai-design",
+      "sourceType": "github"
+    },
     "best-practices": {
       "commit": "afa8da942115f2961fdbfa80807ea0b232ff6c00",
       "computedHash": "071ad7608cf92ad980330a6b1646f6bc568f5651d615e4c4a9fde225ceb9360c",
@@ -30,6 +46,14 @@
       "installMode": "copy",
       "skillPath": "skills/core-web-vitals/SKILL.md",
       "source": "addyosmani/web-quality-skills",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "installMode": "copy",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
       "sourceType": "github"
     },
     "interaction-design": {
