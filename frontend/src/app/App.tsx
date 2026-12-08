@@ -1,6 +1,6 @@
-import { useState, useEffect, useMemo, useRef, Fragment } from "react";
+import { useState, useEffect, useMemo, useRef, Fragment, lazy, Suspense, useCallback } from "react";
 import {
-  Warehouse, Sparkles, ChevronRight, Menu, RefreshCw, Moon, Sun, X, CreditCard, DollarSign, Building, Keyboard, Lock, User, Calculator, FileText, Receipt, History, Zap, Compass, Database as DbIcon
+  Lock, RefreshCw, X
 } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import type { Godown, Product, Customer, Supplier, InvoiceItem, StockEntry, Voucher, SpoilageRecord } from "./types";
@@ -10,34 +10,97 @@ import {
   PRECONFIGURED_COMPANIES, ALL_COMPANIES_OBJECT, getCompanyGodowns, getStockEntrySubTotal, getStockEntryGrandTotal, isFinancialEntry, CATEGORIES, formatDDMMYYYY, NAV_ITEMS
 } from "./utils/appUtils";
 import PageErrorBoundary from "./components/PageErrorBoundary";
-import InvoiceModal from "./components/InvoiceModal";
 
 import "./utils/storageBootstrap";
-import MasterConsoleView from "./pages/MasterConsoleView";
-import DashboardPage from "./pages/DashboardPage";
-import InventoryPage from "./pages/InventoryPage";
-import SalesPage from "./pages/SalesPage";
-import PurchasePage from "./pages/PurchasePage";
-import ClosingStockPage from "./pages/ClosingStockPage";
-import AttendancePage from "./pages/AttendancePage";
 import Sidebar from "./components/layout/Sidebar";
 import TopHeader from "./components/layout/TopHeader";
-import ShortcutsModal from "./components/layout/ShortcutsModal";
-import SalarySheetPage from "./pages/SalarySheetPage";
-import PurchaseSpoilagePage from "./pages/PurchaseSpoilagePage";
-import ReportsPage from "./pages/ReportsPage";
-import PLPage from "./pages/PLPage";
-import GodownsPage from "./pages/GodownsPage";
-import LogisticsPage from "./pages/LogisticsPage";
-import AIPage from "./pages/AIPage";
 import IntroSplashScreen from "./pages/IntroSplashScreen";
 import LoginPage from "./pages/LoginPage";
-import CostingPage from "./pages/CostingPage";
-import { CurrencyConvertPage } from "./pages/CurrencyPage";
-import ExpiryPage from "./pages/ExpiryPage";
-import OffersPage from "./pages/OffersPage";
-import CreditRecoveryPage from "./pages/CreditRecoveryPage";
-import VouchersPage from "./pages/VouchersPage";
+
+// Route-level code splitting for all heavy workspace modules & on-demand modals
+const loadMasterConsoleView = () => import("./pages/MasterConsoleView");
+const loadDashboardPage = () => import("./pages/DashboardPage");
+const loadInventoryPage = () => import("./pages/InventoryPage");
+const loadSalesPage = () => import("./pages/SalesPage");
+const loadPurchasePage = () => import("./pages/PurchasePage");
+const loadClosingStockPage = () => import("./pages/ClosingStockPage");
+const loadAttendancePage = () => import("./pages/AttendancePage");
+const loadSalarySheetPage = () => import("./pages/SalarySheetPage");
+const loadPurchaseSpoilagePage = () => import("./pages/PurchaseSpoilagePage");
+const loadReportsPage = () => import("./pages/ReportsPage");
+const loadPLPage = () => import("./pages/PLPage");
+const loadGodownsPage = () => import("./pages/GodownsPage");
+const loadLogisticsPage = () => import("./pages/LogisticsPage");
+const loadAIPage = () => import("./pages/AIPage");
+const loadCostingPage = () => import("./pages/CostingPage");
+const loadCurrencyPage = () => import("./pages/CurrencyPage");
+const loadExpiryPage = () => import("./pages/ExpiryPage");
+const loadOffersPage = () => import("./pages/OffersPage");
+const loadCreditRecoveryPage = () => import("./pages/CreditRecoveryPage");
+const loadVouchersPage = () => import("./pages/VouchersPage");
+
+const MasterConsoleView = lazy(loadMasterConsoleView);
+const DashboardPage = lazy(loadDashboardPage);
+const InventoryPage = lazy(loadInventoryPage);
+const SalesPage = lazy(loadSalesPage);
+const PurchasePage = lazy(loadPurchasePage);
+const ClosingStockPage = lazy(loadClosingStockPage);
+const AttendancePage = lazy(loadAttendancePage);
+const SalarySheetPage = lazy(loadSalarySheetPage);
+const PurchaseSpoilagePage = lazy(loadPurchaseSpoilagePage);
+const ReportsPage = lazy(loadReportsPage);
+const PLPage = lazy(loadPLPage);
+const GodownsPage = lazy(loadGodownsPage);
+const LogisticsPage = lazy(loadLogisticsPage);
+const AIPage = lazy(loadAIPage);
+const CostingPage = lazy(loadCostingPage);
+const CurrencyConvertPage = lazy(() =>
+  loadCurrencyPage().then((m) => ({ default: m.CurrencyConvertPage }))
+);
+const ExpiryPage = lazy(loadExpiryPage);
+const OffersPage = lazy(loadOffersPage);
+const CreditRecoveryPage = lazy(loadCreditRecoveryPage);
+const VouchersPage = lazy(loadVouchersPage);
+const InvoiceModal = lazy(() => import("./components/InvoiceModal"));
+const ShortcutsModal = lazy(() => import("./components/layout/ShortcutsModal"));
+
+function preloadWorkspaceChunk(pageId: string) {
+  if (pageId === "dashboard") void loadDashboardPage();
+  else if (pageId === "inventory") void loadInventoryPage();
+  else if (pageId.startsWith("sales")) void loadSalesPage();
+  else if (pageId === "purchase-spoilage") void loadPurchaseSpoilagePage();
+  else if (pageId.startsWith("purchase")) void loadPurchasePage();
+  else if (pageId === "closing-stock-entry") void loadClosingStockPage();
+  else if (pageId === "logistics") void loadLogisticsPage();
+  else if (pageId === "godowns" || pageId === "godown-hub" || pageId === "inventory-godowns") void loadGodownsPage();
+  else if (pageId.startsWith("costing")) void loadCostingPage();
+  else if (pageId.startsWith("currency")) void loadCurrencyPage();
+  else if (pageId.startsWith("expiry") || pageId === "perishables") void loadExpiryPage();
+  else if (pageId === "offers") void loadOffersPage();
+  else if (pageId === "credit-recovery") void loadCreditRecoveryPage();
+  else if (pageId.startsWith("vouchers")) void loadVouchersPage();
+  else if (pageId === "attendance" || pageId === "payroll-attendance") void loadAttendancePage();
+  else if (pageId === "salary-sheet" || pageId === "payroll-salary-sheet") void loadSalarySheetPage();
+  else if (pageId === "reports-pl") void loadPLPage();
+  else if (pageId.startsWith("reports")) void loadReportsPage();
+  else if (pageId.startsWith("master")) void loadMasterConsoleView();
+  else if (pageId === "ai") void loadAIPage();
+}
+
+function PageLoadingSkeleton() {
+  return (
+    <div className="space-y-4 py-4 animate-pulse" role="status" aria-live="polite" aria-label="Loading module">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="h-20 rounded-xl bg-secondary/60 border border-border/50" />
+        <div className="h-20 rounded-xl bg-secondary/60 border border-border/50" />
+        <div className="h-20 rounded-xl bg-secondary/60 border border-border/50" />
+        <div className="h-20 rounded-xl bg-secondary/60 border border-border/50" />
+      </div>
+      <div className="h-64 rounded-xl bg-secondary/40 border border-border/50" />
+      <span className="sr-only">Loading page…</span>
+    </div>
+  );
+}
 
 export { isRemovedProduct } from "./utils/storageBootstrap";
 export { getPackingMultiplier, getProductRecordedBuyPrice, formatPackedStock } from "./packingUtils";
@@ -122,7 +185,33 @@ export default function App() {
     }
   }, [page]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [darkMode, setDarkMode] = useState(true);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("rjgoc_theme") === "dark";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", darkMode);
+    try {
+      localStorage.setItem("rjgoc_theme", darkMode ? "dark" : "light");
+    } catch {}
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute("content", darkMode ? "#0b1912" : "#f4f6f0");
+    }
+  }, [darkMode]);
+
+  // Quietly prefetch Dashboard chunk while user is on Intro or Login so post-login render is instant
+  useEffect(() => {
+    if (appState === "main") return;
+    const timer = window.setTimeout(() => {
+      void loadDashboardPage();
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [appState]);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [entries, setEntries] = useState<StockEntry[]>([]);
@@ -157,8 +246,12 @@ export default function App() {
   const [vouchersOpen, setVouchersOpen] = useState(false);
   const [reportsOpen, setReportsOpen] = useState(false);
 
-  // Global Auto-Focus on Page Navigation: Auto-focus the first visible input element whenever opening any feature in the side navigation bar
+  // Global Auto-Focus on Page Navigation (desktop fine-pointer only; avoids popping open mobile virtual keyboard on every tap)
   useEffect(() => {
+    if (appState !== "main") return;
+    if (typeof window !== "undefined" && !window.matchMedia("(min-width: 1024px) and (pointer: fine)").matches) {
+      return;
+    }
     const focusFirstInput = () => {
       const mainEl = document.querySelector("main") || document.getElementById("main-content") || document.body;
       if (!mainEl) return false;
@@ -179,7 +272,7 @@ export default function App() {
         const style = window.getComputedStyle(el);
         const isVisible = rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden";
         if (isVisible) {
-          el.focus();
+          el.focus({ preventScroll: true });
           if ("select" in el && typeof (el as any).select === "function" && (el as HTMLInputElement).type === "text") {
             try {
               (el as HTMLInputElement).select();
@@ -191,16 +284,14 @@ export default function App() {
       return false;
     };
 
-    const t1 = setTimeout(focusFirstInput, 50);
-    const t2 = setTimeout(focusFirstInput, 150);
-    const t3 = setTimeout(focusFirstInput, 300);
+    const t1 = setTimeout(focusFirstInput, 80);
+    const t2 = setTimeout(focusFirstInput, 220);
 
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
-      clearTimeout(t3);
     };
-  }, [page]);
+  }, [page, appState]);
 
   // ⌨️ Global ESC Key Shortcut: Close active modals / drawers or navigate back to Dashboard
   useEffect(() => {
@@ -562,8 +653,9 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (appState !== "main") return;
     loadData();
-  }, [activeCompanyId]);
+  }, [activeCompanyId, appState]);
 
   const handleDeleteEntry = async (id: string): Promise<boolean> => {
     try {
@@ -2721,14 +2813,16 @@ export default function App() {
     };
     return (
       <PageErrorBoundary key={page} pageName={page} onReset={() => setPage("dashboard")}>
-        {getPageComponent()}
+        <Suspense fallback={<PageLoadingSkeleton />}>
+          {getPageComponent()}
+        </Suspense>
       </PageErrorBoundary>
     );
   }
 
   if (appState === "intro") {
     return (
-      <div className="w-full min-h-screen flex flex-col bg-[#01140e] overflow-y-auto text-white" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <div className="w-full min-h-[100dvh] flex flex-col bg-[#FAF8F5] overflow-y-auto">
         <Toaster position="top-right" richColors />
         <IntroSplashScreen onFinish={() => setAppState("login")} />
       </div>
@@ -2737,7 +2831,7 @@ export default function App() {
 
   if (appState === "login") {
     return (
-      <div className="w-full min-h-screen flex flex-col bg-[#010906] overflow-y-auto text-white" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <div className="w-full min-h-[100dvh] flex flex-col bg-[#FAF8F5] overflow-y-auto">
         <Toaster position="top-right" richColors />
         <LoginPage onLogin={(user) => {
           setCurrentUser(user);
@@ -2749,8 +2843,14 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen bg-background overflow-hidden text-foreground select-none" style={{ fontFamily: "'Inter', sans-serif" }}>
-      <Toaster position="top-right" richColors />
+    <div className="flex h-[100dvh] bg-background overflow-hidden text-foreground">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[200] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-primary focus:text-primary-foreground focus:font-semibold focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
+      <Toaster position="top-right" offset="72px" richColors />
 
       {/* Sidebar */}
       <Sidebar
@@ -2775,10 +2875,15 @@ export default function App() {
         reportsOpen={reportsOpen}
         setReportsOpen={setReportsOpen}
         setSalesPaymentType={setSalesPaymentType}
+        onPreloadPage={preloadWorkspaceChunk}
       />
       {/* Overlay */}
       {sidebarOpen && (
-        <div className="fixed inset-0 z-40 bg-black/30 lg:hidden no-print" onClick={() => setSidebarOpen(false)} />
+        <div
+          className="fixed inset-0 z-40 bg-black/45 lg:hidden no-print"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
       )}
 
       {/* Main Container */}
@@ -2801,21 +2906,21 @@ export default function App() {
         />
         {/* Content */}
         {activeCompanyId === "all" && (
-          <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2 flex flex-wrap items-center justify-between text-amber-800 dark:text-amber-300 font-mono text-xs font-semibold shadow-sm z-30 no-print">
-            <div className="flex items-center gap-2">
-              <Lock size={15} className="text-amber-600 dark:text-amber-400 flex-shrink-0 animate-pulse" />
+          <div className="bg-amber-500/15 border-b border-amber-500/30 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-amber-800 dark:text-amber-300 font-mono text-xs font-semibold shadow-sm z-30 no-print">
+            <div className="flex items-center gap-2 min-w-0">
+              <Lock size={15} className="text-amber-600 dark:text-amber-400 flex-shrink-0 animate-pulse" aria-hidden="true" />
               <span>
                 <strong>ALL COMPANIES VIEW (READ ONLY):</strong> Viewing combined enterprise data across all 4 branches. Creating new transactions, editing records, or billing is disabled in All Company mode.
               </span>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0 mt-1 sm:mt-0">
+            <div className="flex items-center flex-wrap gap-1.5 shrink-0">
               <span className="text-[10px] opacity-75 font-normal">Switch branch:</span>
               {PRECONFIGURED_COMPANIES.map(c => (
                 <button
                   key={c.id}
                   type="button"
                   onClick={() => handleSelectCompany(c.id)}
-                  className="px-2 py-0.5 bg-amber-500/20 hover:bg-amber-500/40 text-amber-900 dark:text-amber-200 border border-amber-500/40 rounded text-[10px] font-bold transition-all cursor-pointer"
+                  className="px-2.5 py-1 min-h-[32px] bg-amber-500/20 hover:bg-amber-500/40 text-amber-900 dark:text-amber-200 border border-amber-500/40 rounded text-[11px] font-bold transition-colors cursor-pointer"
                 >
                   {c.code}
                 </button>
@@ -2823,91 +2928,113 @@ export default function App() {
             </div>
           </div>
         )}
-        <main className="flex-1 overflow-y-auto px-4 md:px-6 pt-2.5 pb-6 bg-background/50">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 sm:px-4 md:px-6 pt-2.5 pb-24 lg:pb-6 bg-background/50 focus:outline-none"
+        >
           {renderPage()}
         </main>
       </div>
 
       {/* Switch Employee Account Modal */}
       {isLoginModalOpen && (
-        <div className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Switch employee account"
+        >
           <div className="relative w-full max-w-md">
             <button
+              type="button"
               onClick={() => setIsLoginModalOpen(false)}
-              className="absolute top-4 right-4 w-8 h-8 bg-card/80 border border-border rounded-full flex items-center justify-center text-foreground hover:bg-secondary transition-all z-20"
+              className="absolute top-3 right-3 w-10 h-10 bg-card/90 border border-border rounded-full flex items-center justify-center text-foreground hover:bg-secondary transition-colors z-20 cursor-pointer"
+              aria-label="Close switch account dialog"
               title="Close Modal"
             >
-              <X size={16} />
+              <X size={16} aria-hidden="true" />
             </button>
-            <LoginPage onLogin={(user) => {
-              setCurrentUser(user);
-              localStorage.setItem("active_user_session", JSON.stringify(user));
-              setIsLoginModalOpen(false);
-              setAppState("main");
-            }} />
+            <LoginPage
+              embedded
+              onLogin={(user) => {
+                setCurrentUser(user);
+                localStorage.setItem("active_user_session", JSON.stringify(user));
+                setIsLoginModalOpen(false);
+                setAppState("main");
+              }}
+            />
           </div>
         </div>
       )}
 
-      {/* Printable Invoice Modal */}
-      <InvoiceModal
-        isOpen={isInvoiceOpen}
-        onClose={() => setIsInvoiceOpen(false)}
-        invoice={activeInvoice}
-        products={products}
-        activeCompanyId={activeCompanyId}
-        onConvertQuotationToBill={(qtn) => {
-          setPage("sales-billing");
-          try {
-            const qRef = qtn.invoiceNo || qtn.id?.slice(0, 6) || "";
-            setSelectedPullQuotationId(qtn.id || qtn.invoiceNo || qRef);
-            if (qtn.items && qtn.items.length > 0) setCartItems(qtn.items as any);
-            if (qtn.partner) {
-              const matched = customers.find(c => c.name.toLowerCase().trim() === (qtn.partner || "").toLowerCase().trim());
-              if (matched) {
-                setSelectedCustomerId(matched.id);
-                setCustomerSearch(matched.name);
-              } else {
-                setSelectedCustomerId("");
-                setCustomerSearch(qtn.partner || "");
+      {/* Printable Invoice Modal (lazy-loaded on demand) */}
+      {isInvoiceOpen && (
+        <Suspense fallback={null}>
+          <InvoiceModal
+            isOpen={isInvoiceOpen}
+            onClose={() => setIsInvoiceOpen(false)}
+            invoice={activeInvoice}
+            products={products}
+            activeCompanyId={activeCompanyId}
+            onConvertQuotationToBill={(qtn) => {
+              setPage("sales-billing");
+              try {
+                const qRef = qtn.invoiceNo || qtn.id?.slice(0, 6) || "";
+                setSelectedPullQuotationId(qtn.id || qtn.invoiceNo || qRef);
+                if (qtn.items && qtn.items.length > 0) setCartItems(qtn.items as any);
+                if (qtn.partner) {
+                  const matched = customers.find(c => c.name.toLowerCase().trim() === (qtn.partner || "").toLowerCase().trim());
+                  if (matched) {
+                    setSelectedCustomerId(matched.id);
+                    setCustomerSearch(matched.name);
+                  } else {
+                    setSelectedCustomerId("");
+                    setCustomerSearch(qtn.partner || "");
+                  }
+                }
+                toast.success(`Loaded Quotation ${qtn.invoiceNo || qRef} into Sales Billing.`);
+              } catch (err) {
+                toast.success(`Navigated to Sales Billing for Quotation #${qtn.invoiceNo || qtn.id.slice(0, 6)}`);
               }
-            }
-            toast.success(`Loaded Quotation ${qtn.invoiceNo || qRef} into Sales Billing.`);
-          } catch (err) {
-            toast.success(`Navigated to Sales Billing for Quotation #${qtn.invoiceNo || qtn.id.slice(0, 6)}`);
-          }
-        }}
-        onConvertDeliveryNoteToBill={(dNote) => {
-          setPage("sales-billing");
-          toast.success(`Navigated to Sales Billing for Delivery Note #${dNote.invoiceNo || dNote.id.slice(0, 6)}`);
-        }}
-        onConvertGrnToPurchaseBill={(grn) => {
-          setPage("purchase-billing");
-          toast.success(`Navigated to Purchase Billing for GRN #${grn.invoiceNo || grn.id.slice(0, 6)}`);
-        }}
-        onConvertPoToPurchaseBill={(po) => {
-          setActiveEditRecord(po);
-          setPage("purchase-billing");
-          toast.success(`Navigated to Purchase Billing for PO #${po.invoiceNo || po.id.slice(0, 6)}`);
-        }}
-        onConvertPoToGrn={(po) => {
-          setActiveEditRecord(po);
-          setPage("purchase-grn");
-          toast.success(`Navigated to Goods Receive Note (GRN) for PO #${po.invoiceNo || po.id.slice(0, 6)}`);
-        }}
-        onConvertLogisticsToPurchaseBill={(logInv) => {
-          setActiveEditRecord({ ...logInv, subType: "billing" });
-          setPage("purchase-billing");
-          toast.success(`Loaded Logistics #${logInv.invoiceNo || logInv.id.slice(0, 6)} into Purchase Billing!`);
-        }}
-      />
+            }}
+            onConvertDeliveryNoteToBill={(dNote) => {
+              setPage("sales-billing");
+              toast.success(`Navigated to Sales Billing for Delivery Note #${dNote.invoiceNo || dNote.id.slice(0, 6)}`);
+            }}
+            onConvertGrnToPurchaseBill={(grn) => {
+              setPage("purchase-billing");
+              toast.success(`Navigated to Purchase Billing for GRN #${grn.invoiceNo || grn.id.slice(0, 6)}`);
+            }}
+            onConvertPoToPurchaseBill={(po) => {
+              setActiveEditRecord(po);
+              setPage("purchase-billing");
+              toast.success(`Navigated to Purchase Billing for PO #${po.invoiceNo || po.id.slice(0, 6)}`);
+            }}
+            onConvertPoToGrn={(po) => {
+              setActiveEditRecord(po);
+              setPage("purchase-grn");
+              toast.success(`Navigated to Goods Receive Note (GRN) for PO #${po.invoiceNo || po.id.slice(0, 6)}`);
+            }}
+            onConvertLogisticsToPurchaseBill={(logInv) => {
+              setActiveEditRecord({ ...logInv, subType: "billing" });
+              setPage("purchase-billing");
+              toast.success(`Loaded Logistics #${logInv.invoiceNo || logInv.id.slice(0, 6)} into Purchase Billing!`);
+            }}
+          />
+        </Suspense>
+      )}
 
-      {/* Keyboard Shortcuts Cheat Sheet Modal */}
-      <ShortcutsModal
-        isOpen={isShortcutsModalOpen}
-        onClose={() => setIsShortcutsModalOpen(false)}
-        setPage={setPage}
-      />
+      {/* Keyboard Shortcuts Cheat Sheet Modal (lazy-loaded on demand) */}
+      {isShortcutsModalOpen && (
+        <Suspense fallback={null}>
+          <ShortcutsModal
+            isOpen={isShortcutsModalOpen}
+            onClose={() => setIsShortcutsModalOpen(false)}
+            setPage={setPage}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

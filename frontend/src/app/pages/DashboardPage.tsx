@@ -450,10 +450,10 @@ function DashboardPage({
   return (
     <div className="space-y-3 font-sans">
       {/* Time Horizon / Period Condition Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 bg-card border border-border px-3 py-2 rounded-xl shadow-xs">
-        <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar py-0.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-card border border-border px-3 py-2 rounded-xl shadow-xs">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:overflow-x-auto custom-scrollbar py-0.5 w-full">
           <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground mr-1 flex items-center gap-1 shrink-0">
-            <Calendar size={13} className="text-primary" /> Period:
+            <Calendar size={13} className="text-primary" aria-hidden="true" /> Period:
           </span>
           {[
             { id: "today", label: "Today", hint: "Day's activity (Opening Stock = Yesterday's Closing Stock)" },
@@ -467,20 +467,21 @@ function DashboardPage({
               <button
                 key={tab.id}
                 type="button"
+                aria-pressed={isActive}
                 onClick={() => {
                   setSelectedPeriod(tab.id as DashboardPeriod);
                   localStorage.setItem("dashboard_selected_period", tab.id);
                   toast.success(`Dashboard filter: ${tab.label}`);
                 }}
                 title={tab.hint}
-                className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1.5 shrink-0 ${
+                className={`px-3 min-h-[36px] sm:min-h-[32px] py-1 rounded-lg text-xs font-mono font-bold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
                   isActive
                     ? "bg-primary text-primary-foreground shadow-xs ring-2 ring-primary/30"
                     : "text-muted-foreground hover:text-foreground hover:bg-secondary/70 border border-transparent"
                 }`}
               >
                 <span>{tab.label}</span>
-                {isActive && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-ping"></span>}
+                {isActive && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-ping" aria-hidden="true"></span>}
               </button>
             );
           })}
@@ -488,8 +489,8 @@ function DashboardPage({
 
       </div>
 
-      {/* UI 4: CYBER COMMAND CENTER (100% SINGLE FRAME VIEWPORT - HIGH-IMPACT EXECUTIVE TELEMETRY) */}
-      <div className="h-[calc(100vh-8.8rem)] flex flex-col overflow-hidden space-y-2.5 text-foreground">
+      {/* Responsive Command Center: scrollable stack on mobile/tablet, single-frame viewport on desktop */}
+      <div className="min-h-0 lg:h-[calc(100dvh-8.8rem)] flex flex-col lg:overflow-hidden space-y-3 lg:space-y-2.5 text-foreground">
           {/* Cyber HUD 5 Holographic Metric Strip */}
           {(() => {
             const profitMarginPct = revenue > 0 ? (profit / revenue) * 100 : 0;

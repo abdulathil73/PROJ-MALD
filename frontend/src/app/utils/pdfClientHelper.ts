@@ -1,4 +1,3 @@
-import * as pdfjsLib from "pdfjs-dist";
 import { setupPdfWorker } from "./appUtils";
 
 const MAX_SCAN_PAGES = 10;
@@ -13,7 +12,7 @@ export async function preparePdfPageImagesIfScanned(file: File): Promise<{
   pageCount: number;
   pageImages: string[];
 }> {
-  const lib = (window as any).pdfjsLib || pdfjsLib;
+  const lib = (window as any).pdfjsLib || (await import("pdfjs-dist"));
   if (!lib || !lib.getDocument) {
     return { pageCount: 1, pageImages: [] };
   }

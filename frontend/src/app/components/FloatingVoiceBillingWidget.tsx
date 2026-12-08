@@ -654,12 +654,14 @@ export default function FloatingVoiceBillingWidget({
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-[95] flex flex-col items-end font-mono">
+    <div className="fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-[95] flex flex-col items-end font-mono pb-[env(safe-area-inset-bottom,0px)]">
       {/* Expanded Floating Drawer */}
       {isOpen && (
         <div
           onKeyDown={(e) => e.stopPropagation()}
-          className="mb-3 w-[94vw] max-w-[540px] rounded-2xl border border-primary/40 bg-card text-foreground shadow-2xl overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-200"
+          role="dialog"
+          aria-label={`Live voice dictation for ${screenTitle}`}
+          className="mb-3 w-[calc(100vw-1.5rem)] max-w-[540px] rounded-2xl border border-primary/40 bg-card text-foreground shadow-2xl overflow-hidden overscroll-contain animate-in fade-in slide-in-from-bottom-3 duration-200"
         >
           {/* Header */}
           <div className="px-4 py-3 bg-secondary/40 border-b border-border flex items-center justify-between gap-2">
@@ -694,7 +696,8 @@ export default function FloatingVoiceBillingWidget({
                 value={voiceLanguage}
                 onChange={(e) => setVoiceLanguage(e.target.value as any)}
                 disabled={isRecording}
-                className="px-2 py-1 rounded-lg border border-border bg-background text-foreground text-[10px] font-bold focus:outline-none focus:ring-1 focus:ring-primary"
+                aria-label="Dictation language"
+                className="px-2 py-1 min-h-[36px] rounded-lg border border-border bg-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-primary"
                 title="Dictation Language"
               >
                 <option value="en-IN">English</option>
@@ -709,10 +712,11 @@ export default function FloatingVoiceBillingWidget({
                   if (isRecording) cleanupAudioAndSocket();
                   setIsOpen(false);
                 }}
-                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                aria-label="Minimize voice billing panel"
+                className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"
                 title="Minimize"
               >
-                <X size={16} />
+                <X size={16} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -725,14 +729,15 @@ export default function FloatingVoiceBillingWidget({
                 type="button"
                 onClick={isRecording ? stopLiveRecordingAndExtract : startLiveRecording}
                 disabled={isExtracting}
-                className={`w-12 h-12 shrink-0 rounded-full flex items-center justify-center shadow-lg transition-all ${
+                aria-label={isRecording ? "Stop and extract invoice" : "Start live voice dictation"}
+                className={`w-12 h-12 shrink-0 rounded-full flex items-center justify-center shadow-lg transition-colors cursor-pointer ${
                   isRecording
                     ? "bg-red-600 text-white ring-4 ring-red-500/30 animate-pulse"
                     : "bg-primary text-primary-foreground hover:opacity-90"
                 } disabled:opacity-50`}
                 title={isRecording ? "Stop & Extract Invoice" : "Start Live Voice Dictation"}
               >
-                {isRecording ? <MicOff size={20} /> : <Mic size={20} />}
+                {isRecording ? <MicOff size={20} aria-hidden="true" /> : <Mic size={20} aria-hidden="true" />}
               </button>
 
               <div className="flex-1 min-w-0 space-y-1.5">
@@ -986,12 +991,14 @@ export default function FloatingVoiceBillingWidget({
         </div>
       )}
 
-      {/* Floating Trigger Pill (Visible ONLY on the 8 allowed Sales & Purchase screens) */}
+      {/* Floating Trigger Pill (Compact circular button on mobile to keep form controls unobstructed) */}
       <button
         type="button"
         onClick={handleFloatingButtonClick}
         data-testid="floating-voice-billing-trigger"
-        className={`group flex items-center gap-2.5 px-4 py-3 rounded-full shadow-2xl border transition-all duration-200 ${
+        aria-label={isRecording ? `Listening (${recordSeconds} seconds) for ${screenTitle}` : `Open Voice Billing for ${screenTitle}`}
+        aria-expanded={isOpen}
+        className={`group flex items-center gap-2 p-3 sm:px-4 sm:py-3 min-w-[48px] min-h-[48px] rounded-full shadow-2xl border transition-colors duration-200 cursor-pointer ${
           isRecording
             ? "bg-red-600 border-red-400 text-white animate-pulse"
             : mode === "sales"
@@ -1000,13 +1007,13 @@ export default function FloatingVoiceBillingWidget({
         }`}
         title={`Voice Dictation for ${screenTitle}`}
       >
-        <div className="w-7 h-7 rounded-full bg-white/20 flex items-center justify-center">
-          {isRecording ? <MicOff size={16} /> : <Mic size={16} />}
+        <div className="w-7 h-7 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+          {isRecording ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
         </div>
-        <div className="text-left pr-1">
+        <div className="hidden sm:block text-left pr-1">
           <div className="text-[11px] font-extrabold leading-tight flex items-center gap-1">
             {isRecording ? `Listening (${recordSeconds}s)` : "Voice Bill"}
-            {isOpen ? <ChevronDown size={13} /> : null}
+            {isOpen ? <ChevronDown size={13} aria-hidden="true" /> : null}
           </div>
           <div className="text-[9px] text-white/80 leading-tight">{screenTitle}</div>
         </div>

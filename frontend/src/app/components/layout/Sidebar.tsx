@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { ChevronDown, ChevronRight, FileText, Receipt, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronRight, FileText, Receipt, Sparkles, X } from "lucide-react";
 import { NAV_ITEMS } from "../../utils/appUtils";
 
 interface SidebarProps {
@@ -24,6 +24,7 @@ interface SidebarProps {
   reportsOpen: boolean;
   setReportsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setSalesPaymentType: (t: "cash" | "card" | "transfer" | "credit") => void;
+  onPreloadPage?: (id: string) => void;
 }
 
 export default function Sidebar({
@@ -48,26 +49,37 @@ export default function Sidebar({
   reportsOpen,
   setReportsOpen,
   setSalesPaymentType,
+  onPreloadPage,
 }: SidebarProps) {
   return (
-      <aside className={`
-        fixed inset-y-0 left-0 z-50 w-72 bg-sidebar border-r border-sidebar-border flex flex-col transition-transform duration-200
+      <aside
+        aria-label="Primary sidebar"
+        className={`
+        fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-sidebar border-r border-sidebar-border flex flex-col transition-transform duration-200 overscroll-contain
         lg:static lg:translate-x-0 no-print
-        ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}
+        ${sidebarOpen ? "translate-x-0 shadow-2xl lg:shadow-none" : "-translate-x-full"}
       `}>
-        <div className="px-5 py-4 border-b border-sidebar-border">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500 via-emerald-600 to-teal-700 flex items-center justify-center text-white shadow font-bold text-xs">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-sidebar-border flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500 via-emerald-600 to-teal-700 flex items-center justify-center text-white shadow font-bold text-xs shrink-0" aria-hidden="true">
               RJ
             </div>
-            <div>
-              <div className="text-xs font-extrabold text-foreground font-serif leading-tight tracking-tight">RJ GROUP</div>
-              <div className="text-[9px] text-emerald-600 dark:text-emerald-400 font-mono font-bold uppercase tracking-wider">4 Branches Suite</div>
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-foreground font-serif leading-tight tracking-tight truncate">RJ GROUP</div>
+              <div className="text-[9px] text-emerald-600 dark:text-emerald-400 font-mono font-bold uppercase tracking-wider truncate">4 Branches Suite</div>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Close navigation menu"
+            className="lg:hidden inline-flex items-center justify-center min-w-[40px] min-h-[40px] -mr-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors cursor-pointer shrink-0"
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
+        <nav aria-label="Main navigation" className="flex-1 px-3 py-3 sm:py-4 space-y-0.5 overflow-y-auto overscroll-contain">
           {NAV_ITEMS.map(item => {
             const Icon = item.icon;
             const active = page === item.id;
@@ -94,8 +106,12 @@ export default function Sidebar({
             const itemElement = (
               <button
                 key={item.id}
+                type="button"
                 onClick={() => { setPage(item.id); setSidebarOpen(false); }}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-mono transition-all group ${
+                onMouseEnter={() => onPreloadPage?.(item.id)}
+                onFocus={() => onPreloadPage?.(item.id)}
+                aria-current={active ? "page" : undefined}
+                className={`w-full min-h-[40px] lg:min-h-[36px] flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-mono transition-colors group cursor-pointer ${
                   active
                     ? "bg-sidebar-primary text-sidebar-primary-foreground font-medium shadow"
                     : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -122,12 +138,15 @@ export default function Sidebar({
                   <div className="space-y-0.5 my-1">
                     <button
                       type="button"
+                      aria-expanded={salesOpen}
+                      onMouseEnter={() => onPreloadPage?.("sales-billing")}
+                      onFocus={() => onPreloadPage?.("sales-billing")}
                       onClick={() => {
                         setSalesOpen(prev => !prev);
                         setPage("sales-billing");
                         setSidebarOpen(false);
                       }}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-mono transition-all ${
+                      className={`w-full min-h-[40px] lg:min-h-[36px] flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
                         salesActive
                           ? "bg-sidebar-primary text-sidebar-primary-foreground font-medium shadow"
                           : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -144,7 +163,7 @@ export default function Sidebar({
                       <div className="pl-4 space-y-1.5 border-l border-sidebar-border/60 ml-4 py-1">
                         {isFeaturePermitted("sales-quotation") && <button
                           onClick={() => { setPage("sales-quotation"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "sales-quotation" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -153,7 +172,7 @@ export default function Sidebar({
                         </button>}
                         {isFeaturePermitted("sales-billing") && <button
                           onClick={() => { setPage("sales-billing"); setSalesPaymentType("cash"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "sales-billing" || page === "sales" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -162,7 +181,7 @@ export default function Sidebar({
                         </button>}
                         {isFeaturePermitted("sales-billing") && <button
                           onClick={() => { setPage("sales-billing"); setSalesPaymentType("credit"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "sales-billing" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -171,7 +190,7 @@ export default function Sidebar({
                         </button>}
                         {isFeaturePermitted("sales-delivery") && <button
                           onClick={() => { setPage("sales-delivery"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "sales-delivery" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -180,7 +199,7 @@ export default function Sidebar({
                         </button>}
                         {isFeaturePermitted("sales-delivery") && <button
                           onClick={() => { setPage("sales-transfer"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "sales-transfer" ? "bg-purple-500/20 text-purple-600 dark:text-purple-400 font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -189,7 +208,7 @@ export default function Sidebar({
                         </button>}
                         {isFeaturePermitted("sales-credit") && <button
                           onClick={() => { setPage("sales-credit"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "sales-credit" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -210,12 +229,15 @@ export default function Sidebar({
                   <div className="space-y-0.5 my-1">
                     <button
                       type="button"
+                      aria-expanded={purchaseSubOpen}
+                      onMouseEnter={() => onPreloadPage?.("purchase-billing")}
+                      onFocus={() => onPreloadPage?.("purchase-billing")}
                       onClick={() => {
                         setPurchaseSubOpen(prev => !prev);
                         setPage("purchase-billing");
                         setSidebarOpen(false);
                       }}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-mono transition-all ${
+                      className={`w-full min-h-[40px] lg:min-h-[36px] flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
                         purchaseActive
                           ? "bg-sidebar-primary text-sidebar-primary-foreground font-medium shadow"
                           : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -232,7 +254,7 @@ export default function Sidebar({
                       <div className="pl-4 space-y-1.5 border-l border-sidebar-border/60 ml-4 py-1">
                         {isFeaturePermitted("purchase-order") && <button
                           onClick={() => { setPage("purchase-order"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "purchase-order" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -241,7 +263,7 @@ export default function Sidebar({
                         </button>}
                         {isFeaturePermitted("purchase-bill") && <button
                           onClick={() => { setPage("purchase-grn"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "purchase-grn" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -250,7 +272,7 @@ export default function Sidebar({
                         </button>}
                         {isFeaturePermitted("purchase-billing") && <button
                           onClick={() => { setPage("purchase-billing"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "purchase-billing" || page === "purchase" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -259,7 +281,7 @@ export default function Sidebar({
                         </button>}
                         {isFeaturePermitted("sales-debit-note") && <button
                           onClick={() => { setPage("purchase-debit"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "purchase-debit" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -268,7 +290,7 @@ export default function Sidebar({
                         </button>}
                         {isFeaturePermitted("purchase-spoilage") && <button
                           onClick={() => { setPage("purchase-spoilage"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "purchase-spoilage" ? "bg-red-500/20 text-red-600 dark:text-red-400 font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -281,8 +303,11 @@ export default function Sidebar({
                   <div className="space-y-0.5 my-1">
                     <button
                       type="button"
+                      aria-expanded={masterOpen}
+                      onMouseEnter={() => onPreloadPage?.("master-accounts-groups")}
+                      onFocus={() => onPreloadPage?.("master-accounts-groups")}
                       onClick={() => setMasterOpen(prev => !prev)}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-mono transition-all ${
+                      className={`w-full min-h-[40px] lg:min-h-[36px] flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
                         page.startsWith("master-")
                           ? "bg-sidebar-primary text-sidebar-primary-foreground font-medium shadow"
                           : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -311,7 +336,7 @@ export default function Sidebar({
                             <div className="pl-3 space-y-0.5 border-l border-sidebar-border/30 ml-2 py-0.5">
                               <button
                                 onClick={() => { setPage("master-accounts-groups"); setSidebarOpen(false); }}
-                                className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                                className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                                   page === "master-accounts-groups" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                                 }`}
                               >
@@ -320,7 +345,7 @@ export default function Sidebar({
                               </button>
                               <button
                                 onClick={() => { setPage("master-accounts-ledger"); setSidebarOpen(false); }}
-                                className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                                className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                                   page === "master-accounts-ledger" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                                 }`}
                               >
@@ -329,7 +354,7 @@ export default function Sidebar({
                               </button>
                               <button
                                 onClick={() => { setPage("master-accounts-customer"); setSidebarOpen(false); }}
-                                className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                                className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                                   page === "master-accounts-customer" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                                 }`}
                               >
@@ -338,7 +363,7 @@ export default function Sidebar({
                               </button>
                               <button
                                 onClick={() => { setPage("master-accounts-supplier"); setSidebarOpen(false); }}
-                                className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                                className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                                   page === "master-accounts-supplier" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                                 }`}
                               >
@@ -363,7 +388,7 @@ export default function Sidebar({
                             <div className="pl-3 space-y-0.5 border-l border-sidebar-border/30 ml-2 py-0.5">
                               <button
                                 onClick={() => { setPage("master-inventory-items"); setSidebarOpen(false); }}
-                                className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                                className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                                   page === "master-inventory-items" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                                 }`}
                               >
@@ -372,7 +397,7 @@ export default function Sidebar({
                               </button>
                               <button
                                 onClick={() => { setPage("master-inventory-categories"); setSidebarOpen(false); }}
-                                className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                                className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                                   page === "master-inventory-categories" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                                 }`}
                               >
@@ -381,7 +406,7 @@ export default function Sidebar({
                               </button>
                               <button
                                 onClick={() => { setPage("master-inventory-unit"); setSidebarOpen(false); }}
-                                className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                                className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                                   page === "master-inventory-unit" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                                 }`}
                               >
@@ -390,7 +415,7 @@ export default function Sidebar({
                               </button>
                               <button
                                 onClick={() => { setPage("master-inventory-packing"); setSidebarOpen(false); }}
-                                className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                                className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                                   page === "master-inventory-packing" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                                 }`}
                               >
@@ -399,7 +424,7 @@ export default function Sidebar({
                               </button>
                               <button
                                 onClick={() => { setPage("master-inventory-godowns"); setSidebarOpen(false); }}
-                                className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                                className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                                   page === "master-inventory-godowns" || page === "master-godowns" ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                                 }`}
                               >
@@ -469,7 +494,7 @@ export default function Sidebar({
                       <div className="pl-4 space-y-1 border-l border-sidebar-border/60 ml-4 py-1">
                         {isFeaturePermitted("vouchers-payment") && <button
                           onClick={() => { setPage("vouchers-payment"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "vouchers-payment" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -478,7 +503,7 @@ export default function Sidebar({
                         </button>}
                         {isFeaturePermitted("vouchers-receipt") && <button
                           onClick={() => { setPage("vouchers-receipt"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "vouchers-receipt" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -487,7 +512,7 @@ export default function Sidebar({
                         </button>}
                         {isFeaturePermitted("vouchers-contra") && <button
                           onClick={() => { setPage("vouchers-contra"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "vouchers-contra" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -496,7 +521,7 @@ export default function Sidebar({
                         </button>}
                         {isFeaturePermitted("vouchers-journal") && <button
                           onClick={() => { setPage("vouchers-journal"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "vouchers-journal" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -505,7 +530,7 @@ export default function Sidebar({
                         </button>}
                         {hasAnyFeature("vouchers-receipt", "vouchers-payment", "vouchers-journal", "vouchers-contra") && <button
                           onClick={() => { setPage("vouchers-all"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "vouchers-all" || page === "vouchers" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -514,7 +539,7 @@ export default function Sidebar({
                         </button>}
                         <button
                           onClick={() => { setPage("reports-gst-submission"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-gst-submission" ? "bg-purple-500/20 text-purple-600 dark:text-purple-400 font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -553,7 +578,7 @@ export default function Sidebar({
                       <div className="pl-4 space-y-1 border-l border-sidebar-border/60 ml-4 py-1">
                         <button
                           onClick={() => { setPage("reports-pl"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-pl" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -562,7 +587,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("reports-bs"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-bs" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -571,7 +596,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("reports-tb"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-tb" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -580,7 +605,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("reports-ledger"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-ledger" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -589,7 +614,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("reports-group"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-group" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -598,7 +623,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("reports-payable"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-payable" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -607,7 +632,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("reports-receivable"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-receivable" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -616,7 +641,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("reports-outstanding"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-outstanding" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -625,7 +650,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("reports-closing-stock"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-closing-stock" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -634,7 +659,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("reports-day-book"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-day-book" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -643,7 +668,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("payroll-attendance"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "payroll-attendance" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -652,7 +677,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("payroll-salary-sheet"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "payroll-salary-sheet" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -661,7 +686,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("reports-sales-person"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-sales-person" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -670,7 +695,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("reports-purchase-person"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-purchase-person" ? "bg-primary/20 text-foreground font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -679,7 +704,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("reports-under-cost"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-under-cost" ? "bg-red-500/20 text-red-600 dark:text-red-400 font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -696,7 +721,7 @@ export default function Sidebar({
                         </button>
                         <button
                           onClick={() => { setPage("reports-spoilage"); setSidebarOpen(false); }}
-                          className={`w-full text-left px-2 py-1 rounded text-[10px] font-mono transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 lg:py-1.5 min-h-[38px] lg:min-h-0 rounded text-[11px] lg:text-[10px] font-mono transition-colors flex items-center justify-between cursor-pointer ${
                             page === "reports-spoilage" ? "bg-red-500/20 text-red-600 dark:text-red-400 font-bold" : "text-muted-foreground hover:bg-sidebar-accent/30"
                           }`}
                         >
@@ -714,7 +739,7 @@ export default function Sidebar({
           })}
         </nav>
 
-        <div className="px-5 py-4 border-t border-sidebar-border space-y-1">
+        <div className="px-5 py-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] border-t border-sidebar-border space-y-1">
           <div className="text-[10px] text-muted-foreground font-mono">Import · Export · Wholesale</div>
           <div className="text-[10px] text-muted-foreground font-mono">Dedicated Warehouse Hub</div>
         </div>

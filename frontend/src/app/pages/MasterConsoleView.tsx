@@ -1818,7 +1818,7 @@ export default function MasterConsoleView({
 
       {/* ── 1. CATEGORIES WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
       {effectiveSubPage === "master-inventory-categories" && masterUiMode !== "standard" && (
-        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
           <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
               <Sparkles size={16} className="text-emerald-500 animate-pulse" />
@@ -1852,8 +1852,8 @@ export default function MasterConsoleView({
             </div>
           </div>
 
-          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
-            <form onSubmit={handleActionSubmit} className="col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
+            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
               <div className="space-y-2.5">
                 <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">🏷️ CATEGORY SPECIFICATIONS</span>
 
@@ -1936,9 +1936,9 @@ export default function MasterConsoleView({
               )}
             </form>
 
-            <div className="col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+            <div className="lg:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
               <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED CATEGORIES ({categories.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
-              <div className="flex-1 overflow-y-auto p-1">
+              <div className="flex-1 overflow-auto p-1">
                 <table className="w-full text-left font-mono text-xs">
                   <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
                     <tr>
@@ -1971,7 +1971,7 @@ export default function MasterConsoleView({
 
       {/* ── 2. UNIT MASTER WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
       {effectiveSubPage === "master-inventory-unit" && masterUiMode !== "standard" && (
-        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
           <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
               <Sparkles size={16} className="text-emerald-500 animate-pulse" />
@@ -2005,8 +2005,8 @@ export default function MasterConsoleView({
             </div>
           </div>
 
-          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
-            <form onSubmit={handleActionSubmit} className="col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
+            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
               <div className="space-y-2.5">
                 <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">📏 UNIT SPECIFICATIONS & PRECISION</span>
                 
@@ -2089,9 +2089,9 @@ export default function MasterConsoleView({
               )}
             </form>
 
-            <div className="col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+            <div className="lg:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
               <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED UNITS ({units.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
-              <div className="flex-1 overflow-y-auto p-1">
+              <div className="flex-1 overflow-auto p-1">
                 <table className="w-full text-left font-mono text-xs">
                   <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
                     <tr>
@@ -2124,7 +2124,7 @@ export default function MasterConsoleView({
 
       {/* ── 3. PACKING TYPE WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
       {effectiveSubPage === "master-inventory-packing" && masterUiMode !== "standard" && (
-        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
           <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
               <Sparkles size={16} className="text-emerald-500 animate-pulse" />
@@ -2158,8 +2158,8 @@ export default function MasterConsoleView({
             </div>
           </div>
 
-          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
-            <form onSubmit={handleActionSubmit} className="col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
+            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
               <div className="space-y-2.5">
                 <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">📦 PACKING PROFILE SPECIFICATIONS</span>
 
@@ -2242,9 +2242,9 @@ export default function MasterConsoleView({
               )}
             </form>
 
-            <div className="col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+            <div className="lg:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
               <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED PACKINGS ({packings.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
-              <div className="flex-1 overflow-y-auto p-1">
+              <div className="flex-1 overflow-auto p-1">
                 <table className="w-full text-left font-mono text-xs">
                   <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
                     <tr>
@@ -2277,7 +2277,7 @@ export default function MasterConsoleView({
 
       {/* ── 4. GODOWN / WAREHOUSE MASTER WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
       {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && masterUiMode !== "standard" && (
-        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
           <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
               <Sparkles size={16} className="text-emerald-500 animate-pulse" />
@@ -2311,8 +2311,8 @@ export default function MasterConsoleView({
             </div>
           </div>
 
-          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
-            <form onSubmit={handleActionSubmit} className="col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
+            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
               <div className="space-y-2.5">
                 <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">🏢 WAREHOUSE SPECIFICATIONS</span>
                 
@@ -2395,9 +2395,9 @@ export default function MasterConsoleView({
               )}
             </form>
 
-            <div className="col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+            <div className="lg:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
               <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED WAREHOUSES ({godowns.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
-              <div className="flex-1 overflow-y-auto p-1">
+              <div className="flex-1 overflow-auto p-1">
                 <table className="w-full text-left font-mono text-xs">
                   <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
                     <tr>
@@ -2430,7 +2430,7 @@ export default function MasterConsoleView({
 
       {/* ── 5. ACCOUNTS MASTER WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
       {page.startsWith("master-accounts") && masterUiMode !== "standard" && (
-        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
           <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
               <Sparkles size={16} className="text-emerald-500 animate-pulse" />
@@ -2465,8 +2465,8 @@ export default function MasterConsoleView({
             </div>
           </div>
 
-          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
-            <form onSubmit={handleActionSubmit} className="col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
+            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
               <div className="space-y-2.5">
                 <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">💰 {activeSubTab.toUpperCase()} SPECIFICATIONS</span>
                 
@@ -2607,9 +2607,9 @@ export default function MasterConsoleView({
               )}
             </form>
 
-            <div className="col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+            <div className="lg:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
               <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED ACCOUNTS ({activeSubTab === "groups" ? groups.length : ledgers.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
-              <div className="flex-1 overflow-y-auto p-1">
+              <div className="flex-1 overflow-auto p-1">
                 <table className="w-full text-left font-mono text-xs">
                   <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
                     <tr>
@@ -2652,7 +2652,7 @@ export default function MasterConsoleView({
 
       {/* ── 6. USERS & EMPLOYEES WORKSTATION SUITE (UI 5, UI 4, UI 3, UI 2) ── */}
       {page.startsWith("master-users") && masterUiMode !== "standard" && (
-        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
           <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
             <div className="flex items-center gap-2">
               <Sparkles size={16} className="text-emerald-500 animate-pulse" />
@@ -2692,8 +2692,8 @@ export default function MasterConsoleView({
             </div>
           </div>
 
-          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
-            <form onSubmit={handleActionSubmit} className="col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
+            <form onSubmit={handleActionSubmit} className="lg:col-span-5 bg-secondary/15 border border-border p-3 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2.5 shadow-sm">
               <div className="space-y-2.5">
                 <span className="text-[11px] font-mono font-extrabold text-foreground uppercase block border-b border-border pb-1">👥 EMPLOYEE PROFILE & ROLE</span>
                 
@@ -2779,9 +2779,9 @@ export default function MasterConsoleView({
               )}
             </form>
 
-            <div className="col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
+            <div className="lg:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
               <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between"><span className="text-[11px] font-mono font-black text-foreground uppercase">REGISTERED EMPLOYEES ({users.length})</span><span className="text-[9px] font-mono text-emerald-600 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">MODE: {masterUiMode.toUpperCase()}</span></div>
-              <div className="flex-1 overflow-y-auto p-1">
+              <div className="flex-1 overflow-auto p-1">
                 <table className="w-full text-left font-mono text-xs">
                   <thead className="bg-secondary/50 text-[9px] uppercase border-b border-border">
                     <tr>
@@ -2814,7 +2814,7 @@ export default function MasterConsoleView({
 
 
       {effectiveSubPage === "master-inventory-items" && itemsUiMode === "ui_5" ? (
-        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
           
           {/* Header Ribbon with AI Title, Action Modes & Switcher */}
           <div className="bg-gradient-to-r from-emerald-950/20 via-teal-950/20 to-cyan-950/20 border border-emerald-500/30 p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
@@ -2855,10 +2855,10 @@ export default function MasterConsoleView({
           </div>
 
           {/* 4-QUADRANT AI MATRIX WORKSTATION */}
-          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
             
             {/* QUADRANT 1 (Top Left 50% width - 6 cols) */}
-            <div className="col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
+            <div className="lg:col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
               <div className="space-y-2">
                 <div className="border-b border-border pb-1 flex items-center justify-between">
                   <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
@@ -3041,7 +3041,7 @@ export default function MasterConsoleView({
             </div>
 
             {/* QUADRANT 2 (Top Right 50% width - 6 cols) */}
-            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
+            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="lg:col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
               <div className="space-y-2">
                 <div className="border-b border-border pb-1 flex items-center justify-between">
                   <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
@@ -3249,7 +3249,7 @@ export default function MasterConsoleView({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-1">
+              <div className="flex-1 overflow-auto p-1">
                 <table className="w-full text-left font-mono text-xs border-collapse">
                   <thead className="bg-secondary/50 text-muted-foreground text-[9px] uppercase border-b border-border sticky top-0 z-10">
                     <tr>
@@ -3296,7 +3296,7 @@ export default function MasterConsoleView({
 
         </div>
       ) : effectiveSubPage === "master-inventory-items" && itemsUiMode === "ui_4" ? (
-        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-2.5 gap-2 font-sans text-foreground relative">
           
           {/* Header Ribbon with Title, Action Modes & Switcher */}
           <div className="bg-secondary/30 border border-border p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
@@ -3397,10 +3397,10 @@ export default function MasterConsoleView({
           </div>
 
           {/* 4-QUADRANT GRID WORKSTATION (2x2 Matrix) */}
-          <div className="grid grid-cols-12 gap-2 flex-1 min-h-0 overflow-hidden">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 lg:overflow-hidden">
             
             {/* QUADRANT 1 (Top Left 50% width, 55% height - 6 cols) */}
-            <div className="col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
+            <div className="lg:col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
               <div className="space-y-2">
                 <div className="border-b border-border pb-1 flex items-center justify-between">
                   <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
@@ -3535,7 +3535,7 @@ export default function MasterConsoleView({
             </div>
 
             {/* QUADRANT 2 (Top Right 50% width, 55% height - 6 cols) */}
-            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
+            <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="lg:col-span-6 bg-secondary/15 border border-border p-2.5 rounded-xl flex flex-col justify-between overflow-y-auto space-y-2 shadow-sm">
               <div className="space-y-2">
                 <div className="border-b border-border pb-1 flex items-center justify-between">
                   <span className="text-[11px] font-mono font-extrabold text-foreground uppercase tracking-wider flex items-center gap-1.5">
@@ -3713,7 +3713,7 @@ export default function MasterConsoleView({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-1">
+              <div className="flex-1 overflow-auto p-1">
                 <table className="w-full text-left font-mono text-xs border-collapse">
                   <thead className="bg-secondary/50 text-muted-foreground text-[9px] uppercase border-b border-border sticky top-0 z-10">
                     <tr>
@@ -3760,7 +3760,7 @@ export default function MasterConsoleView({
 
         </div>
       ) : effectiveSubPage === "master-inventory-items" && itemsUiMode === "ui_3" ? (
-        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-3 gap-2.5 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-3 gap-2.5 font-sans text-foreground relative">
           
           {/* Header Bar with Title, Action Modes & UI Switcher */}
           <div className="bg-secondary/30 border border-border p-2 rounded-xl flex flex-wrap items-center justify-between gap-2 flex-shrink-0 shadow-sm">
@@ -4131,7 +4131,7 @@ export default function MasterConsoleView({
 
         </div>
       ) : effectiveSubPage === "master-inventory-items" && itemsUiMode === "ui_2" ? (
-        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-3 gap-2.5 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-3 gap-2.5 font-sans text-foreground relative">
           
           {/* Header Bar with Title & UI Switcher */}
           <div className="bg-secondary/40 border border-border p-2 rounded-xl flex items-center justify-between gap-3 flex-shrink-0 shadow-sm">
@@ -5843,7 +5843,7 @@ export default function MasterConsoleView({
                     })()}
 
                     {effectiveSubPage === "master-inventory-items-old" ? (
-        <div className="h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-md p-3 gap-2.5 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.5rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-md p-3 gap-2.5 font-sans text-foreground relative">
           
           {/* Top Control Bar with Title & UI Switcher */}
           <div className="bg-secondary/30 border border-border p-2.5 rounded-xl flex items-center justify-between gap-3 flex-shrink-0 shadow-sm">

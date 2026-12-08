@@ -1,13 +1,8 @@
 import React, { useState, useMemo } from "react";
 import {
-  Bar
-} from "recharts";
-import {
   Package, Warehouse, ArrowDownToLine, ArrowUpFromLine, Sparkles, ChevronDown, Search, Plus, Menu, RefreshCw, X, PlusCircle, Building, Trash2, Calculator, Eye, FileText, Download, Filter, CheckCircle2, Upload
 } from "lucide-react";
 import { toast } from "sonner";
-import * as pdfjsLib from "pdfjs-dist";
-import { createWorker } from "tesseract.js";
 import type { Category, Product, Supplier, StockEntry } from "../types";
 import {
   setupPdfWorker, PRECONFIGURED_COMPANIES, getBaseProductName
@@ -459,6 +454,7 @@ function CostingPage({
 
       if (file.type === "application/pdf") {
         try {
+          const pdfjsLib = await import("pdfjs-dist");
           setupPdfWorker(pdfjsLib);
           const arrayBuffer = await file.arrayBuffer();
           const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
@@ -481,6 +477,7 @@ function CostingPage({
         }
       } else if (file.type.startsWith("image/")) {
         try {
+          const { createWorker } = await import("tesseract.js");
           const worker = await createWorker("eng");
           const ret = await worker.recognize(file);
           extractedText = ret.data.text;

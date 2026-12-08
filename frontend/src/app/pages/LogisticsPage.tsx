@@ -1618,7 +1618,7 @@ function LogisticsPage({
       </div>
 
       {logisticsUiMode === "ui_3" ? (
-        <div className="h-[calc(100vh-6.2rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-sm p-3 gap-2.5 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-sm p-3 gap-2.5 font-sans text-foreground relative">
           {/* 1. TOP HEADER RIBBON: Supplier Vendor Account, Expected Delivery Date & Controls */}
           <div className="bg-secondary/20 border border-border p-3 rounded-xl space-y-2.5 flex-shrink-0 shadow-sm relative z-50">
             <div className="flex flex-wrap items-end gap-3">

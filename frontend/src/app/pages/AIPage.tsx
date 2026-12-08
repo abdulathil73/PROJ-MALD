@@ -1,8 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
 import {
-  Bar
-} from "recharts";
-import {
   Warehouse, Sparkles, RefreshCw, Database as DbIcon, History, RotateCcw
 } from "lucide-react";
 import { toast } from "sonner";

@@ -1,9 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItemsTable";
 import {
-  Bar
-} from "recharts";
-import {
   Package, Sparkles, ChevronDown, Search, Plus, Check, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CheckCircle2, Receipt, History, PackageCheck, Zap
 } from "lucide-react";
 import { toast } from "sonner";
@@ -2096,7 +2093,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       </div>
 
       {purchaseUiMode === "ui_3" ? (
-        <div className="h-[calc(100vh-6.2rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-sm p-3 gap-2.5 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-sm p-3 gap-2.5 font-sans text-foreground relative">
           
           {/* 1. TOP HEADER RIBBON: Supplier Vendor Account & Acquisition Controls */}
           <div className="bg-secondary/20 border border-border p-3 rounded-xl space-y-2.5 flex-shrink-0 shadow-sm relative z-50">

@@ -4,7 +4,6 @@ import {
   ZoomIn, ZoomOut, RotateCw, RefreshCw, FileText, Check, ShieldCheck, HelpCircle
 } from "lucide-react";
 import { toast } from "sonner";
-import { createWorker } from "tesseract.js";
 import { formatPackedStock } from "../packingUtils";
 
 export interface Product {
@@ -183,6 +182,7 @@ export default function AIOrderSlipScannerModal({
   const runLocalTesseractOCR = async (base64Data: string) => {
     setScanProgressMessage("🔍 Running High-Accuracy OCR on image pixels...");
     try {
+      const { createWorker } = await import("tesseract.js");
       const worker = await createWorker("eng");
       const ret = await worker.recognize(base64Data);
       await worker.terminate();

@@ -1,8 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  Bar
-} from "recharts";
-import {
   Warehouse, Search, Plus, LayoutGrid, X, PlusCircle, Trash2, Keyboard, Filter, Layers, Boxes
 } from "lucide-react";
 import { toast } from "sonner";
@@ -419,7 +416,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
           <span>Click any Godown designation below to jump or inspect</span>
         </div>
 
-        <div className="grid grid-cols-6 sm:grid-cols-9 lg:grid-cols-18 gap-2 font-mono">
+        <div className="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-9 lg:grid-cols-18 gap-2 font-mono">
           {godownsList.map(g => {
             const gData = allGodownsData.find(d => d.godown === g);
             const currentQty = gData?.totalQty || 0;

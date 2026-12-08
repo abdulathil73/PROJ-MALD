@@ -1,9 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItemsTable";
 import {
-  Bar
-} from "recharts";
-import {
   Package, Warehouse, Sparkles, ChevronDown, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CheckCircle2, ShoppingCart, History, ArrowLeft, Zap
 } from "lucide-react";
 import { toast } from "sonner";
@@ -2250,7 +2247,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       </div>
 
       {billingUiMode === "ui_3" ? (
-        <div className="h-[calc(100vh-6.2rem)] flex flex-col overflow-hidden bg-card border border-border rounded-xl shadow-sm p-3 gap-2.5 font-sans text-foreground relative">
+        <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-xl shadow-sm p-3 gap-2.5 font-sans text-foreground relative">
           
           {/* 1. TOP HEADER RIBBON: Customer Account or Inter-Company Stock Transfer Controls */}
           {transactionType === "stock_transfer" ? (
@@ -2961,7 +2958,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               )}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-1.5">
+            <div className="flex-1 overflow-auto p-1.5">
               <table className="w-full text-left text-xs font-sans">
                 <thead className="bg-secondary/40 text-muted-foreground font-mono text-[10px] uppercase border-b border-border sticky top-0 z-10">
                   <tr>

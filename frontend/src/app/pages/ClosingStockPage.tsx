@@ -1,8 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
 import {
-  Bar
-} from "recharts";
-import {
   Warehouse, Sparkles, Search, Calendar, Lock, User, Filter, CheckCircle2, History, Boxes
 } from "lucide-react";
 import { toast } from "sonner";
