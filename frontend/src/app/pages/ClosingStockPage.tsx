@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   Bar
 } from "recharts";
@@ -59,14 +59,41 @@ function ClosingStockPage({
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [activeTab, setActiveTab] = useState<"reconciliation" | "history">("reconciliation");
 
-  const [closingRecords, setClosingRecords] = useState<DailyClosingStockRecord[]>(() => {
-    try {
-      const stored = localStorage.getItem("daily_closing_stocks");
-      return stored ? JSON.parse(stored) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [closingRecords, setClosingRecords] = useState<DailyClosingStockRecord[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadClosing = async () => {
+      if (!activeCompanyId || activeCompanyId === "all") {
+        const companyIds = ["city_sales", "fb_evening", "fb_fihara", "annlee"];
+        const all: DailyClosingStockRecord[] = [];
+        await Promise.all(
+          companyIds.map(async (cId) => {
+            const r = await fetch("/api/features/closing-stocks", { headers: { "X-Company-Id": cId } }).catch(() => null);
+            if (r && r.ok) {
+              const rows = await r.json().catch(() => []);
+              if (Array.isArray(rows)) all.push(...rows);
+            }
+          })
+        );
+        if (!cancelled) setClosingRecords(all);
+        return;
+      }
+      try {
+        const res = await fetch("/api/features/closing-stocks", { headers: { "X-Company-Id": activeCompanyId } });
+        if (!cancelled && res.ok) {
+          const rows = await res.json().catch(() => []);
+          if (Array.isArray(rows)) {
+            setClosingRecords(rows);
+            localStorage.setItem("daily_closing_stocks", JSON.stringify(rows));
+            return;
+          }
+        }
+      } catch {}
+    };
+    void loadClosing();
+    return () => { cancelled = true; };
+  }, [activeCompanyId]);
 
   const getPreviousDateStr = (dateStr: string) => {
     const d = new Date(dateStr);
@@ -241,7 +268,7 @@ function ClosingStockPage({
     toast.success("Auto-filled physical closing stock to match calculated expected stock!");
   };
 
-  const handlePostClosingStock = () => {
+  const handlePostClosingStock = async () => {
     if (activeCompanyId === "all") {
       toast.warning("🔒 All Companies view is READ-ONLY. Switch to a specific company branch to post closing stock.");
       return;
@@ -257,15 +284,31 @@ function ClosingStockPage({
       postedBy: "Merchant Admin"
     };
 
-    const updatedRecords = [newRecord, ...closingRecords.filter(r => !(r.date === selectedDate && r.godownId === selectedGodown))];
-    setClosingRecords(updatedRecords);
-    localStorage.setItem("daily_closing_stocks", JSON.stringify(updatedRecords));
+    try {
+      const res = await fetch("/api/features/closing-stocks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
+        body: JSON.stringify(newRecord),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(`Failed to save closing stock to database: ${err?.error || res.statusText}`);
+        return;
+      }
+      const saved = await res.json().catch(() => newRecord);
+      const updatedRecords = [saved, ...closingRecords.filter(r => !(r.date === selectedDate && r.godownId === selectedGodown))];
+      setClosingRecords(updatedRecords);
+      localStorage.setItem("daily_closing_stocks", JSON.stringify(updatedRecords));
+    } catch (err: any) {
+      toast.error(`Failed to save closing stock: ${err?.message || "Network error"}`);
+      return;
+    }
 
     const nextDate = new Date(selectedDate);
     nextDate.setDate(nextDate.getDate() + 1);
     const nextDateStr = nextDate.toISOString().split("T")[0];
 
-    toast.success(`Today's Closing Stock posted for ${selectedDate}! Tomorrow's Opening Stock (${nextDateStr}) is locked & inherited!`);
+    toast.success(`Closing Stock saved to PostgreSQL for ${selectedDate}! Tomorrow's Opening Stock (${nextDateStr}) is locked & inherited!`);
   };
 
   const masterCategories = getAvailableMasterCategories(products);

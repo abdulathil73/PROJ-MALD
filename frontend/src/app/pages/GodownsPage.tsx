@@ -56,10 +56,47 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
   const [maxCapacity, setMaxCapacity] = useState("");
   const [locationAddress, setLocationAddress] = useState("");
 
-  const handleDeleteGodown = (code: string) => {
+  // Sync godowns from PostgreSQL (/api/master/godowns) on company switch
+  useEffect(() => {
+    if (!activeCompanyId || activeCompanyId === "all") return;
+    let cancelled = false;
+    fetch("/api/master/godowns", { headers: { "X-Company-Id": activeCompanyId } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((rows) => {
+        if (cancelled || !Array.isArray(rows) || rows.length === 0) return;
+        const codes = rows.map((g: any) => String(g.code || "").trim().toUpperCase()).filter(Boolean);
+        localStorage.setItem(`company_${activeCompanyId}_godowns_list`, JSON.stringify(codes));
+        localStorage.setItem(`company_${activeCompanyId}_master_godowns`, JSON.stringify(rows));
+        const meta: Record<string, any> = {};
+        rows.forEach((g: any) => {
+          const code = String(g.code || "").trim().toUpperCase();
+          if (code) {
+            meta[code] = {
+              name: g.name || `Godown ${code}`,
+              code,
+              climate: g.temperature || "Ambient Dry Storage (20-25°C)",
+              capacity: g.capacityKg ? `${g.capacityKg} Units` : "Standard Storage",
+              manager: g.managerName || "Warehouse Staff",
+              address: g.location || "",
+            };
+          }
+        });
+        localStorage.setItem(`company_${activeCompanyId}_godowns_metadata`, JSON.stringify(meta));
+        window.dispatchEvent(new Event("godowns_updated"));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeCompanyId]);
+
+  const handleDeleteGodown = async (code: string) => {
     if (!window.confirm(`Are you sure you want to permanently delete Godown "${code}"?`)) {
       return;
     }
+
+    await fetch(`/api/master/godowns/${encodeURIComponent(code)}`, {
+      method: "DELETE",
+      headers: { "X-Company-Id": activeCompanyId },
+    }).catch(() => {});
 
     const newList = godownsList.filter(g => g !== code);
     localStorage.setItem(`company_${activeCompanyId}_godowns_list`, JSON.stringify(newList));
@@ -127,7 +164,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  const handleCreateGodown = (e: React.FormEvent) => {
+  const handleCreateGodown = async (e: React.FormEvent) => {
     e.preventDefault();
     const code = godownCode.trim().toUpperCase();
     if (!code) {
@@ -136,6 +173,34 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
     }
     if (godownsList.includes(code)) {
       toast.error(`Godown "${code}" already exists in the warehouse layout.`);
+      return;
+    }
+
+    const payload = {
+      id: "gdn_" + Date.now(),
+      code,
+      name: godownName.trim() || `Godown ${code}`,
+      location: locationAddress.trim() || activeCompany.address || "Warehouse Compound",
+      temperature: climateCategory,
+      capacityKg: Number(maxCapacity || 0),
+      managerName: "Warehouse Staff",
+      status: "Active",
+      notes: "",
+    };
+
+    try {
+      const res = await fetch("/api/master/godowns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(`Failed to save godown to database: ${err?.error || res.statusText}`);
+        return;
+      }
+    } catch (err: any) {
+      toast.error(`Failed to save godown: ${err?.message || "Network error"}`);
       return;
     }
 

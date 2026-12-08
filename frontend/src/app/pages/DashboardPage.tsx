@@ -3,10 +3,10 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend
 } from "recharts";
 import {
-  TrendingUp, Calendar, Coins, ArrowUpRight, ArrowDownLeft, BarChart3, PieChart as PieChartIcon, Maximize2, X, Truck, Users, Building2, Package, UserCheck
+  TrendingUp, Calendar, Coins, ArrowUpRight, ArrowDownLeft, BarChart3, PieChart as PieChartIcon, Maximize2, X, Truck
 } from "lucide-react";
 import { toast } from "sonner";
-import type { Product, StockEntry, Analytics, Customer, Supplier } from "../types";
+import type { Product, StockEntry, Analytics } from "../types";
 import { getPackingMultiplier } from "../packingUtils";
 import {
   PRECONFIGURED_COMPANIES, ALL_COMPANIES_OBJECT, getCompanyGodowns, isFinancialEntry, normalizeToISODate, fmt, getAvailableMasterCategories, getCompanyKpiPalette
@@ -20,9 +20,6 @@ import {
 function DashboardPage({
   products,
   entries,
-  customers = [],
-  suppliers = [],
-  users = [],
   analytics,
   onRefresh,
   activeCompanyId,
@@ -31,8 +28,8 @@ function DashboardPage({
 }: {
   products: Product[];
   entries: StockEntry[];
-  customers?: Customer[];
-  suppliers?: Supplier[];
+  customers?: any[];
+  suppliers?: any[];
   users?: any[];
   analytics: Analytics | null;
   onRefresh: () => void;
@@ -491,8 +488,8 @@ function DashboardPage({
 
       </div>
 
-      {/* UI 4: CYBER COMMAND CENTER (EXECUTIVE TELEMETRY) */}
-      <div className="min-h-[calc(100vh-8.8rem)] flex flex-col space-y-2.5 text-foreground">
+      {/* UI 4: CYBER COMMAND CENTER (100% SINGLE FRAME VIEWPORT - HIGH-IMPACT EXECUTIVE TELEMETRY) */}
+      <div className="h-[calc(100vh-8.8rem)] flex flex-col overflow-hidden space-y-2.5 text-foreground">
           {/* Cyber HUD 5 Holographic Metric Strip */}
           {(() => {
             const profitMarginPct = revenue > 0 ? (profit / revenue) * 100 : 0;
@@ -604,95 +601,6 @@ function DashboardPage({
               </div>
             );
           })()}
-
-          {/* Live Master Registry Strip (PostgreSQL-Synced Customers, Suppliers, Products, Employees) */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setPage?.("master-accounts-customer")}
-              className="bg-card border border-border hover:border-blue-500/50 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-left transition-all hover:shadow-sm cursor-pointer"
-            >
-              <div className="min-w-0">
-                <div className="text-[9px] font-mono font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-                  <Users size={11} className="text-blue-500 shrink-0" /> CUSTOMERS
-                </div>
-                <div className="text-sm font-mono font-extrabold text-foreground">
-                  {customers.length}
-                </div>
-                <div className="text-[10px] font-mono text-muted-foreground truncate">
-                  {customers[0]?.name ? `Latest: ${customers[0].name}` : "No customers yet"}
-                </div>
-              </div>
-              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 shrink-0">
-                DB LIVE
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPage?.("master-accounts-supplier")}
-              className="bg-card border border-border hover:border-amber-500/50 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-left transition-all hover:shadow-sm cursor-pointer"
-            >
-              <div className="min-w-0">
-                <div className="text-[9px] font-mono font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-                  <Building2 size={11} className="text-amber-500 shrink-0" /> SUPPLIERS
-                </div>
-                <div className="text-sm font-mono font-extrabold text-foreground">
-                  {suppliers.length}
-                </div>
-                <div className="text-[10px] font-mono text-muted-foreground truncate">
-                  {suppliers[0]?.name ? `Latest: ${suppliers[0].name}` : "No suppliers yet"}
-                </div>
-              </div>
-              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 shrink-0">
-                DB LIVE
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPage?.("master-inventory-items")}
-              className="bg-card border border-border hover:border-emerald-500/50 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-left transition-all hover:shadow-sm cursor-pointer"
-            >
-              <div className="min-w-0">
-                <div className="text-[9px] font-mono font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-                  <Package size={11} className="text-emerald-500 shrink-0" /> PRODUCTS
-                </div>
-                <div className="text-sm font-mono font-extrabold text-foreground">
-                  {products.length}
-                </div>
-                <div className="text-[10px] font-mono text-muted-foreground truncate">
-                  {products[0]?.name ? `Latest: ${products[0].name}` : "No products yet"}
-                </div>
-              </div>
-              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
-                DB LIVE
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPage?.("master-users")}
-              className="bg-card border border-border hover:border-purple-500/50 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-left transition-all hover:shadow-sm cursor-pointer"
-            >
-              <div className="min-w-0">
-                <div className="text-[9px] font-mono font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-                  <UserCheck size={11} className="text-purple-500 shrink-0" /> EMPLOYEES / USERS
-                </div>
-                <div className="text-sm font-mono font-extrabold text-foreground">
-                  {users.length}
-                </div>
-                <div className="text-[10px] font-mono text-muted-foreground truncate">
-                  {users[users.length - 1]?.employeeName
-                    ? `Latest: ${users[users.length - 1].employeeName}`
-                    : "No employees yet"}
-                </div>
-              </div>
-              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 shrink-0">
-                DB LIVE
-              </span>
-            </button>
-          </div>
 
           {/* Main Command Center Viewport Container */}
           <div className="flex flex-col gap-3 flex-1 min-h-0">

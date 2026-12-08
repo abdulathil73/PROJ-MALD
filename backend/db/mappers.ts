@@ -315,10 +315,25 @@ export function rowToUser(r: any): EmployeeUser & Record<string, any> {
 
 export function computeStockFromEntries(entries: StockEntry[], productId: string, godown?: Godown): number {
   let total = 0;
+  // Build set of base invoice numbers that have a companion DN- or GRN- record to prevent double-counting
+  const linkedBases = new Set<string>();
+  for (const e of entries) {
+    const inv = String(e.invoiceNo || "").trim();
+    if (inv.startsWith("DN-")) linkedBases.add(inv.slice(3));
+    if (inv.startsWith("GRN-")) linkedBases.add(inv.slice(4));
+  }
+
   for (const e of entries) {
     if (e.subType === "quotation" || e.subType === "purchase_order" || e.subType === "logistics") continue;
     const isGRN = e.subType === "grn" || e.subType === "purchase-grn" || e.subType === "purchase_grn";
     const isDN = e.subType === "delivery_note" || e.subType === "sales-delivery";
+    const isBilling = e.subType === "billing" || !e.subType;
+    const anyE = e as any;
+    if (isBilling) {
+      if (anyE.deliveryNoteNo || anyE.grnNo || anyE.pulledGrnId || anyE.isFromGrn) continue;
+      if (e.invoiceNo && linkedBases.has(String(e.invoiceNo).trim())) continue;
+      if (e.deliveryStatus && e.deliveryStatus !== "delivered") continue;
+    }
     const coeff = e.type === "in" ? 1 : -1;
 
     if (e.items && e.items.length > 0) {

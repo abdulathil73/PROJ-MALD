@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   Plus, X, Tag, Gift, Boxes
 } from "lucide-react";
@@ -24,15 +24,24 @@ function OffersPage({
     return getCompanyGodowns(activeCompanyId || localStorage.getItem("active_company_id") || "fb_evening");
   }, [activeCompanyId]);
 
-  const storageKey = `company_offers_${activeCompanyId || "default"}`;
-  const [customOffers, setCustomOffers] = useState<any[]>(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
-    }
-  });
+  const storageKey = `company_offers_${activeCompanyId || "city_sales"}`;
+  const [customOffers, setCustomOffers] = useState<any[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const targetCompany = activeCompanyId || localStorage.getItem("active_company_id") || "city_sales";
+    if (targetCompany === "all") return;
+    fetch("/api/features/offers", { headers: { "X-Company-Id": targetCompany } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((rows) => {
+        if (!cancelled && Array.isArray(rows)) {
+          setCustomOffers(rows);
+          localStorage.setItem(storageKey, JSON.stringify(rows));
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeCompanyId, storageKey]);
 
   const saveCustomOffers = (updated: any[]) => {
     setCustomOffers(updated);
@@ -100,10 +109,15 @@ function OffersPage({
   const [newCategory, setNewCategory] = useState<string>("Spices");
   const [newValidTill, setNewValidTill] = useState<string>("2026-12-31");
 
-  const handleCreateOffer = (e: React.FormEvent) => {
+  const handleCreateOffer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCode || !newTitle) {
       toast.error("Please enter Offer Code and Offer Title.");
+      return;
+    }
+    const targetCompany = activeCompanyId || localStorage.getItem("active_company_id") || "city_sales";
+    if (targetCompany === "all") {
+      toast.error("Switch to a specific company branch to create offers.");
       return;
     }
     const created = {
@@ -118,18 +132,38 @@ function OffersPage({
       status: "Active",
       usageCount: 0
     };
-    saveCustomOffers([created, ...customOffers]);
-    setIsModalOpen(false);
-    setNewCode("");
-    setNewTitle("");
-    setNewDiscount("");
-    toast.success(`Promotional Offer scheme "${created.code}" created successfully!`);
+    try {
+      const res = await fetch("/api/features/offers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Company-Id": targetCompany },
+        body: JSON.stringify(created),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(`Failed to save offer to database: ${err?.error || res.statusText}`);
+        return;
+      }
+      const saved = await res.json().catch(() => created);
+      saveCustomOffers([saved, ...customOffers]);
+      setIsModalOpen(false);
+      setNewCode("");
+      setNewTitle("");
+      setNewDiscount("");
+      toast.success(`Promotional Offer "${saved.code}" saved to PostgreSQL!`);
+    } catch (err: any) {
+      toast.error(`Failed to save offer: ${err?.message || "Network error"}`);
+    }
   };
 
-  const handleDeactivate = (offerId: string) => {
+  const handleDeactivate = async (offerId: string) => {
+    const targetCompany = activeCompanyId || localStorage.getItem("active_company_id") || "city_sales";
+    await fetch(`/api/features/offers/${encodeURIComponent(offerId)}`, {
+      method: "DELETE",
+      headers: { "X-Company-Id": targetCompany },
+    }).catch(() => {});
     const updated = customOffers.filter(item => item && item.id !== offerId);
     saveCustomOffers(updated);
-    toast.info("Offer scheme deactivated.");
+    toast.info("Offer scheme removed from PostgreSQL.");
   };
 
   return (

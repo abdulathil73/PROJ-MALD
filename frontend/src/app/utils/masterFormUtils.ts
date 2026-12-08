@@ -1068,6 +1068,62 @@ export function downloadBlankDigitalFormHtml(
       updateCreditVisibility();
       updateTotalSalary();
 
+      function getVisibleFields() {
+        return Array.from(form.querySelectorAll("[data-field]")).filter(function (el) {
+          if (el.disabled) return false;
+          var card = el.closest(".question-card");
+          if (card && card.style.display === "none") return false;
+          var style = window.getComputedStyle(el);
+          return style.display !== "none" && style.visibility !== "hidden" && el.offsetParent !== null;
+        });
+      }
+
+      // Auto-focus first visible field on open
+      setTimeout(function () {
+        var fields = getVisibleFields();
+        if (fields.length > 0) fields[0].focus();
+      }, 60);
+
+      // Enter moves to next visible input box; only submits on the LAST visible input box
+      form.addEventListener("keydown", function (e) {
+        if (e.key !== "Enter") return;
+        var target = e.target;
+        if (!target) return;
+        var tag = (target.tagName || "").toUpperCase();
+        if (tag === "BUTTON") return;
+        if (tag === "TEXTAREA" && e.shiftKey) return; // Allow Shift+Enter for new line in Address
+
+        var fields = getVisibleFields();
+        if (fields.length === 0) return;
+
+        // If on account type radio button, jump straight to first text input
+        if (target.type === "radio") {
+          e.preventDefault();
+          fields[0].focus();
+          return;
+        }
+
+        var idx = fields.indexOf(target);
+        if (idx === -1) return;
+
+        e.preventDefault();
+        if (idx < fields.length - 1) {
+          var nextEl = fields[idx + 1];
+          nextEl.focus();
+          var nextCard = nextEl.closest(".question-card");
+          if (nextCard) {
+            nextCard.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        } else {
+          // Last visible input box -> submit form
+          if (typeof form.requestSubmit === "function") {
+            form.requestSubmit();
+          } else {
+            form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+          }
+        }
+      });
+
       function collectData() {
         var data = {};
         form.querySelectorAll("[data-field]").forEach(function (el) {

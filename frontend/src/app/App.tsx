@@ -124,20 +124,7 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(true);
 
-  const [products, setProducts] = useState<Product[]>(() => {
-    try {
-      const activeCId = localStorage.getItem("active_company_id") || "city_sales";
-      const key = `company_${activeCId}_products`;
-      const saved = localStorage.getItem(key) || localStorage.getItem("trading_app_products");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((p: any) => ({ ...p, stock: 0, godownStocks: {} }));
-        }
-      }
-    } catch (e) {}
-    return [];
-  });
+  const [products, setProducts] = useState<Product[]>([]);
   const [entries, setEntries] = useState<StockEntry[]>([]);
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [spoilages, setSpoilages] = useState<SpoilageRecord[]>([]);
@@ -289,7 +276,7 @@ export default function App() {
       if (activeCompanyId !== "all") {
         try {
           const headers = { "X-Company-Id": activeCompanyId };
-          const [pRes, eRes, vRes, cRes, sRes, spRes, uRes] = await Promise.all([
+          const [pRes, eRes, vRes, cRes, sRes, spRes, uRes, mRes] = await Promise.all([
             fetch("/api/products", { headers }).catch(() => null),
             fetch("/api/entries", { headers }).catch(() => null),
             fetch("/api/vouchers", { headers }).catch(() => null),
@@ -297,6 +284,7 @@ export default function App() {
             fetch("/api/suppliers", { headers }).catch(() => null),
             fetch("/api/spoilages", { headers }).catch(() => null),
             fetch("/api/users", { headers }).catch(() => null),
+            fetch("/api/master/all", { headers }).catch(() => null),
           ]);
 
           if (pRes && pRes.ok) { const raw = await pRes.json(); serverProds = Array.isArray(raw) ? raw.filter((p: any) => !isRemovedProduct(p)) : []; }
@@ -306,6 +294,23 @@ export default function App() {
           if (sRes && sRes.ok) { const raw = await sRes.json(); serverSupp = Array.isArray(raw) ? raw : []; }
           if (spRes && spRes.ok) { const raw = await spRes.json(); serverSpoil = Array.isArray(raw) ? raw : []; }
           if (uRes && uRes.ok) { const raw = await uRes.json(); serverUsers = Array.isArray(raw) ? raw : []; }
+          if (mRes && mRes.ok) {
+            const mData = await mRes.json().catch(() => null);
+            if (mData && typeof mData === "object") {
+              if (Array.isArray(mData.groups)) localStorage.setItem(`company_${activeCompanyId}_master_groups`, JSON.stringify(mData.groups));
+              if (Array.isArray(mData.ledgers)) localStorage.setItem(`company_${activeCompanyId}_master_ledgers`, JSON.stringify(mData.ledgers));
+              if (Array.isArray(mData.categories)) localStorage.setItem(`company_${activeCompanyId}_master_categories`, JSON.stringify(mData.categories));
+              if (Array.isArray(mData.units)) localStorage.setItem(`company_${activeCompanyId}_master_units`, JSON.stringify(mData.units));
+              if (Array.isArray(mData.packings)) localStorage.setItem(`company_${activeCompanyId}_master_packings`, JSON.stringify(mData.packings));
+              if (Array.isArray(mData.godowns)) {
+                localStorage.setItem(`company_${activeCompanyId}_master_godowns`, JSON.stringify(mData.godowns));
+                if (mData.godowns.length > 0) {
+                  const codes = mData.godowns.map((g: any) => String(g.code || "").trim().toUpperCase()).filter(Boolean);
+                  localStorage.setItem(`company_${activeCompanyId}_godowns_list`, JSON.stringify(codes));
+                }
+              }
+            }
+          }
         } catch (err) {
           console.warn("Backend server API fetch error, using local storage fallback", err);
         }
@@ -541,11 +546,14 @@ export default function App() {
         serverUsers !== null
           ? serverUsers
           : (() => {
-              const saved = localStorage.getItem(keyUsers) || localStorage.getItem("master_users");
+              const saved = localStorage.getItem(keyUsers);
               return saved ? JSON.parse(saved) : [];
             })();
       setUsers(finalUsers);
       localStorage.setItem(keyUsers, JSON.stringify(finalUsers));
+      if (serverUsers !== null && finalUsers.length === 0) {
+        localStorage.removeItem("master_users");
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -560,7 +568,8 @@ export default function App() {
   const handleDeleteEntry = async (id: string): Promise<boolean> => {
     try {
       const response = await fetch(`/api/entries/${encodeURIComponent(id)}`, {
-        method: "DELETE"
+        method: "DELETE",
+        headers: { "X-Company-Id": activeCompanyId }
       });
       if (response.ok) {
         toast.success("🗑️ Record completely removed from system!");
@@ -1124,11 +1133,12 @@ export default function App() {
     const targetProduct = products.find(p => p.id === id);
     const targetName = targetProduct?.name?.toLowerCase().trim() || "";
 
-    // 1. Call server API to delete from data.json permanently
+    // 1. Call server API to delete from PostgreSQL permanently
     try {
-      await fetch(`/api/products/${encodeURIComponent(id)}`, { method: "DELETE" });
+      const delHeaders = { "X-Company-Id": activeCompanyId };
+      await fetch(`/api/products/${encodeURIComponent(id)}`, { method: "DELETE", headers: delHeaders });
       if (targetProduct?.name) {
-        await fetch(`/api/products/${encodeURIComponent(targetProduct.name)}`, { method: "DELETE" });
+        await fetch(`/api/products/${encodeURIComponent(targetProduct.name)}`, { method: "DELETE", headers: delHeaders });
       }
     } catch (e) {
       console.warn("Failed to delete from server database:", e);
@@ -1925,13 +1935,44 @@ export default function App() {
 
       setProducts(updatedProducts);
       localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(updatedProducts));
+      // Persist deducted product stocks to PostgreSQL
+      for (const item of itemsToDeduct) {
+        if (!item.productId) continue;
+        const updatedP = updatedProducts.find(p => p.id === item.productId);
+        if (updatedP) {
+          await fetch(`/api/products/${encodeURIComponent(updatedP.id)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
+            body: JSON.stringify(updatedP),
+          }).catch(() => {});
+        }
+      }
     }
 
-    const updatedSpoilages = [newRecord, ...spoilages];
+    // Persist spoilage record to PostgreSQL (/api/spoilages)
+    let savedRecord = newRecord;
+    try {
+      const res = await fetch("/api/spoilages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
+        body: JSON.stringify(newRecord),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        toast.error(`Failed to save spoilage to database: ${errBody?.error || res.statusText}`);
+        return null;
+      }
+      savedRecord = await res.json().catch(() => newRecord);
+    } catch (err: any) {
+      toast.error(`Failed to save spoilage: ${err?.message || "Network error"}`);
+      return null;
+    }
+
+    const updatedSpoilages = [savedRecord, ...spoilages.filter(s => s.id !== savedRecord.id)];
     setSpoilages(updatedSpoilages);
     localStorage.setItem(`company_${activeCompanyId}_spoilage`, JSON.stringify(updatedSpoilages));
-    toast.success(`Cargo Spoilage record #${newRecord.spoilageNo} created & stock deducted!`);
-    return newRecord;
+    toast.success(`Cargo Spoilage #${savedRecord.spoilageNo} saved to PostgreSQL database!`);
+    return savedRecord;
   };
 
   const handleClearHistory = () => {
@@ -1957,7 +1998,10 @@ export default function App() {
     localStorage.removeItem("spoilages");
     localStorage.removeItem("daily_closing_stocks");
 
-    fetch("/api/clear-history", { method: "POST" }).catch(() => {});
+    fetch("/api/clear-history", {
+      method: "POST",
+      headers: { "X-Company-Id": activeCompanyId }
+    }).catch(() => {});
     toast.info("All transaction history and vouchers cleared successfully.");
   };
 
@@ -2014,7 +2058,7 @@ export default function App() {
     changed.forEach(e => {
       fetch(`/api/entries/${encodeURIComponent(e.id)}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
         body: JSON.stringify({ items: e.items }),
       }).then(r => { if (!r.ok) toast.error("Photo saved locally but the server did not accept the update."); })
         .catch(() => toast.error("Photo saved locally but the server could not be reached."));
@@ -2188,6 +2232,7 @@ export default function App() {
     localStorage.setItem(`company_${activeCompanyId}_stock_entries`, JSON.stringify(updatedEntries));
 
     // Sync delivery status updates directly to server database
+    const syncHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
     const syncPayload = {
       deliveryStatus: nextOverallStatus,
       godownDeliveryStatus: nextGodownStatuses,
@@ -2196,14 +2241,14 @@ export default function App() {
     };
     fetch(`/api/entries/${encodeURIComponent(targetEntry.id)}`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: syncHeaders,
       body: JSON.stringify(syncPayload),
     }).catch(err => console.warn("Failed to sync entry status to server:", err));
 
     if (targetEntry.invoiceNo && targetEntry.invoiceNo !== targetEntry.id) {
       fetch(`/api/entries/${encodeURIComponent(targetEntry.invoiceNo)}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: syncHeaders,
         body: JSON.stringify(syncPayload),
       }).catch(() => {});
     }
@@ -2215,7 +2260,7 @@ export default function App() {
         if (p) {
           fetch(`/api/products/${encodeURIComponent(p.id)}`, {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: syncHeaders,
             body: JSON.stringify(p),
           }).catch(() => {});
         }
@@ -2260,7 +2305,7 @@ export default function App() {
         const merged = { ...e, ...updates };
         fetch(`/api/entries/${encodeURIComponent(e.id)}`, {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
           body: JSON.stringify(updates),
         }).catch(() => {});
         return merged;

@@ -158,6 +158,158 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- ==============================================================================
+-- DEDICATED TABLES FOR ALL MASTER & OPERATIONAL WEBSITE FEATURES
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS account_groups (
+  id TEXT PRIMARY KEY,
+  seq_order BIGSERIAL,
+  code TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'Asset',
+  description TEXT NOT NULL DEFAULT '',
+  nature TEXT DEFAULT '',
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS account_ledgers (
+  id TEXT PRIMARY KEY,
+  seq_order BIGSERIAL,
+  code TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  group_name TEXT NOT NULL DEFAULT '',
+  opening_balance DOUBLE PRECISION NOT NULL DEFAULT 0,
+  description TEXT NOT NULL DEFAULT '',
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+  id TEXT PRIMARY KEY,
+  seq_order BIGSERIAL,
+  name TEXT NOT NULL,
+  hsn_code TEXT NOT NULL DEFAULT '',
+  gst_rate DOUBLE PRECISION NOT NULL DEFAULT 0,
+  description TEXT NOT NULL DEFAULT '',
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS units (
+  id TEXT PRIMARY KEY,
+  seq_order BIGSERIAL,
+  short_name TEXT NOT NULL,
+  full_name TEXT NOT NULL DEFAULT '',
+  decimal_places INTEGER NOT NULL DEFAULT 2,
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS packing_types (
+  id TEXT PRIMARY KEY,
+  seq_order BIGSERIAL,
+  name TEXT NOT NULL,
+  capacity_kg DOUBLE PRECISION NOT NULL DEFAULT 0,
+  capacity_unit TEXT NOT NULL DEFAULT 'kg',
+  material TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS godowns (
+  id TEXT PRIMARY KEY,
+  seq_order BIGSERIAL,
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  location TEXT NOT NULL DEFAULT '',
+  temperature TEXT NOT NULL DEFAULT 'Ambient Dry Storage',
+  capacity_kg DOUBLE PRECISION NOT NULL DEFAULT 0,
+  manager_name TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'Active',
+  notes TEXT NOT NULL DEFAULT '',
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS attendance_records (
+  id TEXT PRIMARY KEY,
+  date TEXT NOT NULL,
+  employee_id TEXT NOT NULL,
+  employee_name TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'Present',
+  remark TEXT NOT NULL DEFAULT '',
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (date, employee_id)
+);
+
+CREATE TABLE IF NOT EXISTS salary_sheets (
+  id TEXT PRIMARY KEY,
+  month TEXT NOT NULL,
+  employee_id TEXT NOT NULL,
+  employee_name TEXT NOT NULL DEFAULT '',
+  worked_days DOUBLE PRECISION NOT NULL DEFAULT 30,
+  overtime_hours DOUBLE PRECISION NOT NULL DEFAULT 0,
+  deductions DOUBLE PRECISION NOT NULL DEFAULT 0,
+  net_payable DOUBLE PRECISION NOT NULL DEFAULT 0,
+  credit_account TEXT NOT NULL DEFAULT 'Petty Cash',
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (month, employee_id)
+);
+
+CREATE TABLE IF NOT EXISTS closing_stocks (
+  id TEXT PRIMARY KEY,
+  seq_order BIGSERIAL,
+  date TEXT NOT NULL,
+  godown_id TEXT NOT NULL DEFAULT 'all',
+  items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  posted_at TEXT NOT NULL DEFAULT '',
+  posted_by TEXT NOT NULL DEFAULT '',
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS offers (
+  id TEXT PRIMARY KEY,
+  seq_order BIGSERIAL,
+  code TEXT NOT NULL,
+  title TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'Percentage Discount',
+  discount_value TEXT NOT NULL DEFAULT '',
+  min_order_qty TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  valid_till TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'Active',
+  usage_count INTEGER NOT NULL DEFAULT 0,
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS costing_records (
+  id TEXT PRIMARY KEY,
+  seq_order BIGSERIAL,
+  reference_no TEXT NOT NULL DEFAULT '',
+  supplier_name TEXT NOT NULL DEFAULT '',
+  currency TEXT NOT NULL DEFAULT 'MVR',
+  exchange_rate DOUBLE PRECISION NOT NULL DEFAULT 1,
+  total_freight DOUBLE PRECISION NOT NULL DEFAULT 0,
+  total_customs DOUBLE PRECISION NOT NULL DEFAULT 0,
+  total_other_costs DOUBLE PRECISION NOT NULL DEFAULT 0,
+  items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  notes TEXT NOT NULL DEFAULT '',
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance_records(date);
+CREATE INDEX IF NOT EXISTS idx_salary_month ON salary_sheets(month);
+CREATE INDEX IF NOT EXISTS idx_closing_stocks_date ON closing_stocks(date);
+CREATE INDEX IF NOT EXISTS idx_godowns_code ON godowns(code);
+
 CREATE INDEX IF NOT EXISTS idx_entries_date ON stock_entries(date);
 CREATE INDEX IF NOT EXISTS idx_entries_invoice_no ON stock_entries(invoice_no);
 CREATE INDEX IF NOT EXISTS idx_entries_sub_type ON stock_entries(sub_type);
