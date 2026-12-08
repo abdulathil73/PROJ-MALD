@@ -903,8 +903,46 @@ export default function App() {
         return;
       }
 
-      if (e.altKey && e.shiftKey) {
+      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey) {
         const k = keyLower;
+        const isKeyV = k === "v" || codeStr.toLowerCase() === "keyv";
+        if (isKeyV) {
+          e.preventDefault();
+          try { (e as any).stopImmediatePropagation(); } catch {}
+          const allowedVoicePages = new Set([
+            "sales",
+            "sales-billing",
+            "sales-quotation",
+            "sales-delivery",
+            "sales-credit",
+            "purchase",
+            "purchase-billing",
+            "purchase-order",
+            "purchase-grn",
+            "purchase-debit",
+          ]);
+          if (!allowedVoicePages.has(page)) {
+            toast.info("⚡ [Alt + Shift + V] Voice to Invoice is active on Sales Cockpit & Purchase Management screens.");
+            return;
+          }
+          if (activeCompanyId === "all") {
+            toast.warning("🔒 Switch from 'ALL' to a specific company branch to use Voice to Invoice [Alt + Shift + V].");
+            return;
+          }
+          const wasInHistory =
+            (page.startsWith("sales") && salesViewMode === "history") ||
+            (page.startsWith("purchase") && purchaseViewMode === "history");
+          if (wasInHistory) {
+            if (page.startsWith("sales")) setSalesViewMode("new");
+            else setPurchaseViewMode("new");
+            setTimeout(() => {
+              window.dispatchEvent(new CustomEvent("open-voice-billing"));
+            }, 40);
+          } else {
+            window.dispatchEvent(new CustomEvent("toggle-voice-billing"));
+          }
+          return;
+        }
         if (k === "t") { e.preventDefault(); setPage("sales-transfer"); toast.info("⚡ [Alt + Shift + T] Stock Transfer Console"); return; }
         if (k === "l") { e.preventDefault(); setPage("logistics"); toast.info("⚡ [Alt + Shift + L] Logistics Console"); return; }
         if (k === "c") { e.preventDefault(); setPage("master-inventory-categories"); toast.info("⚡ [Alt + Shift + C] Categories Master"); return; }

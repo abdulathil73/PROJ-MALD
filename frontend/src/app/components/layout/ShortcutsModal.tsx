@@ -172,13 +172,22 @@ export default function ShortcutsModal({ isOpen, onClose, setPage }: ShortcutsMo
                       { key: "Ctrl + P", desc: "Packing Type Master", page: "master-inventory-packing" },
                       { key: "Alt + W", desc: "Godown Master Setup", page: "master-godowns" },
                       { key: "Ctrl + E", desc: "Users & Security Master", page: "master-users" },
+                      { key: "Alt + Shift + V", desc: "Voice to Invoice Dictation (Sales & Purchase)", page: "sales-billing", triggerVoice: true },
                       { key: "Ctrl + Enter", desc: "Save / Submit Bill (All Consoles)", page: "" },
                       { key: "Enter", desc: "Move Focus to Next Input (In Forms)", page: "" },
                       { key: "Esc", desc: "Close Modal / Cancel", page: "" },
                     ].map((item, idx) => (
                       <div
                         key={idx}
-                        onClick={() => { if (item.page) setPage(item.page); setIsShortcutsModalOpen(false); }}
+                        onClick={() => {
+                          if (item.page) setPage(item.page);
+                          setIsShortcutsModalOpen(false);
+                          if ((item as any).triggerVoice) {
+                            setTimeout(() => {
+                              window.dispatchEvent(new CustomEvent("open-voice-billing"));
+                            }, 60);
+                          }
+                        }}
                         className="flex items-center justify-between p-2 rounded-lg bg-card border border-border/50 hover:border-blue-500/50 cursor-pointer transition-all hover:bg-blue-500/5 group"
                       >
                         <span className="font-bold text-foreground group-hover:text-blue-600">{item.desc}</span>

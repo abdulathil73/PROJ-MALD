@@ -227,6 +227,10 @@ export default function FloatingVoiceBillingWidget({
   const pcmChunksRef = useRef<Int16Array[]>([]);
   const liveTranscriptRef = useRef<string>("");
   const timerRef = useRef<number | null>(null);
+  const isRecordingRef = useRef<boolean>(false);
+  isRecordingRef.current = isRecording;
+  const activeCompanyRef = useRef<string>(activeCompanyId);
+  activeCompanyRef.current = activeCompanyId;
 
   const partyRegistry = useMemo(
     () => (mode === "sales" ? customers : suppliers),
@@ -244,10 +248,47 @@ export default function FloatingVoiceBillingWidget({
   }, [mode, transactionType, activeCompanyId]);
 
   useEffect(() => {
+    const handleToggleShortcut = () => {
+      if (activeCompanyRef.current === "all") {
+        toast.warning("Switch from 'ALL' to a specific company branch to dictate bills.");
+        return;
+      }
+      setIsOpen((prev) => {
+        if (prev && isRecordingRef.current) {
+          cleanupAudioAndSocket();
+        }
+        return !prev;
+      });
+    };
+
+    const handleOpenShortcut = () => {
+      if (activeCompanyRef.current === "all") {
+        toast.warning("Switch from 'ALL' to a specific company branch to dictate bills.");
+        return;
+      }
+      setIsOpen(true);
+    };
+
+    window.addEventListener("toggle-voice-billing", handleToggleShortcut);
+    window.addEventListener("open-voice-billing", handleOpenShortcut);
     return () => {
+      window.removeEventListener("toggle-voice-billing", handleToggleShortcut);
+      window.removeEventListener("open-voice-billing", handleOpenShortcut);
       cleanupAudioAndSocket();
     };
   }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (isRecordingRef.current) cleanupAudioAndSocket();
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  }, [isOpen]);
 
   const cleanupAudioAndSocket = () => {
     if (timerRef.current) {
@@ -1005,14 +1046,17 @@ export default function FloatingVoiceBillingWidget({
               ? "bg-emerald-600 hover:bg-emerald-700 border-emerald-400/40 text-white"
               : "bg-indigo-600 hover:bg-indigo-700 border-indigo-400/40 text-white"
         }`}
-        title={`Voice Dictation for ${screenTitle}`}
+        title={`Voice Dictation for ${screenTitle} [Alt + Shift + V]`}
       >
         <div className="w-7 h-7 rounded-full bg-white/20 flex items-center justify-center shrink-0">
           {isRecording ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
         </div>
         <div className="hidden sm:block text-left pr-1">
-          <div className="text-[11px] font-extrabold leading-tight flex items-center gap-1">
-            {isRecording ? `Listening (${recordSeconds}s)` : "Voice Bill"}
+          <div className="text-[11px] font-extrabold leading-tight flex items-center gap-1.5">
+            <span>{isRecording ? `Listening (${recordSeconds}s)` : "Voice Bill"}</span>
+            <span className="px-1.5 py-0.2 rounded bg-black/20 text-[8px] font-bold tracking-tight uppercase">
+              Alt+Shift+V
+            </span>
             {isOpen ? <ChevronDown size={13} aria-hidden="true" /> : null}
           </div>
           <div className="text-[9px] text-white/80 leading-tight">{screenTitle}</div>
