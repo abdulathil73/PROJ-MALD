@@ -20,6 +20,7 @@ function VouchersPage({
   onRefresh,
   onUpdateEntry,
   activeEditRecord,
+  setActiveEditRecord,
   activeCompanyId = "fb_evening",
 }: {
   vouchers: Voucher[];
@@ -31,6 +32,7 @@ function VouchersPage({
   onRefresh: () => void;
   onUpdateEntry?: (entryId: string, updates: Partial<StockEntry>) => void;
   activeEditRecord?: any;
+  setActiveEditRecord?: (rec: any) => void;
   activeCompanyId?: string;
 }) {
   const [submitting, setSubmitting] = useState(false);
@@ -52,27 +54,24 @@ function VouchersPage({
   const [formMode, setFormMode] = useState<Voucher["mode"]>("bank");
   const [formRefNo, setFormRefNo] = useState("");
   const [formNarration, setFormNarration] = useState("");
+  const [linkedEntryId, setLinkedEntryId] = useState<string | null>(null);
+
+  const isVoucherPrefillRecord = (rec: any) =>
+    Boolean(
+      rec &&
+      (rec.source === "sales-credit-pay" ||
+        rec.source === "purchase-credit-pay" ||
+        rec.voucherNo ||
+        rec.debitAccount ||
+        rec.creditAccount ||
+        rec.referenceNo)
+    );
 
   const focusDebitAccount = () => {
     setTimeout(() => {
       debitAccountInputRef.current?.focus();
     }, 100);
   };
-
-  // Synchronize clicked activeEditRecord into voucher form fields
-  useEffect(() => {
-    if (!activeEditRecord) return;
-    if (activeEditRecord.voucherNo || activeEditRecord.debitAccount || activeEditRecord.creditAccount) {
-      if (activeEditRecord.type) setFormType(activeEditRecord.type);
-      if (activeEditRecord.date) setFormDate(activeEditRecord.date);
-      if (activeEditRecord.debitAccount) setFormDebit(activeEditRecord.debitAccount);
-      if (activeEditRecord.creditAccount) setFormCredit(activeEditRecord.creditAccount);
-      if (activeEditRecord.amount) setFormAmount(String(activeEditRecord.amount));
-      if (activeEditRecord.mode) setFormMode(activeEditRecord.mode);
-      if (activeEditRecord.referenceNo || activeEditRecord.voucherNo) setFormRefNo(activeEditRecord.referenceNo || activeEditRecord.voucherNo);
-      if (activeEditRecord.narration) setFormNarration(activeEditRecord.narration);
-    }
-  }, [activeEditRecord]);
 
   // List of all open/outstanding invoices (both Sales/Receivables and Purchases/Payables)
   const outstandingInvoices = useMemo(() => {
@@ -102,9 +101,14 @@ function VouchersPage({
       });
   }, [entries]);
 
-  // Find matching invoice for the entered reference number
+  // Find matching invoice for the entered reference number (or explicit linkedEntryId)
   const matchedInvoice = useMemo(() => {
-    if (!formRefNo.trim() || !entries) return null;
+    if (!entries || entries.length === 0) return null;
+    if (linkedEntryId) {
+      const byId = entries.find(e => e.id === linkedEntryId);
+      if (byId) return byId;
+    }
+    if (!formRefNo.trim()) return null;
     const raw = formRefNo.trim().toLowerCase();
     const q = raw.split(" ")[0].trim();
     const cleanQ = q.replace(/^(inv|bill|pur|dn|grn)-/i, "");
@@ -115,7 +119,7 @@ function VouchersPage({
       const cleanInv = inv.replace(/^(inv|bill|pur|dn|grn)-/i, "");
       return inv === q || eid === q || inv === raw || (cleanQ.length >= 3 && cleanInv === cleanQ);
     }) || null;
-  }, [formRefNo, entries]);
+  }, [formRefNo, linkedEntryId, entries]);
 
   // List of Bank and Petty Cash accounts
   const bankAndCashAccounts = useMemo(() => {
@@ -152,21 +156,31 @@ function VouchersPage({
 
   // Allowed Debit Account Options based on Voucher Type rules
   const debitAccountOptions = useMemo(() => {
-    if (formType === "payment") return nonBankCashAccounts; // Payment: Debit = EXCEPT Bank & Petty Cash
-    if (formType === "receipt") return bankAndCashAccounts; // Receipt: Debit = ONLY Bank & Petty Cash
-    if (formType === "contra") return bankAndCashAccounts;  // Contra: Debit = ONLY Bank & Petty Cash
-    if (formType === "journal") return nonBankCashAccounts;// Journal: Debit = EXCEPT Bank & Petty Cash
-    return nonBankCashAccounts;
-  }, [formType, nonBankCashAccounts, bankAndCashAccounts]);
+    let base: string[];
+    if (formType === "payment") base = nonBankCashAccounts; // Payment: Debit = EXCEPT Bank & Petty Cash
+    else if (formType === "receipt") base = bankAndCashAccounts; // Receipt: Debit = ONLY Bank & Petty Cash
+    else if (formType === "contra") base = bankAndCashAccounts;  // Contra: Debit = ONLY Bank & Petty Cash
+    else if (formType === "journal") base = nonBankCashAccounts;// Journal: Debit = EXCEPT Bank & Petty Cash
+    else base = nonBankCashAccounts;
+    if (formDebit && !base.includes(formDebit)) {
+      return [formDebit, ...base];
+    }
+    return base;
+  }, [formType, formDebit, nonBankCashAccounts, bankAndCashAccounts]);
 
   // Allowed Credit Account Options based on Voucher Type rules
   const creditAccountOptions = useMemo(() => {
-    if (formType === "payment") return bankAndCashAccounts; // Payment: Credit = ONLY Bank & Petty Cash
-    if (formType === "receipt") return nonBankCashAccounts;// Receipt: Credit = EXCEPT Bank & Petty Cash
-    if (formType === "contra") return bankAndCashAccounts;  // Contra: Credit = ONLY Bank & Petty Cash
-    if (formType === "journal") return nonBankCashAccounts;// Journal: Credit = EXCEPT Bank & Petty Cash
-    return bankAndCashAccounts;
-  }, [formType, nonBankCashAccounts, bankAndCashAccounts]);
+    let base: string[];
+    if (formType === "payment") base = bankAndCashAccounts; // Payment: Credit = ONLY Bank & Petty Cash
+    else if (formType === "receipt") base = nonBankCashAccounts;// Receipt: Credit = EXCEPT Bank & Petty Cash
+    else if (formType === "contra") base = bankAndCashAccounts;  // Contra: Credit = ONLY Bank & Petty Cash
+    else if (formType === "journal") base = nonBankCashAccounts;// Journal: Credit = EXCEPT Bank & Petty Cash
+    else base = bankAndCashAccounts;
+    if (formCredit && !base.includes(formCredit)) {
+      return [formCredit, ...base];
+    }
+    return base;
+  }, [formType, formCredit, nonBankCashAccounts, bankAndCashAccounts]);
 
   const selectVoucherType = (type: VoucherType) => {
     setFormType(type);
@@ -174,6 +188,7 @@ function VouchersPage({
     setFormAmount("");
     setFormRefNo("");
     setFormNarration("");
+    setLinkedEntryId(null);
 
     if (type === "payment") {
       setFormDebit(suppliers[0]?.name || nonBankCashAccounts[0] || "Warehouse Rent Expense");
@@ -197,6 +212,10 @@ function VouchersPage({
   };
 
   useEffect(() => {
+    // If navigating with a transferred voucher payload (e.g., from Sales Billing Credit Pay),
+    // preserve the transferred fields instead of resetting the form to empty defaults.
+    if (isVoucherPrefillRecord(activeEditRecord)) return;
+
     let targetType: VoucherType = "payment";
     if (currentPage === "vouchers-receipt") targetType = "receipt";
     else if (currentPage === "vouchers-contra") targetType = "contra";
@@ -206,6 +225,29 @@ function VouchersPage({
       selectVoucherType(targetType);
     }
   }, [currentPage]);
+
+  // Synchronize clicked activeEditRecord (including Credit Pay transfers from Sales Billing) into voucher form fields
+  useEffect(() => {
+    if (!isVoucherPrefillRecord(activeEditRecord)) return;
+    if (activeEditRecord.type) setFormType(activeEditRecord.type);
+    if (activeEditRecord.date) setFormDate(activeEditRecord.date);
+    if (activeEditRecord.debitAccount) setFormDebit(activeEditRecord.debitAccount);
+    if (activeEditRecord.creditAccount) setFormCredit(activeEditRecord.creditAccount);
+    if (activeEditRecord.amount !== undefined && activeEditRecord.amount !== null && activeEditRecord.amount !== "") {
+      setFormAmount(String(activeEditRecord.amount));
+    }
+    if (activeEditRecord.mode) setFormMode(activeEditRecord.mode);
+    if (activeEditRecord.referenceNo || activeEditRecord.voucherNo) {
+      setFormRefNo(activeEditRecord.referenceNo || activeEditRecord.voucherNo);
+    }
+    if (activeEditRecord.narration) setFormNarration(activeEditRecord.narration);
+    setLinkedEntryId(activeEditRecord.entryId || null);
+
+    // Clear activeEditRecord after consuming it so navigating away does not leak it to other pages
+    if (setActiveEditRecord) {
+      setTimeout(() => setActiveEditRecord(null), 0);
+    }
+  }, [activeEditRecord]);
 
   const handleSaveVoucher = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -230,7 +272,7 @@ function VouchersPage({
       setSubmitting(true);
       const res = await fetch("/api/vouchers", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
         body: JSON.stringify({
           type: formType,
           date: formDate,
@@ -269,7 +311,7 @@ function VouchersPage({
         try {
           await fetch(`/api/entries/${encodeURIComponent(matchedInvoice.id)}`, {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
             body: JSON.stringify({
               paidAmount: newPaid,
               isPaid: isFullyPaid,
@@ -290,6 +332,7 @@ function VouchersPage({
       setFormAmount("");
       setFormRefNo("");
       setFormNarration("");
+      setLinkedEntryId(null);
       onRefresh();
     } catch (err: any) {
       toast.error(err.message);
@@ -421,7 +464,13 @@ function VouchersPage({
               <select
                 ref={debitAccountInputRef}
                 value={formDebit}
-                onChange={e => setFormDebit(e.target.value)}
+                onChange={e => {
+                  const val = e.target.value;
+                  setFormDebit(val);
+                  if (formType === "receipt") {
+                    setFormMode(val.toLowerCase().includes("bank") || val.toLowerCase().includes("hdfc") || val.toLowerCase().includes("sbi") ? "bank" : "cash");
+                  }
+                }}
                 className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
               >
                 <option value="">-- Select Debit Account --</option>
@@ -441,7 +490,13 @@ function VouchersPage({
               </label>
               <select
                 value={formCredit}
-                onChange={e => setFormCredit(e.target.value)}
+                onChange={e => {
+                  const val = e.target.value;
+                  setFormCredit(val);
+                  if (formType === "payment") {
+                    setFormMode(val.toLowerCase().includes("bank") || val.toLowerCase().includes("hdfc") || val.toLowerCase().includes("sbi") ? "bank" : "cash");
+                  }
+                }}
                 className="w-full px-3.5 py-2 border border-border rounded-xl bg-input-background text-foreground text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
               >
                 <option value="">-- Select Credit Account --</option>
@@ -462,7 +517,7 @@ function VouchersPage({
                 <input
                   type="number"
                   step="0.01"
-                  min="1"
+                  min="0.01"
                   value={formAmount}
                   onChange={e => setFormAmount(e.target.value)}
                   placeholder="0.00"
@@ -487,6 +542,7 @@ function VouchersPage({
                 onChange={e => {
                   const val = e.target.value;
                   setFormRefNo(val);
+                  setLinkedEntryId(null);
                   const cleanVal = val.split(" ")[0].trim().toLowerCase();
                   const found = entries?.find(inv => {
                     const invNo = (inv.invoiceNo || "").toLowerCase().trim();
@@ -607,6 +663,7 @@ function VouchersPage({
                 setFormAmount("");
                 setFormRefNo("");
                 setFormNarration("");
+                setLinkedEntryId(null);
                 toast.info("Cleared voucher form.");
               }}
               className="w-full sm:w-auto px-4 py-2 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-xl text-xs font-mono font-bold"

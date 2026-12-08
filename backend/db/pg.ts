@@ -11,7 +11,17 @@ const { Pool } = pg;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const usePglite = String(process.env.USE_PGLITE || "").toLowerCase() === "true";
+const explicitPglite = String(process.env.USE_PGLITE || "").trim().toLowerCase();
+const hasAnyDatabaseUrl = Boolean(
+  process.env.DATABASE_URL ||
+    process.env.DATABASE_URL_CITY_SALES ||
+    process.env.DATABASE_URL_FB_EVENING ||
+    process.env.DATABASE_URL_FB_FIHARA ||
+    process.env.DATABASE_URL_ANNLEE
+);
+const autoPglite =
+  explicitPglite !== "false" && process.env.NODE_ENV !== "production" && !hasAnyDatabaseUrl;
+const usePglite = explicitPglite === "true" || autoPglite;
 
 export const COMPANY_DB_MAP = {
   city_sales: "rjgoc_city_sales",
@@ -55,12 +65,46 @@ async function getPgliteInstance(companyId: CompanyId): Promise<any> {
       } catch {
         // Native pgvector optional
       }
-      const baseDir = process.env.PGLITE_DATA_DIR;
+      const baseDir = process.env.PGLITE_DATA_DIR || (autoPglite ? ".pglite-data" : undefined);
       const dataDir = baseDir ? path.join(baseDir, companyId) : undefined;
-      const db = new mod.PGlite(dataDir, Object.keys(extensions).length > 0 ? { extensions } : {});
-      await db.waitReady;
-      return db;
-    })();
+      const openDb = async () => {
+        if (dataDir) {
+          fs.mkdirSync(dataDir, { recursive: true });
+          const pidFile = path.join(dataDir, "postmaster.pid");
+          if (fs.existsSync(pidFile)) {
+            try {
+              fs.unlinkSync(pidFile);
+            } catch {
+              // Ignore if already removed or inaccessible
+            }
+          }
+        }
+        const db = new mod.PGlite(dataDir, Object.keys(extensions).length > 0 ? { extensions } : {});
+        await db.waitReady;
+        return db;
+      };
+
+      try {
+        return await openDb();
+      } catch (err: any) {
+        if (dataDir && fs.existsSync(dataDir)) {
+          const backupDir = `${dataDir}.corrupt.${Date.now()}`;
+          console.warn(
+            `[DB:${companyId}] PGlite dataDir "${dataDir}" failed to initialize (${err?.message || err}). Backing up to "${backupDir}" and re-initializing cleanly.`
+          );
+          try {
+            fs.renameSync(dataDir, backupDir);
+          } catch {
+            fs.rmSync(dataDir, { recursive: true, force: true });
+          }
+          return await openDb();
+        }
+        throw err;
+      }
+    })().catch((err) => {
+      delete pgliteInstances[companyId];
+      throw err;
+    });
   }
   return pgliteInstances[companyId]!;
 }
@@ -108,7 +152,9 @@ function createPglitePoolAdapter(companyId: CompanyId): pg.Pool {
   return adapter as pg.Pool;
 }
 
-if (!usePglite && !process.env.DATABASE_URL) {
+if (autoPglite) {
+  console.warn("[DB] DATABASE_URL is not set — using local embedded PGlite database (.pglite-data/) for development.");
+} else if (!usePglite && !hasAnyDatabaseUrl) {
   console.warn("[DB] WARNING: DATABASE_URL is not set in environment.");
 }
 
@@ -331,6 +377,7 @@ export async function ensureSchema(): Promise<void> {
   if (usePglite) {
     const db = await getPgliteInstance(getActiveCompanyId());
     await db.exec(sql);
+    await db.exec("CHECKPOINT;").catch(() => {});
     return;
   }
   await getActivePool().query(sql);

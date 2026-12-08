@@ -8,7 +8,7 @@ router.get("/", async (_req, res) => {
     const customers = await Database.getCustomers();
     res.json(customers);
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: error?.message || String(error) });
   }
 });
 
@@ -33,7 +33,7 @@ router.post("/", async (req, res) => {
     });
     res.status(201).json(newCustomer);
   } catch (error: any) {
-    res.status(400).json({ error: error.message });
+    res.status(400).json({ error: error?.message || String(error) });
   }
 });
 
@@ -42,7 +42,7 @@ router.delete("/:id", async (req, res) => {
     await Database.deleteCustomer(req.params.id);
     res.json({ message: "Customer deleted" });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: error?.message || String(error) });
   }
 });
 
@@ -51,7 +51,7 @@ router.put("/:id", async (req, res) => {
     const updated = await Database.updateCustomer(req.params.id, req.body);
     res.json(updated);
   } catch (error: any) {
-    res.status(400).json({ error: error.message });
+    res.status(400).json({ error: error?.message || String(error) });
   }
 });
 

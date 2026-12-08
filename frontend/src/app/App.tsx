@@ -1217,7 +1217,13 @@ export default function App() {
       return { ok: true, saved: await res.json().catch(() => cust) };
     } catch (err: any) {
       console.warn("Customer server sync failed:", err);
-      return { ok: false, error: err?.message || "Network error" };
+      const msg = err?.message || "Network error";
+      return {
+        ok: false,
+        error: /failed to fetch/i.test(msg)
+          ? "Backend server unreachable (run 'npm run dev' and open http://localhost:5173)"
+          : msg,
+      };
     }
   };
 
@@ -1397,7 +1403,13 @@ export default function App() {
       return { ok: true, saved: await res.json().catch(() => supp) };
     } catch (err: any) {
       console.warn("Supplier server sync failed:", err);
-      return { ok: false, error: err?.message || "Network error" };
+      const msg = err?.message || "Network error";
+      return {
+        ok: false,
+        error: /failed to fetch/i.test(msg)
+          ? "Backend server unreachable (run 'npm run dev' and open http://localhost:5173)"
+          : msg,
+      };
     }
   };
 
@@ -2584,6 +2596,7 @@ export default function App() {
               localStorage.setItem(`company_${activeCompanyId}_stock_entries`, JSON.stringify(updatedEntries));
             }}
             activeEditRecord={activeEditRecord}
+            setActiveEditRecord={setActiveEditRecord}
             activeCompanyId={activeCompanyId}
           />
         );

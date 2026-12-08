@@ -4,7 +4,7 @@ import {
   Bar
 } from "recharts";
 import {
-  Package, Warehouse, Sparkles, ChevronDown, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CheckCircle2, ShoppingCart, History, ArrowLeft, Zap
+  Package, Warehouse, Sparkles, ChevronDown, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CheckCircle2, ShoppingCart, History, ArrowLeft, Zap, CreditCard
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Analytics, ProductSuggestionItem } from "../types";
@@ -1879,13 +1879,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     <th className="px-4 py-3 font-semibold text-right">Grand Total (MVR)</th>
                   )}
                   <th className="px-4 py-3 font-semibold text-center">{transactionType === "delivery_note" ? "Delivery Status" : "Payment Mode"}</th>
+                  {transactionType === "billing" && (
+                    <th className="px-4 py-3 font-semibold text-center">Credit Pay</th>
+                  )}
                   <th className="px-4 py-3 font-semibold text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
                 {salesHistoryEntries.length === 0 ? (
                   <tr>
-                    <td colSpan={transactionType === "delivery_note" ? 6 : 7} className="px-4 py-8 text-center text-muted-foreground font-mono text-xs">
+                    <td colSpan={transactionType === "delivery_note" ? 6 : transactionType === "billing" ? 8 : 7} className="px-4 py-8 text-center text-muted-foreground font-mono text-xs">
                       No sales history records found. Click "+ New Sales Bill" below to generate a bill.
                     </td>
                   </tr>
@@ -2042,6 +2045,83 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             }`}>
                               {e.paymentType || "Cash"}
                             </span>
+                          </td>
+                        )}
+                        {transactionType === "billing" && (
+                          <td className="px-4 py-3 text-center" onClick={ev => ev.stopPropagation()}>
+                            {(() => {
+                              const isCreditInvoice = (e.paymentType || "").toLowerCase() === "credit";
+                              if (!isCreditInvoice) {
+                                return <span className="text-muted-foreground/40 font-mono text-xs">—</span>;
+                              }
+                              const paidAmt = Number((e as any).paidAmount || 0);
+                              const remainingAmt = Math.max(0, amt - paidAmt);
+                              const isFullyPaid = Boolean((e as any).isPaid) || (amt > 0 && remainingAmt <= 0.01);
+
+                              if (isFullyPaid) {
+                                return (
+                                  <span
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-mono font-bold uppercase bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
+                                    title={`Credit invoice settled (MVR ${amt.toLocaleString("en-US", { minimumFractionDigits: 2 })})`}
+                                  >
+                                    <CheckCircle2 size={11} /> Paid
+                                  </span>
+                                );
+                              }
+
+                              if (isReadOnlyAll) {
+                                return (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-semibold text-amber-600 bg-amber-500/10 border border-amber-500/20">
+                                    Due MVR {remainingAmt.toFixed(2)}
+                                  </span>
+                                );
+                              }
+
+                              const handlePayCredit = (ev: React.MouseEvent) => {
+                                ev.stopPropagation();
+                                ev.preventDefault();
+                                const refNo = e.invoiceNo || e.id;
+                                const displayRef = e.invoiceNo || `INV-${e.id.slice(0, 6)}`;
+                                const itemSummary = e.items && e.items.length > 0
+                                  ? e.items
+                                      .map(i => `${i.quantity}x ${products.find(p => p && p.id === i.productId)?.name || "Product"}`)
+                                      .join(", ")
+                                  : `${e.quantity || 1}x ${products.find(p => p && p.id === e.productId)?.name || "Product"}`;
+                                const voucherPrefill = {
+                                  source: "sales-credit-pay",
+                                  entryId: e.id,
+                                  type: "receipt" as const,
+                                  date: new Date().toISOString().split("T")[0],
+                                  debitAccount: "Petty Cash Account",
+                                  creditAccount: e.partner || "Walk-in Customer",
+                                  amount: Number(remainingAmt.toFixed(2)),
+                                  mode: "cash" as const,
+                                  referenceNo: refNo,
+                                  narration: `Credit sales payment received from ${e.partner || "Customer"} against Invoice #${displayRef} (Bill Date: ${formatDDMMYYYY(e.date)} | Items: ${itemSummary} | Invoice Total: MVR ${amt.toFixed(2)}${paidAmt > 0 ? ` | Remaining: MVR ${remainingAmt.toFixed(2)}` : ""})`,
+                                };
+                                if (setActiveEditRecord) setActiveEditRecord(voucherPrefill);
+                                if (setPage) setPage("vouchers-receipt");
+                                toast.success(`Transferred Credit Invoice #${displayRef} (MVR ${remainingAmt.toFixed(2)}) to Receipt Voucher!`);
+                              };
+
+                              return (
+                                <div className="inline-flex flex-col items-center gap-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={handlePayCredit}
+                                    className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md text-[11px] font-mono font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
+                                    title={`Pay Credit Invoice #${e.invoiceNo || e.id.slice(0, 6)} via Receipt Voucher (MVR ${remainingAmt.toFixed(2)})`}
+                                  >
+                                    <CreditCard size={12} /> Pay
+                                  </button>
+                                  {paidAmt > 0 && (
+                                    <span className="text-[9px] font-mono text-amber-700 dark:text-amber-400 font-semibold">
+                                      Bal: MVR {remainingAmt.toFixed(2)}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
                         )}
                         <td className="px-4 py-3 text-center">
