@@ -13,10 +13,13 @@ import {
 
 const router = Router();
 
-// AI History (CEO + MD conversation cache memory)
+// AI History (Role-isolated CEO & MD conversation cache memory)
 router.get("/history", async (req, res) => {
   try {
-    const role = typeof req.query.role === "string" ? req.query.role : undefined;
+    const role =
+      (typeof req.query.role === "string" ? req.query.role : undefined) ||
+      req.header("x-ai-role") ||
+      undefined;
     const limit = req.query.limit ? Number(req.query.limit) : undefined;
     res.json(await getAIChatHistory(role, limit));
   } catch (error: any) {
@@ -24,9 +27,14 @@ router.get("/history", async (req, res) => {
   }
 });
 
-router.delete("/history", async (_req, res) => {
+router.delete("/history", async (req, res) => {
   try {
-    res.json(await resetAIChatHistory());
+    const role =
+      (typeof req.query.role === "string" ? req.query.role : undefined) ||
+      (typeof req.body?.role === "string" ? req.body.role : undefined) ||
+      req.header("x-ai-role") ||
+      undefined;
+    res.json(await resetAIChatHistory(role));
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }

@@ -78,6 +78,7 @@ export function windowChatHistory(history?: ChatTurn[], maxTurns = 6, maxChars =
 interface CachedAgentResult<T> {
   value: T;
   expiresAt: number;
+  role: AccessRole;
 }
 
 const responseCache = new Map<string, CachedAgentResult<any>>();
@@ -112,11 +113,20 @@ export function setCachedAgentResponse<T>(question: string, role: AccessRole, va
     if (firstKey) responseCache.delete(firstKey);
   }
   const key = makeResponseCacheKey(question, role);
-  responseCache.set(key, { value, expiresAt: Date.now() + ttl });
+  responseCache.set(key, { value, expiresAt: Date.now() + ttl, role });
 }
 
-export function invalidateAIResponseCache(): void {
-  responseCache.clear();
+export function invalidateAIResponseCache(role?: string): void {
+  if (!role) {
+    responseCache.clear();
+    return;
+  }
+  const upper = role.trim().toUpperCase();
+  for (const [key, entry] of responseCache.entries()) {
+    if (entry.role === upper) {
+      responseCache.delete(key);
+    }
+  }
 }
 
 export function getCacheMetrics() {
