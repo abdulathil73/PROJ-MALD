@@ -11,12 +11,20 @@ interface CachedKeyterms {
 
 const keytermCache = new Map<string, CachedKeyterms>();
 
+function cleanEnvValue(raw?: string): string {
+  let val = String(raw || "").trim();
+  if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+    val = val.slice(1, -1).trim();
+  }
+  return val;
+}
+
 export function getSarvamApiKey(): string {
-  return (process.env.SARVAM_API_KEY || "").trim();
+  return cleanEnvValue(process.env.SARVAM_API_KEY);
 }
 
 export function getSarvamModel(): string {
-  return (process.env.SARVAM_STT_MODEL || "saaras:v4").trim() || "saaras:v4";
+  return cleanEnvValue(process.env.SARVAM_STT_MODEL) || "saaras:v4";
 }
 
 /**
