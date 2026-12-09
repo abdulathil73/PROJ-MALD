@@ -1752,50 +1752,34 @@ export default function MasterConsoleView({
               <FileText size={16} className="text-primary shrink-0" />
               <div>
                 <span className="font-bold text-foreground">
-                  Digital {entityLabel} Blank Form
+                  Blank Forms
                 </span>
                 <span className="hidden sm:inline text-muted-foreground ml-2">
-                  — Download interactive form (type like Google Forms) &amp; upload filled file to auto-create
+                  — download, fill in, then upload on the matching tab (this tab: {entityLabel})
                 </span>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {currentFormType === "customer" ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      downloadBlankDigitalFormHtml("customer", activeCompanyBranch, "cash");
-                      toast.success("Downloaded Cash Customer Digital Form (.html)");
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/15 text-blue-600 dark:text-blue-400 hover:bg-blue-500/25 border border-blue-500/30 text-xs tabular-nums font-bold transition-colors cursor-pointer"
-                  >
-                    <Download size={14} /> Blank Cash Form
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      downloadBlankDigitalFormHtml("customer", activeCompanyBranch, "credit");
-                      toast.success("Downloaded Credit Customer Digital Form (.html)");
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-400 hover:bg-amber-500/25 border border-amber-500/30 text-xs tabular-nums font-bold transition-colors cursor-pointer"
-                  >
-                    <Download size={14} /> Blank Credit Form
-                  </button>
-                </>
-              ) : (
+              {([
+                { key: "customer-cash", label: "New Customer", type: "customer", variant: "cash", tone: "bg-blue-500/15 text-blue-600 dark:text-blue-400 hover:bg-blue-500/25 border-blue-500/30" },
+                { key: "customer-credit", label: "Customer Credit", type: "customer", variant: "credit", tone: "bg-amber-500/15 text-amber-700 dark:text-amber-400 hover:bg-amber-500/25 border-amber-500/30" },
+                { key: "supplier", label: "New Supplier", type: "supplier", variant: undefined, tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/25 border-emerald-500/30" },
+                { key: "user", label: "New User", type: "user", variant: undefined, tone: "bg-violet-500/15 text-violet-700 dark:text-violet-400 hover:bg-violet-500/25 border-violet-500/30" },
+              ] as { key: string; label: string; type: MasterFormType; variant?: "cash" | "credit"; tone: string }[]).map((f) => (
                 <button
+                  key={f.key}
                   type="button"
+                  title={`Download a blank ${f.label} form (.html) to fill in and upload`}
                   onClick={() => {
-                    downloadBlankDigitalFormHtml(currentFormType, activeCompanyBranch);
-                    toast.success(`Downloaded ${entityLabel} Digital Form (.html)`);
+                    downloadBlankDigitalFormHtml(f.type, activeCompanyBranch, f.variant);
+                    toast.success(`Downloaded blank ${f.label} form (.html)`);
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 border border-primary/30 text-xs tabular-nums font-bold transition-colors cursor-pointer"
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs tabular-nums font-bold transition-colors cursor-pointer ${f.tone}`}
                 >
-                  <Download size={14} /> Download Blank Digital Form
+                  <Download size={14} /> {f.label}
                 </button>
-              )}
+              ))}
 
               {activeCompanyId !== "all" && (
                 <button
