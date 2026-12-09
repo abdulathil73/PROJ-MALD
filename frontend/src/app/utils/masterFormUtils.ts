@@ -1219,7 +1219,7 @@ export function downloadBlankDigitalFormHtml(
         setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
 
         banner.className = "status-banner success";
-        banner.textContent = "Saved! Downloaded \"" + filename + "\". Upload this file in Master Console to create the " + typeLabel.toLowerCase() + " automatically.";
+        banner.textContent = 'Saved! Downloaded "' + filename + '". Upload this file in Master Console to create the ' + typeLabel.toLowerCase() + ' automatically.';
         banner.scrollIntoView({ behavior: "smooth", block: "center" });
       });
 
