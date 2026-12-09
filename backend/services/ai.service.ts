@@ -1,5 +1,9 @@
 import { invalidateAIResponseCache, type ChatTurn } from "./ai/contextManager.js";
-import { runGovernedAgenticRag, type AgenticRagResult } from "./ai/agentGraph.js";
+import {
+  runGovernedAgenticRag,
+  sanitizeExecutiveProse,
+  type AgenticRagResult,
+} from "./ai/agentGraph.js";
 import { generateStructuredJsonWithGemini } from "./ai/geminiChatModel.js";
 import { getAIMonitoringDashboard } from "./ai/observability.js";
 import { clearChatHistory, listChatHistory, saveChatHistory } from "./ai/chatHistory.js";
@@ -48,11 +52,11 @@ export async function getAIChatHistory(role?: string, limit?: number) {
   return listChatHistory({ role, limit });
 }
 
-/** Wipes all CEO + MD AI history and the in-memory response cache. */
-export async function resetAIChatHistory() {
-  const deleted = await clearChatHistory();
-  invalidateAIResponseCache();
-  return { deleted };
+/** Wipes AI history scoped to the specified role ('CEO' or 'MD') and its response cache. */
+export async function resetAIChatHistory(role?: string) {
+  const { deleted, role: clearedRole } = await clearChatHistory(role);
+  invalidateAIResponseCache(clearedRole === "ALL" ? undefined : clearedRole);
+  return { deleted, role: clearedRole };
 }
 
 /**
@@ -76,8 +80,10 @@ export async function queryAIStream(
     history: options?.history,
     onTextDelta: (delta) => {
       if (!delta) return;
+      const cleanedDelta = delta.replace(/\*/g, "");
+      if (!cleanedDelta) return;
       streamedAnyChunk = true;
-      onChunk(delta);
+      onChunk(cleanedDelta);
     },
   });
 
@@ -88,7 +94,7 @@ export async function queryAIStream(
     const directivePart = directiveIdx >= 0 ? fullText.slice(directiveIdx) : "";
 
     if (prosePart) {
-      onChunk(prosePart);
+      onChunk(sanitizeExecutiveProse(prosePart));
     }
     if (directivePart) {
       onChunk(directivePart);

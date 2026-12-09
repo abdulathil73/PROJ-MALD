@@ -2949,7 +2949,7 @@ export default function App() {
               }}
             />
           );
-        case "ai": return <AIPage products={products} entries={entries} onRefresh={loadData} setPage={setPage} />;
+        case "ai": return <AIPage products={products} entries={entries} onRefresh={loadData} setPage={setPage} activeCompanyId={activeCompanyId} />;
         case "payroll-attendance":
         case "attendance-ledger":
         case "attendance":

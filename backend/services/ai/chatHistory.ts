@@ -81,8 +81,16 @@ export async function listChatHistory(opts: { role?: string; limit?: number } = 
   return res.rows.map(mapRow);
 }
 
-/** Clears every CEO and MD history record. Returns the number of rows removed. */
-export async function clearChatHistory(): Promise<number> {
+/**
+ * Clears chat history scoped to a specific role ('CEO' or 'MD'),
+ * or all roles only if no valid role is provided.
+ */
+export async function clearChatHistory(role?: string): Promise<{ deleted: number; role: string }> {
+  const normalizedRole = normalizeHistoryRole(role);
+  if (normalizedRole) {
+    const res = await pool.query(`DELETE FROM ai_chat_history WHERE role = $1`, [normalizedRole]);
+    return { deleted: Number(res.rowCount || 0), role: normalizedRole };
+  }
   const res = await pool.query(`DELETE FROM ai_chat_history`);
-  return Number(res.rowCount || 0);
+  return { deleted: Number(res.rowCount || 0), role: "ALL" };
 }
