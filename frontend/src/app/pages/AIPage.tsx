@@ -621,11 +621,7 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
                 </div>
 
                 {telemetry.governance && (
-                  <div className="grid grid-cols-3 gap-2 p-3 bg-primary/10 border border-primary/25 rounded-lg text-xs">
-                    <div>
-                      <span className="text-muted-foreground block text-[9px] uppercase tabular-nums">Accuracy Check</span>
-                      <span className="font-bold text-primary">{Math.round((telemetry.governance.groundednessScore ?? 1) * 100)}% Verified</span>
-                    </div>
+                  <div className="grid grid-cols-2 gap-2 p-3 bg-primary/10 border border-primary/25 rounded-lg text-xs">
                     <div>
                       <span className="text-muted-foreground block text-[9px] uppercase tabular-nums">Governance</span>
                       <span className="font-bold uppercase">{telemetry.governance.policyDecision === "allowed" ? "Approved" : "Protected"}</span>
@@ -636,10 +632,6 @@ function AIPage({ products, entries, onRefresh, setPage }: { products: Product[]
                     </div>
                   </div>
                 )}
-
-                <div className="p-3 bg-secondary/15 rounded-lg border border-border/60 text-[11px] text-muted-foreground leading-relaxed">
-                  All figures reported by AI Executive are cross-checked directly against live company records under your active role permissions before delivery.
-                </div>
               </div>
             ) : (
               <div className="h-full flex flex-col justify-center items-center text-center text-muted-foreground py-12">

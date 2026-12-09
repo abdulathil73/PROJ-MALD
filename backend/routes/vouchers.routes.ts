@@ -30,25 +30,9 @@ router.post("/", async (req, res) => {
       narration: narration || `Voucher ${type} entry`,
     });
 
-    // If referenceNo matches an invoice/bill, deduct amount from invoice remaining balance
+    // If referenceNo matches an invoice/bill, deduct amount from invoice remaining balance in a single targeted query
     if (referenceNo && String(referenceNo).trim()) {
-      const q = String(referenceNo).trim().toLowerCase();
-      const dbEntries = await Database.getEntries();
-      const matched = dbEntries.find((e) =>
-        (e.invoiceNo && e.invoiceNo.toLowerCase().trim() === q) ||
-        (e.id && e.id.toLowerCase().trim() === q) ||
-        (e.invoiceNo && e.invoiceNo.toLowerCase().replace(/^(inv|bill|pur|dn|grn)-/i, "").trim() === q.replace(/^(inv|bill|pur|dn|grn)-/i, "").trim())
-      );
-      if (matched) {
-        const prevPaid = (matched as any).paidAmount || 0;
-        const newPaid = prevPaid + Number(amount);
-        const grandTotal = matched.grandTotal || (matched.subTotal || 0);
-        const isFullyPaid = newPaid >= grandTotal - 0.01;
-        await Database.updateEntry(matched.id, {
-          paidAmount: newPaid,
-          isPaid: isFullyPaid,
-        } as any);
-      }
+      await Database.applyPaymentToEntryByRef(String(referenceNo).trim(), Number(amount));
     }
 
     res.status(201).json(newVoucher);

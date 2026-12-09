@@ -140,209 +140,242 @@ async function main() {
   await ensureSchema();
   const raw = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
 
+  async function batchInsert(
+    client: any,
+    table: string,
+    columns: string[],
+    rows: any[][],
+    suffix = "",
+    chunkSize = 200
+  ): Promise<any[]> {
+    if (rows.length === 0) return [];
+    const returned: any[] = [];
+    const colsPerRow = columns.length;
+    for (let start = 0; start < rows.length; start += chunkSize) {
+      const chunk = rows.slice(start, start + chunkSize);
+      const values: any[] = [];
+      const placeholders = chunk.map((row, idx) => {
+        const base = idx * colsPerRow;
+        for (let c = 0; c < colsPerRow; c++) values.push(row[c]);
+        return `(${Array.from({ length: colsPerRow }, (_, c) => `$${base + c + 1}`).join(",")})`;
+      });
+      const res = await client.query(
+        `INSERT INTO ${table} (${columns.join(", ")}) VALUES ${placeholders.join(", ")} ${suffix}`,
+        values
+      );
+      if (res.rows?.length) returned.push(...res.rows);
+    }
+    return returned;
+  }
+
   await withTransaction(async (client) => {
-    for (const identifier of raw.deletedProducts || []) {
-      await client.query(
-        `INSERT INTO deleted_products (identifier) VALUES ($1) ON CONFLICT (identifier) DO NOTHING`,
-        [String(identifier)]
-      );
-    }
+    const deletedRows = (raw.deletedProducts || []).map((id: any) => [String(id)]);
+    await batchInsert(client, "deleted_products", ["identifier"], deletedRows, "ON CONFLICT (identifier) DO NOTHING");
 
-    for (const p of raw.products || []) {
-      if (!p || !p.id || !p.name) continue;
-      await client.query(
-        `INSERT INTO products (
-          id, name, category, unit, packing_type, packing_types, packing_prices,
-          buy_price, sell_price, is_perishable, expiry_days, gst_percent,
-          godown_stocks, stock, extra
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
-        ON CONFLICT (id) DO NOTHING`,
-        [
-          p.id,
-          p.name,
-          p.category || "Other",
-          p.unit || "kg",
-          p.packingType || "",
-          JSON.stringify(p.packingTypes || []),
-          JSON.stringify(p.packingPrices || {}),
-          Number(p.buyPrice || 0),
-          Number(p.sellPrice || 0),
-          Boolean(p.isPerishable),
-          Number(p.expiryDays || 0),
-          p.gstPercent !== undefined ? Number(p.gstPercent) : null,
-          JSON.stringify(p.godownStocks || {}),
-          p.stock !== undefined ? Number(p.stock) : null,
-          JSON.stringify(pickExtra(p, PRODUCT_KNOWN_KEYS)),
-        ]
-      );
-    }
+    const productRows = (raw.products || [])
+      .filter((p: any) => p && p.id && p.name)
+      .map((p: any) => [
+        p.id,
+        p.name,
+        p.category || "Other",
+        p.unit || "kg",
+        p.packingType || "",
+        JSON.stringify(p.packingTypes || []),
+        JSON.stringify(p.packingPrices || {}),
+        Number(p.buyPrice || 0),
+        Number(p.sellPrice || 0),
+        Boolean(p.isPerishable),
+        Number(p.expiryDays || 0),
+        p.gstPercent !== undefined ? Number(p.gstPercent) : null,
+        JSON.stringify(p.godownStocks || {}),
+        p.stock !== undefined ? Number(p.stock) : null,
+        JSON.stringify(pickExtra(p, PRODUCT_KNOWN_KEYS)),
+      ]);
+    await batchInsert(
+      client,
+      "products",
+      [
+        "id", "name", "category", "unit", "packing_type", "packing_types", "packing_prices",
+        "buy_price", "sell_price", "is_perishable", "expiry_days", "gst_percent",
+        "godown_stocks", "stock", "extra",
+      ],
+      productRows,
+      "ON CONFLICT (id) DO NOTHING"
+    );
 
-    for (const c of raw.customers || []) {
-      if (!c || !c.id || !c.name) continue;
-      await client.query(
-        `INSERT INTO customers (
-          id, name, address, phone, gst_no, email, credit_limit_days, credit_limit_amount, extra
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-        ON CONFLICT (id) DO NOTHING`,
-        [
-          c.id,
-          c.name,
-          c.address || "N/A",
-          c.phone || "N/A",
-          c.gstNo || "URP",
-          c.email || "",
-          Number(c.creditLimitDays || 0),
-          Number(c.creditLimitAmount || 0),
-          JSON.stringify(pickExtra(c, CUSTOMER_KNOWN_KEYS)),
-        ]
-      );
-    }
+    const customerRows = (raw.customers || [])
+      .filter((c: any) => c && c.id && c.name)
+      .map((c: any) => [
+        c.id,
+        c.name,
+        c.address || "N/A",
+        c.phone || "N/A",
+        c.gstNo || "URP",
+        c.email || "",
+        Number(c.creditLimitDays || 0),
+        Number(c.creditLimitAmount || 0),
+        JSON.stringify(pickExtra(c, CUSTOMER_KNOWN_KEYS)),
+      ]);
+    await batchInsert(
+      client,
+      "customers",
+      ["id", "name", "address", "phone", "gst_no", "email", "credit_limit_days", "credit_limit_amount", "extra"],
+      customerRows,
+      "ON CONFLICT (id) DO NOTHING"
+    );
 
-    for (const s of raw.suppliers || []) {
-      if (!s || !s.id || !s.name) continue;
-      await client.query(
-        `INSERT INTO suppliers (
-          id, name, address, phone, gst_no, email, extra
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7)
-        ON CONFLICT (id) DO NOTHING`,
-        [
-          s.id,
-          s.name,
-          s.address || "N/A",
-          s.phone || "N/A",
-          s.gstNo || "URP",
-          s.email || "",
-          JSON.stringify(pickExtra(s, SUPPLIER_KNOWN_KEYS)),
-        ]
-      );
-    }
+    const supplierRows = (raw.suppliers || [])
+      .filter((s: any) => s && s.id && s.name)
+      .map((s: any) => [
+        s.id,
+        s.name,
+        s.address || "N/A",
+        s.phone || "N/A",
+        s.gstNo || "URP",
+        s.email || "",
+        JSON.stringify(pickExtra(s, SUPPLIER_KNOWN_KEYS)),
+      ]);
+    await batchInsert(
+      client,
+      "suppliers",
+      ["id", "name", "address", "phone", "gst_no", "email", "extra"],
+      supplierRows,
+      "ON CONFLICT (id) DO NOTHING"
+    );
 
-    for (const e of raw.entries || []) {
-      if (!e || !e.id) continue;
-      const inserted = await client.query(
-        `INSERT INTO stock_entries (
-          id, product_id, godown, type, quantity, price_per_unit, date, due_date, expiry_date,
-          partner, note, sub_type, payment_type, partner_address, partner_phone, partner_gst,
-          gst_percent, sub_total, grand_total, invoice_no, delivery_status,
-          godown_delivery_status, product_delivery_status, billed_invoice_no, is_billed,
-          paid_amount, is_paid, extra
-        ) VALUES (
-          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28
-        ) ON CONFLICT (id) DO NOTHING RETURNING id`,
-        [
+    const validEntries = (raw.entries || []).filter((e: any) => e && e.id);
+    const entryRows = validEntries.map((e: any) => [
+      e.id,
+      e.productId || "",
+      e.godown || "",
+      e.type,
+      Number(e.quantity || 0),
+      Number(e.pricePerUnit || 0),
+      e.date,
+      e.dueDate || null,
+      e.expiryDate || null,
+      e.partner || "",
+      e.note || "",
+      e.subType || null,
+      e.paymentType || "cash",
+      e.partnerAddress || "",
+      e.partnerPhone || "",
+      e.partnerGST || "",
+      Number(e.gstPercent || 0),
+      Number(e.subTotal || 0),
+      Number(e.grandTotal || 0),
+      e.invoiceNo || null,
+      e.deliveryStatus || "not_delivered",
+      JSON.stringify(e.godownDeliveryStatus || {}),
+      JSON.stringify(e.productDeliveryStatus || {}),
+      e.billedInvoiceNo || null,
+      e.isBilled !== undefined ? Boolean(e.isBilled) : null,
+      Number(e.paidAmount || 0),
+      Boolean(e.isPaid),
+      JSON.stringify(pickExtra(e, ENTRY_KNOWN_KEYS)),
+    ]);
+    const insertedEntries = await batchInsert(
+      client,
+      "stock_entries",
+      [
+        "id", "product_id", "godown", "type", "quantity", "price_per_unit", "date", "due_date", "expiry_date",
+        "partner", "note", "sub_type", "payment_type", "partner_address", "partner_phone", "partner_gst",
+        "gst_percent", "sub_total", "grand_total", "invoice_no", "delivery_status",
+        "godown_delivery_status", "product_delivery_status", "billed_invoice_no", "is_billed",
+        "paid_amount", "is_paid", "extra",
+      ],
+      entryRows,
+      "ON CONFLICT (id) DO NOTHING RETURNING id",
+      100
+    );
+    const insertedEntryIds = new Set(insertedEntries.map((r: any) => r.id));
+
+    const itemRows: any[][] = [];
+    const paymentRows: any[][] = [];
+    for (const e of validEntries) {
+      if (!insertedEntryIds.has(e.id)) continue;
+      for (const item of e.items || []) {
+        itemRows.push([
           e.id,
-          e.productId || "",
-          e.godown || "",
-          e.type,
-          Number(e.quantity || 0),
-          Number(e.pricePerUnit || 0),
-          e.date,
-          e.dueDate || null,
-          e.expiryDate || null,
-          e.partner || "",
-          e.note || "",
-          e.subType || null,
-          e.paymentType || "cash",
-          e.partnerAddress || "",
-          e.partnerPhone || "",
-          e.partnerGST || "",
-          Number(e.gstPercent || 0),
-          Number(e.subTotal || 0),
-          Number(e.grandTotal || 0),
-          e.invoiceNo || null,
-          e.deliveryStatus || "not_delivered",
-          JSON.stringify(e.godownDeliveryStatus || {}),
-          JSON.stringify(e.productDeliveryStatus || {}),
-          e.billedInvoiceNo || null,
-          e.isBilled !== undefined ? Boolean(e.isBilled) : null,
-          Number(e.paidAmount || 0),
-          Boolean(e.isPaid),
-          JSON.stringify(pickExtra(e, ENTRY_KNOWN_KEYS)),
-        ]
-      );
-
-      if (inserted.rowCount && inserted.rowCount > 0) {
-        for (const item of e.items || []) {
-          await client.query(
-            `INSERT INTO invoice_items (
-              entry_id, product_id, godown, quantity, price_per_unit, gst_percent,
-              sub_total, grand_total, expiry_date, buy_price, delivery_status, extra
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-            [
-              e.id,
-              item.productId || "",
-              item.godown || "",
-              Number(item.quantity || 0),
-              Number(item.pricePerUnit || 0),
-              Number(item.gstPercent || 0),
-              Number(item.subTotal || 0),
-              Number(item.grandTotal || 0),
-              item.expiryDate || null,
-              item.buyPrice !== undefined && item.buyPrice !== null ? Number(item.buyPrice) : null,
-              item.deliveryStatus || "",
-              JSON.stringify(pickExtra(item, ITEM_KNOWN_KEYS)),
-            ]
-          );
-        }
-
-        for (const pay of e.payments || []) {
-          await client.query(
-            `INSERT INTO entry_payments (entry_id, method, amount) VALUES ($1,$2,$3)`,
-            [e.id, pay.method, Number(pay.amount || 0)]
-          );
-        }
+          item.productId || "",
+          item.godown || "",
+          Number(item.quantity || 0),
+          Number(item.pricePerUnit || 0),
+          Number(item.gstPercent || 0),
+          Number(item.subTotal || 0),
+          Number(item.grandTotal || 0),
+          item.expiryDate || null,
+          item.buyPrice !== undefined && item.buyPrice !== null ? Number(item.buyPrice) : null,
+          item.deliveryStatus || "",
+          JSON.stringify(pickExtra(item, ITEM_KNOWN_KEYS)),
+        ]);
+      }
+      for (const pay of e.payments || []) {
+        paymentRows.push([e.id, pay.method, Number(pay.amount || 0)]);
       }
     }
+    await batchInsert(
+      client,
+      "invoice_items",
+      [
+        "entry_id", "product_id", "godown", "quantity", "price_per_unit", "gst_percent",
+        "sub_total", "grand_total", "expiry_date", "buy_price", "delivery_status", "extra",
+      ],
+      itemRows
+    );
+    await batchInsert(client, "entry_payments", ["entry_id", "method", "amount"], paymentRows);
 
-    for (const v of raw.vouchers || []) {
-      if (!v || !v.id) continue;
-      await client.query(
-        `INSERT INTO vouchers (
-          id, voucher_no, type, date, debit_account, credit_account, amount, mode, reference_no, narration, extra
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-        ON CONFLICT (id) DO NOTHING`,
-        [
-          v.id,
-          v.voucherNo || "",
-          v.type,
-          v.date,
-          v.debitAccount,
-          v.creditAccount,
-          Number(v.amount || 0),
-          v.mode || "cash",
-          v.referenceNo || "",
-          v.narration || "",
-          JSON.stringify(pickExtra(v, VOUCHER_KNOWN_KEYS)),
-        ]
-      );
-    }
+    const voucherRows = (raw.vouchers || [])
+      .filter((v: any) => v && v.id)
+      .map((v: any) => [
+        v.id,
+        v.voucherNo || "",
+        v.type,
+        v.date,
+        v.debitAccount,
+        v.creditAccount,
+        Number(v.amount || 0),
+        v.mode || "cash",
+        v.referenceNo || "",
+        v.narration || "",
+        JSON.stringify(pickExtra(v, VOUCHER_KNOWN_KEYS)),
+      ]);
+    await batchInsert(
+      client,
+      "vouchers",
+      ["id", "voucher_no", "type", "date", "debit_account", "credit_account", "amount", "mode", "reference_no", "narration", "extra"],
+      voucherRows,
+      "ON CONFLICT (id) DO NOTHING"
+    );
 
-    for (const s of raw.spoilages || []) {
-      if (!s || !s.id) continue;
-      await client.query(
-        `INSERT INTO spoilages (
-          id, spoilage_no, product_id, product_name, godown, quantity, unit,
-          unit_cost, total_loss, date, reason, logged_by, notes, extra
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-        ON CONFLICT (id) DO NOTHING`,
-        [
-          s.id,
-          s.spoilageNo || "",
-          s.productId || "",
-          s.productName || "",
-          s.godown || "",
-          Number(s.quantity || 0),
-          s.unit || "kg",
-          Number(s.unitCost || 0),
-          Number(s.totalLoss || 0),
-          s.date,
-          s.reason || "",
-          s.loggedBy || "",
-          s.notes || "",
-          JSON.stringify(pickExtra(s, SPOILAGE_KNOWN_KEYS)),
-        ]
-      );
-    }
+    const spoilageRows = (raw.spoilages || [])
+      .filter((s: any) => s && s.id)
+      .map((s: any) => [
+        s.id,
+        s.spoilageNo || "",
+        s.productId || "",
+        s.productName || "",
+        s.godown || "",
+        Number(s.quantity || 0),
+        s.unit || "kg",
+        Number(s.unitCost || 0),
+        Number(s.totalLoss || 0),
+        s.date,
+        s.reason || "",
+        s.loggedBy || "",
+        s.notes || "",
+        JSON.stringify(pickExtra(s, SPOILAGE_KNOWN_KEYS)),
+      ]);
+    await batchInsert(
+      client,
+      "spoilages",
+      [
+        "id", "spoilage_no", "product_id", "product_name", "godown", "quantity", "unit",
+        "unit_cost", "total_loss", "date", "reason", "logged_by", "notes", "extra",
+      ],
+      spoilageRows,
+      "ON CONFLICT (id) DO NOTHING"
+    );
   });
 
   const counts = await pool.query(`

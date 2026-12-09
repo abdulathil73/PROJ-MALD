@@ -340,8 +340,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // Godown-to-Godown Stock Transfer State
   const [transferToGodown, setTransferToGodown] = useState<string>("2");
 
-  // AI Order Slip / WhatsApp Scanner State
+  // AI Order Slip & Text Order Importer State
   const [isOrderSlipScannerOpen, setIsOrderSlipScannerOpen] = useState<boolean>(false);
+  const [orderSlipInitialTab, setOrderSlipInitialTab] = useState<"image" | "text">("image");
 
   const handleConfirmOrderSlipScan = (data: {
     customer?: Customer;
@@ -1769,7 +1770,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   // AI Order Slip Scanner Listener
   useEffect(() => {
-    const handleOpenScanner = () => setIsOrderSlipScannerOpen(true);
+    const handleOpenScanner = () => {
+      setOrderSlipInitialTab("image");
+      setIsOrderSlipScannerOpen(true);
+    };
     window.addEventListener("open-order-slip-scanner", handleOpenScanner);
     return () => {
       window.removeEventListener("open-order-slip-scanner", handleOpenScanner);
@@ -1915,7 +1919,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                       if (e.date) setDate(e.date);
                       if (e.note) setNote(`Editing History Record #${e.invoiceNo || e.id.slice(0, 6)}: ${e.note}`);
                       setViewMode("new");
-                      toast.success(`Re-opened Sales Record #${e.invoiceNo || e.id.slice(0, 6)} in 100% Mutable & Editable Console!`);
+                      toast.success(`Re-opened Sales Record #${e.invoiceNo || e.id.slice(0, 6)} in Editable Console!`);
                     };
 
                     return (
@@ -2303,9 +2307,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
-            onClick={() => setIsOrderSlipScannerOpen(true)}
+            onClick={() => {
+              setOrderSlipInitialTab("image");
+              setIsOrderSlipScannerOpen(true);
+            }}
             className="flex-1 sm:flex-initial justify-center px-3 py-1.5 bg-primary text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer"
-            title="Scan WhatsApp screenshot or handwritten order slip photo [Alt + S]"
+            title="Scan order screenshot or handwritten order slip photo [Alt + S]"
           >
             <SlidersHorizontal size={14} className="shrink-0 text-yellow-300" />
             <span className="truncate">AI Order Slip Scanner</span>
@@ -2769,9 +2776,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     </span>
                     <button
                       type="button"
-                      onClick={() => setIsOrderSlipScannerOpen(true)}
+                      onClick={() => {
+                        setOrderSlipInitialTab("image");
+                        setIsOrderSlipScannerOpen(true);
+                      }}
                       className="px-3 py-1 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center gap-1.5 cursor-pointer"
-                      title="Scan WhatsApp screenshot or order slip photo [Alt + S]"
+                      title="Scan order screenshot or slip photo [Alt + S]"
                     >
                       <SlidersHorizontal size={14} className="animate-pulse" /> SCAN ORDER SLIP <span className="text-[9px] tabular-nums bg-[#0d1410]/20 px-1 py-0.5 rounded text-white">[ALT + S]</span>
                     </button>
@@ -3603,20 +3613,23 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             </div>
           ) : null}
 
-          {/* AI WhatsApp / Text Order Importer Bar */}
+          {/* AI Text Order Importer Bar */}
             <div className="bg-secondary/50 border border-primary/25 p-3 rounded-lg shadow-sm flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <div>
-                  <h4 className="text-xs font-semibold text-foreground">AI WhatsApp &amp; Text Order Importer</h4>
-                  <p className="text-[11px] text-muted-foreground">Paste client WhatsApp messages or text orders to auto-fill cart &amp; customer</p>
+                  <h4 className="text-xs font-semibold text-foreground">AI Text Order Importer</h4>
+                  <p className="text-[11px] text-muted-foreground">Paste client messages or text orders to auto-fill cart &amp; customer</p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setIsAiWhatsappModalOpen(true)}
+                onClick={() => {
+                  setOrderSlipInitialTab("text");
+                  setIsOrderSlipScannerOpen(true);
+                }}
                 className="px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-extrabold shadow flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
-                <SlidersHorizontal size={13} /> Paste WhatsApp Order
+                <SlidersHorizontal size={13} /> Paste Text Order
               </button>
             </div>
 
@@ -4121,6 +4134,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       <AIOrderSlipScannerModal
         isOpen={isOrderSlipScannerOpen}
         onClose={() => setIsOrderSlipScannerOpen(false)}
+        initialTab={orderSlipInitialTab}
         products={products}
         customers={customers}
         activeCompanyId={activeCompanyId}

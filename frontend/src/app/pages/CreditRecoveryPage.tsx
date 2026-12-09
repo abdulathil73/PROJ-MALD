@@ -323,7 +323,7 @@ function CreditRecoveryPage({
 
     if (phone) {
       window.open(`https://wa.me/${phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(msg)}`, "_blank");
-      dispatched.push("WhatsApp");
+      dispatched.push("Direct Chat");
       setTimeout(() => window.open(`viber://chat?number=${encodeURIComponent(phone)}`, "_blank"), 300);
       dispatched.push("Viber");
     }
@@ -337,9 +337,9 @@ function CreditRecoveryPage({
     setCopiedPartner(p.partner + "_all");
 
     if (!phone) toast.info(`Phone number missing for ${p.partner}. Reminder opened for email (${email}) only.`);
-    else if (!email) toast.info(`Email address missing for ${p.partner}. Reminder opened for phone (${phone}) via WhatsApp & Viber.`);
+    else if (!email) toast.info(`Email address missing for ${p.partner}. Reminder opened for phone (${phone}) via Direct Chat & Viber.`);
 
-    toast.success(phone ? `Reminder started for ${p.partner}: [${dispatched.join(" + ")}]. Email is sent automatically; in the WhatsApp/Viber windows press send.` : `Reminder started for ${p.partner}: [${dispatched.join(" + ")}].`);
+    toast.success(phone ? `Reminder started for ${p.partner}: [${dispatched.join(" + ")}]. Email is sent automatically; press send in the opened chat windows.` : `Reminder started for ${p.partner}: [${dispatched.join(" + ")}].`);
   };
 
   // Broadcast: send the overdue email through the server for every overdue customer (no popup tabs).
@@ -525,7 +525,7 @@ function CreditRecoveryPage({
         handleSendMail(topPartner);
       } else if (isKey("w", "KeyW")) {
         handleOpenWhatsApp(topPartner);
-        toast.info(`Shortcut [Alt + W]: Opening WhatsApp for ${topPartner.partner}`);
+        toast.info(`Shortcut [Alt + W]: Opening Direct Chat for ${topPartner.partner}`);
       } else if (isKey("v", "KeyV")) {
         handleOpenViber(topPartner);
         toast.info(`Shortcut [Alt + V]: Opening Viber for ${topPartner.partner}`);
@@ -598,7 +598,7 @@ function CreditRecoveryPage({
 
         <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
           <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">1-Click Automated Delivery</span>
-          <span className="text-xl font-bold font-mono text-primary">WhatsApp + Viber + Gmail</span>
+          <span className="text-xl font-bold font-mono text-primary">Direct Chat + Viber + Email</span>
           <span className="block text-[10px] tabular-nums text-muted-foreground mt-1">Single click delivers across all channels</span>
         </div>
       </div>
@@ -665,7 +665,7 @@ function CreditRecoveryPage({
                     type="button"
                     onClick={() => handleSendAllReminders(p)}
                     className="px-4 py-2 bg-primary text-white tabular-nums text-xs font-black rounded-lg shadow-lg flex items-center gap-2 transition-all transform hover:scale-[1.02]"
-                    title="Send WhatsApp, Viber, and Gmail Reminders in 1-Click!"
+                    title="Send Direct Chat, Viber, and Email Reminders in 1-Click!"
                   >
                     <Activity size={15} /> 1-Click Send All Reminders
                   </button>
@@ -674,9 +674,9 @@ function CreditRecoveryPage({
                     type="button"
                     onClick={() => handleOpenWhatsApp(p)}
                     className="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white tabular-nums text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors shadow-sm"
-                    title="WhatsApp direct chat [Shortcut: Alt + W]"
+                    title="Direct chat reminder [Shortcut: Alt + W]"
                   >
-                    <Send size={14} /> WhatsApp <span className="bg-white/20 px-1 py-0.2 rounded text-[9px] tabular-nums">[Alt+W]</span>
+                    <Send size={14} /> Direct Chat <span className="bg-white/20 px-1 py-0.2 rounded text-[9px] tabular-nums">[Alt+W]</span>
                   </button>
 
                   <button

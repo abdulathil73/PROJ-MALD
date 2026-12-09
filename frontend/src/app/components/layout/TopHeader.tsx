@@ -2,7 +2,7 @@ import {
   CreditCard, DollarSign, LogOut, Menu, Moon, Sun, User,
 } from "lucide-react";
 import { toast } from "sonner";
-import { NAV_ITEMS, PRECONFIGURED_COMPANIES, formatDDMMYYYY } from "../../utils/appUtils";
+import { NAV_ITEMS, PRECONFIGURED_COMPANIES, ALL_COMPANIES_OBJECT, formatDDMMYYYY } from "../../utils/appUtils";
 
 interface TopHeaderProps {
   page: string;
@@ -110,8 +110,11 @@ export default function TopHeader({
   setDarkMode,
   setAppState,
 }: TopHeaderProps) {
-  const activeCompObj = PRECONFIGURED_COMPANIES.find(c => c && c.id === activeCompanyId);
-  const branchDotColor = activeCompObj?.themeHex || "#475569";
+  const activeCompObj =
+    activeCompanyId === "all"
+      ? ALL_COMPANIES_OBJECT
+      : PRECONFIGURED_COMPANIES.find(c => c && c.id === activeCompanyId) || PRECONFIGURED_COMPANIES[0];
+  const branchDotColor = activeCompObj?.themeHex || "#7c3aed";
 
   return (
     <header className="min-h-[52px] sm:min-h-[56px] border-b border-border bg-card flex flex-wrap lg:flex-nowrap items-center px-3 sm:px-5 py-1.5 gap-x-2.5 gap-y-1.5 flex-shrink-0 justify-between no-print w-full max-w-full overflow-x-clip">
@@ -126,7 +129,7 @@ export default function TopHeader({
           <Menu size={20} aria-hidden="true" />
         </button>
 
-        <h1 className="text-[15px] sm:text-base md:text-[17px] font-semibold text-foreground tracking-tight truncate">
+        <h1 className="text-[15px] sm:text-base md:text-[17px] font-semibold text-foreground uppercase tracking-[0.04em] truncate">
           {getPageTitle(page)}
         </h1>
 
@@ -201,7 +204,7 @@ export default function TopHeader({
         {/* Active Company Switcher */}
         <div className="flex items-center gap-2 bg-card border border-border hover:border-foreground/25 px-2 sm:px-2.5 min-h-[36px] rounded-md transition-colors max-w-[118px] sm:max-w-[235px]">
           <span
-            className="w-2 h-2 rounded-full shrink-0"
+            className="w-2.5 h-2.5 rounded-full shrink-0"
             style={{ backgroundColor: branchDotColor }}
             aria-hidden="true"
           />

@@ -20,6 +20,7 @@ import {
   rowToVoucher,
   rowToSpoilage,
   rowToUser,
+  buildStockIndexFromEntries,
   computeStockFromEntries,
 } from "./mappers.js";
 import type {
@@ -60,6 +61,62 @@ async function fetchEntriesWithChildren(dbClient: QueryRunner): Promise<StockEnt
 
   return entryRes.rows.map((r) =>
     rowToEntry(r, itemsByEntry.get(r.id) || [], paysByEntry.get(r.id) || [])
+  );
+}
+
+async function batchInsertInvoiceItems(
+  client: pg.PoolClient,
+  entryId: string,
+  items: InvoiceItem[]
+): Promise<void> {
+  if (!items || items.length === 0) return;
+  const CHUNK_SIZE = 200;
+  for (let start = 0; start < items.length; start += CHUNK_SIZE) {
+    const chunk = items.slice(start, start + CHUNK_SIZE);
+    const values: any[] = [];
+    const placeholders = chunk.map((item, idx) => {
+      const base = idx * 12;
+      values.push(
+        entryId,
+        item.productId || "",
+        item.godown || "",
+        Number(item.quantity || 0),
+        Number(item.pricePerUnit || 0),
+        Number(item.gstPercent || 0),
+        Number(item.subTotal || 0),
+        Number(item.grandTotal || 0),
+        item.expiryDate || null,
+        item.buyPrice !== undefined && item.buyPrice !== null ? Number(item.buyPrice) : null,
+        item.deliveryStatus || "",
+        JSON.stringify(pickExtra(item as any, ITEM_KNOWN_KEYS))
+      );
+      return `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11},$${base + 12})`;
+    });
+    await client.query(
+      `INSERT INTO invoice_items (
+        entry_id, product_id, godown, quantity, price_per_unit, gst_percent,
+        sub_total, grand_total, expiry_date, buy_price, delivery_status, extra
+      ) VALUES ${placeholders.join(", ")}`,
+      values
+    );
+  }
+}
+
+async function batchInsertEntryPayments(
+  client: pg.PoolClient,
+  entryId: string,
+  payments: { method: string; amount: number }[]
+): Promise<void> {
+  if (!payments || payments.length === 0) return;
+  const values: any[] = [];
+  const placeholders = payments.map((pay, idx) => {
+    const base = idx * 3;
+    values.push(entryId, pay.method, Number(pay.amount || 0));
+    return `($${base + 1},$${base + 2},$${base + 3})`;
+  });
+  await client.query(
+    `INSERT INTO entry_payments (entry_id, method, amount) VALUES ${placeholders.join(", ")}`,
+    values
   );
 }
 
@@ -106,45 +163,20 @@ async function insertEntryRow(client: pg.PoolClient, entry: StockEntry): Promise
     ]
   );
 
-  for (const item of entry.items || []) {
-    await client.query(
-      `INSERT INTO invoice_items (
-        entry_id, product_id, godown, quantity, price_per_unit, gst_percent,
-        sub_total, grand_total, expiry_date, buy_price, delivery_status, extra
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [
-        entry.id,
-        item.productId || "",
-        item.godown || "",
-        Number(item.quantity || 0),
-        Number(item.pricePerUnit || 0),
-        Number(item.gstPercent || 0),
-        Number(item.subTotal || 0),
-        Number(item.grandTotal || 0),
-        item.expiryDate || null,
-        item.buyPrice !== undefined && item.buyPrice !== null ? Number(item.buyPrice) : null,
-        item.deliveryStatus || "",
-        JSON.stringify(pickExtra(item as any, ITEM_KNOWN_KEYS)),
-      ]
-    );
-  }
-
-  for (const pay of entry.payments || []) {
-    await client.query(
-      `INSERT INTO entry_payments (entry_id, method, amount) VALUES ($1,$2,$3)`,
-      [entry.id, pay.method, Number(pay.amount || 0)]
-    );
-  }
+  await batchInsertInvoiceItems(client, entry.id, entry.items || []);
+  await batchInsertEntryPayments(client, entry.id, entry.payments || []);
 }
 
 export class Database {
   static async init(): Promise<void> {
     await initCompanyPools();
-    for (const companyId of ALL_COMPANY_IDS) {
-      await runWithCompany(companyId, async () => {
-        await ensureSchema();
-      });
-    }
+    await Promise.all(
+      ALL_COMPANY_IDS.map((companyId) =>
+        runWithCompany(companyId, async () => {
+          await ensureSchema();
+        })
+      )
+    );
   }
 
   static async healthCheck(): Promise<boolean> {
@@ -276,22 +308,17 @@ export class Database {
       this.getProducts(),
       this.getEntries(),
     ]);
-    const entryGodowns = new Set<string>(ALL_GODOWNS);
-    for (const e of entries) {
-      if (e.godown) entryGodowns.add(e.godown);
-      for (const it of e.items || []) {
-        if (it.godown) entryGodowns.add(it.godown);
-      }
-    }
+    const stockIndex = buildStockIndexFromEntries(entries);
     return products.map((p) => {
       const existingG = (p as any).godownStocks && typeof (p as any).godownStocks === "object" ? (p as any).godownStocks : {};
-      const keys = new Set<string>([...entryGodowns, ...Object.keys(existingG)]);
+      const keys = new Set<string>([...stockIndex.entryGodowns, ...Object.keys(existingG)]);
+      const productGodownMap = stockIndex.byProductGodown.get(p.id);
       const godownStocks: Record<string, number> = {};
       for (const g of keys) {
-        const computed = computeStockFromEntries(entries, p.id, g);
+        const computed = productGodownMap?.get(g) || 0;
         godownStocks[g] = computed !== 0 ? computed : Number(existingG[g] || 0);
       }
-      const computedTotal = computeStockFromEntries(entries, p.id);
+      const computedTotal = stockIndex.totalByProduct.get(p.id) || 0;
       const totalStock = entries.length > 0 && computedTotal !== 0
         ? computedTotal
         : Object.values(godownStocks).reduce((s, v) => s + Number(v || 0), 0);
@@ -469,18 +496,68 @@ export class Database {
     return (res.rowCount || 0) > 0;
   }
 
+  static async applyPaymentToEntryByRef(referenceNo: string, amount: number): Promise<boolean> {
+    const q = String(referenceNo || "").toLowerCase().trim();
+    if (!q) return false;
+    const qStripped = q.replace(/^(inv|bill|pur|dn|grn)-/i, "").trim();
+
+    return withTransaction(async (client) => {
+      const { rows } = await client.query(
+        `SELECT id, paid_amount, grand_total, sub_total FROM stock_entries
+         WHERE LOWER(TRIM(id)) = $1
+            OR LOWER(TRIM(COALESCE(invoice_no, ''))) = $1
+            OR REGEXP_REPLACE(LOWER(TRIM(COALESCE(invoice_no, ''))), '^(inv|bill|pur|dn|grn)-', '') = $2
+         ORDER BY seq_order ASC
+         LIMIT 1`,
+        [q, qStripped]
+      );
+      if (rows.length === 0) return false;
+
+      const row = rows[0];
+      const prevPaid = Number(row.paid_amount || 0);
+      const newPaid = prevPaid + Number(amount || 0);
+      const grandTotal = Number(row.grand_total || row.sub_total || 0);
+      const isFullyPaid = newPaid >= grandTotal - 0.01;
+
+      await client.query(
+        `UPDATE stock_entries SET paid_amount = $2, is_paid = $3 WHERE id = $1`,
+        [row.id, newPaid, isFullyPaid]
+      );
+      return true;
+    });
+  }
+
   static async updateEntry(idOrInvoiceNo: string, updates: Partial<StockEntry>): Promise<StockEntry | null> {
     return withTransaction(async (client) => {
       const q = String(idOrInvoiceNo).toLowerCase().trim();
       const qStripped = q.replace(/^(inv|bill|pur|dn|grn)-/i, "").trim();
-      const entries = await fetchEntriesWithChildren(client);
-      const target = entries.find(
-        (e) =>
-          (e.id && e.id.toLowerCase().trim() === q) ||
-          (e.invoiceNo && e.invoiceNo.toLowerCase().trim() === q) ||
-          (e.invoiceNo && e.invoiceNo.toLowerCase().replace(/^(inv|bill|pur|dn|grn)-/i, "").trim() === qStripped)
+
+      const { rows: entryRows } = await client.query(
+        `SELECT * FROM stock_entries
+         WHERE LOWER(TRIM(id)) = $1
+            OR LOWER(TRIM(COALESCE(invoice_no, ''))) = $1
+            OR REGEXP_REPLACE(LOWER(TRIM(COALESCE(invoice_no, ''))), '^(inv|bill|pur|dn|grn)-', '') = $2
+         ORDER BY seq_order ASC
+         LIMIT 1`,
+        [q, qStripped]
       );
-      if (!target) return null;
+      if (entryRows.length === 0) return null;
+
+      const entryRow = entryRows[0];
+      const [itemRes, payRes] = await Promise.all([
+        updates.items
+          ? Promise.resolve({ rows: [] as any[] })
+          : client.query(`SELECT * FROM invoice_items WHERE entry_id = $1 ORDER BY id ASC`, [entryRow.id]),
+        updates.payments
+          ? Promise.resolve({ rows: [] as any[] })
+          : client.query(`SELECT * FROM entry_payments WHERE entry_id = $1 ORDER BY id ASC`, [entryRow.id]),
+      ]);
+
+      const target = rowToEntry(
+        entryRow,
+        itemRes.rows.map(rowToItem),
+        payRes.rows.map((r) => ({ method: r.method, amount: Number(r.amount || 0) }))
+      );
 
       const updated: StockEntry = { ...target, ...updates };
       await client.query(
@@ -527,38 +604,12 @@ export class Database {
 
       if (updates.items) {
         await client.query(`DELETE FROM invoice_items WHERE entry_id = $1`, [updated.id]);
-        for (const item of updates.items) {
-          await client.query(
-            `INSERT INTO invoice_items (
-              entry_id, product_id, godown, quantity, price_per_unit, gst_percent,
-              sub_total, grand_total, expiry_date, buy_price, delivery_status, extra
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-            [
-              updated.id,
-              item.productId || "",
-              item.godown || "",
-              Number(item.quantity || 0),
-              Number(item.pricePerUnit || 0),
-              Number(item.gstPercent || 0),
-              Number(item.subTotal || 0),
-              Number(item.grandTotal || 0),
-              item.expiryDate || null,
-              item.buyPrice !== undefined && item.buyPrice !== null ? Number(item.buyPrice) : null,
-              item.deliveryStatus || "",
-              JSON.stringify(pickExtra(item as any, ITEM_KNOWN_KEYS)),
-            ]
-          );
-        }
+        await batchInsertInvoiceItems(client, updated.id, updates.items);
       }
 
       if (updates.payments) {
         await client.query(`DELETE FROM entry_payments WHERE entry_id = $1`, [updated.id]);
-        for (const pay of updates.payments) {
-          await client.query(
-            `INSERT INTO entry_payments (entry_id, method, amount) VALUES ($1,$2,$3)`,
-            [updated.id, pay.method, Number(pay.amount || 0)]
-          );
-        }
+        await batchInsertEntryPayments(client, updated.id, updates.payments);
       }
 
       return updated;
@@ -695,7 +746,11 @@ export class Database {
   }
 
   static async getAnalytics() {
-    const [products, entries] = await Promise.all([this.getProducts(), this.getEntries()]);
+    const [products, entries, godowns] = await Promise.all([
+      this.getProducts(),
+      this.getEntries(),
+      this.getGodowns(),
+    ]);
     let totalRevenue = 0;
     let totalCost = 0;
 
@@ -730,42 +785,25 @@ export class Database {
       }
     }
 
+    const stockIndex = buildStockIndexFromEntries(entries);
     for (const p of products) {
       const item = productPL[p.id];
       if (item) {
-        item.stock = computeStockFromEntries(entries, p.id);
+        item.stock = stockIndex.totalByProduct.get(p.id) || 0;
         item.profit = item.revenue - item.cost;
       }
     }
 
-    const godowns = await this.getGodowns();
     const godownStats = godowns.map((g) => {
-      let totalIn = 0;
-      let totalOut = 0;
-      const uniqueProductIds = new Set<string>();
-
-      for (const e of entries) {
-        if (e.items && e.items.length > 0) {
-          for (const item of e.items) {
-            if (item.godown === g) {
-              uniqueProductIds.add(item.productId);
-              if (e.type === "in") totalIn += item.quantity;
-              else totalOut += item.quantity;
-            }
-          }
-        } else if (e.godown === g) {
-          if (e.productId) uniqueProductIds.add(e.productId);
-          if (e.type === "in") totalIn += e.quantity || 0;
-          else totalOut += e.quantity || 0;
-        }
-      }
-
+      const stat = stockIndex.godownTotals.get(g);
+      const totalIn = stat ? stat.totalIn : 0;
+      const totalOut = stat ? stat.totalOut : 0;
       return {
         godown: g,
         totalIn,
         totalOut,
         current: totalIn - totalOut,
-        uniqueProducts: uniqueProductIds.size,
+        uniqueProducts: stat ? stat.uniqueProductIds.size : 0,
       };
     });
 

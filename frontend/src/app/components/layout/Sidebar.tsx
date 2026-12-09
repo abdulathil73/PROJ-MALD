@@ -30,7 +30,7 @@ interface SidebarProps {
 function ShortcutTag({ label, active = false }: { label: string; active?: boolean }) {
   return (
     <kbd
-      className={`ml-auto shrink-0 rounded px-1.5 py-1 font-mono text-[11px] font-medium leading-none tracking-tight border ${
+      className={`ml-auto shrink-0 rounded px-1.5 py-1 font-mono text-[11px] font-medium leading-none tracking-tight normal-case border ${
         active
           ? "bg-white/15 border-white/25 text-white"
           : "bg-secondary/85 border-border text-muted-foreground"
@@ -57,7 +57,7 @@ function SubNavItem({
       type="button"
       onClick={onClick}
       aria-current={active ? "page" : undefined}
-      className={`w-full text-left px-3 py-1.5 min-h-[38px] lg:min-h-[34px] rounded-md text-[13.5px] leading-snug transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
+      className={`w-full text-left px-3 py-1.5 min-h-[38px] lg:min-h-[34px] rounded-md text-[13px] leading-snug uppercase tracking-[0.03em] transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
         active
           ? "bg-primary/12 text-primary font-semibold"
           : "text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/70"
@@ -65,7 +65,7 @@ function SubNavItem({
     >
       <span className="truncate">{label}</span>
       {shortcut ? (
-        <kbd className="shrink-0 rounded px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-none tracking-tight bg-secondary/80 border border-border/80 text-muted-foreground">
+        <kbd className="shrink-0 rounded px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-none tracking-tight normal-case bg-secondary/80 border border-border/80 text-muted-foreground">
           {shortcut}
         </kbd>
       ) : null}
@@ -98,7 +98,7 @@ export default function Sidebar({
   onPreloadPage,
 }: SidebarProps) {
   const navBtnClass = (active: boolean) =>
-    `w-full min-h-[42px] lg:min-h-[38px] flex items-center gap-3 px-3 py-2 rounded-md text-[14.5px] leading-snug transition-colors group cursor-pointer ${
+    `w-full min-h-[42px] lg:min-h-[38px] flex items-center gap-3 px-3 py-2 rounded-md text-[13.5px] leading-snug uppercase tracking-[0.04em] transition-colors group cursor-pointer ${
       active
         ? "bg-sidebar-primary text-sidebar-primary-foreground font-semibold"
         : "text-sidebar-foreground font-medium hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -122,10 +122,10 @@ export default function Sidebar({
             RJ
           </div>
           <div className="min-w-0">
-            <div className="text-[15px] font-semibold text-foreground leading-tight tracking-tight truncate">
+            <div className="text-[15px] font-bold text-foreground leading-tight uppercase tracking-[0.04em] truncate">
               RJ Group
             </div>
-            <div className="text-xs text-muted-foreground leading-tight mt-0.5 truncate">
+            <div className="text-[11px] font-medium text-muted-foreground leading-tight uppercase tracking-[0.05em] mt-0.5 truncate">
               Operations Ledger
             </div>
           </div>
@@ -407,7 +407,7 @@ export default function Sidebar({
                         <button
                           type="button"
                           onClick={() => setMasterAccountsOpen((prev) => !prev)}
-                          className="w-full flex items-center justify-between px-3 py-1.5 min-h-[34px] rounded-md text-[13.5px] font-medium text-foreground/90 hover:bg-sidebar-accent/70 cursor-pointer"
+                          className="w-full flex items-center justify-between px-3 py-1.5 min-h-[34px] rounded-md text-[13px] font-semibold uppercase tracking-[0.03em] text-foreground/90 hover:bg-sidebar-accent/70 cursor-pointer"
                         >
                           <span>Accounts</span>
                           {masterAccountsOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
@@ -458,7 +458,7 @@ export default function Sidebar({
                         <button
                           type="button"
                           onClick={() => setMasterInventoryOpen((prev) => !prev)}
-                          className="w-full flex items-center justify-between px-3 py-1.5 min-h-[34px] rounded-md text-[13.5px] font-medium text-foreground/90 hover:bg-sidebar-accent/70 cursor-pointer"
+                          className="w-full flex items-center justify-between px-3 py-1.5 min-h-[34px] rounded-md text-[13px] font-semibold uppercase tracking-[0.03em] text-foreground/90 hover:bg-sidebar-accent/70 cursor-pointer"
                         >
                           <span>Inventory</span>
                           {masterInventoryOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
@@ -841,8 +841,8 @@ export default function Sidebar({
       </nav>
 
       <div className="px-4 py-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] border-t border-sidebar-border">
-        <div className="text-[13px] font-medium text-foreground/85 leading-snug">RJ Group of Companies</div>
-        <div className="text-xs text-muted-foreground leading-snug mt-0.5">4 Branches, 16 Godowns</div>
+        <div className="text-[12.5px] font-semibold uppercase tracking-[0.04em] text-foreground/85 leading-snug">RJ Group of Companies</div>
+        <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground leading-snug mt-0.5">4 Branches, 16 Godowns</div>
       </div>
     </aside>
   );

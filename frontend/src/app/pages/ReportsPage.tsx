@@ -4435,7 +4435,7 @@ function ReportsPage({
                           key={idx}
                           onClick={() => onEditEntryFromHistory && onEditEntryFromHistory(t.ref)}
                           className="hover:bg-blue-500/10 dark:hover:bg-blue-950/30 transition-colors cursor-pointer group"
-                          title="Click to re-open transaction in 100% Mutable & Editable Procedure Form"
+                          title="Click to re-open transaction in Editable Procedure Form"
                         >
                           <td className="px-4 py-2.5 text-muted-foreground group-hover:text-foreground">{formatDDMMYYYY(t.date)}</td>
                           <td className="px-4 py-2.5 font-bold text-foreground group-hover:text-blue-600">{t.type}</td>
@@ -4528,7 +4528,7 @@ function ReportsPage({
                         key={idx}
                         onClick={() => onEditEntryFromHistory && onEditEntryFromHistory(t.ref)}
                         className="hover:bg-blue-500/10 dark:hover:bg-blue-950/30 transition-colors cursor-pointer group"
-                        title="Click to re-open transaction in 100% Mutable & Editable Procedure Form"
+                        title="Click to re-open transaction in Editable Procedure Form"
                       >
                         <td className="px-4 py-2.5 text-muted-foreground group-hover:text-foreground">{formatDDMMYYYY(t.date)}</td>
                         <td className="px-4 py-2.5 font-bold text-foreground group-hover:text-blue-600">{t.type}</td>
@@ -5051,7 +5051,7 @@ function ReportsPage({
                           key={e.id || idx}
                           onClick={() => onEditEntryFromHistory && onEditEntryFromHistory(e)}
                           className="hover:bg-blue-500/10 dark:hover:bg-blue-950/30 transition-colors cursor-pointer group"
-                          title="Click to re-open transaction in 100% Mutable & Editable Procedure Form"
+                          title="Click to re-open transaction in Editable Procedure Form"
                         >
                           <td className="px-4 py-3 text-center font-mono font-bold">
                             <span className="text-blue-600 dark:text-blue-400 group-hover:underline flex items-center gap-1">

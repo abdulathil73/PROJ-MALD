@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Upload, Image as ImageIcon, SlidersHorizontal, X, CircleCheck, AlertCircle, Plus, Trash2, ZoomIn, ZoomOut, RotateCw, RefreshCw, FileText, CheckCheck, ShieldCheck, HelpCircle } from "lucide-react";
+import { Upload, Image as ImageIcon, SlidersHorizontal, X, CircleCheck, AlertCircle, Plus, Trash2, ZoomIn, ZoomOut, RotateCw, RefreshCw, FileText, CheckCheck, HelpCircle, ClipboardPaste, AlignLeft } from "lucide-react";
 import { toast } from "sonner";
 import { formatPackedStock } from "../packingUtils";
 
@@ -36,6 +36,7 @@ export interface VerifiedItem {
 interface AIOrderSlipScannerModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialTab?: "image" | "text";
   products: Product[];
   customers: Customer[];
   activeCompanyId: string;
@@ -62,15 +63,18 @@ interface AIOrderSlipScannerModalProps {
 export default function AIOrderSlipScannerModal({
   isOpen,
   onClose,
+  initialTab = "image",
   products = [],
   customers = [],
   activeCompanyId,
   onConfirmAndLoadCart,
 }: AIOrderSlipScannerModalProps) {
+  const [activeTab, setActiveTab] = useState<"image" | "text">(initialTab);
+  const [orderText, setOrderText] = useState<string>("");
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [isScanning, setIsScanning] = useState(false);
-  const [scanProgressMessage, setScanProgressMessage] = useState("AI Reading order slip & matching against product stock...");
+  const [scanProgressMessage, setScanProgressMessage] = useState("Reading order slip and matching against product stock...");
 
   // Zoom & Pan state
   const [zoomLevel, setZoomLevel] = useState(1);
@@ -88,36 +92,72 @@ export default function AIOrderSlipScannerModal({
   const [items, setItems] = useState<VerifiedItem[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textAreaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Focus and Paste Listener for Ctrl+V
+  // Sync active tab whenever modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    setActiveTab(initialTab);
+    if (initialTab === "text") {
+      const t = setTimeout(() => textAreaRef.current?.focus(), 60);
+      return () => clearTimeout(t);
+    }
+  }, [isOpen, initialTab]);
+
+  // Focus and Paste Listener for Ctrl+V (supports both image screenshots and plain text orders)
   useEffect(() => {
     if (!isOpen) return;
 
     const handlePaste = (e: ClipboardEvent) => {
       const clipboardItems = e.clipboardData?.items;
-      if (!clipboardItems) return;
-
-      for (let i = 0; i < clipboardItems.length; i++) {
-        const item = clipboardItems[i];
-        if (item.type.startsWith("image/")) {
-          const file = item.getAsFile();
-          if (file) {
-            processImageFile(file);
-            toast.success("Image pasted from clipboard!");
-            break;
+      if (clipboardItems) {
+        for (let i = 0; i < clipboardItems.length; i++) {
+          const item = clipboardItems[i];
+          if (item.type.startsWith("image/")) {
+            const file = item.getAsFile();
+            if (file) {
+              setActiveTab("image");
+              void processImageFile(file);
+              toast.success("Image pasted from clipboard!");
+              return;
+            }
           }
+        }
+      }
+
+      // If pasting plain text outside an input/textarea/select, switch to Paste Text tab and extract
+      const activeEl = document.activeElement as HTMLElement | null;
+      const isTypingInField =
+        activeEl &&
+        (activeEl.tagName === "INPUT" ||
+          activeEl.tagName === "TEXTAREA" ||
+          activeEl.tagName === "SELECT" ||
+          activeEl.isContentEditable);
+
+      if (!isTypingInField) {
+        const plainText = e.clipboardData?.getData("text/plain")?.trim();
+        if (plainText) {
+          e.preventDefault();
+          setActiveTab("text");
+          setOrderText(plainText);
+          void triggerTextScan(plainText);
         }
       }
     };
 
     window.addEventListener("paste", handlePaste);
     return () => window.removeEventListener("paste", handlePaste);
-  }, [isOpen]);
+  }, [isOpen, products, customers]);
 
-  // Keyboard shortcut Ctrl+Enter to confirm
+  // Keyboard shortcuts: Escape to close, Ctrl+Enter to confirm
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
         handleConfirm();
@@ -176,8 +216,169 @@ export default function AIOrderSlipScannerModal({
     return { product: null, confidence: 0 };
   };
 
+  // Deterministic parser for pasted text orders and OCR lines
+  const parseOrderTextLines = (rawText: string) => {
+    const rawLines = rawText.split(/\r?\n/).map(l => l.trim()).filter(l => l.length >= 2);
+    const parsedItems: Array<{ rawName: string; quantity: number; unit?: string; rate: number }> = [];
+    let detectedCustomer = "";
+    let detectedSalesPerson = "";
+    let detectedPoNumber = "";
+    let detectedPaymentType: "cash" | "credit" | null = null;
+
+    rawLines.forEach(line => {
+      const customerMatch = line.match(/^(?:customer|client|party|buyer|shop|resort|hotel|to)\s*[:\-]\s*(.+)$/i);
+      if (customerMatch && customerMatch[1].trim().length >= 2) {
+        detectedCustomer = customerMatch[1].trim();
+        return;
+      }
+
+      const staffMatch = line.match(/^(?:sales\s*person|staff|agent|rep)\s*[:\-]\s*(.+)$/i);
+      if (staffMatch && staffMatch[1].trim().length >= 2) {
+        detectedSalesPerson = staffMatch[1].trim();
+        return;
+      }
+
+      const poMatch = line.match(/^(?:po|po\s*#|order\s*no|lpo)\s*[:\-]\s*(.+)$/i);
+      if (poMatch && poMatch[1].trim().length >= 1) {
+        detectedPoNumber = poMatch[1].trim();
+        return;
+      }
+
+      const payMatch = line.match(/^(?:payment|pay\s*mode|terms?)\s*[:\-]\s*(cash|credit)\b/i);
+      if (payMatch) {
+        detectedPaymentType = payMatch[1].toLowerCase() === "credit" ? "credit" : "cash";
+        return;
+      }
+      if (/^(?:credit\s*sale|on\s*credit|credit)$/i.test(line)) {
+        detectedPaymentType = "credit";
+        return;
+      }
+      if (/^(?:cash\s*sale|cash)$/i.test(line)) {
+        detectedPaymentType = "cash";
+        return;
+      }
+
+      // Clean prefixes e.g. "2)" or "-" and trailing timestamps e.g. "4:50 pm"
+      let cleanLine = line
+        .replace(/^\d+[\)\.\-]\s*/, "")
+        .replace(/^[=\-*•]\s*/, "")
+        .replace(/\s+\d{1,2}:\d{2}\s*(?:am|pm)?$/i, "")
+        .trim();
+
+      // Skip header / summary / greeting noise lines
+      if (/^(?:total|subtotal|grand\s*total|sl|no|description|product|item|qty|rate|amount|price|date|invoice|page|phone|address|tel|fax|hi|hello|dear|thanks|thank\s*you|please\s*send|order\s*list|regards)\b/i.test(cleanLine)) {
+        return;
+      }
+
+      if (cleanLine.length < 2) return;
+
+      let qty = 1;
+      let unit = "";
+      let mainText = cleanLine;
+
+      // Extract explicit "@ rate" or trailing decimal rate (e.g. "@ 150" or "120.00")
+      let rate = 0;
+      const atRateMatch = cleanLine.match(/(.*?)\s*@\s*(?:mvr|rf|usd)?\s*(\d+(?:\.\d{1,4})?)\s*$/i);
+      if (atRateMatch && atRateMatch[1].trim().length >= 2) {
+        cleanLine = atRateMatch[1].trim();
+        rate = parseFloat(atRateMatch[2]);
+        mainText = cleanLine;
+      } else {
+        const rateMatch = cleanLine.match(/(.*?)\s+(\d+\.\d{2,4})$/);
+        if (rateMatch && rateMatch[1].trim().length >= 2) {
+          cleanLine = rateMatch[1].trim();
+          rate = parseFloat(rateMatch[2]);
+          mainText = cleanLine;
+        }
+      }
+
+      // Case A: Trailing quantity with or without separator/unit (e.g. "Cinnamon - 10 kg", "banana 12kg", "cashew x 5 tin")
+      const trailingQtyMatch = cleanLine.match(/(.*?)(?:\s*[-–:,]\s*|\s+(?:x|\*|qty)?\s*)(\d+(?:\.\d+)?)\s*([a-zA-Z]{1,10})?$/i);
+      // Case B: Leading quantity with or without unit (e.g. "12kg banana", "10 kg Ceylon Cinnamon", "5 tin Cashew")
+      const leadingQtyMatch = cleanLine.match(/^(\d+(?:\.\d+)?)\s*([a-zA-Z]{1,10})?\s*(?:x|\*|-)?\s+(.+)/i);
+
+      if (leadingQtyMatch && leadingQtyMatch[3].trim().length >= 2) {
+        qty = parseFloat(leadingQtyMatch[1]);
+        unit = (leadingQtyMatch[2] || "").toLowerCase();
+        mainText = leadingQtyMatch[3].trim();
+      } else if (trailingQtyMatch && trailingQtyMatch[1].trim().length >= 2) {
+        mainText = trailingQtyMatch[1].trim();
+        qty = parseFloat(trailingQtyMatch[2]);
+        unit = (trailingQtyMatch[3] || "").toLowerCase();
+      }
+
+      const rawName = mainText
+        .replace(/\s+\d+(?:\.\d+)?\s*(?:kg|kgs|g|gm|lb|bags?|crates?|bunches?|tins?|pcs?|pkts?|boxes?|ctn|ctns?|btl|ltr|l)\b/gi, "")
+        .replace(/[\s\-_:,]+$/, "")
+        .trim();
+
+      if (rawName.length >= 2 && !/^\d+$/.test(rawName)) {
+        parsedItems.push({
+          rawName,
+          quantity: qty > 0 ? qty : 1,
+          unit: unit || undefined,
+          rate: rate > 0 ? rate : 0,
+        });
+      }
+    });
+
+    return {
+      items: parsedItems,
+      customerName: detectedCustomer,
+      salesPerson: detectedSalesPerson,
+      poNumber: detectedPoNumber,
+      paymentType: detectedPaymentType,
+    };
+  };
+
+  const applyExtractedOrderData = (
+    extractedLines: Array<{ rawName: string; quantity: number; unit?: string; rate?: number }>,
+    meta: { customerName?: string; salesPerson?: string; paymentType?: string | null; poNumber?: string }
+  ) => {
+    if (meta.customerName) {
+      const cust = customers.find(
+        c =>
+          c.name.toLowerCase().includes(meta.customerName!.toLowerCase()) ||
+          meta.customerName!.toLowerCase().includes(c.name.toLowerCase())
+      );
+      if (cust) {
+        setSelectedCustomerId(cust.id);
+        setGuestCustomerName("");
+      } else {
+        setSelectedCustomerId("");
+        setGuestCustomerName(meta.customerName);
+      }
+    }
+
+    if (meta.salesPerson) setSalesPerson(meta.salesPerson);
+    if (meta.paymentType === "credit" || meta.paymentType === "cash") setPaymentType(meta.paymentType);
+    if (meta.poNumber) setPoNumber(meta.poNumber);
+
+    const verifiedList: VerifiedItem[] = extractedLines.map((it, idx) => {
+      const raw = it.rawName || `Item #${idx + 1}`;
+      const { product, confidence } = matchProductInCatalog(raw);
+      const qty = Number(it.quantity) || 1;
+      const rate = Number(it.rate) || (product ? product.sellPrice : 0);
+      const packing = it.unit || (product ? product.unit : "Unit");
+
+      return {
+        id: `vitem_${Date.now()}_${idx}`,
+        rawName: raw,
+        productId: product ? product.id : "",
+        productName: product ? product.name : raw,
+        quantity: qty,
+        packingType: packing,
+        pricePerUnit: rate,
+        confidence: product ? confidence : 0,
+      };
+    });
+
+    setItems(verifiedList);
+    return verifiedList;
+  };
+
   const runLocalTesseractOCR = async (base64Data: string) => {
-    setScanProgressMessage("Running High-Accuracy OCR on image pixels...");
+    setScanProgressMessage("Reading order slip text...");
     try {
       const { createWorker } = await import("tesseract.js");
       const worker = await createWorker("eng");
@@ -186,72 +387,87 @@ export default function AIOrderSlipScannerModal({
 
       const ocrText = ret.data.text || "";
       if (!ocrText.trim()) return [];
+      return parseOrderTextLines(ocrText).items;
+    } catch (err) {
+      console.error("Local OCR error:", err);
+      return [];
+    }
+  };
 
-      const rawLines = ocrText.split("\n").map(l => l.trim()).filter(l => l.length >= 2);
-      const parsedItems: Array<{ rawName: string; quantity: number; unit?: string; rate: number }> = [];
+  const triggerTextScan = async (rawText: string) => {
+    const trimmed = rawText.trim();
+    if (!trimmed) {
+      toast.error("Please paste or type an order message first.");
+      return;
+    }
 
-      rawLines.forEach(line => {
-        // Clean prefixes e.g. "2)" or "=" and trailing timestamps e.g. "4:50 pm"
-        let cleanLine = line
-          .replace(/^\d+[\)\.\-]\s*/, "")
-          .replace(/^[=\-*•]\s*/, "")
-          .replace(/\s+\d{1,2}:\d{2}\s*(?:am|pm)?$/i, "")
-          .trim();
+    setIsScanning(true);
+    setScanProgressMessage("Extracting line items from text order...");
 
-        // Skip header / summary noise lines
-        if (/^(?:total|subtotal|sl|no|description|product|item|qty|rate|amount|price|date|invoice|page|phone|address|tel|fax)/i.test(cleanLine)) {
-          return;
-        }
+    let extractedLines: Array<{ rawName: string; quantity: number; unit?: string; rate?: number }> = [];
+    const localParsed = parseOrderTextLines(trimmed);
+    let meta: { customerName?: string; salesPerson?: string; paymentType?: string | null; poNumber?: string } = {
+      customerName: localParsed.customerName || undefined,
+      salesPerson: localParsed.salesPerson || undefined,
+      paymentType: localParsed.paymentType,
+      poNumber: localParsed.poNumber || undefined,
+    };
 
-        if (cleanLine.length < 2) return;
-
-        let qty = 1;
-        let unit = "";
-        let mainText = cleanLine;
-
-        // Extract trailing rate if present (e.g. 120.00)
-        let rate = 0;
-        const rateMatch = cleanLine.match(/(.*?)\s+(\d+\.\d{2,4})$/);
-        if (rateMatch) {
-          cleanLine = rateMatch[1].trim();
-          rate = parseFloat(rateMatch[2]);
-          mainText = cleanLine;
-        }
-
-        // Case A: Trailing quantity with or without unit (e.g. "banana 12kg", "food colour yellow 10 tin", "banana 12")
-        const trailingQtyMatch = cleanLine.match(/(.*?)\s+(?:x|\*|@)?\s*(\d{1,4})\s*([a-zA-Z]{1,8})?$/i);
-        // Case B: Leading quantity with or without unit (e.g. "12kg banana", "12 kg banana", "10 tin food colour yellow", "12 banana")
-        const leadingQtyMatch = cleanLine.match(/^(\d{1,4})\s*([a-zA-Z]{1,8})?\s+(.+)/i);
-
-        if (trailingQtyMatch && trailingQtyMatch[1].trim().length >= 2) {
-          mainText = trailingQtyMatch[1].trim();
-          qty = parseInt(trailingQtyMatch[2], 10);
-          unit = (trailingQtyMatch[3] || "").toLowerCase();
-        } else if (leadingQtyMatch && leadingQtyMatch[3].trim().length >= 2) {
-          qty = parseInt(leadingQtyMatch[1], 10);
-          unit = (leadingQtyMatch[2] || "").toLowerCase();
-          mainText = leadingQtyMatch[3].trim();
-        }
-
-        const rawName = mainText
-          .replace(/\s+\d+(?:\.\d+)?\s*(?:kg|g|lb|bags?|crates?|bunches?|tins?)\b/gi, "")
-          .replace(/[\s\-_]+$/, "")
-          .trim();
-
-        if (rawName.length >= 2 && !/^\d+$/.test(rawName)) {
-          parsedItems.push({
-            rawName,
-            quantity: qty > 0 ? qty : 1,
-            unit: unit || undefined,
-            rate: rate > 0 ? rate : 0,
-          });
-        }
+    // 1. Try backend AI text order extraction
+    try {
+      const res = await fetch("/api/ai/scan-order-slip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: trimmed }),
       });
 
-      return parsedItems;
+      if (res.ok) {
+        const data = await res.json();
+        if (data.customerName) meta.customerName = data.customerName;
+        if (data.salesPerson) meta.salesPerson = data.salesPerson;
+        if (data.paymentType === "credit" || data.paymentType === "cash") meta.paymentType = data.paymentType;
+        if (data.poNumber) meta.poNumber = data.poNumber;
+        if (data.items && Array.isArray(data.items) && data.items.length > 0) {
+          extractedLines = data.items;
+        }
+      }
     } catch (err) {
-      console.error("Local Tesseract OCR error:", err);
-      return [];
+      console.warn("Backend text order extraction fallback:", err);
+    }
+
+    // 2. Fallback to local deterministic text parser if backend returned no items
+    if (extractedLines.length === 0) {
+      extractedLines = localParsed.items;
+    }
+
+    if (extractedLines.length > 0) {
+      const verifiedList = applyExtractedOrderData(extractedLines, meta);
+      toast.success(`Extracted ${verifiedList.length} item${verifiedList.length === 1 ? "" : "s"} from pasted order text.`);
+    } else {
+      toast.error("Could not find product lines in the text. Format each item on its own line (e.g. '10 kg Cinnamon').");
+      setItems([]);
+    }
+
+    setIsScanning(false);
+  };
+
+  const handlePasteFromClipboard = async () => {
+    try {
+      if (!navigator.clipboard?.readText) {
+        toast.info("Press Ctrl+V inside the text box to paste your order.");
+        textAreaRef.current?.focus();
+        return;
+      }
+      const clipText = (await navigator.clipboard.readText())?.trim();
+      if (!clipText) {
+        toast.info("Clipboard is empty. Copy an order message first.");
+        return;
+      }
+      setOrderText(clipText);
+      await triggerTextScan(clipText);
+    } catch {
+      toast.info("Clipboard access blocked by browser. Click the box and press Ctrl+V.");
+      textAreaRef.current?.focus();
     }
   };
 
@@ -275,7 +491,7 @@ export default function AIOrderSlipScannerModal({
 
     let extractedLines: Array<{ rawName: string; quantity: number; unit?: string; rate?: number }> = [];
 
-    // 1. Try Backend Gemini Vision endpoint
+    // 1. Try Backend Vision endpoint
     try {
       const res = await fetch("/api/ai/scan-order-slip", {
         method: "POST",
@@ -309,7 +525,7 @@ export default function AIOrderSlipScannerModal({
       console.warn("Backend AI scan endpoint error, running local OCR fallback:", err);
     }
 
-    // 2. If server AI returned no items, run Local Tesseract OCR on image pixels
+    // 2. If server AI returned no items, run local OCR on image pixels
     if (extractedLines.length === 0) {
       extractedLines = await runLocalTesseractOCR(base64Data);
     }
@@ -442,14 +658,19 @@ export default function AIOrderSlipScannerModal({
       items: formattedCartItems,
     });
 
-    toast.success(`100% Verified! Loaded ${formattedCartItems.length} products into Sales Billing Cart.`);
+    toast.success(`Loaded ${formattedCartItems.length} product${formattedCartItems.length === 1 ? "" : "s"} into Sales Billing Cart.`);
     onClose();
   };
 
   const totalAmount = items.reduce((acc, it) => acc + (it.quantity * it.pricePerUnit), 0);
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-[#0d1410]/75 p-4 animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Order Slip Scanner and Text Importer"
+      className="fixed inset-0 z-[110] flex items-center justify-center bg-[#0d1410]/75 p-4 animate-in fade-in duration-200"
+    >
       <div className="bg-card border border-border rounded-lg shadow-2xl w-full max-w-6xl h-[92vh] flex flex-col overflow-hidden font-sans text-foreground">
         
         {/* Header */}
@@ -458,16 +679,17 @@ export default function AIOrderSlipScannerModal({
             <SlidersHorizontal size={18} className="text-primary shrink-0" />
             <div>
               <h2 className="text-base font-semibold text-foreground">
-                Order Slip Scanner
+                {activeTab === "text" ? "Text Order Importer" : "Order Slip Scanner"}
               </h2>
               <p className="text-xs text-muted-foreground">
-                Paste a screenshot (<kbd className="font-mono bg-secondary border border-border px-1 rounded text-[10px]">Ctrl+V</kbd>) or upload a slip image to populate line items
+                Upload a slip photo, paste a screenshot (<kbd className="font-mono bg-secondary border border-border px-1 rounded text-[10px]">Ctrl+V</kbd>), or paste order text to populate line items
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close Order Slip Scanner"
             className="p-2 text-muted-foreground hover:text-foreground rounded-lg hover:bg-secondary transition-colors"
           >
             <X size={20} />
@@ -477,121 +699,199 @@ export default function AIOrderSlipScannerModal({
         {/* Modal Main Content: Split 2 Columns */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-0 overflow-hidden bg-background">
           
-          {/* LEFT COLUMN: Image Viewer & Upload Drag Zone (5 Cols) */}
+          {/* LEFT COLUMN: Mode Switcher + Image Viewer OR Text Order Paste (5 Cols) */}
           <div className="lg:col-span-5 border-r border-border bg-secondary/15 flex flex-col overflow-hidden p-4">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-xs tabular-nums font-bold text-muted-foreground uppercase flex items-center gap-1.5">
-                <ImageIcon size={14} className="text-primary" /> ORDER SLIP DOCUMENT / PHOTO
-              </span>
-              {imagePreview && (
-                <div className="flex items-center gap-1 bg-card border border-border rounded-lg p-1 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setZoomLevel(prev => Math.min(2.5, prev + 0.25))}
-                    className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
-                    title="Zoom In"
-                  >
-                    <ZoomIn size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setZoomLevel(prev => Math.max(0.5, prev - 0.25))}
-                    className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
-                    title="Zoom Out"
-                  >
-                    <ZoomOut size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRotation(prev => (prev + 90) % 360)}
-                    className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
-                    title="Rotate Image"
-                  >
-                    <RotateCw size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setImagePreview(null); setImageFile(null); setItems([]); }}
-                    className="p-1 hover:bg-destructive/20 text-destructive rounded"
-                    title="Clear Image"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              )}
+            {/* Mode Switcher */}
+            <div className="flex items-center gap-1.5 bg-card border border-border rounded-lg p-1 mb-3 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveTab("image")}
+                className={`flex-1 py-1.5 px-2.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  activeTab === "image"
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                }`}
+              >
+                <ImageIcon size={13} /> Photo / Screenshot
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("text");
+                  setTimeout(() => textAreaRef.current?.focus(), 40);
+                }}
+                className={`flex-1 py-1.5 px-2.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  activeTab === "text"
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                }`}
+              >
+                <AlignLeft size={13} /> Paste Text Order
+              </button>
             </div>
 
-            {/* Drop / Preview Area */}
-            <div
-              className={`flex-1 border-2 border-dashed rounded-lg overflow-hidden relative flex flex-col items-center justify-center transition-all ${
-                imagePreview ? "border-primary/25 bg-[#0d1410]/40" : "border-border hover:border-primary/40 bg-card/50"
-              }`}
-              onDragOver={e => e.preventDefault()}
-              onDrop={e => {
-                e.preventDefault();
-                const file = e.dataTransfer.files?.[0];
-                if (file) processImageFile(file);
-              }}
-            >
-              {imagePreview ? (
-                <div className="w-full h-full overflow-auto flex items-center justify-center p-2 relative">
-                  <img
-                    src={imagePreview}
-                    alt="Order Slip"
-                    className="max-w-none transition-transform duration-200 object-contain rounded"
-                    style={{
-                      transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
-                      transformOrigin: "center center",
-                    }}
-                  />
-                  {isScanning && (
-                    <div className="absolute inset-0 bg-[#0d1410]/60 flex flex-col items-center justify-center text-white space-y-3 z-20 p-4 text-center">
-                      <RefreshCw size={36} className="animate-spin text-primary" />
-                      <p className="text-sm font-bold tracking-wide">{scanProgressMessage}</p>
-                      <p className="text-xs text-primary tabular-nums">Matching against company stock items</p>
+            {activeTab === "image" ? (
+              <>
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-xs tabular-nums font-bold text-muted-foreground uppercase flex items-center gap-1.5">
+                    <ImageIcon size={14} className="text-primary" /> ORDER SLIP DOCUMENT / PHOTO
+                  </span>
+                  {imagePreview && (
+                    <div className="flex items-center gap-1 bg-card border border-border rounded-lg p-1 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setZoomLevel(prev => Math.min(2.5, prev + 0.25))}
+                        className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
+                        title="Zoom In"
+                      >
+                        <ZoomIn size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setZoomLevel(prev => Math.max(0.5, prev - 0.25))}
+                        className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
+                        title="Zoom Out"
+                      >
+                        <ZoomOut size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRotation(prev => (prev + 90) % 360)}
+                        className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
+                        title="Rotate Image"
+                      >
+                        <RotateCw size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setImagePreview(null); setImageFile(null); setItems([]); }}
+                        className="p-1 hover:bg-destructive/20 text-destructive rounded"
+                        title="Clear Image"
+                      >
+                        <Trash2 size={14} />
+                      </button>
                     </div>
                   )}
                 </div>
-              ) : (
-                <div className="text-center p-6 space-y-4">
-                  <div className="w-16 h-16 rounded-lg bg-primary/10 text-primary flex items-center justify-center mx-auto border border-primary/25 shadow-inner">
-                    <Upload size={30} />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-foreground mb-1">
-                      Drag & Drop WhatsApp screenshot or slip photo
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      or press <kbd className="bg-muted px-1.5 py-0.5 rounded tabular-nums text-[11px] text-foreground">Ctrl + V</kbd> to paste directly from clipboard
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="px-4 py-2 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center gap-2 mx-auto"
-                  >
-                    <FileText size={16} /> Select Photo / Image
-                  </button>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={e => {
-                      const file = e.target.files?.[0];
-                      if (file) processImageFile(file);
-                    }}
-                  />
-                </div>
-              )}
-            </div>
 
-            <div className="mt-3 bg-primary/10 border border-primary/25 rounded-lg p-2.5 text-[11px] text-primary flex items-start gap-2">
-              <ShieldCheck size={16} className="flex-shrink-0 mt-0.5 text-primary" />
-              <span>
-                <strong>100% Accuracy Guarantee:</strong> AI reads real handwritten lists or screenshots and maps them to your registered catalog. Unmatched items require picking a stock item before loading.
-              </span>
-            </div>
+                {/* Drop / Preview Area */}
+                <div
+                  className={`flex-1 border-2 border-dashed rounded-lg overflow-hidden relative flex flex-col items-center justify-center transition-all ${
+                    imagePreview ? "border-primary/25 bg-[#0d1410]/40" : "border-border hover:border-primary/40 bg-card/50"
+                  }`}
+                  onDragOver={e => e.preventDefault()}
+                  onDrop={e => {
+                    e.preventDefault();
+                    const file = e.dataTransfer.files?.[0];
+                    if (file) processImageFile(file);
+                  }}
+                >
+                  {imagePreview ? (
+                    <div className="w-full h-full overflow-auto flex items-center justify-center p-2 relative">
+                      <img
+                        src={imagePreview}
+                        alt="Order Slip"
+                        className="max-w-none transition-transform duration-200 object-contain rounded"
+                        style={{
+                          transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
+                          transformOrigin: "center center",
+                        }}
+                      />
+                      {isScanning && (
+                        <div className="absolute inset-0 bg-[#0d1410]/60 flex flex-col items-center justify-center text-white space-y-3 z-20 p-4 text-center">
+                          <RefreshCw size={36} className="animate-spin text-primary" />
+                          <p className="text-sm font-bold tracking-wide">{scanProgressMessage}</p>
+                          <p className="text-xs text-primary tabular-nums">Matching against company stock items</p>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="text-center p-6 space-y-4">
+                      <div className="w-16 h-16 rounded-lg bg-primary/10 text-primary flex items-center justify-center mx-auto border border-primary/25 shadow-inner">
+                        <Upload size={30} />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-foreground mb-1">
+                          Drag & Drop order screenshot or slip photo
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          or press <kbd className="bg-muted px-1.5 py-0.5 rounded tabular-nums text-[11px] text-foreground">Ctrl + V</kbd> to paste directly from clipboard
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="px-4 py-2 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center gap-2 mx-auto cursor-pointer"
+                      >
+                        <FileText size={16} /> Select Photo / Image
+                      </button>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={e => {
+                          const file = e.target.files?.[0];
+                          if (file) processImageFile(file);
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="flex-1 flex flex-col overflow-hidden gap-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs tabular-nums font-bold text-muted-foreground uppercase flex items-center gap-1.5">
+                    <AlignLeft size={14} className="text-primary" /> ORDER MESSAGE / ITEM LIST
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handlePasteFromClipboard}
+                      className="px-2.5 py-1 bg-card hover:bg-secondary border border-border rounded-md text-xs font-semibold text-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <ClipboardPaste size={13} /> Paste Clipboard
+                    </button>
+                    {orderText && (
+                      <button
+                        type="button"
+                        onClick={() => { setOrderText(""); setItems([]); }}
+                        className="p-1.5 hover:bg-destructive/15 text-destructive rounded-md transition-colors cursor-pointer"
+                        title="Clear Text"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <textarea
+                  ref={textAreaRef}
+                  value={orderText}
+                  onChange={e => setOrderText(e.target.value)}
+                  placeholder={"Paste client order text here, e.g.:\nCustomer: Male Grand Resort\n10 kg Ceylon Cinnamon Quills\n5 tin Roasted Cashew W240\nPayment: Credit"}
+                  className="flex-1 w-full p-3 border border-border rounded-lg bg-card text-foreground text-xs font-mono leading-relaxed resize-none focus:outline-none focus:ring-2 focus:ring-primary/50"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => void triggerTextScan(orderText)}
+                  disabled={isScanning || !orderText.trim()}
+                  className="w-full py-2.5 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {isScanning ? (
+                    <>
+                      <RefreshCw size={15} className="animate-spin" /> Extracting Order Items...
+                    </>
+                  ) : (
+                    <>
+                      <SlidersHorizontal size={15} /> Extract Order Items
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* RIGHT COLUMN: Extracted Header & Verified Items Table (7 Cols) */}
@@ -670,8 +970,14 @@ export default function AIOrderSlipScannerModal({
               {items.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center p-8 text-center text-muted-foreground space-y-1.5">
                   <HelpCircle size={28} className="text-muted-foreground/50" />
-                  <p className="text-xs font-medium text-foreground">Awaiting order slip image</p>
-                  <p className="text-[11px]">Upload or paste an order slip photo on the left to extract line items.</p>
+                  <p className="text-xs font-medium text-foreground">
+                    {activeTab === "text" ? "Awaiting pasted order text" : "Awaiting order slip image"}
+                  </p>
+                  <p className="text-[11px]">
+                    {activeTab === "text"
+                      ? "Paste an order message on the left and click Extract Order Items."
+                      : "Upload or paste an order slip photo on the left to extract line items."}
+                  </p>
                 </div>
               ) : (
                 <table className="w-full text-left text-xs border-collapse font-sans">
@@ -698,7 +1004,7 @@ export default function AIOrderSlipScannerModal({
                           <td className="p-2 pl-3 whitespace-nowrap">
                             {isHighConf ? (
                               <span className="text-[9px] tabular-nums font-bold bg-primary/20 text-primary px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">
-                                <CheckCheck size={10} /> 100%
+                                <CheckCheck size={10} /> Matched
                               </span>
                             ) : isMedConf ? (
                               <span className="text-[9px] tabular-nums font-bold bg-amber-500/20 text-amber-600 dark:text-amber-300 px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">

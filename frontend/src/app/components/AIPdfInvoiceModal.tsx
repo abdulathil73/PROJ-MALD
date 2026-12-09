@@ -668,7 +668,7 @@ function AIPdfInvoiceModal({
                 )}
               </h2>
               <p className="text-[11px] text-muted-foreground tabular-nums">
-                Upload PDF or Image → Gemini AI Extraction → Catalogue Match → Validate → Auto-Fill Purchase Cart
+                Upload a supplier invoice PDF or image to populate line items
               </p>
             </div>
           </div>
@@ -735,27 +735,6 @@ function AIPdfInvoiceModal({
                   }}
                 />
               </label>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs tabular-nums">
-                <div className="p-3 rounded-lg bg-secondary/25 border border-border">
-                  <div className="font-bold text-foreground mb-1">1. Extract & OCR</div>
-                  <div className="text-[11px] text-muted-foreground">
-                    Reads multi-page text PDFs directly and falls back to Tesseract OCR + Gemini Vision for scans.
-                  </div>
-                </div>
-                <div className="p-3 rounded-lg bg-secondary/25 border border-border">
-                  <div className="font-bold text-foreground mb-1">2. Smart Catalogue Match</div>
-                  <div className="text-[11px] text-muted-foreground">
-                    Matches SKU, exact/normalized names, brand, and fuzzy similarity across {products.length} products.
-                  </div>
-                </div>
-                <div className="p-3 rounded-lg bg-secondary/25 border border-border">
-                  <div className="font-bold text-foreground mb-1">3. Validate & Auto-Fill</div>
-                  <div className="text-[11px] text-muted-foreground">
-                    Verifies GST, line totals, and duplicate invoice numbers before filling your Purchase Cart.
-                  </div>
-                </div>
-              </div>
             </div>
           )}
 
@@ -767,10 +746,10 @@ function AIPdfInvoiceModal({
                 <span>Processing Supplier Invoice...</span>
               </div>
               {[
-                { id: 1, label: "Validating file format, magic bytes & PDF pages" },
-                { id: 2, label: "Extracting text / running Tesseract OCR fallback" },
-                { id: 3, label: "Extracting structured invoice JSON via Gemini AI & matching catalogue" },
-                { id: 4, label: "Validating GST consistency, totals & duplicate supplier invoices" },
+                { id: 1, label: "Validating file format & PDF pages" },
+                { id: 2, label: "Reading document text and scanned pages" },
+                { id: 3, label: "Extracting invoice items and matching catalogue" },
+                { id: 4, label: "Checking GST, line totals & duplicate invoices" },
               ].map((s) => {
                 const done = extractStage > s.id;
                 const active = extractStage === s.id;

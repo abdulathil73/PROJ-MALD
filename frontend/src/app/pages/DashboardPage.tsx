@@ -495,91 +495,91 @@ function DashboardPage({
           const isLoss = profit < 0;
           return (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 shrink-0">
-              {/* 1. Cash Sales — Calm Mineral Sage */}
+              {/* 1. Cash Sales — Stage 1 (Low Fade) */}
               <button
                 type="button"
                 onClick={() => setPage?.("sales-billing")}
-                className="bg-[#EEF6F2] dark:bg-[#14261E] border border-[#C4DFD2] dark:border-[#244737] hover:border-[#8EC2AA] dark:hover:border-[#397057] p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-colors"
+                className={`${kpiP.box1.bg} border ${kpiP.box1.border} p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-all shadow-2xs hover:shadow-md`}
               >
                 <div className="flex items-center justify-between gap-2 w-full">
-                  <span className="text-xs font-semibold text-[#1F543D] dark:text-[#78CCA4]">Cash Sales</span>
-                  <Coins size={15} className="text-[#1F543D] dark:text-[#78CCA4] shrink-0" aria-hidden="true" />
+                  <span className={`text-xs font-semibold ${kpiP.box1.label}`}>Cash Sales</span>
+                  <Coins size={15} className={`${kpiP.box1.icon} shrink-0`} aria-hidden="true" />
                 </div>
-                <span className="text-lg sm:text-[19px] font-semibold font-mono tabular-nums tracking-tight text-[#123325] dark:text-[#EAF5EF] truncate w-full">
+                <span className={`text-lg sm:text-[19px] font-bold tabular-nums tracking-tight ${kpiP.box1.text} truncate w-full`}>
                   {fmt(cashSales)}
                 </span>
-                <span className="text-[11px] font-medium text-[#375C4B] dark:text-[#96BEA9] truncate w-full">{cashShareStr}</span>
+                <span className={`text-[11px] font-medium ${kpiP.box1.sub} truncate w-full`}>{cashShareStr}</span>
               </button>
 
-              {/* 2. Credit Sales — Warm Institutional Ochre */}
+              {/* 2. Credit Sales — Stage 2 (Soft Tint) */}
               <button
                 type="button"
                 onClick={() => setPage?.("reports-receivable")}
-                className="bg-amber-500/[0.08] dark:bg-[#241D12] border border-[#E6D1AA] dark:border-[#4A391E] hover:border-[#CFA86A] dark:hover:border-[#6E542B] p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-colors"
+                className={`${kpiP.box2.bg} border ${kpiP.box2.border} p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-all shadow-2xs hover:shadow-md`}
               >
                 <div className="flex items-center justify-between gap-2 w-full">
-                  <span className="text-xs font-semibold text-[#8A5010] dark:text-[#E5B35C]">Credit Sales</span>
-                  <TrendingUp size={15} className="text-[#8A5010] dark:text-[#E5B35C] shrink-0" aria-hidden="true" />
+                  <span className={`text-xs font-semibold ${kpiP.box2.label}`}>Credit Sales</span>
+                  <TrendingUp size={15} className={`${kpiP.box2.icon} shrink-0`} aria-hidden="true" />
                 </div>
-                <span className="text-lg sm:text-[19px] font-semibold font-mono tabular-nums tracking-tight text-[#452706] dark:text-[#FAF1E1] truncate w-full">
+                <span className={`text-lg sm:text-[19px] font-bold tabular-nums tracking-tight ${kpiP.box2.text} truncate w-full`}>
                   {fmt(creditSales)}
                 </span>
-                <span className="text-[11px] font-medium text-[#734A19] dark:text-[#C7A876] truncate w-full">{creditShareStr}</span>
+                <span className={`text-[11px] font-medium ${kpiP.box2.sub} truncate w-full`}>{creditShareStr}</span>
               </button>
 
-              {/* 3. Total Sales — Maritime Slate Blue */}
+              {/* 3. Total Sales — Stage 3 (Medium Vibrant) */}
               <button
                 type="button"
                 onClick={() => setPage?.("reports-pl")}
-                className="bg-[#EEF4FA] dark:bg-[#13202D] border border-[#C2D6E8] dark:border-[#243E57] hover:border-[#8AB0D4] dark:hover:border-[#3A6288] p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-colors"
+                className={`${kpiP.box3.bg} border ${kpiP.box3.border} p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-all shadow-xs hover:shadow-md`}
               >
                 <div className="flex items-center justify-between gap-2 w-full">
-                  <span className="text-xs font-semibold text-[#1D4E78] dark:text-[#7CB6E6]">Total Sales</span>
-                  <ArrowUpRight size={15} className="text-[#1D4E78] dark:text-[#7CB6E6] shrink-0" aria-hidden="true" />
+                  <span className={`text-xs font-semibold ${kpiP.box3.label}`}>Total Sales</span>
+                  <ArrowUpRight size={15} className={`${kpiP.box3.icon} shrink-0`} aria-hidden="true" />
                 </div>
-                <span className="text-lg sm:text-[19px] font-semibold font-mono tabular-nums tracking-tight text-[#102B43] dark:text-[#EAF3FB] truncate w-full">
+                <span className={`text-lg sm:text-[19px] font-bold tabular-nums tracking-tight ${kpiP.box3.text} truncate w-full`}>
                   {fmt(revenue)}
                 </span>
-                <span className="text-[11px] font-medium text-[#3A5B78] dark:text-[#93B3CE] truncate w-full">{periodDates.label}</span>
+                <span className={`text-[11px] font-medium ${kpiP.box3.sub} truncate w-full`}>{periodDates.label}</span>
               </button>
 
-              {/* 4. Cost of Consumption — Muted Ledger Crimson-Clay */}
+              {/* 4. Cost of Consumption — Stage 4 (Rich Vibrant) */}
               <button
                 type="button"
                 onClick={() => setPage?.("purchase-billing")}
                 title={`Opening: ${fmt(openingStockValuation)} | Purchases: ${fmt(cost)} | Closing: ${fmt(closingStockValuation)}`}
-                className="bg-rose-500/[0.07] dark:bg-[#281615] border border-[#E8C6C3] dark:border-[#4F2A28] hover:border-[#D49792] dark:hover:border-[#753E3B] p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-colors"
+                className={`${kpiP.box4.bg} border ${kpiP.box4.border} p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-all shadow-sm hover:shadow-md`}
               >
                 <div className="flex items-center justify-between gap-2 w-full">
-                  <span className="text-xs font-semibold text-[#962E24] dark:text-[#EE9188] truncate">Cost of Consumption</span>
-                  <ArrowDownLeft size={15} className="text-[#962E24] dark:text-[#EE9188] shrink-0" aria-hidden="true" />
+                  <span className={`text-xs font-semibold ${kpiP.box4.label} truncate`}>Cost of Consumption</span>
+                  <ArrowDownLeft size={15} className={`${kpiP.box4.icon} shrink-0`} aria-hidden="true" />
                 </div>
-                <span className="text-lg sm:text-[19px] font-semibold font-mono tabular-nums tracking-tight text-[#4A1611] dark:text-[#FCECEB] truncate w-full">
+                <span className={`text-lg sm:text-[19px] font-bold tabular-nums tracking-tight ${kpiP.box4.text} truncate w-full`}>
                   {fmt(consumption)}
                 </span>
-                <span className="text-[11px] font-medium text-[#7A3B34] dark:text-[#C9948E] truncate w-full">Purchases: {fmt(cost)}</span>
+                <span className={`text-[11px] font-medium ${kpiP.box4.sub} truncate w-full`}>Purchases: {fmt(cost)}</span>
               </button>
 
-              {/* 5. Net Profit — Authoritative Deep Forest Anchor (or Deep Crimson on Loss) */}
+              {/* 5. Net Profit — Stage 5 (Deep Vibrant Anchor / Crimson on Loss) */}
               <button
                 type="button"
                 onClick={() => setPage?.("reports-pl")}
-                className={`p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-colors border ${
+                className={`p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-all shadow-md hover:shadow-lg border ${
                   isLoss
                     ? "bg-[#9E2A22] dark:bg-[#6E1F1A] border-[#7F2019] dark:border-[#9A332B] hover:bg-[#8C241D]"
-                    : "bg-[#1F543D] dark:bg-[#1B4A35] border-[#163F2D] dark:border-[#2E7555] hover:bg-[#1A4834]"
+                    : `${kpiP.box5.bg} ${kpiP.box5.border}`
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 w-full">
-                  <span className="text-xs font-semibold text-white/85">Net Profit</span>
-                  <PieChartIcon size={15} className="text-white/85 shrink-0" aria-hidden="true" />
+                  <span className={`text-xs font-semibold ${isLoss ? "text-white/90" : kpiP.box5.label}`}>Net Profit</span>
+                  <PieChartIcon size={15} className={`${isLoss ? "text-white/90" : kpiP.box5.icon} shrink-0`} aria-hidden="true" />
                 </div>
-                <span className="text-lg sm:text-[19px] font-semibold font-mono tabular-nums tracking-tight text-white truncate w-full">
+                <span className={`text-lg sm:text-[19px] font-bold tabular-nums tracking-tight ${isLoss ? "text-white" : kpiP.box5.text} truncate w-full`}>
                   {fmt(profit)}
                 </span>
                 <span
                   className={`text-[11px] tabular-nums truncate w-full font-medium ${
-                    isLoss ? "text-[#FFD2CE]" : "text-[#B8EAD0]"
+                    isLoss ? "text-[#FFD2CE]" : kpiP.box5.sub
                   }`}
                 >
                   {profitMarginStr}

@@ -1,6 +1,7 @@
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
-import { Database } from "../db/index.js";
+import { pool } from "../db/index.js";
+import { rowToCustomer, rowToEntry } from "../db/mappers.js";
 import { scheduleCreditReminders } from "./creditReminders.service.js";
 
 dotenv.config();
@@ -244,15 +245,8 @@ export function buildCreditEmailHTML(opts: {
 </html>`;
 }
 
-/** Compute credit data from entries + customers (same logic as frontend) */
-export async function computeCreditData() {
-  const [entries, customers] = await Promise.all([
-    Database.getEntries(),
-    Database.getCustomers(),
-  ]);
-  const today = localToday();
-
-  const creditEntries = entries
+function normalizeOpenCreditEntries(rawEntries: ReturnType<typeof rowToEntry>[], today: string) {
+  return rawEntries
     .filter((e) => {
       if (e.type !== "out" || e.paymentType !== "credit") return false;
       // Debit notes are not customer invoices
@@ -273,6 +267,26 @@ export async function computeCreditData() {
     })
     // Skip invoices that are already settled
     .filter((e) => e.remainingPayable > 0.01 && !(e as any).isPaid);
+}
+
+/** Compute credit data from open credit entries + customers (avoids loading invoice_items/entry_payments). */
+export async function computeCreditData() {
+  const [entryRes, custRes] = await Promise.all([
+    pool.query(
+      `SELECT * FROM stock_entries
+       WHERE type = 'out' AND payment_type = 'credit' AND COALESCE(is_paid, FALSE) = FALSE
+       ORDER BY seq_order ASC`
+    ),
+    pool.query(`SELECT * FROM customers ORDER BY seq_order ASC`),
+  ]);
+
+  const customers = custRes.rows.map(rowToCustomer);
+  const customerByLowerName = new Map(customers.map((c) => [c.name.toLowerCase(), c]));
+  const today = localToday();
+  const creditEntries = normalizeOpenCreditEntries(
+    entryRes.rows.map((r) => rowToEntry(r, [], [])),
+    today
+  );
 
   const map: Record<
     string,
@@ -286,15 +300,12 @@ export async function computeCreditData() {
     }
   > = {};
 
-  creditEntries.forEach((e) => {
+  for (const e of creditEntries) {
     const pName = e.partner;
     if (!map[pName]) {
-      const custObj = customers.find(
-        (c) => c.name.toLowerCase() === pName.toLowerCase()
-      );
       map[pName] = {
         partner: pName,
-        customer: custObj,
+        customer: customerByLowerName.get(pName.toLowerCase()),
         totalOutstanding: 0,
         overdueOutstanding: 0,
         invoicesCount: 0,
@@ -305,19 +316,18 @@ export async function computeCreditData() {
     if (e.isOverdue) map[pName].overdueOutstanding += e.remainingPayable;
     map[pName].invoicesCount += 1;
     map[pName].entries.push(e);
-  });
+  }
 
   return Object.values(map);
 }
 
-/** Send overdue-only email to one customer (1-Click button) */
+/** Send overdue-only email to one customer (1-Click button) using targeted queries for just this customer. */
 export async function sendOverdueMailToCustomer(
   customerId: string
 ): Promise<{ success: boolean; message: string; email?: string }> {
-  const customers = await Database.getCustomers();
-  const customer = customers.find((c) => c.id === customerId);
-
-  if (!customer) return { success: false, message: "Customer not found." };
+  const custRes = await pool.query(`SELECT * FROM customers WHERE id = $1 LIMIT 1`, [customerId]);
+  if (custRes.rows.length === 0) return { success: false, message: "Customer not found." };
+  const customer = rowToCustomer(custRes.rows[0]);
 
   const email = (customer as any).email?.trim();
   if (!email) {
@@ -327,29 +337,39 @@ export async function sendOverdueMailToCustomer(
     };
   }
 
-  const creditData = await computeCreditData();
-  const partnerData = creditData.find(
-    (p) => p.partner.toLowerCase() === customer.name.toLowerCase()
+  const entryRes = await pool.query(
+    `SELECT * FROM stock_entries
+     WHERE type = 'out'
+       AND payment_type = 'credit'
+       AND COALESCE(is_paid, FALSE) = FALSE
+       AND LOWER(partner) = LOWER($1)
+     ORDER BY seq_order ASC`,
+    [customer.name]
   );
 
-  if (!partnerData || partnerData.entries.length === 0) {
+  const partnerEntries = normalizeOpenCreditEntries(
+    entryRes.rows.map((r) => rowToEntry(r, [], [])),
+    localToday()
+  );
+
+  if (partnerEntries.length === 0) {
     return {
       success: false,
       message: `No credit entries found for "${customer.name}".`,
     };
   }
 
-  // Overdue invoices if there are any; otherwise a friendly reminder listing every open invoice,
-  // so the 1-click button always sends something useful instead of failing.
-  const overdueEntries = partnerData.entries.filter((e) => e.isOverdue);
+  const totalOutstanding = partnerEntries.reduce((s, e) => s + e.remainingPayable, 0);
+  const overdueEntries = partnerEntries.filter((e) => e.isOverdue);
+  const overdueOutstanding = overdueEntries.reduce((s, e) => s + e.remainingPayable, 0);
   const hasOverdue = overdueEntries.length > 0;
-  const entriesToSend = hasOverdue ? overdueEntries : partnerData.entries;
+  const entriesToSend = hasOverdue ? overdueEntries : partnerEntries;
 
   const html = buildCreditEmailHTML({
     customerName: customer.name,
     entries: entriesToSend,
-    totalOutstanding: partnerData.totalOutstanding,
-    overdueOutstanding: partnerData.overdueOutstanding,
+    totalOutstanding,
+    overdueOutstanding,
     isMonthly: false,
     kind: hasOverdue ? "overdue" : "before_due",
   });

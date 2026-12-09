@@ -36,10 +36,12 @@ router.get("/db-summary", async (_req, res) => {
       "ai_audit_logs",
       "ai_chat_history",
     ];
+    const selectExprs = tables.map((t) => `(SELECT COUNT(*)::int FROM ${t}) AS "${t}"`).join(", ");
+    const { rows } = await pool.query(`SELECT ${selectExprs}`);
+    const row = rows[0] || {};
     const counts: Record<string, number> = {};
     for (const t of tables) {
-      const { rows } = await pool.query(`SELECT COUNT(*)::int AS cnt FROM ${t}`);
-      counts[t] = rows[0]?.cnt ?? 0;
+      counts[t] = Number(row[t] ?? 0);
     }
     res.json({
       companyId: getActiveCompanyId(),
@@ -88,32 +90,48 @@ router.post("/attendance", async (req, res) => {
     const records = Array.isArray(req.body?.records) ? req.body.records : [];
     if (!date) return res.status(400).json({ error: "Attendance date is required." });
 
-    await withTransaction(async (client) => {
-      for (const rec of records) {
-        const empId = String(rec?.employeeId || rec?.id || "").trim();
-        if (!empId) continue;
-        const id = `att_${date}_${empId}`;
-        await client.query(
-          `INSERT INTO attendance_records (id, date, employee_id, employee_name, status, remark, extra, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
-           ON CONFLICT (date, employee_id) DO UPDATE SET
-             employee_name = EXCLUDED.employee_name,
-             status = EXCLUDED.status,
-             remark = EXCLUDED.remark,
-             extra = EXCLUDED.extra,
-             updated_at = NOW()`,
-          [
-            id,
-            date,
-            empId,
-            String(rec?.employeeName || ""),
-            String(rec?.status || "Present"),
-            String(rec?.remark || ""),
-            JSON.stringify({}),
-          ]
-        );
-      }
-    });
+    // Deduplicate by employeeId (keep last entry) so PostgreSQL multi-row ON CONFLICT never collides in-batch
+    const dedupedMap = new Map<string, any>();
+    for (const rec of records) {
+      const empId = String(rec?.employeeId || rec?.id || "").trim();
+      if (!empId) continue;
+      dedupedMap.set(empId, rec);
+    }
+    const validRecords = Array.from(dedupedMap.entries());
+
+    if (validRecords.length > 0) {
+      await withTransaction(async (client) => {
+        const CHUNK_SIZE = 200;
+        for (let start = 0; start < validRecords.length; start += CHUNK_SIZE) {
+          const chunk = validRecords.slice(start, start + CHUNK_SIZE);
+          const values: any[] = [];
+          const placeholders = chunk.map(([empId, rec], idx) => {
+            const base = idx * 7;
+            values.push(
+              `att_${date}_${empId}`,
+              date,
+              empId,
+              String(rec?.employeeName || ""),
+              String(rec?.status || "Present"),
+              String(rec?.remark || ""),
+              JSON.stringify({})
+            );
+            return `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},NOW())`;
+          });
+          await client.query(
+            `INSERT INTO attendance_records (id, date, employee_id, employee_name, status, remark, extra, updated_at)
+             VALUES ${placeholders.join(", ")}
+             ON CONFLICT (date, employee_id) DO UPDATE SET
+               employee_name = EXCLUDED.employee_name,
+               status = EXCLUDED.status,
+               remark = EXCLUDED.remark,
+               extra = EXCLUDED.extra,
+               updated_at = NOW()`,
+            values
+          );
+        }
+      });
+    }
 
     res.status(201).json({ ok: true, date, savedCount: records.length });
   } catch (err: any) {
@@ -156,40 +174,56 @@ router.post("/salary-sheets", async (req, res) => {
     const creditAccount = String(req.body?.creditAccount || "Petty Cash");
     if (!month) return res.status(400).json({ error: "Salary sheet month (YYYY-MM) is required." });
 
-    await withTransaction(async (client) => {
-      for (const rec of records) {
-        const empId = String(rec?.employeeId || rec?.id || "").trim();
-        if (!empId) continue;
-        const id = `sal_${month}_${empId}`;
-        await client.query(
-          `INSERT INTO salary_sheets (
-             id, month, employee_id, employee_name, worked_days, overtime_hours,
-             deductions, net_payable, credit_account, extra, updated_at
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())
-           ON CONFLICT (month, employee_id) DO UPDATE SET
-             employee_name = EXCLUDED.employee_name,
-             worked_days = EXCLUDED.worked_days,
-             overtime_hours = EXCLUDED.overtime_hours,
-             deductions = EXCLUDED.deductions,
-             net_payable = EXCLUDED.net_payable,
-             credit_account = EXCLUDED.credit_account,
-             extra = EXCLUDED.extra,
-             updated_at = NOW()`,
-          [
-            id,
-            month,
-            empId,
-            String(rec?.employeeName || ""),
-            Number(rec?.workedDays ?? 30),
-            Number(rec?.overtimeHours || 0),
-            Number(rec?.deductions || 0),
-            Number(rec?.netPayable || 0),
-            creditAccount,
-            JSON.stringify({}),
-          ]
-        );
-      }
-    });
+    // Deduplicate by employeeId (keep last entry) so PostgreSQL multi-row ON CONFLICT never collides in-batch
+    const dedupedMap = new Map<string, any>();
+    for (const rec of records) {
+      const empId = String(rec?.employeeId || rec?.id || "").trim();
+      if (!empId) continue;
+      dedupedMap.set(empId, rec);
+    }
+    const validRecords = Array.from(dedupedMap.entries());
+
+    if (validRecords.length > 0) {
+      await withTransaction(async (client) => {
+        const CHUNK_SIZE = 200;
+        for (let start = 0; start < validRecords.length; start += CHUNK_SIZE) {
+          const chunk = validRecords.slice(start, start + CHUNK_SIZE);
+          const values: any[] = [];
+          const placeholders = chunk.map(([empId, rec], idx) => {
+            const base = idx * 10;
+            values.push(
+              `sal_${month}_${empId}`,
+              month,
+              empId,
+              String(rec?.employeeName || ""),
+              Number(rec?.workedDays ?? 30),
+              Number(rec?.overtimeHours || 0),
+              Number(rec?.deductions || 0),
+              Number(rec?.netPayable || 0),
+              creditAccount,
+              JSON.stringify({})
+            );
+            return `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},NOW())`;
+          });
+          await client.query(
+            `INSERT INTO salary_sheets (
+               id, month, employee_id, employee_name, worked_days, overtime_hours,
+               deductions, net_payable, credit_account, extra, updated_at
+             ) VALUES ${placeholders.join(", ")}
+             ON CONFLICT (month, employee_id) DO UPDATE SET
+               employee_name = EXCLUDED.employee_name,
+               worked_days = EXCLUDED.worked_days,
+               overtime_hours = EXCLUDED.overtime_hours,
+               deductions = EXCLUDED.deductions,
+               net_payable = EXCLUDED.net_payable,
+               credit_account = EXCLUDED.credit_account,
+               extra = EXCLUDED.extra,
+               updated_at = NOW()`,
+            values
+          );
+        }
+      });
+    }
 
     res.status(201).json({ ok: true, month, savedCount: records.length });
   } catch (err: any) {
@@ -302,18 +336,18 @@ router.post("/offers", async (req, res) => {
       ...extra
     } = req.body || {};
 
-    await pool.query(
+    const { rows } = await pool.query(
       `INSERT INTO offers (id, code, title, type, discount_value, min_order_qty, category, valid_till, status, usage_count, extra)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
        ON CONFLICT (id) DO UPDATE SET
          code = EXCLUDED.code, title = EXCLUDED.title, type = EXCLUDED.type,
          discount_value = EXCLUDED.discount_value, min_order_qty = EXCLUDED.min_order_qty,
          category = EXCLUDED.category, valid_till = EXCLUDED.valid_till,
-         status = EXCLUDED.status, usage_count = EXCLUDED.usage_count, extra = EXCLUDED.extra`,
+         status = EXCLUDED.status, usage_count = EXCLUDED.usage_count, extra = EXCLUDED.extra
+       RETURNING *`,
       [id, code, title, String(type), String(discountValue), String(minOrderQty), String(category), String(validTill), String(status), Number(usageCount || 0), JSON.stringify(extra)]
     );
 
-    const { rows } = await pool.query(`SELECT * FROM offers WHERE id = $1`, [id]);
     const r = rows[0];
     res.status(201).json({
       id: r.id,

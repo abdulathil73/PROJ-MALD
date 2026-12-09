@@ -260,11 +260,9 @@ export default function App() {
   const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
   const [activeEditRecord, setActiveEditRecord] = useState<any>(null);
 
-  // 5 AI Operations State
+  // AI Operations State
   const [isAiHubModalOpen, setIsAiHubModalOpen] = useState(false);
-  const [isAiWhatsappModalOpen, setIsAiWhatsappModalOpen] = useState(false);
   const [isAiCfoModalOpen, setIsAiCfoModalOpen] = useState(false);
-  const [aiWhatsappText, setAiWhatsappText] = useState("");
   const [aiAnomalyModalData, setAiAnomalyModalData] = useState<{ isOpen: boolean; itemErrors: string[]; payload?: any } | null>(null);
 
   const [salesOpen, setSalesOpen] = useState(true);
@@ -337,10 +335,6 @@ export default function App() {
           setIsAiHubModalOpen(false);
           return;
         }
-        if (isAiWhatsappModalOpen) {
-          setIsAiWhatsappModalOpen(false);
-          return;
-        }
         if (isAiCfoModalOpen) {
           setIsAiCfoModalOpen(false);
           return;
@@ -380,7 +374,6 @@ export default function App() {
     appState,
     isShortcutsModalOpen,
     isAiHubModalOpen,
-    isAiWhatsappModalOpen,
     isAiCfoModalOpen,
     aiAnomalyModalData,
     isInvoiceOpen,

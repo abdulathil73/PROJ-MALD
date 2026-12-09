@@ -110,28 +110,55 @@ export function buildReminderText(kind: ReminderKind, p: CreditPartner, entries:
     .trim();
 }
 
-async function alreadySent(key: string): Promise<boolean> {
-  const r = await pool.query(`SELECT 1 FROM credit_reminder_log WHERE dedupe_key = $1 AND status = 'sent' LIMIT 1`, [key]);
-  return (r.rowCount || 0) > 0;
+interface PendingLogEntry {
+  customer: string;
+  kind: ReminderKind;
+  channel: ReminderChannel;
+  status: "sent" | "failed" | "skipped";
+  detail: string;
+  invoiceNos: string;
+  key: string;
 }
 
-async function logAttempt(
-  customer: string,
-  kind: ReminderKind,
-  channel: ReminderChannel,
-  status: "sent" | "failed" | "skipped",
-  detail: string,
-  invoiceNos: string,
-  key: string
-) {
+/** Batch-fetch all already-sent dedupe keys in a single query instead of N×C per-channel SELECTs. */
+async function fetchAlreadySentKeys(keys: string[]): Promise<Set<string>> {
+  if (keys.length === 0) return new Set();
+  const r = await pool.query(
+    `SELECT dedupe_key FROM credit_reminder_log WHERE status = 'sent' AND dedupe_key = ANY($1::text[])`,
+    [keys]
+  );
+  return new Set(r.rows.map((row: any) => String(row.dedupe_key)));
+}
+
+/** Batch-insert reminder log rows in a single multi-row query instead of N×C individual INSERTs. */
+async function flushLogAttempts(logs: PendingLogEntry[]): Promise<void> {
+  if (logs.length === 0) return;
   try {
-    await pool.query(
-      `INSERT INTO credit_reminder_log (customer_name, kind, channel, status, detail, invoice_nos, dedupe_key)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
-      [customer, kind, channel, status, detail.slice(0, 500), invoiceNos.slice(0, 500), key]
-    );
+    const CHUNK_SIZE = 200;
+    for (let start = 0; start < logs.length; start += CHUNK_SIZE) {
+      const chunk = logs.slice(start, start + CHUNK_SIZE);
+      const values: any[] = [];
+      const placeholders = chunk.map((entry, idx) => {
+        const base = idx * 7;
+        values.push(
+          entry.customer,
+          entry.kind,
+          entry.channel,
+          entry.status,
+          entry.detail.slice(0, 500),
+          entry.invoiceNos.slice(0, 500),
+          entry.key
+        );
+        return `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7})`;
+      });
+      await pool.query(
+        `INSERT INTO credit_reminder_log (customer_name, kind, channel, status, detail, invoice_nos, dedupe_key)
+         VALUES ${placeholders.join(", ")} ON CONFLICT DO NOTHING`,
+        values
+      );
+    }
   } catch (err: any) {
-    console.error("[REMINDER] Could not write reminder log:", err.message);
+    console.error("[REMINDER] Could not write reminder log batch:", err.message);
   }
 }
 
@@ -144,13 +171,23 @@ export interface ReminderRunResult {
   planned: { customer: string; kind: ReminderKind; invoices: string[] }[];
 }
 
-/** Send one reminder (all configured channels) for one customer. Returns per-channel outcomes. */
+function configuredChannels(): ReminderChannel[] {
+  const out: ReminderChannel[] = [];
+  if (isEmailConfigured()) out.push("email");
+  if (isWhatsAppConfigured()) out.push("whatsapp");
+  if (isViberConfigured()) out.push("viber");
+  return out;
+}
+
+/** Send one reminder (all configured channels) for one customer using pre-fetched dedupe set & batched log buffer. */
 async function deliver(
   p: CreditPartner,
   kind: ReminderKind,
   entries: CreditEntry[],
   periodKey: string,
-  tally: { sent: number; failed: number; skipped: number }
+  tally: { sent: number; failed: number; skipped: number },
+  sentKeys: Set<string>,
+  pendingLogs: PendingLogEntry[]
 ) {
   const customer: any = p.customer || {};
   const invoiceNos = entries.map(invLabel).join(", ");
@@ -197,7 +234,7 @@ async function deliver(
   for (const c of channels) {
     if (!c.configured) continue; // channel not set up: not an error, just not used
     const key = `${p.partner}|${kind}|${c.channel}|${periodKey}|${idsKey}`;
-    if (await alreadySent(key)) {
+    if (sentKeys.has(key)) {
       tally.skipped++;
       continue;
     }
@@ -205,7 +242,8 @@ async function deliver(
     // A customer with no address for this channel is "skipped"; a real API/SMTP error is "failed".
     const missingContact = !r.ok && /^No (valid phone|email|Viber)/.test(r.detail);
     const status = r.ok ? "sent" : missingContact ? "skipped" : "failed";
-    await logAttempt(p.partner, kind, c.channel, status, r.detail, invoiceNos, key);
+    if (status === "sent") sentKeys.add(key);
+    pendingLogs.push({ customer: p.partner, kind, channel: c.channel, status, detail: r.detail, invoiceNos, key });
     tally[status]++;
     console.log(`[REMINDER] ${kind} / ${c.channel} / ${p.partner}: ${status} - ${r.detail}`);
   }
@@ -216,10 +254,30 @@ export async function runMonthlyReminders(opts: { dryRun?: boolean } = {}): Prom
   const tally = { sent: 0, failed: 0, skipped: 0 };
   const planned: ReminderRunResult["planned"] = [];
   const period = localDate().slice(0, 7); // YYYY-MM
-  for (const p of await computeCreditData()) {
-    if (!p.entries.length) continue;
+  const partners = (await computeCreditData()).filter((p) => p.entries.length > 0);
+
+  for (const p of partners) {
     planned.push({ customer: p.partner, kind: "monthly", invoices: p.entries.map(invLabel) });
-    if (!opts.dryRun) await deliver(p, "monthly", p.entries, period, tally);
+  }
+
+  if (!opts.dryRun && partners.length > 0) {
+    const activeChannels = configuredChannels();
+    const allKeys: string[] = [];
+    for (const p of partners) {
+      const idsKey = p.entries.map((e) => e.id).sort().join(",");
+      for (const ch of activeChannels) {
+        allKeys.push(`${p.partner}|monthly|${ch}|${period}|${idsKey}`);
+      }
+    }
+    const sentKeys = await fetchAlreadySentKeys(allKeys);
+    const pendingLogs: PendingLogEntry[] = [];
+    try {
+      for (const p of partners) {
+        await deliver(p, "monthly", p.entries, period, tally, sentKeys, pendingLogs);
+      }
+    } finally {
+      await flushLogAttempts(pendingLogs);
+    }
   }
   return { kind: "monthly", dryRun: Boolean(opts.dryRun), ...tally, planned };
 }
@@ -230,6 +288,7 @@ export async function runDailyReminders(opts: { dryRun?: boolean } = {}): Promis
   const today = localDate();
   const tally = { sent: 0, failed: 0, skipped: 0 };
   const planned: ReminderRunResult["planned"] = [];
+  const tasks: Array<{ partner: CreditPartner; kind: ReminderKind; list: CreditEntry[] }> = [];
 
   for (const p of await computeCreditData()) {
     const before: CreditEntry[] = [];
@@ -242,7 +301,27 @@ export async function runDailyReminders(opts: { dryRun?: boolean } = {}): Promis
     for (const [kind, list] of [["before_due", before], ["overdue", over]] as const) {
       if (!list.length) continue;
       planned.push({ customer: p.partner, kind, invoices: list.map(invLabel) });
-      if (!opts.dryRun) await deliver(p, kind, list, today, tally);
+      tasks.push({ partner: p, kind, list });
+    }
+  }
+
+  if (!opts.dryRun && tasks.length > 0) {
+    const activeChannels = configuredChannels();
+    const allKeys: string[] = [];
+    for (const t of tasks) {
+      const idsKey = t.list.map((e) => e.id).sort().join(",");
+      for (const ch of activeChannels) {
+        allKeys.push(`${t.partner.partner}|${t.kind}|${ch}|${today}|${idsKey}`);
+      }
+    }
+    const sentKeys = await fetchAlreadySentKeys(allKeys);
+    const pendingLogs: PendingLogEntry[] = [];
+    try {
+      for (const t of tasks) {
+        await deliver(t.partner, t.kind, t.list, today, tally, sentKeys, pendingLogs);
+      }
+    } finally {
+      await flushLogAttempts(pendingLogs);
     }
   }
   return { kind: "daily", dryRun: Boolean(opts.dryRun), ...tally, planned };

@@ -1711,7 +1711,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       if (e.date) setDate(e.date);
                       if (e.note) setNote(`Editing History Record #${e.invoiceNo || e.id.slice(0, 6)}: ${e.note}`);
                       setViewMode("new");
-                      toast.success(`Re-opened Purchase Record #${e.invoiceNo || e.id.slice(0, 6)} in 100% Mutable & Editable Console!`);
+                      toast.success(`Re-opened Purchase Record #${e.invoiceNo || e.id.slice(0, 6)} in Editable Console!`);
                     };
 
                     return (

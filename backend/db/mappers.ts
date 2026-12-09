@@ -313,9 +313,23 @@ export function rowToUser(r: any): EmployeeUser & Record<string, any> {
   };
 }
 
-export function computeStockFromEntries(entries: StockEntry[], productId: string, godown?: Godown): number {
-  let total = 0;
-  // Build set of base invoice numbers that have a companion DN- or GRN- record to prevent double-counting
+export interface StockIndex {
+  entryGodowns: Set<string>;
+  totalByProduct: Map<string, number>;
+  byProductGodown: Map<string, Map<string, number>>;
+  godownTotals: Map<string, { totalIn: number; totalOut: number; uniqueProductIds: Set<string> }>;
+}
+
+/**
+ * Single O(E) pass over entries that computes per-product total stock,
+ * per-(product, godown) stock, and per-godown analytics without O(P*G*E) rescans.
+ */
+export function buildStockIndexFromEntries(entries: StockEntry[]): StockIndex {
+  const entryGodowns = new Set<string>(ALL_GODOWNS);
+  const totalByProduct = new Map<string, number>();
+  const byProductGodown = new Map<string, Map<string, number>>();
+  const godownTotals = new Map<string, { totalIn: number; totalOut: number; uniqueProductIds: Set<string> }>();
+
   const linkedBases = new Set<string>();
   for (const e of entries) {
     const inv = String(e.invoiceNo || "").trim();
@@ -323,7 +337,45 @@ export function computeStockFromEntries(entries: StockEntry[], productId: string
     if (inv.startsWith("GRN-")) linkedBases.add(inv.slice(4));
   }
 
+  const recordGodownStat = (g: string, productId: string, qty: number, type: string) => {
+    if (!g) return;
+    entryGodowns.add(g);
+    let stat = godownTotals.get(g);
+    if (!stat) {
+      stat = { totalIn: 0, totalOut: 0, uniqueProductIds: new Set<string>() };
+      godownTotals.set(g, stat);
+    }
+    if (productId) stat.uniqueProductIds.add(productId);
+    if (type === "in") stat.totalIn += qty;
+    else stat.totalOut += qty;
+  };
+
+  const addStockDelta = (productId: string, godown: string, delta: number) => {
+    if (!productId || delta === 0) return;
+    totalByProduct.set(productId, (totalByProduct.get(productId) || 0) + delta);
+    if (godown) {
+      let gMap = byProductGodown.get(productId);
+      if (!gMap) {
+        gMap = new Map<string, number>();
+        byProductGodown.set(productId, gMap);
+      }
+      gMap.set(godown, (gMap.get(godown) || 0) + delta);
+    }
+  };
+
   for (const e of entries) {
+    if (e.godown) entryGodowns.add(e.godown);
+    if (e.items && e.items.length > 0) {
+      for (const item of e.items) {
+        if (item.godown) {
+          entryGodowns.add(item.godown);
+          recordGodownStat(item.godown, item.productId, item.quantity || 0, e.type);
+        }
+      }
+    } else if (e.godown) {
+      recordGodownStat(e.godown, e.productId, e.quantity || 0, e.type);
+    }
+
     if (e.subType === "quotation" || e.subType === "purchase_order" || e.subType === "logistics") continue;
     const isGRN = e.subType === "grn" || e.subType === "purchase-grn" || e.subType === "purchase_grn";
     const isDN = e.subType === "delivery_note" || e.subType === "sales-delivery";
@@ -338,18 +390,26 @@ export function computeStockFromEntries(entries: StockEntry[], productId: string
 
     if (e.items && e.items.length > 0) {
       for (const item of e.items) {
-        if (item.productId === productId && (!godown || item.godown === godown)) {
-          if (isGRN || isDN) {
-            const itemDelivered = item.deliveryStatus === "delivered" || (!item.deliveryStatus && e.deliveryStatus === "delivered");
-            if (!itemDelivered) continue;
-          }
-          total += item.quantity * coeff;
+        if (isGRN || isDN) {
+          const itemDelivered =
+            item.deliveryStatus === "delivered" || (!item.deliveryStatus && e.deliveryStatus === "delivered");
+          if (!itemDelivered) continue;
         }
+        addStockDelta(item.productId, item.godown || "", (item.quantity || 0) * coeff);
       }
-    } else if (e.productId === productId && (!godown || e.godown === godown)) {
+    } else if (e.productId) {
       if ((isGRN || isDN) && e.deliveryStatus !== "delivered") continue;
-      total += (e.quantity || 0) * coeff;
+      addStockDelta(e.productId, e.godown || "", (e.quantity || 0) * coeff);
     }
   }
-  return total;
+
+  return { entryGodowns, totalByProduct, byProductGodown, godownTotals };
+}
+
+export function computeStockFromEntries(entries: StockEntry[], productId: string, godown?: Godown): number {
+  const index = buildStockIndexFromEntries(entries);
+  if (godown) {
+    return index.byProductGodown.get(productId)?.get(godown) || 0;
+  }
+  return index.totalByProduct.get(productId) || 0;
 }

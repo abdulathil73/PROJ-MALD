@@ -185,7 +185,7 @@ function ExpirySalePage({
       navigator.clipboard.writeText(msg);
     }
     setCopiedId(item.product.id + item.godown + "_wa");
-    toast.success(`WhatsApp Expiry Offer Notice copied for ${item.product.name}!`);
+    toast.success(`Clearance Offer Notice copied for ${item.product.name}!`);
     setTimeout(() => setCopiedId(null), 3000);
   };
 
@@ -389,7 +389,7 @@ function ExpirySalePage({
                     className="py-1.5 bg-green-700 hover:bg-green-800 text-white tabular-nums text-[10px] font-semibold rounded-lg flex items-center justify-center gap-1 transition-colors"
                   >
                     {copiedId === item.product.id + item.godown + "_wa" ? <CheckCheck size={12} /> : <Send size={12} />}
-                    {copiedId === item.product.id + item.godown + "_wa" ? "Copied!" : "WhatsApp Deal"}
+                    {copiedId === item.product.id + item.godown + "_wa" ? "Copied!" : "Copy Offer"}
                   </button>
 
                   <button

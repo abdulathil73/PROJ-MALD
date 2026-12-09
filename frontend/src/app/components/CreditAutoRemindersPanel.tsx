@@ -27,7 +27,7 @@ interface LogRow {
 const KIND_LABEL: Record<Kind, string> = { monthly: "Monthly", before_due: "Before due", overdue: "Overdue" };
 const CHANNEL_META: Record<Channel, { label: string; hint: string; icon: typeof Mail }> = {
   email: { label: "Email", hint: "Set GMAIL_USER and GMAIL_APP_PASSWORD", icon: Mail },
-  whatsapp: { label: "WhatsApp", hint: "Set WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID", icon: MessageCircle },
+  whatsapp: { label: "Direct Chat", hint: "Configure messaging token and phone number ID", icon: MessageCircle },
   viber: { label: "Viber", hint: "Set VIBER_AUTH_TOKEN", icon: Send },
 };
 const STATUS_STYLE: Record<LogRow["status"], string> = {

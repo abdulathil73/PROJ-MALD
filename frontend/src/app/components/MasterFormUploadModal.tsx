@@ -103,7 +103,7 @@ export function MasterFormUploadModal({
         const text = await file.text();
         const parsed = parseDigitalFormFile(formType, text);
         setFormData(parsed);
-        setModelMeta("Digital Form Direct Parser (Instant • 100% Exact)");
+        setModelMeta("Digital Form Direct Import");
         setStage("review");
         return;
       }

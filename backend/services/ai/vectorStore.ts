@@ -170,17 +170,44 @@ export async function upsertCompanyDocuments(
   const vectors = await cohereEmbeddings.embedDocuments(embedInputs);
   const useVecCol = await hasPgVectorColumn();
 
+  // Deduplicate by doc.id (keep last) and batch multi-row upserts instead of N sequential INSERTs
+  const dedupedRows = new Map<string, { doc: CompanyDocumentInput; hash: string; vec: number[] }>();
   for (let i = 0; i < toEmbed.length; i++) {
-    const { doc, hash } = toEmbed[i];
-    const vec = vectors[i];
-    const vecLiteral = `[${vec.join(",")}]`;
+    dedupedRows.set(toEmbed[i].doc.id, { doc: toEmbed[i].doc, hash: toEmbed[i].hash, vec: vectors[i] });
+  }
+  const rowsToUpsert = Array.from(dedupedRows.values());
+
+  const BATCH_SIZE = 50;
+  for (let start = 0; start < rowsToUpsert.length; start += BATCH_SIZE) {
+    const batch = rowsToUpsert.slice(start, start + BATCH_SIZE);
+    const values: any[] = [];
 
     if (useVecCol) {
+      const placeholders = batch.map(({ doc, hash, vec }, idx) => {
+        const base = idx * 13;
+        values.push(
+          doc.id,
+          doc.docType || "kb",
+          doc.title,
+          doc.department || "operations",
+          normalizeDocAccessRole(doc.accessRole),
+          JSON.stringify(doc.tags || []),
+          doc.content,
+          hash,
+          cohereEmbeddings.model,
+          cohereEmbeddings.dimension,
+          JSON.stringify(vec),
+          `[${vec.join(",")}]`,
+          JSON.stringify(doc.metadata || {})
+        );
+        return `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6}::jsonb,$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11}::jsonb,$${base + 12}::vector,$${base + 13}::jsonb,NOW())`;
+      });
+
       await pool.query(
         `INSERT INTO company_documents (
           id, doc_type, title, department, access_role, tags, content, content_hash,
           embedding_model, embedding_dim, embedding_json, embedding_vec, metadata, updated_at
-        ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11::jsonb,$12::vector,$13::jsonb,NOW())
+        ) VALUES ${placeholders.join(", ")}
         ON CONFLICT (id) DO UPDATE SET
           doc_type = EXCLUDED.doc_type,
           title = EXCLUDED.title,
@@ -195,7 +222,12 @@ export async function upsertCompanyDocuments(
           embedding_vec = EXCLUDED.embedding_vec,
           metadata = EXCLUDED.metadata,
           updated_at = NOW()`,
-        [
+        values
+      );
+    } else {
+      const placeholders = batch.map(({ doc, hash, vec }, idx) => {
+        const base = idx * 12;
+        values.push(
           doc.id,
           doc.docType || "kb",
           doc.title,
@@ -207,16 +239,16 @@ export async function upsertCompanyDocuments(
           cohereEmbeddings.model,
           cohereEmbeddings.dimension,
           JSON.stringify(vec),
-          vecLiteral,
-          JSON.stringify(doc.metadata || {}),
-        ]
-      );
-    } else {
+          JSON.stringify(doc.metadata || {})
+        );
+        return `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6}::jsonb,$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11}::jsonb,$${base + 12}::jsonb,NOW())`;
+      });
+
       await pool.query(
         `INSERT INTO company_documents (
           id, doc_type, title, department, access_role, tags, content, content_hash,
           embedding_model, embedding_dim, embedding_json, metadata, updated_at
-        ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11::jsonb,$12::jsonb,NOW())
+        ) VALUES ${placeholders.join(", ")}
         ON CONFLICT (id) DO UPDATE SET
           doc_type = EXCLUDED.doc_type,
           title = EXCLUDED.title,
@@ -230,20 +262,7 @@ export async function upsertCompanyDocuments(
           embedding_json = EXCLUDED.embedding_json,
           metadata = EXCLUDED.metadata,
           updated_at = NOW()`,
-        [
-          doc.id,
-          doc.docType || "kb",
-          doc.title,
-          doc.department || "operations",
-          normalizeDocAccessRole(doc.accessRole),
-          JSON.stringify(doc.tags || []),
-          doc.content,
-          hash,
-          cohereEmbeddings.model,
-          cohereEmbeddings.dimension,
-          JSON.stringify(vec),
-          JSON.stringify(doc.metadata || {}),
-        ]
+        values
       );
     }
   }
