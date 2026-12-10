@@ -1,11 +1,14 @@
 import {
-  CreditCard, DollarSign, LogOut, Menu, Moon, Sun, User,
+  ArrowLeft, CreditCard, DollarSign, LogOut, Menu, Moon, Sun, User,
 } from "lucide-react";
 import { toast } from "sonner";
 import { NAV_ITEMS, PRECONFIGURED_COMPANIES, ALL_COMPANIES_OBJECT, formatDDMMYYYY } from "../../utils/appUtils";
 
 interface TopHeaderProps {
   page: string;
+  previousPage?: string | null;
+  onGoBack?: () => void;
+  onSignOut?: () => void;
   setSidebarOpen: (v: boolean) => void;
   salesPaymentType: "cash" | "card" | "transfer" | "credit";
   setSalesPaymentType: (t: "cash" | "card" | "transfer" | "credit") => void;
@@ -97,6 +100,9 @@ function getPageTitle(page: string): string {
 
 export default function TopHeader({
   page,
+  previousPage,
+  onGoBack,
+  onSignOut,
   setSidebarOpen,
   salesPaymentType,
   setSalesPaymentType,
@@ -128,6 +134,26 @@ export default function TopHeader({
         >
           <Menu size={20} aria-hidden="true" />
         </button>
+
+        {onGoBack && (
+          <button
+            type="button"
+            onClick={onGoBack}
+            aria-label={
+              page === "dashboard"
+                ? "Back (Sign out confirmation)"
+                : `Back to ${getPageTitle(previousPage || "dashboard")}`
+            }
+            title={
+              page === "dashboard"
+                ? "Back (Sign out confirmation)"
+                : `Back to ${getPageTitle(previousPage || "dashboard")}`
+            }
+            className="inline-flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[36px] sm:min-h-[36px] border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground rounded-md transition-colors shrink-0 cursor-pointer"
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+          </button>
+        )}
 
         <h1 className="text-[15px] sm:text-base md:text-[17px] font-semibold text-foreground uppercase tracking-[0.04em] truncate">
           {getPageTitle(page)}
@@ -259,9 +285,13 @@ export default function TopHeader({
         <button
           type="button"
           onClick={() => {
-            localStorage.removeItem("active_user_session");
-            setAppState("intro");
-            toast.info("Signed out.");
+            if (onSignOut) {
+              onSignOut();
+            } else {
+              localStorage.removeItem("active_user_session");
+              setAppState("intro");
+              toast.info("Signed out.");
+            }
           }}
           aria-label="Sign out"
           className="inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] px-2 sm:px-2.5 border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground rounded-md text-xs font-medium transition-colors cursor-pointer shrink-0"
