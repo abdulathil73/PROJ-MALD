@@ -1267,8 +1267,24 @@ export default function App() {
     if (prod && prod.id && products.some(p => p.id === prod.id)) {
       return handleUpdateProduct(prod.id, prod);
     }
+    const cleanName = String(prod?.name || "").trim();
+    if (!cleanName) {
+      toast.error("Product name is required.");
+      return false;
+    }
+    const existingDuplicate = products.find(
+      p => p && p.name && String(p.name).trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (existingDuplicate) {
+      toast.error(`Duplicate item: "${existingDuplicate.name}" already exists in the database and cannot be entered again.`, {
+        id: "duplicate-product-error",
+      });
+      return false;
+    }
+    const prevProducts = products;
     const newProduct: Product = {
       ...prod,
+      name: cleanName,
       id: prod.id || `prod_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       stock: prod.stock !== undefined ? prod.stock : 0,
       godownStocks: prod.godownStocks || activeCompany.godowns.reduce((acc, g) => ({ ...acc, [g]: 0 }), {})
@@ -1285,19 +1301,23 @@ export default function App() {
         body: JSON.stringify(newProduct)
       });
       if (!res.ok) {
+        setProducts(prevProducts);
+        localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(prevProducts));
         const errBody = await res.json().catch(() => ({}));
-        toast.error(`Server failed to save product: ${errBody?.error || res.statusText}`);
+        toast.error(errBody?.error || `Server failed to save product: ${res.statusText}`, {
+          id: "duplicate-product-error",
+        });
         return false;
       }
       const savedProd = await res.json().catch(() => newProduct);
-      const synced = [savedProd, ...products.filter(p => p.id !== savedProd.id && p.id !== newProduct.id)];
+      const synced = [savedProd, ...prevProducts.filter(p => p.id !== savedProd.id && p.id !== newProduct.id)];
       setProducts(synced);
       localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(synced));
     } catch (e: any) {
       toast.error(`Product saved locally only (server unreachable: ${e?.message || "network error"})`);
     }
 
-    toast.success(`Registered product "${prod.name}" under ${activeCompany.name}!`);
+    toast.success(`Registered product "${cleanName}" under ${activeCompany.name}!`);
     return true;
   };
 

@@ -998,12 +998,18 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   // Auto-focus supplier input and open dropdown suggestions when selecting/navigating to Purchase feature or returning from history
   useEffect(() => {
     if (viewMode === "new") {
+      let notified = false;
       const focusFirstInput = () => {
         if (partnerInputRef.current) {
           partnerInputRef.current.focus();
           partnerInputRef.current.select();
           setShowSupplierSuggestions(false);
-          toast.info(`Please enter or select Supplier Vendor Name for ${pageTitle}`);
+          if (!notified) {
+            notified = true;
+            toast.info(`Please enter or select Supplier Vendor Name for ${pageTitle}`, {
+              id: "purchase-partner-prompt",
+            });
+          }
         } else if (productSearchRef.current) {
           productSearchRef.current.focus();
         }

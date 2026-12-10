@@ -192,13 +192,28 @@ export class Database {
     client: QueryRunner,
     productData: Partial<Product> & Record<string, any>
   ): Promise<Product> {
-    const existingRes = productData.id
+    const cleanName = String(productData.name || "").trim();
+    const existingByIdRes = productData.id
       ? await client.query(`SELECT * FROM products WHERE id = $1`, [productData.id])
-      : await client.query(`SELECT * FROM products WHERE LOWER(name) = LOWER($1)`, [productData.name]);
+      : { rows: [] as any[] };
 
-    if (existingRes.rows.length > 0) {
-      const existing = rowToProduct(existingRes.rows[0]);
-      const merged: any = { ...existing, ...productData };
+    if (existingByIdRes.rows.length > 0) {
+      const existing = rowToProduct(existingByIdRes.rows[0]);
+      const nextName = cleanName || existing.name;
+      if (nextName) {
+        const dupNameRes = await client.query(
+          `SELECT id, name FROM products WHERE LOWER(TRIM(name)) = LOWER(TRIM($1)) AND id <> $2 LIMIT 1`,
+          [nextName, existing.id]
+        );
+        if (dupNameRes.rows.length > 0) {
+          const err: any = new Error(
+            `Duplicate item: "${dupNameRes.rows[0].name}" already exists in the database and cannot be duplicated.`
+          );
+          err.statusCode = 409;
+          throw err;
+        }
+      }
+      const merged: any = { ...existing, ...productData, name: nextName };
       await client.query(
         `UPDATE products SET
           name = $2, category = $3, unit = $4, packing_type = $5,
@@ -227,6 +242,20 @@ export class Database {
       return merged;
     }
 
+    if (cleanName) {
+      const dupRes = await client.query(
+        `SELECT id, name FROM products WHERE LOWER(TRIM(name)) = LOWER(TRIM($1)) LIMIT 1`,
+        [cleanName]
+      );
+      if (dupRes.rows.length > 0) {
+        const err: any = new Error(
+          `Duplicate item: "${dupRes.rows[0].name}" already exists in the database and cannot be entered again.`
+        );
+        err.statusCode = 409;
+        throw err;
+      }
+    }
+
     const { rows: cntRows } = await client.query(`SELECT COUNT(*)::int AS cnt FROM products`);
     const newProduct: any = {
       id: "p" + (cntRows[0].cnt + 1) + "_" + Math.random().toString(36).substring(2, 5),
@@ -235,6 +264,7 @@ export class Database {
       buyPrice: 0,
       sellPrice: 0,
       ...productData,
+      name: cleanName || productData.name,
     };
 
     await client.query(

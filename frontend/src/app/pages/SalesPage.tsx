@@ -132,6 +132,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // Auto-focus customer input and open dropdown suggestions when selecting/navigating to Sales feature or returning from history
   useEffect(() => {
     if (viewMode === "new") {
+      let notified = false;
       const focusFirstInput = () => {
         if (transactionType === "stock_transfer") {
           if (dateInputRef.current) {
@@ -144,7 +145,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             partnerInputRef.current.focus();
             partnerInputRef.current.select();
             setShowCustomerSuggestions(false);
-            toast.info(`Please enter or select Customer Name for ${pageTitle}`);
+            if (!notified) {
+              notified = true;
+              toast.info(`Please enter or select Customer Name for ${pageTitle}`, {
+                id: "sales-partner-prompt",
+              });
+            }
           } else if (productSearchRef.current) {
             productSearchRef.current.focus();
           }
