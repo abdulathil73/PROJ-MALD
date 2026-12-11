@@ -35,7 +35,7 @@ router.post("/", async (req, res) => {
 
     res.status(201).json(newProduct);
   } catch (error: any) {
-    res.status(400).json({ error: error.message });
+    res.status(error?.statusCode || 400).json({ error: error.message });
   }
 });
 
@@ -48,7 +48,7 @@ router.put("/:id", async (req, res) => {
     });
     res.json(updatedProduct);
   } catch (error: any) {
-    res.status(400).json({ error: error.message });
+    res.status(error?.statusCode || 400).json({ error: error.message });
   }
 });
 
@@ -61,7 +61,7 @@ router.patch("/:id", async (req, res) => {
     });
     res.json(updatedProduct);
   } catch (error: any) {
-    res.status(400).json({ error: error.message });
+    res.status(error?.statusCode || 400).json({ error: error.message });
   }
 });
 

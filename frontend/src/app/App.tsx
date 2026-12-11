@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef, Fragment, lazy, Suspense, useCallback } from "react";
 import {
-  Lock, RefreshCw, X
+  Lock, LogOut, RefreshCw, X
 } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import type { Godown, Product, Customer, Supplier, InvoiceItem, StockEntry, Voucher, SpoilageRecord } from "./types";
@@ -133,6 +133,8 @@ export default function App() {
   };
 
   const [appState, setAppState] = useState<"intro" | "login" | "main">("intro");
+  const appStateRef = useRef(appState);
+  appStateRef.current = appState;
 
   useEffect(() => {
     if (appState === "main") {
@@ -162,10 +164,99 @@ export default function App() {
 
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
+  const [isSignOutPromptOpen, setIsSignOutPromptOpen] = useState(false);
+  const isSignOutPromptOpenRef = useRef(isSignOutPromptOpen);
+  isSignOutPromptOpenRef.current = isSignOutPromptOpen;
+  const signOutCancelBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const [page, setPage] = useState("dashboard");
+  const [page, setPageState] = useState("dashboard");
   const pageRef = useRef(page);
   pageRef.current = page;
+
+  // Navigation history stack & browser back/revert guard (desktop & mobile)
+  const navHistoryRef = useRef<string[]>(["dashboard"]);
+  const [previousPage, setPreviousPage] = useState<string | null>(null);
+  const historySessionIdRef = useRef<string>("");
+  const currentHistoryIdxRef = useRef<number>(0);
+  const nextHistoryIdxRef = useRef<number>(1);
+  const historyArmedRef = useRef<boolean>(false);
+
+  const syncPreviousPage = useCallback(() => {
+    const stack = navHistoryRef.current;
+    setPreviousPage(stack.length > 1 ? stack[stack.length - 2] : null);
+  }, []);
+
+  const pushHistoryGuardState = useCallback((targetPage: string) => {
+    if (typeof window === "undefined") return;
+    const url = window.location.pathname + window.location.search;
+    const idx = nextHistoryIdxRef.current++;
+    try {
+      window.history.pushState(
+        {
+          __maldNav: true,
+          kind: "page",
+          page: targetPage,
+          idx,
+          sessionId: historySessionIdRef.current,
+        },
+        "",
+        url
+      );
+      currentHistoryIdxRef.current = idx;
+    } catch {}
+  }, []);
+
+  const initializeWorkspaceHistory = useCallback((initialPage = "dashboard") => {
+    const sessionId = `mald_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    historySessionIdRef.current = sessionId;
+    navHistoryRef.current = initialPage === "dashboard" ? ["dashboard"] : ["dashboard", initialPage];
+    syncPreviousPage();
+    historyArmedRef.current = true;
+
+    if (typeof window !== "undefined") {
+      const url = window.location.pathname + window.location.search;
+      try {
+        // Bottom sentinel entry so pressing/swiping Back on Dashboard fires popstate instead of leaving the app
+        window.history.replaceState(
+          { __maldNav: true, kind: "base", idx: 0, sessionId },
+          "",
+          url
+        );
+        window.history.pushState(
+          { __maldNav: true, kind: "page", page: initialPage, idx: 1, sessionId },
+          "",
+          url
+        );
+        currentHistoryIdxRef.current = 1;
+        nextHistoryIdxRef.current = 2;
+      } catch {}
+    }
+  }, [syncPreviousPage]);
+
+  const setPage = useCallback((next: string | ((prev: string) => string)) => {
+    const prevPage = pageRef.current;
+    const resolved = typeof next === "function" ? next(prevPage) : next;
+    const target = resolved || "dashboard";
+    if (target === prevPage) return;
+
+    if (target === "dashboard") {
+      navHistoryRef.current = ["dashboard"];
+    } else {
+      const stack = navHistoryRef.current;
+      if (stack[stack.length - 1] !== target) {
+        stack.push(target);
+        if (stack.length > 50) stack.shift();
+      }
+    }
+    syncPreviousPage();
+
+    if (appStateRef.current === "main" && historyArmedRef.current) {
+      pushHistoryGuardState(target);
+    }
+
+    pageRef.current = target;
+    setPageState(target);
+  }, [pushHistoryGuardState, syncPreviousPage]);
 
   // Centralized viewMode states for Sales, Purchase, Logistics, and Spoilage features
   const [salesViewMode, setSalesViewMode] = useState<"history" | "new">("new");
@@ -259,6 +350,189 @@ export default function App() {
   const [activeInvoice, setActiveInvoice] = useState<any>(null);
   const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
   const [activeEditRecord, setActiveEditRecord] = useState<any>(null);
+
+  const sidebarOpenRef = useRef(sidebarOpen);
+  sidebarOpenRef.current = sidebarOpen;
+  const isInvoiceOpenRef = useRef(isInvoiceOpen);
+  isInvoiceOpenRef.current = isInvoiceOpen;
+  const isShortcutsModalOpenRef = useRef(isShortcutsModalOpen);
+  isShortcutsModalOpenRef.current = isShortcutsModalOpen;
+  const isLoginModalOpenRef = useRef(isLoginModalOpen);
+  isLoginModalOpenRef.current = isLoginModalOpen;
+
+  const handleSignOut = useCallback(() => {
+    localStorage.removeItem("active_user_session");
+    setIsSignOutPromptOpen(false);
+    setIsLoginModalOpen(false);
+    setIsInvoiceOpen(false);
+    setIsShortcutsModalOpen(false);
+    setSidebarOpen(false);
+    historyArmedRef.current = false;
+    navHistoryRef.current = ["dashboard"];
+    syncPreviousPage();
+    pageRef.current = "dashboard";
+    setPageState("dashboard");
+    setAppState("intro");
+    toast.info("Signed out.");
+  }, [syncPreviousPage]);
+
+  const handleCancelSignOut = useCallback(() => {
+    setIsSignOutPromptOpen(false);
+    // Re-arm history guard inside the user's real click/keydown gesture so Chromium keeps it user-activated
+    if (appStateRef.current === "main" && historyArmedRef.current) {
+      pushHistoryGuardState(pageRef.current || "dashboard");
+    }
+  }, [pushHistoryGuardState]);
+
+  const handleGoBack = useCallback(() => {
+    if (appStateRef.current !== "main") return;
+    if (isSignOutPromptOpenRef.current) return;
+
+    if (sidebarOpenRef.current) {
+      setSidebarOpen(false);
+      return;
+    }
+
+    if (pageRef.current === "dashboard") {
+      setIsSignOutPromptOpen(true);
+      return;
+    }
+
+    const stack = navHistoryRef.current;
+    if (stack.length > 1) {
+      stack.pop();
+    }
+    const prevPage = stack[stack.length - 1] || "dashboard";
+    syncPreviousPage();
+    pageRef.current = prevPage;
+    setPageState(prevPage);
+
+    if (historyArmedRef.current) {
+      pushHistoryGuardState(prevPage);
+    }
+  }, [pushHistoryGuardState, syncPreviousPage]);
+
+  // Focus the safe "No, Stay" button when the Sign Out confirmation opens to prevent accidental mistouch sign-outs
+  useEffect(() => {
+    if (!isSignOutPromptOpen) return;
+    const timer = window.setTimeout(() => {
+      signOutCancelBtnRef.current?.focus();
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [isSignOutPromptOpen]);
+
+  // Intercept browser/mobile Back & Revert gestures so users return to the previous section,
+  // or receive a Yes/No Sign Out confirmation when on the Dashboard.
+  useEffect(() => {
+    if (appState !== "main") {
+      historyArmedRef.current = false;
+      setIsSignOutPromptOpen(false);
+      return;
+    }
+
+    if (!historyArmedRef.current) {
+      initializeWorkspaceHistory(pageRef.current || "dashboard");
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      if (appStateRef.current !== "main") return;
+
+      const st = event.state as {
+        __maldNav?: boolean;
+        kind?: string;
+        page?: string;
+        idx?: number;
+        sessionId?: string;
+      } | null;
+
+      const isSameSession = Boolean(st?.__maldNav && st?.sessionId === historySessionIdRef.current);
+      const isForward = Boolean(
+        isSameSession &&
+        st?.kind === "page" &&
+        typeof st?.idx === "number" &&
+        st.idx > currentHistoryIdxRef.current
+      );
+
+      // Browser Forward button
+      if (isForward && st?.page) {
+        if (isSignOutPromptOpenRef.current) {
+          setIsSignOutPromptOpen(false);
+        }
+        const target = st.page || "dashboard";
+        currentHistoryIdxRef.current = st.idx!;
+        if (target === "dashboard") {
+          navHistoryRef.current = ["dashboard"];
+        } else if (navHistoryRef.current[navHistoryRef.current.length - 1] !== target) {
+          navHistoryRef.current.push(target);
+          if (navHistoryRef.current.length > 50) navHistoryRef.current.shift();
+        }
+        syncPreviousPage();
+        pageRef.current = target;
+        setPageState(target);
+        return;
+      }
+
+      // Browser Back / Mobile Back / Swipe Back / Mouse Back / Alt+Left
+      if (isSignOutPromptOpenRef.current) {
+        pushHistoryGuardState("dashboard");
+        return;
+      }
+
+      if (isShortcutsModalOpenRef.current) {
+        setIsShortcutsModalOpen(false);
+        pushHistoryGuardState(pageRef.current || "dashboard");
+        return;
+      }
+      if (isInvoiceOpenRef.current) {
+        setIsInvoiceOpen(false);
+        pushHistoryGuardState(pageRef.current || "dashboard");
+        return;
+      }
+      if (isLoginModalOpenRef.current) {
+        setIsLoginModalOpen(false);
+        pushHistoryGuardState(pageRef.current || "dashboard");
+        return;
+      }
+      if (sidebarOpenRef.current) {
+        setSidebarOpen(false);
+        pushHistoryGuardState(pageRef.current || "dashboard");
+        return;
+      }
+
+      // On Dashboard -> notify and ask whether the user wants to sign out (Yes / No)
+      if (pageRef.current === "dashboard") {
+        pushHistoryGuardState("dashboard");
+        setIsSignOutPromptOpen(true);
+        return;
+      }
+
+      // On any other section -> go back to the previous section the user visited
+      const stack = navHistoryRef.current;
+      if (stack.length > 1) {
+        stack.pop();
+      }
+      const prevPage = stack[stack.length - 1] || "dashboard";
+      syncPreviousPage();
+      pageRef.current = prevPage;
+      setPageState(prevPage);
+
+      if (!isSameSession || st?.kind !== "page") {
+        pushHistoryGuardState(prevPage);
+      } else {
+        currentHistoryIdxRef.current = st.idx!;
+        try {
+          window.history.replaceState(
+            { ...st, page: prevPage },
+            "",
+            window.location.pathname + window.location.search
+          );
+        } catch {}
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [appState, initializeWorkspaceHistory, pushHistoryGuardState, syncPreviousPage]);
 
   // AI Operations State
   const [isAiHubModalOpen, setIsAiHubModalOpen] = useState(false);
@@ -759,10 +1033,19 @@ export default function App() {
         targetTag === "select" ||
         Boolean(targetEl?.isContentEditable);
       const hasOpenModal =
+        isSignOutPromptOpen ||
         isShortcutsModalOpen ||
         isInvoiceOpen ||
         isLoginModalOpen ||
-        Boolean(document.querySelector('[role="dialog"], [aria-modal="true"]'));
+        Boolean(document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]'));
+
+      if (isSignOutPromptOpen) {
+        if (e.key === "Escape" || e.code === "Escape") {
+          e.preventDefault();
+          handleCancelSignOut();
+        }
+        return;
+      }
 
       const keyLower = (e.key || "").toLowerCase();
       const codeStr = e.code || "";
@@ -1257,7 +1540,7 @@ export default function App() {
 
     window.addEventListener("keydown", handleGlobalShortcuts, { capture: true });
     return () => window.removeEventListener("keydown", handleGlobalShortcuts, { capture: true });
-  }, [appState, page, salesViewMode, purchaseViewMode, logisticsViewMode, spoilageViewMode, salesPaymentType, purchasePaymentType, logisticsPaymentType, isShortcutsModalOpen, isInvoiceOpen, isLoginModalOpen, activeCompanyId]);
+  }, [appState, page, salesViewMode, purchaseViewMode, logisticsViewMode, spoilageViewMode, salesPaymentType, purchasePaymentType, logisticsPaymentType, isShortcutsModalOpen, isInvoiceOpen, isLoginModalOpen, isSignOutPromptOpen, handleCancelSignOut, activeCompanyId]);
 
   const handleAddProduct = async (prod: any) => {
     if (activeCompanyId === "all") {
@@ -1267,8 +1550,24 @@ export default function App() {
     if (prod && prod.id && products.some(p => p.id === prod.id)) {
       return handleUpdateProduct(prod.id, prod);
     }
+    const cleanName = String(prod?.name || "").trim();
+    if (!cleanName) {
+      toast.error("Product name is required.");
+      return false;
+    }
+    const existingDuplicate = products.find(
+      p => p && p.name && String(p.name).trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (existingDuplicate) {
+      toast.error(`Duplicate item: "${existingDuplicate.name}" already exists in the database and cannot be entered again.`, {
+        id: "duplicate-product-error",
+      });
+      return false;
+    }
+    const prevProducts = products;
     const newProduct: Product = {
       ...prod,
+      name: cleanName,
       id: prod.id || `prod_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       stock: prod.stock !== undefined ? prod.stock : 0,
       godownStocks: prod.godownStocks || activeCompany.godowns.reduce((acc, g) => ({ ...acc, [g]: 0 }), {})
@@ -1285,19 +1584,23 @@ export default function App() {
         body: JSON.stringify(newProduct)
       });
       if (!res.ok) {
+        setProducts(prevProducts);
+        localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(prevProducts));
         const errBody = await res.json().catch(() => ({}));
-        toast.error(`Server failed to save product: ${errBody?.error || res.statusText}`);
+        toast.error(errBody?.error || `Server failed to save product: ${res.statusText}`, {
+          id: "duplicate-product-error",
+        });
         return false;
       }
       const savedProd = await res.json().catch(() => newProduct);
-      const synced = [savedProd, ...products.filter(p => p.id !== savedProd.id && p.id !== newProduct.id)];
+      const synced = [savedProd, ...prevProducts.filter(p => p.id !== savedProd.id && p.id !== newProduct.id)];
       setProducts(synced);
       localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(synced));
     } catch (e: any) {
       toast.error(`Product saved locally only (server unreachable: ${e?.message || "network error"})`);
     }
 
-    toast.success(`Registered product "${prod.name}" under ${activeCompany.name}!`);
+    toast.success(`Registered product "${cleanName}" under ${activeCompany.name}!`);
     return true;
   };
 
@@ -2987,6 +3290,9 @@ export default function App() {
         <LoginPage onLogin={(user) => {
           setCurrentUser(user);
           localStorage.setItem("active_user_session", JSON.stringify(user));
+          pageRef.current = "dashboard";
+          setPageState("dashboard");
+          initializeWorkspaceHistory("dashboard");
           setAppState("main");
         }} />
       </div>
@@ -3042,6 +3348,9 @@ export default function App() {
         {/* Topbar Header */}
         <TopHeader
           page={page}
+          previousPage={previousPage}
+          onGoBack={handleGoBack}
+          onSignOut={handleSignOut}
           setSidebarOpen={setSidebarOpen}
           salesPaymentType={salesPaymentType}
           setSalesPaymentType={setSalesPaymentType}
@@ -3174,6 +3483,54 @@ export default function App() {
             }}
           />
         </Suspense>
+      )}
+
+      {/* Dashboard Back / Revert Sign Out Confirmation Dialog */}
+      {isSignOutPromptOpen && (
+        <div
+          className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4 overscroll-contain no-print"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="signout-confirm-title"
+          aria-describedby="signout-confirm-desc"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) handleCancelSignOut();
+          }}
+        >
+          <div className="bg-card border border-border rounded-xl shadow-2xl w-full max-w-sm p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-red-500/10 border border-red-500/25 flex items-center justify-center shrink-0 text-red-600 dark:text-red-400">
+                <LogOut size={18} aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h2 id="signout-confirm-title" className="text-base font-bold text-foreground leading-snug">
+                  Sign Out?
+                </h2>
+                <p id="signout-confirm-desc" className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                  Do you want to sign out{currentUser?.employeeName ? ` of ${currentUser.employeeName}'s session` : ""}?
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                ref={signOutCancelBtnRef}
+                type="button"
+                onClick={handleCancelSignOut}
+                className="w-full min-h-[42px] px-4 py-2 rounded-lg border border-border bg-secondary/60 hover:bg-secondary text-foreground text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring"
+              >
+                No, Stay
+              </button>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-red-500/40"
+              >
+                Yes, Sign Out
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Keyboard Shortcuts Cheat Sheet Modal (lazy-loaded on demand) */}

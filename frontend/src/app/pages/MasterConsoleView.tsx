@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { SlidersHorizontal, AlertTriangle, Eye, Edit, Trash2, Plus, PlusCircle, Tag, Lock, User, Globe, ShieldCheck, Heart, DollarSign, Calendar, FileText, Download, Upload } from "lucide-react";
+import { SlidersHorizontal, AlertTriangle, Eye, Edit, Trash2, Plus, PlusCircle, Tag, Lock, User, Globe, ShieldCheck, Heart, DollarSign, Calendar, FileText, Download, Upload, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { getPackingMultiplier, getProductRecordedBuyPrice } from "../packingUtils";
 import { isRemovedProduct } from "../utils/storageBootstrap";
@@ -241,6 +241,21 @@ export default function MasterConsoleView({
       if (tagName === "textarea") return;
       if (tagName === "button" || target.getAttribute("type") === "submit") return;
 
+      // In Inventory Items > Create & Edit: stay steady when the current field is empty;
+      // advance to the next column on Enter only when text/value is present.
+      const isInventoryItemCreateOrEdit =
+        effectiveSubPage === "master-inventory-items" && (activeAction === "create" || activeAction === "edit");
+      if (isInventoryItemCreateOrEdit) {
+        const currentValue =
+          target instanceof HTMLInputElement || target instanceof HTMLSelectElement
+            ? String(target.value ?? "").trim()
+            : "";
+        if (!currentValue) {
+          e.preventDefault();
+          return;
+        }
+      }
+
       const form = e.currentTarget;
       const inputFields = Array.from(
         form.querySelectorAll<HTMLElement>(
@@ -261,6 +276,8 @@ export default function MasterConsoleView({
             nextEl.select();
           }
         }
+      } else if (isInventoryItemCreateOrEdit) {
+        e.preventDefault();
       }
     }
   };
@@ -543,6 +560,7 @@ export default function MasterConsoleView({
 
   const [activeAction, setActiveAction] = useState<"create" | "edit" | "delete" | "display">("create");
   const [selectedId, setSelectedId] = useState("");
+  const [inventoryLookupQuery, setInventoryLookupQuery] = useState("");
 
   // Dynamic list of employee roles with LocalStorage persistence
   const [availableRoles, setAvailableRoles] = useState<string[]>(() => {
@@ -751,9 +769,76 @@ export default function MasterConsoleView({
     return Array.from(combinedSet);
   }, [categories, itemForm.category]);
 
+  const activeInventoryProducts = useMemo(
+    () => products.filter(p => p && p.name && !isRemovedProduct(p)),
+    [products]
+  );
+
+  const duplicateCatalogProduct = useMemo(() => {
+    if (effectiveSubPage !== "master-inventory-items" || (activeAction !== "create" && activeAction !== "edit")) return null;
+    const normalized = itemForm.name.trim().toLowerCase();
+    if (!normalized) return null;
+    return (
+      activeInventoryProducts.find(
+        p => p.name.trim().toLowerCase() === normalized && (activeAction !== "edit" || p.id !== selectedId)
+      ) || null
+    );
+  }, [effectiveSubPage, activeAction, itemForm.name, activeInventoryProducts, selectedId]);
+
+  const lowerPackingSellingPrices = useMemo(() => {
+    if (effectiveSubPage !== "master-inventory-items" || activeAction !== "create") {
+      return { price1: false, price2: false, price3: false, invalidLabels: [] as string[] };
+    }
+    const purchaseCost = Number(itemForm.buyPrice) || 0;
+    const isLower = (raw: string | number) => {
+      const str = String(raw ?? "").trim();
+      if (!str) return false;
+      const num = parseFloat(str);
+      return !isNaN(num) && num < purchaseCost;
+    };
+    const price1 = isLower(itemForm.price1);
+    const price2 = isLower(itemForm.price2);
+    const price3 = isLower(itemForm.price3);
+    const invalidLabels: string[] = [];
+    if (price1) invalidLabels.push("Packing Option 1");
+    if (price2) invalidLabels.push("Packing Option 2");
+    if (price3) invalidLabels.push("Packing Option 3");
+    return { price1, price2, price3, invalidLabels };
+  }, [effectiveSubPage, activeAction, itemForm.buyPrice, itemForm.price1, itemForm.price2, itemForm.price3]);
+
+  const notifyIfSellingPriceLower = (rawPrice: string | number, optionLabel: string) => {
+    if (effectiveSubPage !== "master-inventory-items" || activeAction !== "create") return;
+    const str = String(rawPrice ?? "").trim();
+    if (!str) return;
+    const num = parseFloat(str);
+    const purchaseCost = Number(itemForm.buyPrice) || 0;
+    if (!isNaN(num) && num < purchaseCost) {
+      toast.error(
+        `Selling price is lower than Standard Purchase Cost (MVR ${purchaseCost}) in ${optionLabel}.`,
+        { id: "low-selling-price-error" }
+      );
+    }
+  };
+
+  const filteredInventoryLookupItems = useMemo(() => {
+    const q = inventoryLookupQuery.trim().toLowerCase();
+    if (!q) return activeInventoryProducts;
+    const startsWith = activeInventoryProducts.filter(p => p.name.toLowerCase().startsWith(q));
+    const includes = activeInventoryProducts.filter(
+      p =>
+        !p.name.toLowerCase().startsWith(q) &&
+        (p.name.toLowerCase().includes(q) ||
+          String(p.category || "").toLowerCase().includes(q) ||
+          String(p.unit || "").toLowerCase().includes(q) ||
+          String(p.packingType || "").toLowerCase().includes(q))
+    );
+    return [...startsWith, ...includes];
+  }, [activeInventoryProducts, inventoryLookupQuery]);
+
   // Reset selected ID and focus first input when sub-page changes
   useEffect(() => {
     setSelectedId("");
+    setInventoryLookupQuery("");
     setActiveAction("create");
     const timer = setTimeout(() => {
       const focusable = document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
@@ -1071,6 +1156,42 @@ export default function MasterConsoleView({
           }
         }
       } else if (effectiveSubPage === "master-inventory-items") {
+        const cleanItemName = itemForm.name.trim();
+        if (!cleanItemName) {
+          toast.error("Please enter a Product Catalog Name.");
+          return;
+        }
+        const existingDup = activeInventoryProducts.find(
+          p => p.name.trim().toLowerCase() === cleanItemName.toLowerCase()
+        );
+        if (existingDup) {
+          toast.error(
+            `Duplicate item: "${existingDup.name}" already exists in the database and cannot be entered again.`,
+            { id: "duplicate-inventory-item" }
+          );
+          return;
+        }
+
+        const purchaseCost = Number(itemForm.buyPrice) || 0;
+        const lowSellingPriceOptions = [
+          { label: "Packing Option 1", raw: itemForm.price1 },
+          { label: "Packing Option 2", raw: itemForm.price2 },
+          { label: "Packing Option 3", raw: itemForm.price3 },
+        ].filter(opt => {
+          const str = String(opt.raw ?? "").trim();
+          if (!str) return false;
+          const num = parseFloat(str);
+          return !isNaN(num) && num < purchaseCost;
+        });
+
+        if (lowSellingPriceOptions.length > 0) {
+          toast.error(
+            `Selling price is lower than Standard Purchase Cost (MVR ${purchaseCost}) in ${lowSellingPriceOptions.map(o => o.label).join(", ")}. Cannot create record.`,
+            { id: "low-selling-price-error" }
+          );
+          return;
+        }
+
         const packingsList = [
           { type: itemForm.packing1?.trim(), price: parseFloat(String(itemForm.price1)) },
           { type: itemForm.packing2?.trim(), price: parseFloat(String(itemForm.price2)) },
@@ -1091,7 +1212,7 @@ export default function MasterConsoleView({
 
         if (packingsList.length > 0) {
           const payload = {
-            name: itemForm.name,
+            name: cleanItemName,
             category: itemForm.category,
             unit: itemForm.unit,
             packingType: validTypes.join(", "),
@@ -1109,7 +1230,7 @@ export default function MasterConsoleView({
           };
           const ok = await onAddProduct(payload as any);
           if (ok) {
-            toast.success(`Product "${itemForm.name}" registered with ${validTypes.length} packing types!`);
+            toast.success(`Product "${cleanItemName}" registered with ${validTypes.length} packing types!`);
             setItemForm({
               name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", packingTypes: [], buyPrice: 100, sellPrice: 150, gstPercent: 0,
               packing1: "", price1: "", packing2: "", price2: "", packing3: "", price3: ""
@@ -1117,7 +1238,7 @@ export default function MasterConsoleView({
           }
         } else {
           const payload = {
-            name: itemForm.name,
+            name: cleanItemName,
             category: itemForm.category,
             unit: itemForm.unit,
             packingType: "Standard",
@@ -1128,7 +1249,7 @@ export default function MasterConsoleView({
           };
           const ok = await onAddProduct(payload as any);
           if (ok) {
-            toast.success(`Product "${itemForm.name}" registered in catalog!`);
+            toast.success(`Product "${cleanItemName}" registered in catalog!`);
             setItemForm({
               name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", packingTypes: [], buyPrice: 100, sellPrice: 150, gstPercent: 0,
               packing1: "", price1: "", packing2: "", price2: "", packing3: "", price3: ""
@@ -1192,6 +1313,22 @@ export default function MasterConsoleView({
         toast.success(`Ledger "${saved.name}" updated in PostgreSQL.`);
         setLedgerForm({ code: "", name: "", group: "Current Assets", openingBalance: 0, description: "" });
       } else if (effectiveSubPage === "master-inventory-items") {
+        const cleanItemName = itemForm.name.trim();
+        if (!cleanItemName) {
+          toast.error("Please enter a Product Catalog Name.");
+          return;
+        }
+        const existingDup = activeInventoryProducts.find(
+          p => p.id !== selectedId && p.name.trim().toLowerCase() === cleanItemName.toLowerCase()
+        );
+        if (existingDup) {
+          toast.error(
+            `Duplicate item: "${existingDup.name}" already exists in the database and cannot be duplicated.`,
+            { id: "duplicate-inventory-item" }
+          );
+          return;
+        }
+
         const packingsList = [
           { type: itemForm.packing1?.trim(), price: parseFloat(String(itemForm.price1)) },
           { type: itemForm.packing2?.trim(), price: parseFloat(String(itemForm.price2)) },
@@ -1214,7 +1351,7 @@ export default function MasterConsoleView({
           const found = products.find(x => x.id === selectedId);
           if (found) {
             const payload = {
-              name: itemForm.name,
+              name: cleanItemName,
               category: itemForm.category,
               unit: itemForm.unit,
               packingType: validTypes.join(", ") || itemForm.packingType || "Standard",
@@ -1230,17 +1367,21 @@ export default function MasterConsoleView({
               sellPrice: defaultSellPrice,
               gstPercent: itemForm.gstPercent ?? 0
             };
+            let ok = true;
             if (onUpdateProduct) {
-              await onUpdateProduct(selectedId, payload);
+              ok = await onUpdateProduct(selectedId, payload);
             } else if (onAddProduct) {
-              await onAddProduct({ ...found, ...payload } as any);
+              ok = await onAddProduct({ ...found, ...payload } as any);
             }
-            setSelectedId("");
-            setActiveAction("create");
-            setItemForm({
-              name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", packingTypes: [], buyPrice: 100, sellPrice: 150, gstPercent: 0,
-              packing1: "", price1: "", packing2: "", price2: "", packing3: "", price3: ""
-            });
+            if (ok) {
+              setSelectedId("");
+              setInventoryLookupQuery("");
+              setActiveAction("create");
+              setItemForm({
+                name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", packingTypes: [], buyPrice: 100, sellPrice: 150, gstPercent: 0,
+                packing1: "", price1: "", packing2: "", price2: "", packing3: "", price3: ""
+              });
+            }
           }
         }
       } else if (effectiveSubPage === "master-accounts-customer") {
@@ -5727,7 +5868,17 @@ export default function MasterConsoleView({
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => setActiveAction(opt.id as any)}
+                onClick={() => {
+                  setActiveAction(opt.id as any);
+                  setInventoryLookupQuery("");
+                  setSelectedId("");
+                  if (effectiveSubPage === "master-inventory-items") {
+                    setItemForm({
+                      name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", packingTypes: [], buyPrice: 100, sellPrice: 150, gstPercent: 0,
+                      packing1: "", price1: "", packing2: "", price2: "", packing3: "", price3: ""
+                    });
+                  }
+                }}
                 className={`py-2 px-3 rounded-lg text-xs tabular-nums font-bold transition-all border border-border/60 ${opt.color} ${activeAction === opt.id ? "ring-2 ring-primary border-primary" : ""}`}
               >
                 {opt.label}
@@ -5747,24 +5898,100 @@ export default function MasterConsoleView({
             {/* DISPLAY MODE PANEL */}
             {activeAction === "display" && (
               <div className="space-y-3 text-left">
-                <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Record to View</label>
-                <select
-                  value={selectedId}
-                  onChange={e => setSelectedId(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
-                >
-                  <option value="">-- Choose Item to Inspect --</option>
-                  {effectiveSubPage === "master-accounts-groups" && groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-                  {effectiveSubPage === "master-accounts-ledger" && ledgers.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-                  {effectiveSubPage === "master-accounts-customer" && customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  {effectiveSubPage === "master-accounts-supplier" && suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  {effectiveSubPage === "master-inventory-items" && products.map(p => <option key={p.id} value={p.id}>{p.name} ({p.category})</option>)}
-                  {effectiveSubPage === "master-inventory-categories" && categories.map(c => <option key={c.id} value={c.id}>{c.name} (HSN {c.hsnCode})</option>)}
-                  {effectiveSubPage === "master-inventory-unit" && units.map(u => <option key={u.id} value={u.id}>{u.fullName} ({u.shortName})</option>)}
-                  {effectiveSubPage === "master-inventory-packing" && packings.map(pk => <option key={pk.id} value={pk.id}>{pk.name}</option>)}
-                  {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && godowns.map(g => <option key={g.id} value={g.id}>Godown {g.code}: {g.name}</option>)}
-                  {effectiveSubPage.startsWith("master-users") && users.map(u => <option key={u.id} value={u.id}>{u.employeeName} ({u.role})</option>)}
-                </select>
+                {effectiveSubPage === "master-inventory-items" ? (
+                  <div className="space-y-2.5">
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-semibold">
+                      Type Item Name to Display
+                    </label>
+                    <div className="relative">
+                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                      <input
+                        type="text"
+                        value={inventoryLookupQuery}
+                        onChange={e => {
+                          setInventoryLookupQuery(e.target.value);
+                          if (!e.target.value.trim()) setSelectedId("");
+                        }}
+                        placeholder="Type item name, category, or unit to find related items..."
+                        className="w-full pl-9 pr-8 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-ring"
+                      />
+                      {inventoryLookupQuery && (
+                        <button
+                          type="button"
+                          onClick={() => { setInventoryLookupQuery(""); setSelectedId(""); }}
+                          aria-label="Clear search"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="bg-card border border-border rounded-lg overflow-hidden">
+                      <div className="px-3 py-1.5 bg-secondary/30 border-b border-border/60 flex items-center justify-between text-[10px] text-muted-foreground font-semibold">
+                        <span>
+                          {inventoryLookupQuery.trim()
+                            ? `Related Items for "${inventoryLookupQuery.trim()}" (${filteredInventoryLookupItems.length})`
+                            : `Inventory Items (${filteredInventoryLookupItems.length}) — start typing above to filter`}
+                        </span>
+                      </div>
+                      {filteredInventoryLookupItems.length > 0 ? (
+                        <div className="max-h-52 overflow-y-auto divide-y divide-border/50">
+                          {filteredInventoryLookupItems.map(p => {
+                            const isSelected = selectedId === p.id;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => setSelectedId(p.id)}
+                                className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? "bg-primary/15 text-foreground font-bold"
+                                    : "hover:bg-secondary/30 text-foreground"
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="font-semibold truncate">{p.name}</span>
+                                  <span className="px-1.5 py-0.5 rounded bg-secondary text-[10px] text-primary font-semibold shrink-0">
+                                    {p.category || "General"}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-3 text-[11px] tabular-nums text-muted-foreground shrink-0">
+                                  <span>{p.unit}</span>
+                                  <span className="font-semibold text-foreground">MVR {p.sellPrice}</span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="px-3 py-4 text-center text-xs text-muted-foreground italic">
+                          No related inventory items found for &ldquo;{inventoryLookupQuery}&rdquo;.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Record to View</label>
+                    <select
+                      value={selectedId}
+                      onChange={e => setSelectedId(e.target.value)}
+                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
+                    >
+                      <option value="">-- Choose Item to Inspect --</option>
+                      {effectiveSubPage === "master-accounts-groups" && groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+                      {effectiveSubPage === "master-accounts-ledger" && ledgers.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+                      {effectiveSubPage === "master-accounts-customer" && customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      {effectiveSubPage === "master-accounts-supplier" && suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      {effectiveSubPage === "master-inventory-categories" && categories.map(c => <option key={c.id} value={c.id}>{c.name} (HSN {c.hsnCode})</option>)}
+                      {effectiveSubPage === "master-inventory-unit" && units.map(u => <option key={u.id} value={u.id}>{u.fullName} ({u.shortName})</option>)}
+                      {effectiveSubPage === "master-inventory-packing" && packings.map(pk => <option key={pk.id} value={pk.id}>{pk.name}</option>)}
+                      {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && godowns.map(g => <option key={g.id} value={g.id}>Godown {g.code}: {g.name}</option>)}
+                      {effectiveSubPage.startsWith("master-users") && users.map(u => <option key={u.id} value={u.id}>{u.employeeName} ({u.role})</option>)}
+                    </select>
+                  </>
+                )}
 
                 {selectedId ? (
                   <div className="bg-card border border-border/80 p-4 rounded-lg space-y-3 tabular-nums text-xs shadow-inner">
@@ -6124,10 +6351,14 @@ export default function MasterConsoleView({
             <>
               <div><span className="text-muted-foreground">PRODUCT ID:</span> <span className="font-bold">{item.id}</span></div>
               <div><span className="text-muted-foreground">PRODUCT NAME:</span> <span className="text-foreground font-bold">{item.name}</span></div>
-              <div><span className="text-primary font-bold">{item.category}</span></div>
+              <div><span className="text-muted-foreground">CATEGORY:</span> <span className="text-primary font-bold">{item.category || "General"}</span></div>
               <div><span className="text-muted-foreground">UNIT MEASURE:</span> <span className="text-foreground">{item.unit}</span></div>
+              {item.packingType && (
+                <div><span className="text-muted-foreground">PACKING TYPES:</span> <span className="text-foreground font-semibold">{item.packingType}</span></div>
+              )}
               <div><span className="text-muted-foreground">STANDARD BUY RATE:</span> <span className="text-foreground">MVR {item.buyPrice}</span></div>
               <div><span className="text-muted-foreground">STANDARD SELL RATE:</span> <span className="text-foreground">MVR {item.sellPrice}</span></div>
+              <div><span className="text-muted-foreground">GST RATE:</span> <span className="text-foreground">{item.gstPercent ?? 0}%</span></div>
             </>
           ) : null;
         })()
@@ -6208,7 +6439,9 @@ export default function MasterConsoleView({
                   </div>
                 ) : (
                   <div className="text-center py-6 text-muted-foreground italic tabular-nums text-xs bg-card border border-border rounded-lg">
-                    Select a record above to display its specifications.
+                    {effectiveSubPage === "master-inventory-items"
+                      ? "Type above and click an item to display its specifications."
+                      : "Select a record above to display its specifications."}
                   </div>
                 )}
               </div>
@@ -6217,41 +6450,127 @@ export default function MasterConsoleView({
             {/* DELETE MODE PANEL */}
             {activeAction === "delete" && (
               <div className="space-y-3 text-left">
-                <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Record to Delete</label>
-                <select
-                  value={selectedId}
-                  onChange={e => setSelectedId(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
-                >
-                  <option value="">-- Choose Item to Destroy --</option>
-                  {effectiveSubPage === "master-accounts-groups" && groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-                  {effectiveSubPage === "master-accounts-ledger" && ledgers.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-                  {effectiveSubPage === "master-accounts-customer" && customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  {effectiveSubPage === "master-accounts-supplier" && suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  {effectiveSubPage === "master-inventory-items" && products.map(p => <option key={p.id} value={p.id}>{p.name} ({p.category})</option>)}
-                  {effectiveSubPage === "master-inventory-categories" && categories.map(c => <option key={c.id} value={c.id}>{c.name} (HSN {c.hsnCode})</option>)}
-                  {effectiveSubPage === "master-inventory-unit" && units.map(u => <option key={u.id} value={u.id}>{u.fullName} ({u.shortName})</option>)}
-                  {effectiveSubPage === "master-inventory-packing" && packings.map(pk => <option key={pk.id} value={pk.id}>{pk.name}</option>)}
-                  {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && godowns.map(g => <option key={g.id} value={g.id}>Godown {g.code}: {g.name}</option>)}
-                  {effectiveSubPage.startsWith("master-users") && users.map(u => <option key={u.id} value={u.id}>{u.employeeName} ({u.role})</option>)}
-                </select>
+                {effectiveSubPage === "master-inventory-items" ? (
+                  <div className="space-y-2.5">
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-semibold">
+                      Type Item Name to Delete
+                    </label>
+                    <div className="relative">
+                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                      <input
+                        type="text"
+                        value={inventoryLookupQuery}
+                        onChange={e => {
+                          setInventoryLookupQuery(e.target.value);
+                          if (!e.target.value.trim()) setSelectedId("");
+                        }}
+                        placeholder="Type item name, category, or unit to find related items..."
+                        className="w-full pl-9 pr-8 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-ring"
+                      />
+                      {inventoryLookupQuery && (
+                        <button
+                          type="button"
+                          onClick={() => { setInventoryLookupQuery(""); setSelectedId(""); }}
+                          aria-label="Clear search"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="bg-card border border-border rounded-lg overflow-hidden">
+                      <div className="px-3 py-1.5 bg-secondary/30 border-b border-border/60 flex items-center justify-between text-[10px] text-muted-foreground font-semibold">
+                        <span>
+                          {inventoryLookupQuery.trim()
+                            ? `Related Items for "${inventoryLookupQuery.trim()}" (${filteredInventoryLookupItems.length})`
+                            : `Inventory Items (${filteredInventoryLookupItems.length}) — start typing above to filter`}
+                        </span>
+                      </div>
+                      {filteredInventoryLookupItems.length > 0 ? (
+                        <div className="max-h-52 overflow-y-auto divide-y divide-border/50">
+                          {filteredInventoryLookupItems.map(p => {
+                            const isSelected = selectedId === p.id;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => setSelectedId(p.id)}
+                                className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? "bg-red-500/15 text-red-700 dark:text-red-300 font-bold"
+                                    : "hover:bg-secondary/30 text-foreground"
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="font-semibold truncate">{p.name}</span>
+                                  <span className="px-1.5 py-0.5 rounded bg-secondary text-[10px] text-primary font-semibold shrink-0">
+                                    {p.category || "General"}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-3 text-[11px] tabular-nums text-muted-foreground shrink-0">
+                                  <span>{p.unit}</span>
+                                  <span className="font-semibold text-foreground">MVR {p.sellPrice}</span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="px-3 py-4 text-center text-xs text-muted-foreground italic">
+                          No related inventory items found for &ldquo;{inventoryLookupQuery}&rdquo;.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Record to Delete</label>
+                    <select
+                      value={selectedId}
+                      onChange={e => setSelectedId(e.target.value)}
+                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
+                    >
+                      <option value="">-- Choose Item to Destroy --</option>
+                      {effectiveSubPage === "master-accounts-groups" && groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+                      {effectiveSubPage === "master-accounts-ledger" && ledgers.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+                      {effectiveSubPage === "master-accounts-customer" && customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      {effectiveSubPage === "master-accounts-supplier" && suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      {effectiveSubPage === "master-inventory-categories" && categories.map(c => <option key={c.id} value={c.id}>{c.name} (HSN {c.hsnCode})</option>)}
+                      {effectiveSubPage === "master-inventory-unit" && units.map(u => <option key={u.id} value={u.id}>{u.fullName} ({u.shortName})</option>)}
+                      {effectiveSubPage === "master-inventory-packing" && packings.map(pk => <option key={pk.id} value={pk.id}>{pk.name}</option>)}
+                      {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && godowns.map(g => <option key={g.id} value={g.id}>Godown {g.code}: {g.name}</option>)}
+                      {effectiveSubPage.startsWith("master-users") && users.map(u => <option key={u.id} value={u.id}>{u.employeeName} ({u.role})</option>)}
+                    </select>
+                  </>
+                )}
 
                 {selectedId ? (
                   <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg space-y-3 text-xs text-center tabular-nums">
                     <AlertTriangle className="text-red-500 mx-auto" size={32} />
                     <p className="font-bold text-red-600">WARNING: THIS IS AN IRREVERSIBLE OPERATION!</p>
+                    {effectiveSubPage === "master-inventory-items" && (() => {
+                      const targetItem = activeInventoryProducts.find(p => p.id === selectedId);
+                      return targetItem ? (
+                        <p className="font-semibold text-foreground">
+                          Selected Item: <span className="text-red-600 font-bold">{targetItem.name}</span> ({targetItem.category || "General"})
+                        </p>
+                      ) : null;
+                    })()}
                     <p className="text-muted-foreground">Deleting this master record will affect accounting ledger hierarchies and transactional references.</p>
                     <button
                       type="button"
                       onClick={handleDeleteRecord}
-                      className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-bold transition-all"
+                      className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-bold transition-all cursor-pointer"
                     >
                       Confirm Permanent Deletion
                     </button>
                   </div>
                 ) : (
                   <div className="text-center py-6 text-muted-foreground italic tabular-nums text-xs bg-card border border-border rounded-lg">
-                    Select a record above to prepare for deletion.
+                    {effectiveSubPage === "master-inventory-items"
+                      ? "Type above and click an item to prepare for deletion."
+                      : "Select a record above to prepare for deletion."}
                   </div>
                 )}
               </div>
@@ -6259,30 +6578,126 @@ export default function MasterConsoleView({
 
             {/* CREATE & EDIT FORM MODES */}
             {(activeAction === "create" || activeAction === "edit") && (
-              <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="space-y-4 text-left">
-                
-                {activeAction === "edit" && (
-                  <div className="space-y-1 mb-3">
-                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Record to Edit</label>
-                    <select
-                      value={selectedId}
-                      onChange={e => setSelectedId(e.target.value)}
-                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
-                    >
-                      <option value="">-- Choose Item to Load --</option>
-                      {effectiveSubPage === "master-accounts-groups" && groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-                      {effectiveSubPage === "master-accounts-ledger" && ledgers.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-                      {effectiveSubPage === "master-accounts-customer" && customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      {effectiveSubPage === "master-accounts-supplier" && suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                      {effectiveSubPage === "master-inventory-items" && products.map(p => <option key={p.id} value={p.id}>{p.name} ({p.category})</option>)}
-                      {effectiveSubPage === "master-inventory-categories" && categories.map(c => <option key={c.id} value={c.id}>{c.name} (HSN {c.hsnCode})</option>)}
-                      {effectiveSubPage === "master-inventory-unit" && units.map(u => <option key={u.id} value={u.id}>{u.fullName} ({u.shortName})</option>)}
-                      {effectiveSubPage === "master-inventory-packing" && packings.map(pk => <option key={pk.id} value={pk.id}>{pk.name}</option>)}
-                      {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && godowns.map(g => <option key={g.id} value={g.id}>Godown {g.code}: {g.name}</option>)}
-                      {effectiveSubPage.startsWith("master-users") && users.map(u => <option key={u.id} value={u.id}>{u.employeeName} ({u.role})</option>)}
-                    </select>
+              <div className="space-y-4 text-left">
+                {activeAction === "edit" && effectiveSubPage === "master-inventory-items" && (
+                  <div className="space-y-2.5">
+                    <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-semibold">
+                      Type Item Name to Edit
+                    </label>
+                    <div className="relative">
+                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                      <input
+                        type="text"
+                        value={inventoryLookupQuery}
+                        onChange={e => {
+                          setInventoryLookupQuery(e.target.value);
+                          if (!e.target.value.trim()) {
+                            setSelectedId("");
+                            setItemForm({
+                              name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", packingTypes: [], buyPrice: 100, sellPrice: 150, gstPercent: 0,
+                              packing1: "", price1: "", packing2: "", price2: "", packing3: "", price3: ""
+                            });
+                          }
+                        }}
+                        placeholder="Type item name, category, or unit to find related items..."
+                        className="w-full pl-9 pr-8 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-ring"
+                      />
+                      {inventoryLookupQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInventoryLookupQuery("");
+                            setSelectedId("");
+                            setItemForm({
+                              name: "", category: availableCategoryNames[0] || "", unit: "kg", packingType: "", packingTypes: [], buyPrice: 100, sellPrice: 150, gstPercent: 0,
+                              packing1: "", price1: "", packing2: "", price2: "", packing3: "", price3: ""
+                            });
+                          }}
+                          aria-label="Clear search"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="bg-card border border-border rounded-lg overflow-hidden">
+                      <div className="px-3 py-1.5 bg-secondary/30 border-b border-border/60 flex items-center justify-between text-[10px] text-muted-foreground font-semibold">
+                        <span>
+                          {inventoryLookupQuery.trim()
+                            ? `Related Items for "${inventoryLookupQuery.trim()}" (${filteredInventoryLookupItems.length})`
+                            : `Inventory Items (${filteredInventoryLookupItems.length}) — start typing above to filter`}
+                        </span>
+                        {selectedId && (() => {
+                          const targetItem = activeInventoryProducts.find(p => p.id === selectedId);
+                          return targetItem ? (
+                            <span className="text-amber-700 dark:text-amber-300 font-bold">
+                              Editing: {targetItem.name}
+                            </span>
+                          ) : null;
+                        })()}
+                      </div>
+                      {filteredInventoryLookupItems.length > 0 ? (
+                        <div className="max-h-52 overflow-y-auto divide-y divide-border/50">
+                          {filteredInventoryLookupItems.map(p => {
+                            const isSelected = selectedId === p.id;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => setSelectedId(p.id)}
+                                className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? "bg-amber-500/15 text-amber-800 dark:text-amber-200 font-bold"
+                                    : "hover:bg-secondary/30 text-foreground"
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="font-semibold truncate">{p.name}</span>
+                                  <span className="px-1.5 py-0.5 rounded bg-secondary text-[10px] text-primary font-semibold shrink-0">
+                                    {p.category || "General"}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-3 text-[11px] tabular-nums text-muted-foreground shrink-0">
+                                  <span>{p.unit}</span>
+                                  <span className="font-semibold text-foreground">MVR {p.sellPrice}</span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="px-3 py-4 text-center text-xs text-muted-foreground italic">
+                          No related inventory items found for &ldquo;{inventoryLookupQuery}&rdquo;.
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
+
+                <form onSubmit={handleActionSubmit} onKeyDown={handleFormKeyDown} className="space-y-4 text-left">
+                  
+                  {activeAction === "edit" && effectiveSubPage !== "master-inventory-items" && (
+                    <div className="space-y-1 mb-3">
+                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Record to Edit</label>
+                      <select
+                        value={selectedId}
+                        onChange={e => setSelectedId(e.target.value)}
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
+                      >
+                        <option value="">-- Choose Item to Load --</option>
+                        {effectiveSubPage === "master-accounts-groups" && groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+                        {effectiveSubPage === "master-accounts-ledger" && ledgers.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+                        {effectiveSubPage === "master-accounts-customer" && customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        {effectiveSubPage === "master-accounts-supplier" && suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                        {effectiveSubPage === "master-inventory-categories" && categories.map(c => <option key={c.id} value={c.id}>{c.name} (HSN {c.hsnCode})</option>)}
+                        {effectiveSubPage === "master-inventory-unit" && units.map(u => <option key={u.id} value={u.id}>{u.fullName} ({u.shortName})</option>)}
+                        {effectiveSubPage === "master-inventory-packing" && packings.map(pk => <option key={pk.id} value={pk.id}>{pk.name}</option>)}
+                        {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && godowns.map(g => <option key={g.id} value={g.id}>Godown {g.code}: {g.name}</option>)}
+                        {effectiveSubPage.startsWith("master-users") && users.map(u => <option key={u.id} value={u.id}>{u.employeeName} ({u.role})</option>)}
+                      </select>
+                    </div>
+                  )}
 
                 {/* Form Input fields dynamically loaded by page */}
                 {effectiveSubPage === "master-accounts-groups" && (
@@ -6722,8 +7137,17 @@ export default function MasterConsoleView({
                           placeholder="e.g. Cardamom Bold"
                           value={itemForm.name}
                           onChange={e => setItemForm(prev => ({ ...prev, name: e.target.value }))}
-                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
+                          className={`w-full px-3 py-1.5 border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 font-semibold ${
+                            duplicateCatalogProduct
+                              ? "border-red-500 focus:ring-red-500/30"
+                              : "border-border focus:ring-ring"
+                          }`}
                         />
+                        {duplicateCatalogProduct && (
+                          <p className="mt-1 text-[10px] font-semibold text-red-600 leading-snug">
+                            Duplicate item: &ldquo;{duplicateCatalogProduct.name}&rdquo; is already in the database and cannot be entered again.
+                          </p>
+                        )}
                       </div>
                       <div>
                         <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Product Category Group</label>
@@ -6818,10 +7242,20 @@ export default function MasterConsoleView({
                               type="number"
                               step="0.01"
                               placeholder="Selling price for Pack 1"
-                              value={itemForm.price1 || ""}
+                              value={itemForm.price1 ?? ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
-                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold text-primary focus:outline-none focus:ring-2 focus:ring-ring"
+                              onBlur={() => notifyIfSellingPriceLower(itemForm.price1, "Packing Option 1")}
+                              className={`w-full px-2.5 py-1.5 border rounded-lg bg-input-background text-xs tabular-nums font-bold focus:outline-none focus:ring-2 ${
+                                lowerPackingSellingPrices.price1
+                                  ? "border-red-500 text-red-600 focus:ring-red-500/30"
+                                  : "border-border text-primary focus:ring-ring"
+                              }`}
                             />
+                            {lowerPackingSellingPrices.price1 && (
+                              <p className="mt-1 text-[10px] font-semibold text-red-600 leading-snug">
+                                Selling price is lower than Standard Purchase Cost (MVR {Number(itemForm.buyPrice) || 0}).
+                              </p>
+                            )}
                           </div>
                         </div>
 
@@ -6847,10 +7281,20 @@ export default function MasterConsoleView({
                               type="number"
                               step="0.01"
                               placeholder="Selling price for Pack 2"
-                              value={itemForm.price2 || ""}
+                              value={itemForm.price2 ?? ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
-                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold text-primary focus:outline-none focus:ring-2 focus:ring-ring"
+                              onBlur={() => notifyIfSellingPriceLower(itemForm.price2, "Packing Option 2")}
+                              className={`w-full px-2.5 py-1.5 border rounded-lg bg-input-background text-xs tabular-nums font-bold focus:outline-none focus:ring-2 ${
+                                lowerPackingSellingPrices.price2
+                                  ? "border-red-500 text-red-600 focus:ring-red-500/30"
+                                  : "border-border text-primary focus:ring-ring"
+                              }`}
                             />
+                            {lowerPackingSellingPrices.price2 && (
+                              <p className="mt-1 text-[10px] font-semibold text-red-600 leading-snug">
+                                Selling price is lower than Standard Purchase Cost (MVR {Number(itemForm.buyPrice) || 0}).
+                              </p>
+                            )}
                           </div>
                         </div>
 
@@ -6876,10 +7320,20 @@ export default function MasterConsoleView({
                               type="number"
                               step="0.01"
                               placeholder="Selling price for Pack 3"
-                              value={itemForm.price3 || ""}
+                              value={itemForm.price3 ?? ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}
-                              className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold text-primary focus:outline-none focus:ring-2 focus:ring-ring"
+                              onBlur={() => notifyIfSellingPriceLower(itemForm.price3, "Packing Option 3")}
+                              className={`w-full px-2.5 py-1.5 border rounded-lg bg-input-background text-xs tabular-nums font-bold focus:outline-none focus:ring-2 ${
+                                lowerPackingSellingPrices.price3
+                                  ? "border-red-500 text-red-600 focus:ring-red-500/30"
+                                  : "border-border text-primary focus:ring-ring"
+                              }`}
                             />
+                            {lowerPackingSellingPrices.price3 && (
+                              <p className="mt-1 text-[10px] font-semibold text-red-600 leading-snug">
+                                Selling price is lower than Standard Purchase Cost (MVR {Number(itemForm.buyPrice) || 0}).
+                              </p>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -7151,20 +7605,25 @@ export default function MasterConsoleView({
                   {activeAction === "edit" ? (
                     <button
                       type="submit"
-                      className="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow-sm"
+                      disabled={Boolean(duplicateCatalogProduct)}
+                      title={duplicateCatalogProduct ? "Duplicate item already exists in database" : "Save Changes"}
+                      className="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     >
                       Save Changes
                     </button>
                   ) : (
                     <button
                       type="submit"
-                      className="px-4 py-1.5 bg-primary hover:bg-primary/95 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow-sm"
+                      disabled={Boolean(duplicateCatalogProduct)}
+                      title={duplicateCatalogProduct ? "Duplicate item already exists in database" : "Create Record"}
+                      className="px-4 py-1.5 bg-primary hover:bg-primary/95 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     >
                       Create Record
                     </button>
                   )}
                 </div>
-              </form>
+                </form>
+              </div>
             )}
           </div>
         </div>

@@ -82,7 +82,7 @@ function LoginPage({ onLogin, embedded = false }: { onLogin: (user: any) => void
               value={username}
               onChange={e => setUsername(e.target.value)}
               onKeyDown={e => handleKeyDown(e, passwordRef)}
-              placeholder="admin…"
+              placeholder="Enter Merchant ID"
               className="w-full min-h-[44px] pl-10 pr-3 py-2 bg-white/80 border border-emerald-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30 rounded-xl text-gray-800 text-base sm:text-sm placeholder-emerald-900/40 font-mono"
             />
             <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-700/70 pointer-events-none" aria-hidden="true">
@@ -103,7 +103,7 @@ function LoginPage({ onLogin, embedded = false }: { onLogin: (user: any) => void
               value={password}
               onChange={e => setPassword(e.target.value)}
               onKeyDown={e => handleKeyDown(e)}
-              placeholder="admin…"
+              placeholder="••••••••"
               className="w-full min-h-[44px] pl-10 pr-3 py-2 bg-white/80 border border-emerald-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30 rounded-xl text-gray-800 text-base sm:text-sm placeholder-emerald-900/40 font-mono"
             />
             <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-700/70 pointer-events-none" aria-hidden="true">
@@ -127,11 +127,6 @@ function LoginPage({ onLogin, embedded = false }: { onLogin: (user: any) => void
           )}
         </button>
       </form>
-
-      <div className="text-[11px] font-mono text-center text-emerald-800/75 leading-normal border-t border-emerald-100 pt-4 w-full">
-        Authorized manifest handlers only.<br />
-        Prepopulated sandbox credentials: (<span className="text-emerald-700 font-bold">admin</span> / <span className="text-emerald-700 font-bold">admin</span>).
-      </div>
     </div>
   );
 
