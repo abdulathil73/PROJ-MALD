@@ -702,22 +702,13 @@ export function downloadBlankDigitalFormHtml(
       </div>`;
   };
 
+  // Account type is fixed by the button used to download the form (New Customer = cash,
+  // Customer Credit = credit), so it is not asked. A hidden radio keeps the save/upload logic unchanged.
   const accountTypeCardHtml =
     formType === "customer"
       ? `
-      <div class="card question-card">
-        <div class="question-label">What type of customer account is this? <span class="req">*</span></div>
-        <div class="helper">Choose Credit Facility if you are requesting credit days and a credit limit.</div>
-        <div class="radio-group">
-          <label class="radio-option">
-            <input type="radio" name="accountType" value="cash"${customerVariant === "cash" ? " checked" : ""} />
-            <span><strong>Cash / Non-Credit Customer</strong> — No credit facility</span>
-          </label>
-          <label class="radio-option">
-            <input type="radio" name="accountType" value="credit"${customerVariant === "credit" ? " checked" : ""} />
-            <span><strong>Credit Facility Customer</strong> — Includes credit days &amp; credit limit</span>
-          </label>
-        </div>
+      <div hidden aria-hidden="true">
+        <input type="radio" name="accountType" value="${customerVariant}" checked tabindex="-1" />
       </div>`
       : "";
 
