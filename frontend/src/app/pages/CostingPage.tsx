@@ -5,6 +5,7 @@ import type { Category, Product, Supplier, StockEntry } from "../types";
 import {
   setupPdfWorker, PRECONFIGURED_COMPANIES, getBaseProductName
 } from "../utils/appUtils";
+import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
 // ─── Costing Engine Cockpit (Costing Inward & Costing Outward) ──────────────────
 
@@ -29,10 +30,13 @@ function CostingPage({
   setPage: (p: string) => void;
   onRefresh?: () => void;
 }) {
+  // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
+  const __draftScope = "costing";
+  useDraftRestoredNotice(__draftScope, "costing sheet");
   const activeSubTab = currentPage === "costing-outward" ? "outward" : "inward";
 
   // Multi-Currency Converter Exchange Rates (USD/EUR/INR -> MVR)
-  const [selectedCurrency, setSelectedCurrency] = useState<"USD" | "EUR" | "INR" | "MVR">("USD");
+  const [selectedCurrency, setSelectedCurrency] = useDraftState<"USD" | "EUR" | "INR" | "MVR">(`${__draftScope}.selectedCurrency`, "USD");
   const [exchangeRates, setExchangeRates] = useState<Record<string, number>>({
     USD: 15.42, // 1 USD = 15.42 MVR
     EUR: 16.85, // 1 EUR = 16.85 MVR
@@ -47,18 +51,18 @@ function CostingPage({
   };
 
   // Purchase Bill selection / manual entry
-  const [selectedBillId, setSelectedBillId] = useState<string>("");
-  const [purchaseBillUsd, setPurchaseBillUsd] = useState<string>("");
-  const [supplierName, setSupplierName] = useState<string>("");
-  const [billNotes, setBillNotes] = useState<string>("");
+  const [selectedBillId, setSelectedBillId] = useDraftState<string>(`${__draftScope}.selectedBillId`, "");
+  const [purchaseBillUsd, setPurchaseBillUsd] = useDraftState<string>(`${__draftScope}.purchaseBillUsd`, "");
+  const [supplierName, setSupplierName] = useDraftState<string>(`${__draftScope}.supplierName`, "");
+  const [billNotes, setBillNotes] = useDraftState<string>(`${__draftScope}.billNotes`, "");
 
   // Fee input state (dropdown + custom fee name support)
-  const [selectedFeeName, setSelectedFeeName] = useState<string>("Freight & Ocean Shipping");
-  const [customFeeName, setCustomFeeName] = useState<string>("");
-  const [inputFeeAmountMvr, setInputFeeAmountMvr] = useState<string>("");
+  const [selectedFeeName, setSelectedFeeName] = useDraftState<string>(`${__draftScope}.selectedFeeName`, "Freight & Ocean Shipping");
+  const [customFeeName, setCustomFeeName] = useDraftState<string>(`${__draftScope}.customFeeName`, "");
+  const [inputFeeAmountMvr, setInputFeeAmountMvr] = useDraftState<string>(`${__draftScope}.inputFeeAmountMvr`, "");
 
   // Inward Landed Fee Rows
-  const [feeRows, setFeeRows] = useState<InwardFeeItem[]>([]);
+  const [feeRows, setFeeRows] = useDraftState<InwardFeeItem[]>(`${__draftScope}.feeRows`, []);
 
   const FEE_OPTIONS = [
     "Freight & Ocean Shipping",

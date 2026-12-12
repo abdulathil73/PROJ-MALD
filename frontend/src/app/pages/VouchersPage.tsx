@@ -5,6 +5,7 @@ import type { VoucherType, Customer, Supplier, StockEntry, Voucher } from "../ty
 import {
   DDMMYYYYDateInput
 } from "../components/SharedWidgets";
+import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
 // ─── Voucher Management Cockpit ──────────────────────────────────────────────
 
@@ -33,26 +34,30 @@ function VouchersPage({
   setActiveEditRecord?: (rec: any) => void;
   activeCompanyId?: string;
 }) {
+  // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
+  const __draftScope = "vouchers";
+  useDraftRestoredNotice(__draftScope, "voucher", ["formAmount", "formNarration", "formRefNo"]);
+  const skippedRestoreResetRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const debitAccountInputRef = useRef<any>(null);
   const [registerFilter, setRegisterFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   // Form State
-  const [formType, setFormType] = useState<VoucherType>(() => {
+  const [formType, setFormType] = useDraftState<VoucherType>(`${__draftScope}.formType`, () => {
     if (currentPage === "vouchers-receipt") return "receipt";
     if (currentPage === "vouchers-contra") return "contra";
     if (currentPage === "vouchers-journal") return "journal";
     return "payment";
   });
-  const [formDate, setFormDate] = useState(new Date().toISOString().split("T")[0]);
-  const [formDebit, setFormDebit] = useState("");
-  const [formCredit, setFormCredit] = useState("");
-  const [formAmount, setFormAmount] = useState("");
-  const [formMode, setFormMode] = useState<Voucher["mode"]>("bank");
-  const [formRefNo, setFormRefNo] = useState("");
-  const [formNarration, setFormNarration] = useState("");
-  const [linkedEntryId, setLinkedEntryId] = useState<string | null>(null);
+  const [formDate, setFormDate] = useDraftState(`${__draftScope}.formDate`, new Date().toISOString().split("T")[0]);
+  const [formDebit, setFormDebit] = useDraftState(`${__draftScope}.formDebit`, "");
+  const [formCredit, setFormCredit] = useDraftState(`${__draftScope}.formCredit`, "");
+  const [formAmount, setFormAmount] = useDraftState(`${__draftScope}.formAmount`, "");
+  const [formMode, setFormMode] = useDraftState<Voucher["mode"]>(`${__draftScope}.formMode`, "bank");
+  const [formRefNo, setFormRefNo] = useDraftState(`${__draftScope}.formRefNo`, "");
+  const [formNarration, setFormNarration] = useDraftState(`${__draftScope}.formNarration`, "");
+  const [linkedEntryId, setLinkedEntryId] = useDraftState<string | null>(`${__draftScope}.linkedEntryId`, null);
 
   const isVoucherPrefillRecord = (rec: any) =>
     Boolean(
@@ -218,6 +223,12 @@ function VouchersPage({
     if (currentPage === "vouchers-receipt") targetType = "receipt";
     else if (currentPage === "vouchers-contra") targetType = "contra";
     else if (currentPage === "vouchers-journal") targetType = "journal";
+
+    // State preserver: coming back to a half-filled voucher of the same type keeps what was typed.
+    if (!skippedRestoreResetRef.current) {
+      skippedRestoreResetRef.current = true;
+      if (formType === targetType && (formAmount || formNarration || formRefNo)) return;
+    }
 
     if (currentPage !== "vouchers-all") {
       selectVoucherType(targetType);

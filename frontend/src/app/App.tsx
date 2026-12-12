@@ -1132,6 +1132,8 @@ export default function App() {
       }
 
       // Esc -> Close App-level Modals
+      // A popup that handles its own Esc (e.g. "Send Invoice via Viber") closes first, alone.
+      if ((e.key === "Escape" || codeStr === "Escape") && document.querySelector("[data-own-escape]")) return;
       if (e.key === "Escape" || codeStr === "Escape") {
         if (isShortcutsModalOpen) {
           e.preventDefault();

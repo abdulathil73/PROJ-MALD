@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItemsTable";
-import { Package, SlidersHorizontal, ChevronDown, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CircleCheck, Receipt, History, PackageCheck, Activity, CreditCard } from "lucide-react";
+import { Package, SlidersHorizontal, ChevronDown, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CircleCheck, Receipt, History, PackageCheck, Activity, CreditCard, FileCheck } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Voucher, Analytics, ProductSuggestionItem } from "../types";
 import { getPackingMultiplier, getProductRecordedBuyPrice, formatPackedStock } from "../packingUtils";
@@ -13,6 +13,7 @@ import {
 import AddPartnerModal from "../components/AddPartnerModal";
 import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import FloatingVoiceBillingWidget from "../components/FloatingVoiceBillingWidget";
+import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
 // ─── Purchase Billing Dashboard (Split Screen & Popup Details Flow) ────────────
 
@@ -57,6 +58,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   }
 
   // View Mode: controlled from App or fallback to internal state
+  // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
+  const __draftScope = `purchase.${transactionType}`;
+  useDraftRestoredNotice(__draftScope, "bill");
   const [internalViewMode, setInternalViewMode] = useState<"history" | "new">("new");
   useEffect(() => {
     if (controlledViewMode !== undefined) {
@@ -193,14 +197,14 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     return purchaseHistoryEntries.reduce((sum, e) => sum + getStockEntryGrandTotal(e), 0);
   }, [purchaseHistoryEntries]);
 
-  const [selectedSupplierId, setSelectedSupplierId] = useState("");
-  const [purchaseCurrency, setPurchaseCurrency] = useState<"USD" | "MVR">("MVR");
-  const [usdToMvrRate, setUsdToMvrRate] = useState<number>(15.42);
+  const [selectedSupplierId, setSelectedSupplierId] = useDraftState(`${__draftScope}.selectedSupplierId`, "");
+  const [purchaseCurrency, setPurchaseCurrency] = useDraftState<"USD" | "MVR">(`${__draftScope}.purchaseCurrency`, "MVR");
+  const [usdToMvrRate, setUsdToMvrRate] = useDraftState<number>(`${__draftScope}.usdToMvrRate`, 15.42);
 
   const currSymbol = purchaseCurrency === "USD" ? "$" : "MVR ";
   const fmt = (val: number) => `${currSymbol}${(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-  const [purchasePerson, setPurchasePerson] = useState("");
+  const [purchasePerson, setPurchasePerson] = useDraftState(`${__draftScope}.purchasePerson`, "");
   const [employeesList, setEmployeesList] = useState<{ id: string; employeeName?: string; username: string; role: string }[]>(() => {
     try {
       const raw = localStorage.getItem("master_users");
@@ -268,31 +272,26 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const [showPurchasePersonSuggestions, setShowPurchasePersonSuggestions] = useState(false);
   const [purchasePersonSuggestionIdx, setPurchasePersonSuggestionIdx] = useState(0);
 
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
-  const [dueDate, setDueDate] = useState(() => {
+  const [date, setDate] = useDraftState(`${__draftScope}.date`, new Date().toISOString().split("T")[0]);
+  const [dueDate, setDueDate] = useDraftState(`${__draftScope}.dueDate`, () => {
     const d = new Date();
     d.setDate(d.getDate() + 30);
     return d.toISOString().split("T")[0];
   });
-  const [note, setNote] = useState("");
-  const [supplierInvoiceNo, setSupplierInvoiceNo] = useState("");
-  const [deliveryStatus, setDeliveryStatus] = useState<"delivered" | "not_delivered">("delivered");
+  const [note, setNote] = useDraftState(`${__draftScope}.note`, "");
+  const [supplierInvoiceNo, setSupplierInvoiceNo] = useDraftState(`${__draftScope}.supplierInvoiceNo`, "");
+  const [deliveryStatus, setDeliveryStatus] = useDraftState<"delivered" | "not_delivered">(`${__draftScope}.deliveryStatus`, "delivered");
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
-  const [purchaseUiMode, setPurchaseUiMode] = useState<"ui_3" | "standard">((): "ui_3" | "standard" => {
-    const saved = localStorage.getItem("purchase_billing_ui_mode");
-    if (saved === "standard" || saved === "ui_1") return "standard";
-    return "ui_3";
-  });
   
   // Cart Items State
-  const [cartItems, setCartItems] = useState<InvoiceItem[]>([]);
+  const [cartItems, setCartItems] = useDraftState<InvoiceItem[]>(`${__draftScope}.cartItems`, []);
   const [expandedHistoryRows, setExpandedHistoryRows] = useState<Record<string, boolean>>({});
   const toggleExpandRow = (id: string) => setExpandedHistoryRows(prev => ({ ...prev, [id]: !prev[id] }));
 
   // Pull Purchase Order & GRN State
-  const [selectedPullPoId, setSelectedPullPoId] = useState("");
-  const [selectedPullGrnId, setSelectedPullGrnId] = useState("");
-  const [selectedPullGrnNo, setSelectedPullGrnNo] = useState("");
+  const [selectedPullPoId, setSelectedPullPoId] = useDraftState(`${__draftScope}.selectedPullPoId`, "");
+  const [selectedPullGrnId, setSelectedPullGrnId] = useDraftState(`${__draftScope}.selectedPullGrnId`, "");
+  const [selectedPullGrnNo, setSelectedPullGrnNo] = useDraftState(`${__draftScope}.selectedPullGrnNo`, "");
 
 
 
@@ -666,7 +665,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const [suggestionIdx, setSuggestionIdx] = useState(0);
 
   // Supplier autocomplete search state
-  const [supplierSearch, setSupplierSearch] = useState("");
+  const [supplierSearch, setSupplierSearch] = useDraftState(`${__draftScope}.supplierSearch`, "");
   const [showSupplierSuggestions, setShowSupplierSuggestions] = useState(false);
   const [supplierSuggestionIdx, setSupplierSuggestionIdx] = useState(0);
 
@@ -674,8 +673,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const [submitting, setSubmitting] = useState(false);
 
   // Split payment state
-  const [isSplitPayment, setIsSplitPayment] = useState(false);
-  const [splitPayments, setSplitPayments] = useState({ cash: 0, card: 0, transfer: 0, credit: 0 });
+  const [isSplitPayment, setIsSplitPayment] = useDraftState(`${__draftScope}.isSplitPayment`, false);
+  const [splitPayments, setSplitPayments] = useDraftState(`${__draftScope}.splitPayments`, { cash: 0, card: 0, transfer: 0, credit: 0 });
 
   const handleCloseModal = () => {
     setIsModalOpen(false);
@@ -997,7 +996,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
   // Auto-focus supplier input and open dropdown suggestions when selecting/navigating to Purchase feature or returning from history
   useEffect(() => {
-    if (viewMode === "new") {
+    if (viewMode === "new" && !isInvoiceOpen) {
       let notified = false;
       const focusFirstInput = () => {
         if (partnerInputRef.current) {
@@ -1025,7 +1024,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
         clearTimeout(t3);
       };
     }
-  }, [viewMode, transactionType, purchaseUiMode]);
+  }, [viewMode, transactionType, isInvoiceOpen]);
 
   // Auto-scroll active suggestion into view
   useEffect(() => {
@@ -1560,9 +1559,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     const entry = await onAddEntry(payload);
     setSubmitting(false);
     if (entry) {
+      // Stay on the entry form: the invoice popup overlays this page and the form is ready for the next entry.
       clearPurchaseForm();
       partnerInputRef.current?.focus();
-      setViewMode("history");
     }
   }
 
@@ -1951,10 +1950,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                   if (setPage) setPage("purchase-grn");
                                   toast.success(`Loaded PO #${e.invoiceNo || e.id.slice(0, 6)} into GRN`);
                                 }}
-                                className="px-2 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer"
-                                title="Receive Goods (GRN) from this PO"
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-teal-600 hover:bg-teal-700 text-white"
+                                title="To GRN — Receive Goods (GRN) from this PO"
+                                aria-label="To GRN — Receive Goods (GRN) from this PO"
                               >
-                                <SlidersHorizontal size={11} /> To GRN
+                                <PackageCheck size={14} />
                               </button>
                             )}
                             {!isReadOnlyAll && transactionType === "grn" && (
@@ -1966,27 +1966,32 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                   if (setPage) setPage("purchase-billing");
                                   toast.success(`Loaded GRN #${e.invoiceNo || e.id.slice(0, 6)} into Purchase Billing`);
                                 }}
-                                className="px-2 py-1 bg-primary hover:bg-primary/90 text-white rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer"
-                                title="Convert GRN to Purchase Bill"
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-primary hover:bg-primary/90 text-white"
+                                title="To Bill — Convert GRN to Purchase Bill"
+                                aria-label="To Bill — Convert GRN to Purchase Bill"
                               >
-                                <SlidersHorizontal size={11} /> To Bill
+                                <FileCheck size={14} />
                               </button>
                             )}
                             {!isReadOnlyAll && (
                               <button
                                 type="button"
                                 onClick={(ev) => { ev.stopPropagation(); handleSelectEntryForEdit(); }}
-                                className="px-2.5 py-1 bg-primary text-primary-foreground hover:bg-primary/90 rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer"
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-primary text-primary-foreground hover:bg-primary/90"
+                                title="Edit & re-save"
+                                aria-label="Edit & re-save"
                               >
-                                Edit & Re-Save
+                                <Edit size={14} />
                               </button>
                             )}
                             <button
                               type="button"
                               onClick={(ev) => { ev.stopPropagation(); onViewInvoice && onViewInvoice(e); }}
-                              className="px-2.5 py-1 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 cursor-pointer"
+                              className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-secondary hover:bg-secondary/80 border border-border text-foreground"
+                              title={isReadOnlyAll ? "View / print" : "Print"}
+                              aria-label={isReadOnlyAll ? "View or print" : "Print"}
                             >
-                              <Printer size={12} /> {isReadOnlyAll ? "View / Print" : "Print"}
+                              <Printer size={14} />
                             </button>
                             {!isReadOnlyAll && (
                               <button
@@ -2001,10 +2006,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                     }
                                   }
                                 }}
-                                className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer transition-all"
-                                title="Completely remove record from system"
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-red-600 hover:bg-red-700 text-white"
+                                title="Delete — Completely remove record from system"
+                                aria-label="Delete — Completely remove record from system"
                               >
-                                <Trash2 size={12} /> Delete
+                                <Trash2 size={14} />
                               </button>
                             )}
                           </div>
@@ -2107,34 +2113,20 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           </button>
         </div>
 
-        <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border shadow-inner">
-          <button
-            type="button"
-            onClick={() => {
-              setPurchaseUiMode("ui_3");
-              localStorage.setItem("purchase_billing_ui_mode", "ui_3");
-              toast.info("Switched to UI 3: Widescreen POS Ribbon");
-            }}
-            className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all ${
-              purchaseUiMode === "ui_3" ? "bg-rose-600 text-white shadow-md font-bold" : "text-muted-foreground hover:bg-secondary/70"
-            }`}
-          >
-            UI 3 (WIDESCREEN)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setPurchaseUiMode("standard");
-              localStorage.setItem("purchase_billing_ui_mode", "standard");
-              toast.info("Switched to UI 1: Standard Full Page");
-            }}
-            className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all ${
-              purchaseUiMode === "standard" ? "bg-primary text-primary-foreground shadow-md" : "text-muted-foreground hover:bg-secondary/70"
-            }`}
-          >
-            UI 1 (FULL)
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            if (isReadOnlyAll) {
+              toast.error("Read-Only Mode: Switch to a specific company branch before uploading an invoice.");
+              return;
+            }
+            setIsPdfModalOpen(true);
+          }}
+          className="w-full sm:w-auto justify-center shrink-0 px-3.5 py-1.5 bg-primary text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer"
+        >
+          <SlidersHorizontal size={14} className="shrink-0 text-yellow-300" />
+          <span className="truncate">AI PDF Invoice Reader & Auto-Cart Filler</span>
+        </button>
 
         {/* Currency Switcher Toggle */}
         <div className="flex items-center gap-1.5 bg-secondary/50 p-1 rounded-lg border border-border shadow-inner">
@@ -2174,27 +2166,12 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            if (isReadOnlyAll) {
-              toast.error("Read-Only Mode: Switch to a specific company branch before uploading an invoice.");
-              return;
-            }
-            setIsPdfModalOpen(true);
-          }}
-          className="w-full sm:w-auto justify-center px-3.5 py-1.5 bg-primary text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer"
-        >
-          <SlidersHorizontal size={14} className="shrink-0 text-yellow-300" />
-          <span className="truncate">AI PDF Invoice Reader & Auto-Cart Filler</span>
-        </button>
       </div>
 
-      {purchaseUiMode === "ui_3" ? (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-sm p-3 gap-2.5 font-sans text-foreground relative">
+      <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col bg-card border border-border rounded-lg shadow-sm p-3 pb-0 gap-2.5 font-sans text-foreground relative">
           
           {/* 1. TOP HEADER RIBBON: Supplier Vendor Account & Acquisition Controls */}
-          <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm relative z-20">
+          <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm relative z-40">
             
             {/* Upper Row: Main Details */}
             <div className="flex flex-wrap items-end gap-2.5 sm:gap-3">
@@ -2649,7 +2626,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           </div>
 
           {/* 2. HORIZONTAL POS SCANNER RIBBON */}
-          <div className="bg-secondary/30 border border-border p-2 rounded-lg flex flex-wrap md:flex-nowrap items-end gap-1.5 shadow-sm flex-shrink-0 relative z-20">
+          <div className="bg-secondary/30 border border-border p-2 rounded-lg flex flex-wrap md:flex-nowrap items-end gap-1.5 shadow-sm flex-shrink-0 relative z-30">
             
             {/* Barcode & Product Search */}
             <div className="flex-1 min-w-[160px] shrink-1">
@@ -3111,7 +3088,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           </div>
 
           {/* 4. BOTTOM ACTION & SUMMARY BAR */}
-          <div className="bg-secondary/40 border border-border p-3 sm:p-2.5 rounded-lg flex flex-wrap items-center justify-between gap-3 sm:gap-4 flex-shrink-0 shadow-sm">
+          {/* Pinned to the bottom of the screen so totals and Save stay visible while the item list scrolls. */}
+          <div className="border border-border p-3 sm:p-2.5 rounded-lg flex flex-wrap items-center justify-between gap-3 sm:gap-4 flex-shrink-0 sticky bottom-0 z-20 bg-card shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.18)]">
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 sm:gap-8">
               <div>
                 <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">ITEMS ACQUIRED</span>
@@ -3163,1002 +3141,6 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           </div>
 
         </div>
-      ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-          
-          {/* Table & inputs - Full Width */}
-        <div className="xl:col-span-12 space-y-4 min-h-[500px] flex flex-col">
-          
-          {/* Top Row: Invoice Header (left) & Total Panel (right) */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-card border border-border p-4 rounded-lg shadow-sm">
-
-            {/* Invoice Header Details */}
-            <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground font-bold">Supplier Vendor</label>
-                  {activeSupplier && (
-                    <span className={`text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded border ${
-                      activeSupplier.currency === "USD"
-                        ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30"
-                        : "bg-primary/10 text-primary border-primary/25"
-                    }`}>
-                      {activeSupplier.currency === "USD" ? "$ USD" : "Rf MVR"}
-                    </span>
-                  )}
-                </div>
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <input
-                      ref={partnerInputRef}
-                      value={supplierSearch}
-                      autoComplete="off"
-                      onChange={e => {
-                        const val = e.target.value;
-                        setSupplierSearch(val);
-                        setSelectedSupplierId("");
-                        setShowSupplierSuggestions(true);
-                        const match = suppliers.find(s => s && s.name.toLowerCase().trim() === val.toLowerCase().trim());
-                        if (match) {
-                          setSelectedSupplierId(match.id);
-                          if (match.currency === "USD") {
-                            setPurchaseCurrency("USD");
-                          } else if (match.currency === "MVR") {
-                            setPurchaseCurrency("MVR");
-                          }
-                        }
-                      }}
-                      onFocus={() => setShowSupplierSuggestions(true)}
-                      onBlur={() => setTimeout(() => setShowSupplierSuggestions(false), 200)}
-                      onKeyDown={handleSupplierSearchKeyDown}
-                      placeholder="Type supplier name..."
-                      className="w-full pl-3 pr-8 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring"
-                    />
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onMouseDown={e => e.preventDefault()}
-                      onClick={() => {
-                        setShowSupplierSuggestions(!showSupplierSuggestions);
-                        if (!showSupplierSuggestions && partnerInputRef.current) partnerInputRef.current.focus();
-                      }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
-                      title="Toggle Supplier Options"
-                    >
-                      <ChevronDown className="w-4 h-4" />
-                    </button>
-                    {showSupplierSuggestions && supplierSuggestions.length > 0 && (
-                      <div className="absolute left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-card border border-border rounded-lg shadow-lg z-30 font-sans text-xs">
-                        {supplierSuggestions.map((s, idx) => (
-                          <button
-                            key={s.id}
-                            type="button"
-                            onClick={() => handleSelectSupplier(s)}
-                            className={`w-full text-left px-3 py-2 border-b border-border/50 hover:bg-secondary/40 flex items-center justify-between ${idx === supplierSuggestionIdx ? 'bg-primary/10 font-bold' : ''}`}
-                            data-active={idx === supplierSuggestionIdx}
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <span>{s.name}</span>
-                              <span className={`text-[9px] tabular-nums font-bold px-1.5 py-0.2 rounded border ${
-                                s.currency === "USD" 
-                                  ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30" 
-                                  : "bg-primary/10 text-primary border-primary/25"
-                              }`}>
-                                {s.currency === "USD" ? "$ USD" : "Rf MVR"}
-                              </span>
-                              {s.creditLimitDays ? (
-                                <span className="text-[9px] tabular-nums font-bold px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
-                                  {s.creditLimitDays}d Limit
-                                </span>
-                              ) : null}
-                            </div>
-                            <span className="tabular-nums text-muted-foreground text-[10px]">{s.phone || "No phone"}</span>
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() => { setIsModalOpen(true); setShowSupplierSuggestions(false); }}
-                          className={`w-full text-left px-3 py-2 text-primary font-semibold hover:bg-secondary/40 flex justify-between ${supplierSuggestionIdx === supplierSuggestions.length ? 'bg-primary/10 font-bold' : ''}`}
-                          data-active={supplierSuggestionIdx === supplierSuggestions.length}
-                        >
-                          <span>+ Register New Supplier</span>
-                          <span>[Ctrl + C]</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsModalOpen(true)}
-                    className="px-2 py-1.5 bg-secondary border border-border rounded-lg text-xs hover:bg-secondary/80 flex items-center justify-center"
-                    title="Add Supplier"
-                  >
-                    <Plus size={14} />
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">Purchase Date</label>
-                <DDMMYYYYDateInput
-                  inputRef={dateInputRef}
-                  value={date}
-                  onChange={setDate}
-                  onKeyDown={e => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      setTimeout(() => {
-                        if (dueDateInputRef.current && paymentType === "credit") {
-                          dueDateInputRef.current.focus();
-                        } else if (purchasePersonInputRef.current) {
-                          purchasePersonInputRef.current.focus();
-                        } else if (noteInputRef.current) {
-                          noteInputRef.current.focus();
-                        } else {
-                          productSearchRef.current?.focus();
-                        }
-                      }, 50);
-                    }
-                  }}
-                  className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] tabular-nums text-primary mb-1 font-bold flex items-center gap-1 whitespace-nowrap truncate">
-                  <User size={12} className="text-primary shrink-0" />
-                  <span className="truncate">Purchase Person / Agent</span>
-                </label>
-                <div className="relative">
-                  <input
-                    ref={purchasePersonInputRef}
-                    type="text"
-                    value={purchasePerson}
-                    onChange={e => {
-                      setPurchasePerson(e.target.value);
-                      setShowPurchasePersonSuggestions(true);
-                      setPurchasePersonSuggestionIdx(0);
-                    }}
-                    onFocus={() => setShowPurchasePersonSuggestions(true)}
-                    onBlur={() => setTimeout(() => setShowPurchasePersonSuggestions(false), 200)}
-                    onKeyDown={e => {
-                      if (e.key === "ArrowDown") {
-                        e.preventDefault();
-                        if (!showPurchasePersonSuggestions) {
-                          setShowPurchasePersonSuggestions(true);
-                          setPurchasePersonSuggestionIdx(0);
-                        } else {
-                          setPurchasePersonSuggestionIdx(prev => Math.min(filteredPurchasePersonsList.length - 1, prev + 1));
-                        }
-                      } else if (e.key === "ArrowUp") {
-                        e.preventDefault();
-                        if (showPurchasePersonSuggestions) {
-                          setPurchasePersonSuggestionIdx(prev => Math.max(0, prev - 1));
-                        }
-                      } else if (e.key === "Enter") {
-                        e.preventDefault();
-                        if (showPurchasePersonSuggestions && filteredPurchasePersonsList.length > 0) {
-                          const selected = filteredPurchasePersonsList[purchasePersonSuggestionIdx] || filteredPurchasePersonsList[0];
-                          if (selected) setPurchasePerson(selected.name);
-                          setShowPurchasePersonSuggestions(false);
-                        }
-                        if (noteInputRef.current) noteInputRef.current.focus();
-                        else productSearchRef.current?.focus();
-                      } else if (e.key === "Escape") {
-                        setShowPurchasePersonSuggestions(false);
-                      }
-                    }}
-                    placeholder="Search or enter purchase rep..."
-                    className="w-full px-3 py-1.5 border border-primary/25 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  />
-
-                  {/* Dropdown list popup for user selection */}
-                  {showPurchasePersonSuggestions && filteredPurchasePersonsList.length > 0 && (
-                    <div className="absolute left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-card border border-border rounded-lg shadow-xl z-30 font-sans text-xs divide-y divide-border/50">
-                      {filteredPurchasePersonsList.map((u, idx) => {
-                        const isHighlighted = idx === purchasePersonSuggestionIdx;
-                        return (
-                          <button
-                            key={u.name}
-                            type="button"
-                            onMouseDown={e => e.preventDefault()}
-                            onClick={() => {
-                              setPurchasePerson(u.name);
-                              setShowPurchasePersonSuggestions(false);
-                              if (noteInputRef.current) noteInputRef.current.focus();
-                              else productSearchRef.current?.focus();
-                            }}
-                            className={`w-full text-left px-3 py-2 hover:bg-secondary/60 flex items-center justify-between transition-colors ${isHighlighted ? 'bg-primary/15 font-bold text-primary' : ''}`}
-                          >
-                            <span className="font-semibold text-foreground truncate">{u.name}</span>
-                            <span className="tabular-nums text-[9px] px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold border border-rose-500/20 shrink-0">
-                              {u.role}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {activeSupplier && (
-                <div className="col-span-1 sm:col-span-3 p-2 bg-secondary/15 rounded-lg border text-[11px] flex justify-between items-center gap-4">
-                  <div><span className="text-muted-foreground font-mono">Office Address: </span><span className="font-semibold">{activeSupplier.address || "N/A"}</span></div>
-                  <div><span className="text-muted-foreground font-mono">GSTIN: </span><span className="font-mono text-primary font-bold">{activeSupplier.gstNo || "N/A"}</span></div>
-                </div>
-              )}
-
-              {/* Payment Mode & Delivery Status in Standard Mode */}
-              <div className="col-span-1 sm:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
-                    Payment Mode
-                  </label>
-                  <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
-                    <button
-                      type="button"
-                      onClick={() => setPaymentType("cash")}
-                      className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border ${
-                        paymentType === "cash"
-                          ? "bg-rose-600 text-white border-rose-500 font-bold shadow"
-                          : "bg-card text-muted-foreground border-border hover:bg-secondary"
-                      }`}
-                    >
-                      CASH
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentType("credit")}
-                      className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border ${
-                        paymentType === "credit"
-                          ? "bg-rose-600 text-white border-rose-500 font-bold shadow"
-                          : "bg-card text-muted-foreground border-border hover:bg-secondary"
-                      }`}
-                    >
-                      CREDIT
-                    </button>
-                  </div>
-                </div>
-
-                {(transactionType === "billing" || transactionType === "grn") && (
-                  <div>
-                    <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
-                      Goods Delivery Status
-                    </label>
-                    <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
-                      <button
-                        type="button"
-                        onClick={() => setDeliveryStatus("delivered")}
-                        className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border ${
-                          deliveryStatus === "delivered"
-                            ? "bg-primary text-white border-primary/25 font-bold shadow"
-                            : "bg-card text-muted-foreground border-border hover:bg-secondary"
-                        }`}
-                      >
-                        ✓ DELIVERED
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeliveryStatus("not_delivered")}
-                        className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border ${
-                          deliveryStatus === "not_delivered"
-                            ? "bg-red-600 text-white border-red-500 font-bold shadow"
-                            : "bg-card text-muted-foreground border-border hover:bg-secondary"
-                        }`}
-                      >
-                        ✕ NOT DELIVERED
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {transactionType === "billing" ? (
-                <div className="col-span-1 sm:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold text-primary flex items-center justify-between">
-                      <span className="flex items-center gap-1"><SlidersHorizontal size={11} /> Pull Purchase Order</span>
-                      {selectedPullPoId && (
-                        <button
-                          type="button"
-                          onClick={() => { setSelectedPullPoId(""); setCartItems([]); setSupplierSearch(""); setNote(""); toast.info("Cleared PO."); }}
-                          className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums font-normal"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </label>
-                    <select
-                      value={selectedPullPoId}
-                      onChange={e => handlePullPo(e.target.value)}
-                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
-                    >
-                      <option value="">-- Select PO ({poEntries.length}) --</option>
-                      {poEntries.map(p => {
-                        const pRef = p.invoiceNo || `PO-${p.id.slice(0, 6)}`;
-                        const amt = p.grandTotal || (p.subTotal ? p.subTotal * 1.12 : 0);
-                        return (
-                          <option key={p.id} value={p.id}>
-                            #{pRef} | {p.partner} | MVR {amt.toFixed(0)}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold text-primary flex items-center justify-between">
-                      <span className="flex items-center gap-1"><PackageCheck size={11} /> Pull GRN</span>
-                      {selectedPullGrnId && (
-                        <button
-                          type="button"
-                          onClick={() => { setSelectedPullGrnId(""); setCartItems([]); setSupplierSearch(""); setNote(""); toast.info("Cleared GRN."); }}
-                          className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums font-normal"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </label>
-                    <select
-                      value={selectedPullGrnId}
-                      onChange={e => handlePullGrn(e.target.value)}
-                      className="w-full px-3 py-1.5 border border-primary/25 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
-                    >
-                      <option value="">-- Select GRN ({grnEntries.length}) --</option>
-                      {grnEntries.map(g => {
-                        const gRef = g.invoiceNo || `GRN-${g.id.slice(0, 6)}`;
-                        const amt = g.grandTotal || (g.items && g.items.length > 0
-                          ? g.items.reduce((acc, it) => {
-                              const p = products.find(prod => prod && prod.id === it.productId);
-                              const gst = (p?.gstPercent !== undefined && p?.gstPercent !== null) ? Number(p.gstPercent) : 0;
-                              const sub = (it.quantity || 0) * (it.pricePerUnit || p?.buyPrice || 0);
-                              return acc + sub + sub * (gst / 100);
-                            }, 0)
-                          : (g.subTotal || 0));
-                        return (
-                          <option key={g.id} value={g.id}>
-                            #{gRef} | {g.partner} | {g.currency || "MVR"} {amt.toFixed(0)}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-                </div>
-              ) : transactionType === "grn" ? (
-                <div className="col-span-1 sm:col-span-3">
-                  <div>
-                    <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold text-primary flex items-center justify-between">
-                      <span className="flex items-center gap-1"><SlidersHorizontal size={11} /> Pull Purchase Order</span>
-                      {selectedPullPoId && (
-                        <button
-                          type="button"
-                          onClick={() => { setSelectedPullPoId(""); setCartItems([]); setSupplierSearch(""); setNote(""); toast.info("Cleared PO."); }}
-                          className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums font-normal"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </label>
-                    <select
-                      value={selectedPullPoId}
-                      onChange={e => handlePullPo(e.target.value)}
-                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
-                    >
-                      <option value="">-- Select PO ({poEntries.length}) --</option>
-                      {poEntries.map(p => {
-                        const pRef = p.invoiceNo || `PO-${p.id.slice(0, 6)}`;
-                        const amt = p.grandTotal || (p.subTotal ? p.subTotal * 1.12 : 0);
-                        return (
-                          <option key={p.id} value={p.id}>
-                            #{pRef} | {p.partner} | MVR {amt.toFixed(0)}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="col-span-1 sm:col-span-3">
-                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">Acquisition Notes</label>
-                <input
-                  ref={noteInputRef}
-                  value={note}
-                  onChange={e => setNote(e.target.value)}
-                  placeholder="e.g. Airway cargo receipt, cargo ref"
-                  onKeyDown={e => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      productSearchRef.current?.focus();
-                    }
-                  }}
-                  className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring"
-                />
-              </div>
-            </div>
-
-            {/* Live Total Display Panel */}
-            <div className="bg-[#0d1410]/95 text-green-400 rounded-lg p-4 flex flex-col justify-between shadow-inner border border-gray-800 h-full min-h-[110px]">
-              <div className="flex items-center justify-between">
-                <div className="text-[10px] tabular-nums text-green-500 font-bold">TOTAL ACQUISITION</div>
-                <div className={`text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded border ${
-                  purchaseCurrency === "USD" 
-                    ? "bg-blue-500/20 text-blue-400 border-blue-500/40" 
-                    : "bg-primary/20 text-primary border-primary/25"
-                }`}>
-                  {purchaseCurrency}
-                </div>
-              </div>
-              <div className="text-2xl md:text-3xl font-mono font-extrabold text-right tracking-tight select-all">
-                {fmt(invoiceTotals.grandTotal)}
-              </div>
-              {purchaseCurrency === "USD" ? (
-                <div className="text-[10px] tabular-nums text-green-500 text-right">
-                  ≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (@ {usdToMvrRate})
-                </div>
-              ) : (
-                <div className="text-[9px] tabular-nums text-green-600 text-right uppercase">
-                  {cartItems.length} lines added
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Product Quick-Add Row - NO SCROLLBAR, BIG SPACE */}
-          <div className="bg-card border border-border p-4 rounded-lg shadow-sm space-y-3">
-            <div className="text-[10px] tabular-nums text-muted-foreground font-bold border-b border-border/50 pb-1.5 flex justify-between items-center">
-              <span>Add Acquisition Line</span>
-              <span className="text-[9px] text-muted-foreground font-normal">Use [Arrow Keys] + [Enter] to select & jump</span>
-            </div>
-            
-            <form onSubmit={handleAddItem} className="flex flex-wrap md:flex-nowrap items-end gap-1.5 w-full text-xs tabular-nums pb-1 relative z-30">
-              {/* Product Search Input */}
-              <div className="flex-[3] min-w-[150px] relative">
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold truncate">1. Search Product</label>
-                  {activeProduct?.category && (
-                    <span className="text-[9px] tabular-nums font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">
-                      {activeProduct.category}
-                    </span>
-                  )}
-                </div>
-                <input
-                  ref={productSearchRef}
-                  type="text"
-                  value={productSearch}
-                  autoComplete="off"
-                  onFocus={e => { setShowSuggestions(true); e.target.select(); }}
-                  onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-                  onChange={e => handleProductSearchChange(e.target.value)}
-                  onKeyDown={handleProductSearchKeyDown}
-                  placeholder="Type product name (e.g. A)..."
-                  className="w-full pl-3 pr-8 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
-                />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onMouseDown={e => e.preventDefault()}
-                  onClick={() => {
-                    setShowSuggestions(!showSuggestions);
-                    if (!showSuggestions) productSearchRef.current?.focus();
-                  }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
-                  title="Toggle Dropdown Options"
-                >
-                  <ChevronDown className="w-4 h-4" />
-                </button>
-                {showSuggestions && suggestions.length > 0 && (
-                  <div className="absolute left-0 right-0 mt-1 max-h-64 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40 min-w-[220px]">
-                    {suggestions.map((item, idx) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onMouseDown={e => e.preventDefault()}
-                        onClick={() => handleSelectSuggestion(item)}
-                        className={`w-full text-left px-3.5 py-2.5 hover:bg-secondary/70 transition-colors flex items-center justify-between gap-2 font-bold ${
-                          idx === suggestionIdx ? 'bg-primary/20 font-extrabold text-primary' : 'text-foreground'
-                        }`}
-                        data-active={idx === suggestionIdx}
-                      >
-                        <div className="flex items-center gap-1.5 truncate">
-                          <span className="truncate font-bold text-foreground">{item.displayName}</span>
-                          <span className="text-[9px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20 flex-shrink-0">
-                            GST {item.product.gstPercent ?? 0}%
-                          </span>
-                        </div>
-                        <span className="tabular-nums text-[10px] text-blue-600 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20 flex-shrink-0 font-bold">
-                          {formatPackedStock(item.product?.stock ?? 0, item.packingType, item.product?.unit)}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Godown Custom Navigable Dropdown */}
-              <div className="flex-[2] min-w-[120px] relative">
-                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold truncate">2. Godown</label>
-                <div className="relative">
-                  <input
-                    ref={godownInputRef as any}
-                    type="text"
-                    value={godown ? (godown.toLowerCase().startsWith("godown") ? godown : `Godown ${godown}`) : ""}
-                    onChange={e => {
-                      const val = e.target.value;
-                      setGodown(val as Godown);
-                      setShowGodownSuggestions(true);
-                      setGodownSuggestionIdx(0);
-                    }}
-                    onFocus={() => setShowGodownSuggestions(true)}
-                    onBlur={() => setTimeout(() => setShowGodownSuggestions(false), 200)}
-                    onKeyDown={handleGodownKeyDown}
-                    placeholder="Select Godown..."
-                    className="w-full pl-2.5 pr-7 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring shadow-xs"
-                  />
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onMouseDown={e => e.preventDefault()}
-                    onClick={() => {
-                      setShowGodownSuggestions(!showGodownSuggestions);
-                      if (!showGodownSuggestions && godownInputRef.current) godownInputRef.current.focus();
-                    }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
-                    title="Toggle Godown Dropdown Options"
-                  >
-                    <ChevronDown className="w-4 h-4" />
-                  </button>
-
-                  {showGodownSuggestions && availableGodowns.length > 0 && (
-                    <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 tabular-nums text-xs divide-y divide-border/40 min-w-[200px]">
-                      {availableGodowns.map((g, idx) => {
-                        const gTitle = g.toLowerCase().startsWith("godown") ? g : `Godown ${g}`;
-                        const stockText = activeProduct?.godownStocks?.[g] !== undefined ? `(${activeProduct.godownStocks[g]} ${activeProduct.unit || "u"})` : "";
-                        const isHighlighted = idx === godownSuggestionIdx;
-                        return (
-                          <button
-                            key={g}
-                            type="button"
-                            onMouseDown={e => e.preventDefault()}
-                            onClick={() => {
-                              setGodown(g as Godown);
-                              setShowGodownSuggestions(false);
-                              if (unitInputRef.current) unitInputRef.current.focus();
-                              else if (packingTypeInputRef.current) packingTypeInputRef.current.focus();
-                              else quantityInputRef.current?.focus();
-                            }}
-                            className={`w-full text-left px-3 py-2 hover:bg-secondary/70 flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                              isHighlighted ? 'bg-primary/20 font-extrabold text-primary' : 'text-foreground'
-                            }`}
-                            data-active={isHighlighted}
-                          >
-                            <span className="font-bold truncate">{gTitle}</span>
-                            {stockText && (
-                              <span className="text-[10px] tabular-nums font-bold text-blue-600 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20 shrink-0">
-                                {stockText}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Packing Type Navigable Dropdown */}
-              <div className="flex-[1] min-w-[85px] relative">
-                <div className="flex justify-between items-center mb-1">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold truncate">Packing</label>
-                  {packingType && activeProduct && (
-                    <span className="text-[9px] tabular-nums text-rose-600 dark:text-rose-400 font-bold">
-                      MVR {getProductRecordedBuyPrice(activeProduct, packingType)}
-                    </span>
-                  )}
-                </div>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={packingType}
-                    onChange={e => {
-                      const val = e.target.value;
-                      setPackingType(val);
-                      setShowPackingSuggestions(true);
-                      if (activeProduct) {
-                        const newBuy = getProductRecordedBuyPrice(activeProduct, val);
-                        if (newBuy > 0) setRate(String(newBuy));
-                      }
-                    }}
-                    onFocus={() => setShowPackingSuggestions(true)}
-                    onBlur={() => setTimeout(() => setShowPackingSuggestions(false), 200)}
-                    onKeyDown={handlePackingTypeKeyDown}
-                    placeholder={activeProduct?.unit ? `Unit: ${activeProduct.unit}` : "Packing..."}
-                    className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
-                  />
-                  {showPackingSuggestions && filteredPackingTypes.length > 0 && (
-                    <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 tabular-nums text-xs divide-y divide-border/40 min-w-[170px]">
-                      {filteredPackingTypes.map((pt, idx) => {
-                        const isHighlighted = idx === packingSuggestionIdx;
-                        const ptCost = activeProduct ? getProductRecordedBuyPrice(activeProduct, pt) : 0;
-                        return (
-                          <button
-                            key={pt}
-                            type="button"
-                            onMouseDown={e => e.preventDefault()}
-                            onClick={() => {
-                              handleSelectPackingType(pt);
-                              setShowPackingSuggestions(false);
-                              quantityInputRef.current?.focus();
-                            }}
-                            className={`w-full text-left px-3 py-2 hover:bg-secondary/70 flex items-center justify-between gap-1 transition-colors cursor-pointer ${
-                              isHighlighted ? 'bg-primary/20 font-extrabold text-primary' : 'text-foreground'
-                            }`}
-                            data-active={isHighlighted}
-                          >
-                            <span className="font-bold truncate">{pt}</span>
-                            {ptCost > 0 && (
-                              <span className="text-[10px] tabular-nums font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 shrink-0">
-                                MVR {ptCost}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Quantity */}
-              <div className="flex-[1] min-w-[55px]">
-                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold truncate">3. Qty</label>
-                <input
-                  ref={quantityInputRef}
-                  type="number"
-                  min="1"
-                  value={quantity}
-                  onChange={e => setQuantity(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      if (transactionType === "grn") {
-                        if (itemExpiryDateInputRef.current) itemExpiryDateInputRef.current.focus();
-                        else handleAddItem();
-                      } else rateInputRef.current?.focus();
-                    }
-                  }}
-                  placeholder="Qty..."
-                  className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
-                />
-              </div>
-
-              {/* Rate */}
-              {transactionType !== "grn" && (
-                <>
-                  <div className="flex-[1] min-w-[65px]">
-                    <div className="flex justify-between items-center mb-1">
-                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold truncate">4. Rate ({currSymbol.trim()})</label>
-                    </div>
-                    <input
-                      ref={rateInputRef}
-                      type="number"
-                      step="0.01"
-                      value={rate}
-                      onChange={e => setRate(e.target.value)}
-                      onKeyDown={e => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          gstPercentInputRef.current?.focus();
-                        }
-                      }}
-                      placeholder={activeProduct ? `${currSymbol.trim()}${activeProduct.buyPrice}` : "Rate"}
-                      className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
-                    />
-                  </div>
-                  {/* Total Rate */}
-                  <div className="flex-[1] min-w-[75px]">
-                    <div className="flex justify-between items-center mb-1">
-                      <label className="block text-[10px] tabular-nums text-primary uppercase font-bold truncate">5. Total ({purchaseCurrency})</label>
-                    </div>
-                    <input
-                      type="text"
-                      readOnly
-                      tabIndex={-1}
-                      value={((Number(quantity) || 0) * (Number(rate) || 0)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      placeholder="0.00"
-                      className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold text-right cursor-default shadow-inner"
-                      title="Total Rate = Quantity × Buy Rate"
-                    />
-                  </div>
-                </>
-              )}
-
-              {/* GST % Dropdown Overlay */}
-              {transactionType !== "grn" && (
-                <div className="flex-[1] min-w-[65px] relative">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold truncate">GST %</label>
-                  <input
-                    ref={gstPercentInputRef}
-                    type="text"
-                    value={`${gstPercent}%`}
-                    onFocus={() => setShowGstSuggestions(true)}
-                    onBlur={() => setTimeout(() => setShowGstSuggestions(false), 200)}
-                    onKeyDown={handleGstKeyDown}
-                    readOnly
-                    placeholder="Select GST%..."
-                    className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer shadow-sm"
-                  />
-                  {showGstSuggestions && (
-                    <div className="absolute left-0 mt-1 min-w-[160px] max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
-                      {[
-                        { val: 0, label: "0% (Exempt / Nil)" },
-                        { val: 5, label: "5% GST" },
-                        { val: 8, label: "8% TGST" },
-                        { val: 12, label: "12% GST" },
-                        { val: 18, label: "18% GST" },
-                        { val: 28, label: "28% Luxury" },
-                      ].map((g, idx) => (
-                        <button
-                          key={g.val}
-                          type="button"
-                          onMouseDown={e => e.preventDefault()}
-                          onClick={() => {
-                            setGstPercent(g.val);
-                            setShowGstSuggestions(false);
-                            itemExpiryDateInputRef.current?.focus();
-                          }}
-                          className={`w-full text-left px-3 py-2 hover:bg-secondary/60 flex items-center justify-between font-bold ${
-                            idx === gstSuggestionIdx ? "bg-primary/20 text-primary font-extrabold" : "text-foreground"
-                          }`}
-                        >
-                          <span>{g.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Expiry Date */}
-              <div className="min-w-[100px] flex-[1.2]">
-                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold truncate">Expiry Date</label>
-                <DDMMYYYYDateInput
-                  inputRef={itemExpiryDateInputRef}
-                  value={itemExpiryDate}
-                  onChange={setItemExpiryDate}
-                  onKeyDown={e => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddItem();
-                    }
-                  }}
-                  className="w-full px-2.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
-                />
-              </div>
-
-              {/* Hidden submit button so pressing Enter still submits form */}
-              <button type="submit" className="hidden" />
-            </form>
-          </div>
-
-          {/* Cart Items Table */}
-          <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden flex-1 flex flex-col">
-            <div className="px-4 py-3 bg-secondary/20 border-b border-border flex justify-between items-center">
-              <span className="text-[10px] tabular-nums text-muted-foreground font-bold">Billing Items Ledger</span>
-              <span className="text-[10px] tabular-nums text-muted-foreground">{cartItems.length} lines added</span>
-            </div>
-            
-            <div className="overflow-x-auto flex-1 max-h-[300px]">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
-                    <th className="px-4 py-2 text-center w-12">SI No</th>
-                    <th className="px-4 py-2">Item Description</th>
-                    <th className="px-4 py-2 text-center">Godown</th>
-                    <th className="px-4 py-2 text-center">Expiry Date</th>
-                    <th className="px-4 py-2 text-right">Quantity</th>
-                    {transactionType !== "grn" && <th className="px-4 py-2 text-right">Rate</th>}
-                    {transactionType !== "grn" && <th className="px-4 py-2 text-center">GST %</th>}
-                    {transactionType !== "grn" && <th className="px-4 py-2 text-right">Total ({purchaseCurrency})</th>}
-                    <th className="px-4 py-2 text-center w-16">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60">
-                  {cartItems.length === 0 ? (
-                    <tr>
-                      <td colSpan={transactionType === "grn" ? 6 : 9} className="px-4 py-8 text-center text-muted-foreground italic bg-secondary/5">
-                        No items in the billing ledger. Use the input row above to add products.
-                      </td>
-                    </tr>
-                  ) : (
-                    cartItems.map((item, idx) => {
-                      const prod = products.find(p => p && p.id === item.productId);
-                      return (
-                        <tr key={idx} className="hover:bg-secondary/10 transition-colors">
-                          <td className="px-2 py-1.5 text-center font-mono font-bold text-muted-foreground">{idx + 1}</td>
-                          <td className="px-2 py-1.5">
-                            <div className="flex flex-col gap-0.5">
-                              <select
-                                value={item.productId}
-                                onChange={e => handleUpdateCartItem(idx, { productId: e.target.value })}
-                                className="w-full bg-transparent font-semibold text-foreground text-xs focus:bg-background border border-transparent hover:border-border rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
-                              >
-                                {products.map(p => (
-                                  <option key={p.id} value={p.id}>{p.name} ({p.category})</option>
-                                ))}
-                              </select>
-                              {item.packingType && (
-                                <span className="text-[9px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20 w-fit">
-                                  {item.packingType}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-2 py-1.5 text-center">
-                            <select
-                              value={item.godown}
-                              onChange={e => handleUpdateCartItem(idx, { godown: e.target.value as Godown })}
-                              className="tabular-nums font-bold text-foreground text-xs bg-secondary/60 border border-border/80 hover:border-border rounded px-1.5 py-0.5 focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
-                            >
-                              {Array.from(new Set([item.godown, ...companyGodownsList].filter(Boolean))).map(g => (
-                                <option key={g} value={g}>Godown {g}</option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="px-2 py-1.5 text-center">
-                            <DDMMYYYYDateInput
-                              value={item.expiryDate || ""}
-                              onChange={val => handleUpdateCartItem(idx, { expiryDate: val })}
-                              className="w-28 px-1.5 py-0.5 text-center tabular-nums text-xs border border-transparent hover:border-border rounded bg-transparent focus:bg-background"
-                            />
-                          </td>
-                          <td className="px-2 py-1.5 text-right">
-                            <div className="flex flex-col items-end">
-                              <div className="flex items-center justify-end gap-1">
-                                <input
-                                  type="number"
-                                  min="0.001"
-                                  step="any"
-                                  value={item.quantity}
-                                  onChange={e => handleUpdateCartItem(idx, { quantity: Math.max(0.001, parseFloat(e.target.value) || 0) })}
-                                  className="w-20 min-w-[75px] px-1.5 py-0.5 text-right tabular-nums font-bold bg-transparent border border-transparent hover:border-border focus:bg-background focus:border-border rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-                                />
-                                <span className="text-[10px] text-muted-foreground tabular-nums">{item.unit || prod?.unit || "units"}</span>
-                              </div>
-                              {getPackingMultiplier(item.packingType, prod?.unit) > 1 && (
-                                <span className="text-[9px] tabular-nums text-primary font-bold mt-0.5">
-                                  (= {(item.quantity * getPackingMultiplier(item.packingType, prod?.unit)).toFixed(2).replace(/\.00$/, "")} {prod?.unit || "kg"})
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          {transactionType !== "grn" && (
-                            <td className="px-2 py-1.5 text-right">
-                              <input
-                                type="number"
-                                step="any"
-                                min="0"
-                                value={item.pricePerUnit}
-                                onChange={e => handleUpdateCartItem(idx, { pricePerUnit: Math.max(0, parseFloat(e.target.value) || 0) })}
-                                className="w-20 px-1.5 py-0.5 text-right tabular-nums bg-transparent border border-transparent hover:border-border focus:bg-background focus:border-border rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-                              />
-                            </td>
-                          )}
-                          {transactionType !== "grn" && (
-                            <td className="px-2 py-1.5 text-center">
-                              <select
-                                value={item.gstPercent !== undefined && item.gstPercent !== null ? item.gstPercent : (prod?.gstPercent ?? 0)}
-                                onChange={e => handleUpdateCartItem(idx, { gstPercent: Number(e.target.value) })}
-                                className="bg-transparent tabular-nums text-xs text-muted-foreground border border-transparent hover:border-border focus:bg-background rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
-                              >
-                                <option value="0">0% GST</option>
-                                <option value="5">5% GST</option>
-                                <option value="8">8% GST</option>
-                                <option value="12">12% GST</option>
-                                <option value="18">18% GST</option>
-                                <option value="28">28% GST</option>
-                              </select>
-                            </td>
-                          )}
-                          {transactionType !== "grn" && (
-                            <td className="px-2 py-1.5 text-right font-mono font-bold text-foreground">
-                              {item.grandTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                            </td>
-                          )}
-                          <td className="px-2 py-1.5 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveItem(idx)}
-                              className="p-1 hover:bg-red-500/10 rounded text-red-500 hover:text-red-600 transition-colors"
-                              title="Remove Item"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Bill Summary and Record Row */}
-          <div className="bg-card border border-border p-4 rounded-lg shadow-sm flex flex-col md:flex-row justify-between items-center gap-4">
-            <div className="grid grid-cols-3 gap-6 text-xs w-full md:w-auto items-center">
-              <div>
-                <span className="text-muted-foreground block text-[9px] tabular-nums mb-0.5">Subtotal ({purchaseCurrency})</span>
-                <span className="font-mono font-semibold text-foreground text-sm">
-                  {fmt(invoiceTotals.subTotal)}
-                </span>
-              </div>
-              <div>
-                <span className="text-muted-foreground block text-[9px] tabular-nums mb-0.5">Tax (GST)</span>
-                <span className="font-mono font-semibold text-foreground text-sm">
-                  {fmt(invoiceTotals.tax)}
-                </span>
-              </div>
-              <div>
-                <span className="text-muted-foreground block text-[9px] tabular-nums mb-0.5">Consolidated Cost ({purchaseCurrency})</span>
-                <div className="flex items-baseline gap-1.5 flex-wrap">
-                  <span className="font-mono font-bold text-primary text-sm">
-                    {fmt(invoiceTotals.grandTotal)}
-                  </span>
-                  {purchaseCurrency === "USD" && (
-                    <span className="text-[10px] tabular-nums font-semibold text-muted-foreground">
-                      (≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex gap-3 w-full md:w-auto">
-              {cartItems.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setCartItems([])}
-                  className="px-4 py-2 border border-border hover:bg-secondary/40 text-muted-foreground hover:text-foreground text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5"
-                >
-                  <Trash2 size={13} /> Clear
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleGenerateBill}
-                disabled={submitting || cartItems.length === 0}
-                className="flex-1 md:flex-none px-6 py-2 bg-primary hover:bg-primary/90 disabled:bg-primary/50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-lg shadow-md flex items-center justify-center gap-1.5 transition-colors"
-              >
-                {submitting ? (
-                  <>
-                    <RefreshCw size={13} className="animate-spin" />
-                    Processing...
-                  </>
-                ) : (
-                  <>
-                    <CheckCheck size={13} /> Record Purchase [Ctrl + Enter]
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Keyboard helper bar */}
-          <div className="bg-secondary/20 border border-border p-3 rounded-lg flex items-center gap-3 text-xs text-muted-foreground no-print mt-auto">
-            <Keyboard className="text-primary" size={16} />
-            <div>
-              <span className="font-semibold text-foreground">Shortcuts: </span>
-              <span className="tabular-nums">
-                Ctrl+J Supplier | Ctrl+K Search Item | Enter Submit Line | Ctrl+D Remove Last | Ctrl+L Clear Cart | Ctrl+C Add Supplier | Ctrl+Enter Post Bill
-              </span>
-            </div>
-          </div>
-        </div>
-
-      </div>
-      )}
 
       <AddPartnerModal isOpen={isModalOpen} onClose={handleCloseModal} onSave={handleSaveSupplier} type="Supplier" />
       <AIPdfInvoiceModal

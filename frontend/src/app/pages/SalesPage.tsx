@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItemsTable";
-import { Package, Warehouse, SlidersHorizontal, ChevronDown, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CircleCheck, ShoppingCart, History, ArrowLeft, Activity, CreditCard } from "lucide-react";
+import { Package, Warehouse, SlidersHorizontal, ChevronDown, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CircleCheck, ShoppingCart, History, ArrowLeft, Activity, CreditCard, Send, FileCheck } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Analytics, ProductSuggestionItem } from "../types";
 import { getPackingMultiplier, formatPackedStock } from "../packingUtils";
@@ -14,6 +14,8 @@ import AddPartnerModal from "../components/AddPartnerModal";
 import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import AIOrderSlipScannerModal from "../components/AIOrderSlipScannerModal";
 import FloatingVoiceBillingWidget from "../components/FloatingVoiceBillingWidget";
+import ViberShareInvoiceModal from "../components/ViberShareInvoiceModal";
+import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
 function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onDeleteEntry, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
@@ -39,6 +41,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   viewMode?: "history" | "new";
   setViewMode?: React.Dispatch<React.SetStateAction<"history" | "new">>;
 }) {
+  // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
+  const __draftScope = `sales.${transactionType}`;
+  useDraftRestoredNotice(__draftScope, "bill");
   const activeCompany = useMemo(() => {
     return PRECONFIGURED_COMPANIES.find(c => c && c.id === activeCompanyId) || PRECONFIGURED_COMPANIES[0];
   }, [activeCompanyId]);
@@ -65,6 +70,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   }
 
   // View Mode: controlled from App or fallback to internal state
+  // "Send via Viber" (Billing Cash): the invoice whose PDF is being shared, or null.
+  const [viberShareInvoice, setViberShareInvoice] = useState<StockEntry | null>(null);
   const [internalViewMode, setInternalViewMode] = useState<"history" | "new">("new");
   useEffect(() => {
     if (controlledViewMode !== undefined) {
@@ -99,11 +106,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       window.removeEventListener("open-new-entry", handleOpenNewEntry);
     };
   }, [activeCompanyId]);
-  const [billingUiMode, setBillingUiMode] = useState<"ui_3" | "standard">(() => {
-    const saved = localStorage.getItem("sales_billing_ui_mode");
-    if (saved === "standard" || saved === "ui_1") return "standard";
-    return "ui_3";
-  });
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
 
   const [godownsTick, setGodownsTick] = useState(0);
@@ -131,7 +133,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   // Auto-focus customer input and open dropdown suggestions when selecting/navigating to Sales feature or returning from history
   useEffect(() => {
-    if (viewMode === "new") {
+    if (viewMode === "new" && !isInvoiceOpen) {
       let notified = false;
       const focusFirstInput = () => {
         if (transactionType === "stock_transfer") {
@@ -167,13 +169,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         clearTimeout(t3);
       };
     }
-  }, [viewMode, transactionType]);
+  }, [viewMode, transactionType, isInvoiceOpen]);
 
   const [historySearch, setHistorySearch] = useState("");
   const [historyPaymentFilter, setHistoryPaymentFilter] = useState("all");
 
-  const [selectedCustomerId, setSelectedCustomerId] = useState("");
-  const [salesPerson, setSalesPerson] = useState("");
+  const [selectedCustomerId, setSelectedCustomerId] = useDraftState(`${__draftScope}.selectedCustomerId`, "");
+  const [salesPerson, setSalesPerson] = useDraftState(`${__draftScope}.salesPerson`, "");
   const [employeesList, setEmployeesList] = useState<{ id: string; employeeName?: string; username: string; role: string }[]>([]);
 
   useEffect(() => {
@@ -224,13 +226,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [showSalesPersonSuggestions, setShowSalesPersonSuggestions] = useState(false);
   const [salesPersonSuggestionIdx, setSalesPersonSuggestionIdx] = useState(0);
 
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
-  const [dueDate, setDueDate] = useState(() => {
+  const [date, setDate] = useDraftState(`${__draftScope}.date`, new Date().toISOString().split("T")[0]);
+  const [dueDate, setDueDate] = useDraftState(`${__draftScope}.dueDate`, () => {
     const d = new Date();
     d.setDate(d.getDate() + 30);
     return d.toISOString().split("T")[0];
   });
-  const [note, setNote] = useState("");
+  const [note, setNote] = useDraftState(`${__draftScope}.note`, "");
 
   // Automatically focus first input field (Customer or Item search) on navigation / transaction type switch
   useEffect(() => {
@@ -242,7 +244,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       }
     }, 100);
     return () => clearTimeout(timer);
-  }, [transactionType, billingUiMode]);
+  }, [transactionType]);
 
 
 
@@ -333,18 +335,18 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   }, [salesHistoryEntries]);
   
   // Cart Items State
-  const [cartItems, setCartItems] = useState<InvoiceItem[]>([]);
+  const [cartItems, setCartItems] = useDraftState<InvoiceItem[]>(`${__draftScope}.cartItems`, []);
   const [expandedHistoryRows, setExpandedHistoryRows] = useState<Record<string, boolean>>({});
   const toggleExpandRow = (id: string) => setExpandedHistoryRows(prev => ({ ...prev, [id]: !prev[id] }));
 
   // Pull Quotation & Delivery Note State
-  const [cashTendered, setCashTendered] = useState("");
-  const [selectedPullQuotationId, setSelectedPullQuotationId] = useState("");
-  const [selectedPullDeliveryNoteId, setSelectedPullDeliveryNoteId] = useState("");
-  const [selectedPullDeliveryNoteNo, setSelectedPullDeliveryNoteNo] = useState("");
+  const [cashTendered, setCashTendered] = useDraftState(`${__draftScope}.cashTendered`, "");
+  const [selectedPullQuotationId, setSelectedPullQuotationId] = useDraftState(`${__draftScope}.selectedPullQuotationId`, "");
+  const [selectedPullDeliveryNoteId, setSelectedPullDeliveryNoteId] = useDraftState(`${__draftScope}.selectedPullDeliveryNoteId`, "");
+  const [selectedPullDeliveryNoteNo, setSelectedPullDeliveryNoteNo] = useDraftState(`${__draftScope}.selectedPullDeliveryNoteNo`, "");
 
   // Godown-to-Godown Stock Transfer State
-  const [transferToGodown, setTransferToGodown] = useState<string>("2");
+  const [transferToGodown, setTransferToGodown] = useDraftState<string>(`${__draftScope}.transferToGodown`, "2");
 
   // AI Order Slip & Text Order Importer State
   const [isOrderSlipScannerOpen, setIsOrderSlipScannerOpen] = useState<boolean>(false);
@@ -750,8 +752,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [gstPercent, setGstPercent] = useState<number>(12);
   const [itemExpiryDate, setItemExpiryDate] = useState("");
   const [packingType, setPackingType] = useState("");
-  const [discountVal, setDiscountVal] = useState("");
-  const [discountType, setDiscountType] = useState<"flat" | "percent">("flat");
+  const [discountVal, setDiscountVal] = useDraftState(`${__draftScope}.discountVal`, "");
+  const [discountType, setDiscountType] = useDraftState<"flat" | "percent">(`${__draftScope}.discountType`, "flat");
 
   // Search autocomplete state
   const [productSearch, setProductSearch] = useState("");
@@ -759,7 +761,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [suggestionIdx, setSuggestionIdx] = useState(0);
 
   // Customer autocomplete search state
-  const [customerSearch, setCustomerSearch] = useState("");
+  const [customerSearch, setCustomerSearch] = useDraftState(`${__draftScope}.customerSearch`, "");
   const [showCustomerSuggestions, setShowCustomerSuggestions] = useState(false);
   const [customerSuggestionIdx, setCustomerSuggestionIdx] = useState(0);
 
@@ -767,8 +769,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [submitting, setSubmitting] = useState(false);
 
   // Split payment state
-  const [isSplitPayment, setIsSplitPayment] = useState(false);
-  const [splitPayments, setSplitPayments] = useState({ cash: 0, card: 0, transfer: 0, credit: 0 });
+  const [isSplitPayment, setIsSplitPayment] = useDraftState(`${__draftScope}.isSplitPayment`, false);
+  const [splitPayments, setSplitPayments] = useDraftState(`${__draftScope}.splitPayments`, { cash: 0, card: 0, transfer: 0, credit: 0 });
 
   const handleCloseModal = () => {
     setIsModalOpen(false);
@@ -1699,7 +1701,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         setCartItems([]);
         setNote("");
         setSalesPerson("");
-        setViewMode("history");
       }
       return;
     }
@@ -1769,8 +1770,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     const entry = await onAddEntry(payload);
     setSubmitting(false);
     if (entry) {
+      // Stay on the entry form: the invoice popup overlays this page and the form is ready for the next entry.
       clearSalesForm();
-      setViewMode("history");
     }
   }
 
@@ -2138,10 +2139,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                   if (setPage) setPage("sales-billing");
                                   toast.success(`Loaded Quotation #${e.invoiceNo || e.id.slice(0, 6)} into Sales Billing`);
                                 }}
-                                className="px-2 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer"
-                                title="Convert Quotation to Sales Bill"
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-teal-600 hover:bg-teal-700 text-white"
+                                title="To Bill — Convert Quotation to Sales Bill"
+                                aria-label="To Bill — Convert Quotation to Sales Bill"
                               >
-                                <SlidersHorizontal size={11} /> To Bill
+                                <FileCheck size={14} />
                               </button>
                             )}
                             {!isReadOnlyAll && transactionType === "delivery_note" && (
@@ -2153,28 +2155,44 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                   if (setPage) setPage("sales-billing");
                                   toast.success(`Loaded Delivery Note #${dnFormattedNo || e.invoiceNo || e.id.slice(0, 6)} into Sales Billing`);
                                 }}
-                                className="px-2 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer"
-                                title="Convert Delivery Note to Sales Bill"
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-teal-600 hover:bg-teal-700 text-white"
+                                title="To Bill — Convert Delivery Note to Sales Bill"
+                                aria-label="To Bill — Convert Delivery Note to Sales Bill"
                               >
-                                <SlidersHorizontal size={11} /> To Bill
+                                <FileCheck size={14} />
                               </button>
                             )}
                             {!isReadOnlyAll && (
                               <button
                                 type="button"
                                 onClick={(ev) => { ev.stopPropagation(); handleSelectEntryForEdit(); }}
-                                className="px-2.5 py-1 bg-primary text-primary-foreground hover:bg-primary/90 rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm"
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-primary text-primary-foreground hover:bg-primary/90"
+                                title="Edit & re-save"
+                                aria-label={`Edit and re-save ${e.invoiceNo || "invoice"}`}
                               >
-                                Edit & Re-Save
+                                <Edit size={14} />
                               </button>
                             )}
                             <button
                               type="button"
                               onClick={(ev) => { ev.stopPropagation(); onViewInvoice && onViewInvoice(e); }}
-                              className="px-2.5 py-1 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 cursor-pointer"
+                              className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-secondary hover:bg-secondary/80 border border-border text-foreground"
+                              title={isReadOnlyAll ? "View / print" : "Print"}
+                              aria-label={`${isReadOnlyAll ? "View or print" : "Print"} ${e.invoiceNo || "invoice"}`}
                             >
-                              <Printer size={12} /> {isReadOnlyAll ? "View / Print" : "Print"}
+                              <Printer size={14} />
                             </button>
+                            {transactionType === "billing" && paymentType === "cash" && e.paymentType !== "credit" && (
+                              <button
+                                type="button"
+                                onClick={(ev) => { ev.stopPropagation(); setViberShareInvoice(e); }}
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-[#7360f2] hover:bg-[#5e4bd8] text-white"
+                                title="Send via Viber"
+                                aria-label={`Send ${e.invoiceNo || "invoice"} via Viber`}
+                              >
+                                <Send size={14} />
+                              </button>
+                            )}
                             {!isReadOnlyAll && (
                               <button
                                 type="button"
@@ -2188,10 +2206,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                     }
                                   }
                                 }}
-                                className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer transition-all"
-                                title="Completely remove record from system"
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-red-600 hover:bg-red-700 text-white"
+                                title="Delete"
+                                aria-label={`Delete ${e.invoiceNo || "invoice"}`}
                               >
-                                <Trash2 size={12} /> Delete
+                                <Trash2 size={14} />
                               </button>
                             )}
                           </div>
@@ -2260,9 +2279,18 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             </button>
           </div>
         )}
+        {viberShareInvoice && (
+          <ViberShareInvoiceModal
+            invoice={viberShareInvoice}
+            products={products}
+            activeCompanyId={activeCompanyId}
+            onClose={() => setViberShareInvoice(null)}
+          />
+        )}
       </div>
     );
   }
+
 
   return (
     <div className="space-y-4">
@@ -2281,34 +2309,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           </span>
         </div>
 
-          <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border shadow-inner">
-            <button
-              type="button"
-              onClick={() => {
-                setBillingUiMode("ui_3");
-                localStorage.setItem("sales_billing_ui_mode", "ui_3");
-                toast.info("Switched to UI 3: Widescreen POS Ribbon");
-              }}
-              className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all ${
-                billingUiMode === "ui_3" ? "bg-primary text-white shadow-md font-bold" : "text-muted-foreground hover:bg-secondary/70"
-              }`}
-            >
-              UI 3 (WIDESCREEN)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setBillingUiMode("standard");
-                localStorage.setItem("sales_billing_ui_mode", "standard");
-                toast.info("Switched to UI 1: Standard Full Page");
-              }}
-              className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all ${
-                billingUiMode === "standard" ? "bg-primary text-primary-foreground shadow-md" : "text-muted-foreground hover:bg-secondary/70"
-              }`}
-            >
-              UI 1 (FULL)
-            </button>
-          </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
@@ -2336,12 +2336,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         </div>
       </div>
 
-      {billingUiMode === "ui_3" ? (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-sm p-3 gap-2.5 font-sans text-foreground relative">
+      <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col bg-card border border-border rounded-lg shadow-sm p-3 pb-0 gap-2.5 font-sans text-foreground relative">
           
           {/* 1. TOP HEADER RIBBON: Customer Account or Inter-Company Stock Transfer Controls */}
           {transactionType === "stock_transfer" ? (
-            <div className="bg-primary/10 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm">
+            <div className="bg-primary/10 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm relative z-40">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 {/* Sender Company */}
                 {/* Active Company Name */}
@@ -2422,7 +2421,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               </div>
             </div>
           ) : (
-            <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm">
+            <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm relative z-40">
               
               {/* Upper Row: Main Details */}
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -3051,9 +3050,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               )}
             </div>
 
-            <div className="flex-1 overflow-auto p-1.5">
+            <div className="flex-1 overflow-auto px-1.5 pb-1.5">
               <table className="w-full text-left text-xs font-sans">
-                <thead className="bg-secondary/40 text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border sticky top-0 z-10">
+                <thead className="bg-secondary text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border sticky top-0 z-20">
                   <tr>
                     <th className="px-3 py-2 font-bold text-center">LINE #</th>
                     <th className="px-4 py-2 font-bold">PRODUCT DESCRIPTION</th>
@@ -3168,7 +3167,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           </div>
 
           {/* 4. FOOTER COMMAND DOCK (Executive Summary & Action Buttons) */}
-          <div className="bg-secondary/30 border border-border p-3 rounded-lg flex-shrink-0 flex flex-wrap items-center justify-between gap-3 sm:gap-4 shadow-sm">
+          {/* Pinned to the bottom of the screen so totals and Save stay visible while the item list scrolls. */}
+          <div className="border border-border p-3 rounded-lg flex-shrink-0 flex flex-wrap items-center justify-between gap-3 sm:gap-4 sticky bottom-0 z-20 bg-card shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.18)]">
             
             {/* Summary Counters */}
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 sm:gap-8">
@@ -3252,862 +3252,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           </div>
 
         </div>
-      ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        
-        {/* Table & inputs - Full Width */}
-        <div className="xl:col-span-12 space-y-4 min-h-[500px] flex flex-col">
-          
-          {/* Top Row: Invoice Header (left) & Total Panel (right) */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-card border border-border p-4 rounded-lg shadow-sm">
-
-            {/* Invoice Header Details */}
-            <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground font-bold">Customer Account</label>
-                  {activeCustomer && (
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {activeCustomer.creditLimitDays ? (
-                        <span className="text-[9px] tabular-nums font-bold text-amber-600 dark:text-amber-400 bg-amber-500/15 px-1.5 py-0.2 rounded border border-amber-500/30" title={`Credit Term: ${activeCustomer.creditLimitDays} Days`}>
-                          {activeCustomer.creditLimitDays}d Terms
-                        </span>
-                      ) : null}
-                      {activeCustomer.creditLimitAmount ? (
-                        <span className="text-[9px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/15 px-1.5 py-0.2 rounded border border-blue-500/30" title={`Credit Limit Amount: MVR ${new Intl.NumberFormat("en-US").format(activeCustomer.creditLimitAmount)}`}>
-                          MVR {new Intl.NumberFormat("en-US").format(activeCustomer.creditLimitAmount)}
-                        </span>
-                      ) : null}
-                    </div>
-                  )}
-                </div>
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <input
-                      ref={partnerInputRef}
-                      value={customerSearch}
-                      autoComplete="off"
-                      onChange={e => {
-                        const val = e.target.value;
-                        setCustomerSearch(val);
-                        setSelectedCustomerId("");
-                        setShowCustomerSuggestions(true);
-                      }}
-                      onFocus={() => setShowCustomerSuggestions(true)}
-                      onBlur={() => setTimeout(() => setShowCustomerSuggestions(false), 200)}
-                      onKeyDown={handleCustomerSearchKeyDown}
-                      placeholder="Type customer name..."
-                      className="w-full pl-3 pr-8 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring"
-                    />
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onMouseDown={e => e.preventDefault()}
-                      onClick={() => {
-                        setShowCustomerSuggestions(!showCustomerSuggestions);
-                        if (!showCustomerSuggestions && partnerInputRef.current) partnerInputRef.current.focus();
-                      }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
-                      title="Toggle Customer Options"
-                    >
-                      <ChevronDown className="w-4 h-4" />
-                    </button>
-                    {showCustomerSuggestions && customerSuggestions.length > 0 && (
-                      <div className="absolute left-0 mt-1 min-w-[320px] sm:min-w-[420px] max-w-[500px] max-h-72 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
-                        {customerSuggestions.map((c, idx) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onMouseDown={e => e.preventDefault()}
-                            onClick={() => handleSelectCustomer(c)}
-                            className={`w-full text-left px-3.5 py-2.5 hover:bg-secondary/60 transition-colors flex flex-col gap-1 ${idx === customerSuggestionIdx ? 'bg-primary/15 font-bold' : ''}`}
-                            data-active={idx === customerSuggestionIdx}
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-sm text-foreground">{c.name}</span>
-                              <span className="tabular-nums text-[10px] text-primary font-bold bg-primary/10 px-2 py-0.5 rounded border border-primary/20">{c.gstNo ? `GST: ${c.gstNo}` : "URP"}</span>
-                            </div>
-                            <div className="flex items-center gap-3 text-[11px] tabular-nums text-muted-foreground">
-                              <span>{c.phone || "No phone"}</span>
-                              <span className="truncate">{c.address || "No address"}</span>
-                            </div>
-                            {(c.creditLimitDays || c.creditLimitAmount) ? (
-                              <div className="flex items-center gap-2 text-[10px] tabular-nums text-amber-600 dark:text-amber-400 font-semibold">
-                                {c.creditLimitDays ? <span>Credit: {c.creditLimitDays} Days</span> : null}
-                                {c.creditLimitAmount ? <span>Limit: MVR {new Intl.NumberFormat("en-US").format(c.creditLimitAmount)}</span> : null}
-                              </div>
-                            ) : null}
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() => { setIsModalOpen(true); setShowCustomerSuggestions(false); }}
-                          className={`w-full text-left px-3.5 py-2.5 text-primary font-bold hover:bg-secondary/60 flex items-center justify-between ${customerSuggestionIdx === customerSuggestions.length ? 'bg-primary/15' : ''}`}
-                          data-active={customerSuggestionIdx === customerSuggestions.length}
-                        >
-                          <span className="flex items-center gap-1.5"><Plus size={14} /> + Register New Customer</span>
-                          <span className="tabular-nums text-[10px] text-muted-foreground">[Ctrl + C]</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsModalOpen(true)}
-                    className="px-2 py-1.5 bg-secondary border border-border rounded-lg text-xs hover:bg-secondary/80 flex items-center justify-center"
-                    title="Add Customer"
-                  >
-                    <Plus size={14} />
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">Billing Date</label>
-                <DDMMYYYYDateInput
-                  inputRef={dateInputRef}
-                  value={date}
-                  onChange={setDate}
-                  onKeyDown={e => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      setTimeout(() => {
-                        if (dueDateInputRef.current && paymentType === "credit") {
-                          dueDateInputRef.current.focus();
-                        } else if (salesPersonInputRef.current) {
-                          salesPersonInputRef.current.focus();
-                        } else if (noteInputRef.current) {
-                          noteInputRef.current.focus();
-                        } else {
-                          productSearchRef.current?.focus();
-                        }
-                      }, 50);
-                    }
-                  }}
-                  className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] tabular-nums text-primary mb-1 font-bold flex items-center gap-1 whitespace-nowrap truncate">
-                  <User size={12} className="text-primary shrink-0" />
-                  <span className="truncate">Sales Person / Agent</span>
-                </label>
-                <div className="relative">
-                  <input
-                    ref={salesPersonInputRef}
-                    type="text"
-                    value={salesPerson}
-                    onChange={e => {
-                      setSalesPerson(e.target.value);
-                      setShowSalesPersonSuggestions(true);
-                      setSalesPersonSuggestionIdx(0);
-                    }}
-                    onFocus={() => setShowSalesPersonSuggestions(true)}
-                    onBlur={() => setTimeout(() => setShowSalesPersonSuggestions(false), 200)}
-                    onKeyDown={e => {
-                      if (e.key === "ArrowDown") {
-                        e.preventDefault();
-                        if (!showSalesPersonSuggestions) {
-                          setShowSalesPersonSuggestions(true);
-                          setSalesPersonSuggestionIdx(0);
-                        } else {
-                          setSalesPersonSuggestionIdx(prev => Math.min(filteredSalesPersonsList.length - 1, prev + 1));
-                        }
-                      } else if (e.key === "ArrowUp") {
-                        e.preventDefault();
-                        if (showSalesPersonSuggestions) {
-                          setSalesPersonSuggestionIdx(prev => Math.max(0, prev - 1));
-                        }
-                      } else if (e.key === "Enter") {
-                        e.preventDefault();
-                        if (showSalesPersonSuggestions && filteredSalesPersonsList.length > 0) {
-                          const selected = filteredSalesPersonsList[salesPersonSuggestionIdx] || filteredSalesPersonsList[0];
-                          if (selected) setSalesPerson(selected.name);
-                          setShowSalesPersonSuggestions(false);
-                        }
-                        if (noteInputRef.current) noteInputRef.current.focus();
-                        else productSearchRef.current?.focus();
-                      } else if (e.key === "Escape") {
-                        setShowSalesPersonSuggestions(false);
-                      }
-                    }}
-                    placeholder="Search or select staff..."
-                    className="w-full px-3 py-1.5 border border-primary/25 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  />
-
-                  {/* Dropdown list popup for user selection */}
-                  {showSalesPersonSuggestions && filteredSalesPersonsList.length > 0 && (
-                    <div className="absolute left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-card border border-border rounded-lg shadow-xl z-30 font-sans text-xs divide-y divide-border/50">
-                      {filteredSalesPersonsList.map((u, idx) => {
-                        const isHighlighted = idx === salesPersonSuggestionIdx;
-                        return (
-                          <button
-                            key={u.name}
-                            type="button"
-                            onMouseDown={e => e.preventDefault()}
-                            onClick={() => {
-                              setSalesPerson(u.name);
-                              setShowSalesPersonSuggestions(false);
-                              if (noteInputRef.current) noteInputRef.current.focus();
-                              else productSearchRef.current?.focus();
-                            }}
-                            className={`w-full text-left px-3 py-2 flex items-center justify-between transition-colors ${
-                              isHighlighted
-                                ? 'bg-primary/25 dark:bg-primary/35 font-bold text-primary shadow-inner'
-                                : 'hover:bg-secondary/60 text-foreground'
-                            }`}
-                          >
-                            <span className="font-semibold text-foreground truncate">{u.name}</span>
-                            <span className="tabular-nums text-[9px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-bold border border-primary/25 shrink-0">
-                              {u.role}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {activeCustomer && (
-                <div className="sm:col-span-3 p-2 bg-secondary/15 rounded-lg border text-[11px] flex justify-between items-center gap-4">
-                  <div><span className="text-muted-foreground font-mono">Address: </span><span className="font-semibold">{activeCustomer.address || "N/A"}</span></div>
-                  <div><span className="text-muted-foreground font-mono">GSTIN: </span><span className="font-mono text-primary font-bold">{activeCustomer.gstNo || "N/A"}</span></div>
-                </div>
-              )}
-
-              {transactionType === "billing" ? (
-                <>
-                  <div>
-                    <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold text-primary flex items-center justify-between">
-                      <span className="flex items-center gap-1"><SlidersHorizontal size={11} /> Pull Quotation</span>
-                      {selectedPullQuotationId && (
-                        <button
-                          type="button"
-                          onClick={() => { setSelectedPullQuotationId(""); setCartItems([]); setCustomerSearch(""); setNote(""); toast.info("Cleared quotation."); }}
-                          className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums font-normal"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </label>
-                    <select
-                      value={selectedPullQuotationId}
-                      onChange={e => handlePullQuotation(e.target.value)}
-                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
-                    >
-                      <option value="">-- Select Quotation ({quotationEntries.length}) --</option>
-                      {quotationEntries.map(q => {
-                        const qRef = q.invoiceNo || `QTN-${q.id.slice(0, 6)}`;
-                        const amt = q.grandTotal || (q.subTotal ? q.subTotal * 1.12 : 0);
-                        return (
-                          <option key={q.id} value={q.id}>
-                            #{qRef} | {q.partner} | MVR {amt.toFixed(0)}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold text-blue-600 flex items-center justify-between">
-                      <span className="flex items-center gap-1"><Truck size={11} /> Pull Delivery Note</span>
-                      {selectedPullDeliveryNoteId && (
-                        <button
-                          type="button"
-                          onClick={() => { setSelectedPullDeliveryNoteId(""); setCartItems([]); setCustomerSearch(""); setNote(""); toast.info("Cleared delivery note."); }}
-                          className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums font-normal"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </label>
-                    <select
-                      value={selectedPullDeliveryNoteId}
-                      onChange={e => handlePullDeliveryNote(e.target.value)}
-                      className="w-full px-3 py-1.5 border border-blue-500/30 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="">-- Select Delivery Note ({deliveryNoteEntries.length}) --</option>
-                      {deliveryNoteEntries.map(d => {
-                        const dRef = d.invoiceNo || `DN-${d.id.slice(0, 6)}`;
-                        const amt = d.grandTotal || (d.subTotal ? d.subTotal * 1.12 : 0);
-                        return (
-                          <option key={d.id} value={d.id}>
-                            #{dRef} | {d.partner} | MVR {amt.toFixed(0)}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-                </>
-              ) : null}
-
-              <div>
-                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">Ledger Note</label>
-                <input
-                  ref={noteInputRef}
-                  value={note}
-                  onChange={e => setNote(e.target.value)}
-                  placeholder="e.g. Customs ref or remarks"
-                  onKeyDown={e => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      if (paymentType === "credit" && dueDateInputRef.current) {
-                        dueDateInputRef.current.focus();
-                      } else {
-                        productSearchRef.current?.focus();
-                      }
-                    }
-                  }}
-                  className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring"
-                />
-              </div>
-
-              {paymentType === "credit" && (
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[10px] tabular-nums text-red-500 font-bold">Due Date (Credit)</label>
-                    {activeCustomer?.creditLimitDays ? (
-                      <span className="text-[9px] tabular-nums font-bold text-amber-600 dark:text-amber-400 bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30" title={`Auto-calculated as Billing Date + ${activeCustomer.creditLimitDays} days`}>
-                        +{activeCustomer.creditLimitDays} Days Limit
-                      </span>
-                    ) : null}
-                  </div>
-                  <DDMMYYYYDateInput
-                    inputRef={dueDateInputRef}
-                    value={dueDate}
-                    onChange={setDueDate}
-                    onKeyDown={e => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        productSearchRef.current?.focus();
-                      }
-                    }}
-                    className="w-full px-3 py-1.5 border border-red-200 rounded-lg bg-red-50/10 text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-red-400 font-semibold"
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* Live Total Display Panel */}
-            <div className="bg-[#0d1410]/95 text-green-400 rounded-lg p-4 flex flex-col justify-between shadow-inner border border-gray-800 h-full min-h-[110px]">
-              <div className="text-[10px] tabular-nums text-green-500 font-bold">
-                {transactionType === "delivery_note" ? "TOTAL DISPATCH QTY" : "TOTAL AMOUNT"}
-              </div>
-              <div className="text-2xl md:text-3xl font-mono font-extrabold text-right tracking-tight select-all">
-                {transactionType === "delivery_note"
-                  ? `${cartItems.reduce((sum, item) => sum + item.quantity, 0)} Units`
-                  : fmt(invoiceTotals.grandTotal)
-                }
-              </div>
-              <div className="text-[9px] tabular-nums text-green-600 text-right uppercase">
-                {cartItems.length} lines added
-              </div>
-            </div>
-          </div>
-
-          {/* Credit Limit Exceeded Warning in UI 1 */}
-          {paymentType === "credit" && activeCustomer?.creditLimitAmount && invoiceTotals.grandTotal > activeCustomer.creditLimitAmount ? (
-            <div className="px-4 py-2 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center justify-between text-xs tabular-nums text-amber-700 dark:text-amber-400">
-              <span className="font-bold flex items-center gap-1.5">
-                CREDIT LIMIT EXCEEDED: Bill total MVR {invoiceTotals.grandTotal.toFixed(2)} exceeds customer's credit limit of MVR {new Intl.NumberFormat("en-US").format(activeCustomer.creditLimitAmount)}!
-              </span>
-              <span className="font-bold text-[10px] bg-amber-500/20 px-2 py-0.5 rounded">
-                Over by MVR {(invoiceTotals.grandTotal - activeCustomer.creditLimitAmount).toFixed(2)}
-              </span>
-            </div>
-          ) : null}
-
-          {/* AI Text Order Importer Bar */}
-            <div className="bg-secondary/50 border border-primary/25 p-3 rounded-lg shadow-sm flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <div>
-                  <h4 className="text-xs font-semibold text-foreground">AI Text Order Importer</h4>
-                  <p className="text-[11px] text-muted-foreground">Paste client messages or text orders to auto-fill cart &amp; customer</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setOrderSlipInitialTab("text");
-                  setIsOrderSlipScannerOpen(true);
-                }}
-                className="px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-extrabold shadow flex items-center gap-1.5 shrink-0 cursor-pointer"
-              >
-                <SlidersHorizontal size={13} /> Paste Text Order
-              </button>
-            </div>
-
-            {/* Product Quick-Add Row - NO SCROLLBAR, BIG SPACE */}
-          <div className="bg-card border border-border p-4 rounded-lg shadow-sm space-y-3">
-            <div className="text-[10px] tabular-nums text-muted-foreground font-bold border-b border-border/50 pb-1.5 flex justify-between items-center">
-              <span>Add Line Item</span>
-              <span className="text-[9px] text-muted-foreground font-normal">Use [Arrow Keys] + [Enter] to select & jump</span>
-            </div>
-            
-            <form onSubmit={handleAddItem} className="flex flex-wrap md:flex-nowrap items-end gap-1.5 w-full text-xs tabular-nums pb-1 relative z-30">
-              {/* Product Search Input */}
-              <div className="flex-[3] min-w-[150px] relative">
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold truncate">1. Search Product</label>
-                  {activeProduct && (
-                    <div className="flex items-center gap-1.5">
-                      {activeProduct.category && (
-                        <span className="text-[9px] tabular-nums font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">
-                          {activeProduct.category}
-                        </span>
-                      )}
-                      <span className="text-[9px] tabular-nums font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded border border-primary/25">
-                        RATE: MVR {getProductRecordedSellPrice(activeProduct, packingType)}
-                      </span>
-                    </div>
-                  )}
-                </div>
-                <input
-                  ref={productSearchRef}
-                  type="text"
-                  value={productSearch}
-                  autoComplete="off"
-                  onFocus={e => { setShowSuggestions(true); e.target.select(); }}
-                  onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-                  onChange={e => handleProductSearchChange(e.target.value)}
-                  onKeyDown={handleProductSearchKeyDown}
-                  placeholder="Type product name (e.g. A)..."
-                  className="w-full pl-3 pr-8 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
-                />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onMouseDown={e => e.preventDefault()}
-                  onClick={() => {
-                    setShowSuggestions(!showSuggestions);
-                    if (!showSuggestions) productSearchRef.current?.focus();
-                  }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
-                  title="Toggle Dropdown Options"
-                >
-                  <ChevronDown className="w-4 h-4" />
-                </button>
-                {showSuggestions && suggestions.length > 0 && (
-                  <div className="absolute left-0 right-0 mt-1 max-h-64 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40 min-w-[220px]">
-                    {suggestions.map((item, idx) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onMouseDown={e => e.preventDefault()}
-                        onClick={() => handleSelectSuggestion(item)}
-                        className={`w-full text-left px-3.5 py-2.5 hover:bg-secondary/70 transition-colors flex items-center justify-between gap-2 font-bold ${
-                          idx === suggestionIdx ? 'bg-primary/20 font-extrabold text-primary' : 'text-foreground'
-                        }`}
-                        data-active={idx === suggestionIdx}
-                      >
-                        <div className="flex items-center gap-1.5 truncate">
-                          <span className="truncate font-bold text-foreground">{item.displayName}</span>
-                          <span className="text-[9px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20 flex-shrink-0">
-                            GST {item.product.gstPercent ?? 0}%
-                          </span>
-                        </div>
-                        <span className="tabular-nums text-[10px] text-primary bg-primary/10 px-1.5 py-0.5 rounded border border-primary/25 flex-shrink-0 font-bold">
-                          {formatPackedStock(item.product?.stock ?? 0, item.packingType, item.product?.unit)}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Godown & Expiry Batch Classification */}
-              <div className="flex-[2] min-w-[130px] relative">
-                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold truncate">2. Godown & Expiry Batch</label>
-                <div className="relative">
-                  <input
-                    ref={godownInputRef}
-                    value={godown ? `Godown ${godown}${itemExpiryDate ? ` [Exp: ${formatDDMMYYYY(itemExpiryDate)}]` : ''}` : ""}
-                    onFocus={() => setShowGodownSuggestions(true)}
-                    onBlur={() => setTimeout(() => setShowGodownSuggestions(false), 200)}
-                    onKeyDown={handleGodownKeyDown}
-                    readOnly
-                    className="w-full pl-2.5 pr-7 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer font-semibold"
-                  />
-                  <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  {showGodownSuggestions && (
-                    <div className="absolute left-0 mt-1 min-w-[280px] max-w-[calc(100vw-2rem)] max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
-                      <div className="px-3 py-1.5 bg-secondary/50 text-[10px] tabular-nums font-bold text-muted-foreground flex justify-between items-center">
-                        <span>Godown & Expiry (Earliest First)</span>
-                        <span>Stock Qty</span>
-                      </div>
-                      {availableGodownBatches.length === 0 ? (
-                        <div className="p-3 text-center text-muted-foreground tabular-nums text-[11px]">
-                          No stock available in Godown Hub for this product
-                        </div>
-                      ) : (
-                        availableGodownBatches.map((b, idx) => {
-                          const isActive = idx === godownSuggestionIdx;
-                          const isEarliest = idx === 0;
-                          return (
-                            <button
-                              key={`${b.godown}_${b.expiryDate}_${idx}`}
-                              type="button"
-                              onMouseDown={e => e.preventDefault()}
-                              onClick={() => {
-                                setGodown(b.godown);
-                                if (b.rawExpiryDate) setItemExpiryDate(b.rawExpiryDate);
-                                else if (b.expiryDate) setItemExpiryDate(b.expiryDate);
-                                setShowGodownSuggestions(false);
-                                quantityInputRef.current?.focus();
-                              }}
-                              className={`w-full text-left px-3 py-2 hover:bg-secondary/60 flex items-center justify-between gap-2 transition-colors ${isActive ? 'bg-primary/15 font-bold text-primary' : ''}`}
-                              data-active={isActive}
-                            >
-                              <div className="flex flex-col">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="font-semibold text-foreground whitespace-nowrap">Godown {b.godown}</span>
-                                  {isEarliest && (
-                                    <span className="text-[9px] tabular-nums font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 px-1 py-0.2 rounded border border-amber-500/30">
-                                      Earliest
-                                    </span>
-                                  )}
-                                </div>
-                                {b.expiryDate && (
-                                  <span className="text-[10px] tabular-nums text-primary font-bold flex items-center gap-1 mt-0.5">
-                                    Exp: {b.expiryDate} {b.daysRemaining !== undefined ? (b.daysRemaining <= 0 ? 'Expired' : `(${b.daysRemaining}d left)`) : ''}
-                                  </span>
-                                )}
-                              </div>
-                              <span className="font-mono text-foreground text-[10.5px] bg-secondary/80 px-2 py-0.5 rounded border border-border font-bold">
-                                {b.availableQty} {activeProduct?.unit || "units"}
-                              </span>
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Quantity */}
-              <div className="flex-[1] min-w-[65px]">
-                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold truncate">3. Qty</label>
-                <input
-                  ref={quantityInputRef}
-                  type="number"
-                  min="1"
-                  value={quantity}
-                  onChange={e => setQuantity(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      if (transactionType === "delivery_note" || transactionType === "stock_transfer") {
-                        handleAddItem();
-                      } else {
-                        rateInputRef.current?.focus();
-                      }
-                    }
-                  }}
-                  placeholder="Qty..."
-                  className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-bold"
-                />
-              </div>
-
-              {/* Rate & GST % Hidden on Delivery Note and Stock Transfer */}
-              {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (
-                <>
-                  {/* Rate */}
-                  <div className="flex-[1] min-w-[75px]">
-                    <div className="flex justify-between items-center mb-1">
-                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold truncate">4. Rate</label>
-                    </div>
-                    <input
-                      ref={rateInputRef}
-                      type="number"
-                      step="0.01"
-                      value={rate}
-                      onChange={e => setRate(e.target.value)}
-                      onKeyDown={e => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          handleAddItem();
-                        }
-                      }}
-                      placeholder={activeProduct ? `MVR ${activeProduct.sellPrice}` : "Rate"}
-                      className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-bold"
-                    />
-                  </div>
-
-                  {/* Total Rate (Qty × Rate) */}
-                  <div className="flex-[1] min-w-[85px]">
-                    <div className="flex justify-between items-center mb-1">
-                      <label className="block text-[10px] tabular-nums text-primary uppercase font-bold truncate">5. Total Rate</label>
-                    </div>
-                    <input
-                      type="text"
-                      readOnly
-                      tabIndex={-1}
-                      value={((Number(quantity) || 0) * (Number(rate) || 0)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      placeholder="0.00"
-                      className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold text-right cursor-default shadow-inner"
-                      title="Total Rate = Quantity × Unit Rate"
-                    />
-                  </div>
-                </>
-              )}
-
-              {/* Hidden submit button so pressing Enter still submits form */}
-              <button type="submit" className="hidden" />
-            </form>
-          </div>
-
-          {/* Cart Items Table */}
-          <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden flex-1 flex flex-col">
-            <div className="px-4 py-3 bg-secondary/20 border-b border-border flex justify-between items-center">
-              <span className="text-[10px] tabular-nums text-muted-foreground font-bold">
-                {transactionType === "stock_transfer" ? "Inter-Company Stock Transfer Sheet" : "Billing Items Ledger"}
-              </span>
-              <span className="text-[10px] tabular-nums text-muted-foreground">{cartItems.length} lines added</span>
-            </div>
-            
-            <div className="overflow-x-auto flex-1 max-h-[300px]">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
-                    <th className="px-4 py-2 text-center w-12">SI No</th>
-                    <th className="px-4 py-2">Item Description</th>
-                    <th className="px-4 py-2 text-center">Godown</th>
-                    <th className="px-4 py-2 text-right">Quantity</th>
-                    {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && <th className="px-4 py-2 text-right">Rate</th>}
-                    {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && <th className="px-4 py-2 text-center">GST %</th>}
-                    <th className="px-4 py-2 text-center">Expiry Date</th>
-                    {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && <th className="px-4 py-2 text-right">Total (MVR)</th>}
-                    <th className="px-4 py-2 text-center w-16">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60">
-                  {cartItems.length === 0 ? (
-                    <tr>
-                      <td colSpan={(transactionType === "delivery_note" || transactionType === "stock_transfer") ? 6 : 9} className="px-4 py-8 text-center text-muted-foreground italic bg-secondary/5">
-                        No items in the transfer sheet. Select a product and quantity above to transfer stock.
-                      </td>
-                    </tr>
-                  ) : (
-                    cartItems.map((item, idx) => {
-                      const prod = products.find(p => p && p.id === item.productId);
-                      return (
-                        <tr key={idx} className="hover:bg-secondary/10 transition-colors">
-                          <td className="px-2 py-1.5 text-center font-mono font-bold text-muted-foreground">{idx + 1}</td>
-                          <td className="px-2 py-1.5">
-                            <div className="flex flex-col gap-0.5">
-                              <select
-                                value={item.productId}
-                                onChange={e => handleUpdateCartItem(idx, { productId: e.target.value })}
-                                className="w-full bg-transparent font-semibold text-foreground text-xs focus:bg-background border border-transparent hover:border-border rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
-                              >
-                                {products.map(p => (
-                                  <option key={p.id} value={p.id}>{p.name} ({p.category})</option>
-                                ))}
-                              </select>
-                              {item.packingType && (
-                                <span className="text-[9px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20 w-fit">
-                                  {item.packingType}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-2 py-1.5 text-center">
-                            <select
-                              value={item.godown}
-                              onChange={e => handleUpdateCartItem(idx, { godown: e.target.value as Godown })}
-                              className="tabular-nums font-bold text-foreground text-xs bg-secondary/60 border border-border/80 hover:border-border rounded px-1.5 py-0.5 focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
-                            >
-                              {Array.from(new Set([item.godown, ...companyGodownsList].filter(Boolean))).map(g => (
-                                <option key={g} value={g}>Godown {g}</option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="px-2 py-1.5 text-right">
-                            <div className="flex items-center justify-end gap-1">
-                              <input
-                                type="number"
-                                min="1"
-                                value={item.quantity}
-                                onChange={e => handleUpdateCartItem(idx, { quantity: Math.max(1, parseInt(e.target.value, 10) || 0) })}
-                                className="w-20 min-w-[75px] px-1.5 py-0.5 text-right tabular-nums font-bold bg-transparent border border-transparent hover:border-border focus:bg-background focus:border-border rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-                              />
-                              <span className="text-[10px] text-muted-foreground tabular-nums">{prod?.unit || "units"}</span>
-                            </div>
-                          </td>
-                          {transactionType !== "delivery_note" && (
-                            <td className="px-2 py-1.5 text-right">
-                              <input
-                                type="number"
-                                step="any"
-                                min="0"
-                                value={item.pricePerUnit}
-                                onChange={e => handleUpdateCartItem(idx, { pricePerUnit: Math.max(0, parseFloat(e.target.value) || 0) })}
-                                className="w-20 px-1.5 py-0.5 text-right tabular-nums bg-transparent border border-transparent hover:border-border focus:bg-background focus:border-border rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-                              />
-                            </td>
-                          )}
-                          {transactionType !== "delivery_note" && (
-                            <td className="px-2 py-1.5 text-center">
-                              <select
-                                value={item.gstPercent !== undefined && item.gstPercent !== null ? item.gstPercent : (prod?.gstPercent ?? 0)}
-                                onChange={e => handleUpdateCartItem(idx, { gstPercent: Number(e.target.value) })}
-                                className="bg-transparent tabular-nums text-xs text-muted-foreground border border-transparent hover:border-border focus:bg-background rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
-                              >
-                                <option value="0">0% GST</option>
-                                <option value="5">5% GST</option>
-                                <option value="8">8% GST</option>
-                                <option value="12">12% GST</option>
-                                <option value="18">18% GST</option>
-                                <option value="28">28% GST</option>
-                              </select>
-                            </td>
-                          )}
-                          {/* Expiry Date Column */}
-                          <td className="px-2 py-1.5 text-center font-mono">
-                            <DDMMYYYYDateInput
-                              value={item.expiryDate || ""}
-                              onChange={val => handleUpdateCartItem(idx, { expiryDate: val })}
-                              className="w-24 px-1.5 py-0.5 text-center tabular-nums bg-transparent border border-transparent hover:border-border focus:bg-background rounded text-xs"
-                            />
-                          </td>
-                          {/* Total (MVR) Column */}
-                          {transactionType !== "delivery_note" && (
-                            <td className="px-2 py-1.5 text-right font-mono font-bold text-foreground">
-                              {item.grandTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                            </td>
-                          )}
-                          {/* Action Column */}
-                          <td className="px-2 py-1.5 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveItem(idx)}
-                              className="p-1.5 hover:bg-red-500/10 rounded-lg text-red-500 hover:text-red-600 transition-colors"
-                              title="Remove Item"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Bill Summary and Print Row */}
-          <div className="bg-card border border-border p-4 rounded-lg shadow-sm flex flex-col md:flex-row justify-between items-center gap-4">
-            {transactionType === "delivery_note" ? (
-              <div className="grid grid-cols-2 gap-6 text-xs w-full md:w-auto">
-                <div>
-                  <span className="text-muted-foreground block text-[9px] tabular-nums mb-0.5">Total Line Items</span>
-                  <span className="font-mono font-semibold text-foreground text-sm">
-                    {cartItems.length} Items
-                  </span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground block text-[9px] tabular-nums mb-0.5">Total Dispatch Units</span>
-                  <span className="font-mono font-bold text-primary text-sm">
-                    {cartItems.reduce((sum, item) => sum + item.quantity, 0)} Units
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-4 gap-4 text-xs w-full md:w-auto items-center">
-                <div>
-                  <span className="text-muted-foreground block text-[9px] tabular-nums mb-0.5">Subtotal</span>
-                  <span className="font-mono font-semibold text-foreground text-sm">
-                    {fmt(invoiceTotals.subTotal)}
-                  </span>
-                </div>
-                {/* DISCOUNT INPUT */}
-                <div className="bg-primary/10 border border-primary/25 p-1 rounded-lg">
-                  <span className="text-primary block text-[9px] tabular-nums mb-0.5 font-bold">Discount (-)</span>
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="text"
-                      value={discountVal}
-                      ref={discountInputRef} onChange={e => handleDiscountChange(e.target.value)} onKeyDown={handleDiscountKeyDown}
-                      placeholder="0 or 10%"
-                      className="w-16 px-1.5 py-0.5 border border-primary/25 rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setDiscountType(prev => prev === "flat" ? "percent" : "flat")}
-                      className={`px-1.5 py-0.5 text-[9px] tabular-nums font-bold rounded border transition-all ${
-                        discountType === "percent" || (discountVal && discountVal.includes("%"))
-                          ? "bg-primary text-white border-primary/25"
-                          : "bg-card text-muted-foreground border-border"
-                      }`}
-                    >
-                      {discountType === "percent" || (discountVal && discountVal.includes("%")) ? "%" : "FLAT"}
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <span className="text-muted-foreground block text-[9px] tabular-nums mb-0.5">Tax (GST)</span>
-                  <span className="font-mono font-semibold text-foreground text-sm">
-                    {fmt(invoiceTotals.tax)}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground block text-[9px] tabular-nums mb-0.5">Grand Total</span>
-                  <span className="font-mono font-bold text-primary text-sm">
-                    {fmt(invoiceTotals.grandTotal)}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            <div className="flex gap-3 w-full md:w-auto">
-              {cartItems.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setCartItems([])}
-                  className="px-4 py-2 border border-border hover:bg-secondary/40 text-muted-foreground hover:text-foreground text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5"
-                >
-                  <Trash2 size={13} /> Clear
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleGenerateBill}
-                disabled={submitting || cartItems.length === 0}
-                className="flex-1 md:flex-none px-6 py-2 bg-primary hover:bg-primary/90 disabled:bg-primary/50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-lg shadow-md flex items-center justify-center gap-1.5 transition-colors"
-              >
-                {submitting ? (
-                  <>
-                    <RefreshCw size={13} className="animate-spin" />
-                    Processing...
-                  </>
-                ) : (
-                  <>
-                    <Printer size={13} /> Generate & Print [Ctrl + Enter]
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Keyboard helper bar */}
-          <div className="bg-secondary/20 border border-border p-3 rounded-lg flex items-center gap-3 text-xs text-muted-foreground no-print mt-auto">
-            <Keyboard className="text-primary" size={16} />
-            <div>
-              <span className="font-semibold text-foreground">Shortcuts: </span>
-              <span className="tabular-nums">
-                Ctrl+J Customer | Ctrl+K Search Item | Enter Submit Line | Ctrl+D Remove Last | Ctrl+L Clear Cart | Ctrl+C Add Customer | Ctrl+Enter Post Bill
-              </span>
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-      )}
       <AddPartnerModal isOpen={isModalOpen} onClose={handleCloseModal} onSave={handleSaveCustomer} type="Customer" />
       <AIPdfInvoiceModal
         isOpen={isPdfModalOpen}
@@ -4176,6 +3320,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             }
             toast.success(`Added ${items.length} voice item(s) to ${pageTitle} cart!`);
           }}
+        />
+      )}
+
+      {viberShareInvoice && (
+        <ViberShareInvoiceModal
+          invoice={viberShareInvoice}
+          products={products}
+          activeCompanyId={activeCompanyId}
+          onClose={() => setViberShareInvoice(null)}
         />
       )}
     </div>

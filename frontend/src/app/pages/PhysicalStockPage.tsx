@@ -7,6 +7,7 @@ import type { Godown, Product } from "../types";
 import {
   getCompanyGodowns
 } from "../utils/appUtils";
+import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
 // ─── Physical Stock Verification Entry Page ─────────────────────────────────
 function PhysicalStockPage({ products, onAddEntry, onRefresh }: {
@@ -14,12 +15,15 @@ function PhysicalStockPage({ products, onAddEntry, onRefresh }: {
   onAddEntry: (e: any) => Promise<any>;
   onRefresh: () => Promise<void>;
 }) {
+  // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
+  const __draftScope = "physical-stock";
+  useDraftRestoredNotice(__draftScope, "stock entry");
   const companyGodowns = useMemo(() => getCompanyGodowns(), []);
-  const [productId, setProductId] = useState("");
-  const [godown, setGodown] = useState<Godown>(() => companyGodowns[0] || "");
-  const [physicalQty, setPhysicalQty] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
-  const [note, setNote] = useState("");
+  const [productId, setProductId] = useDraftState(`${__draftScope}.productId`, "");
+  const [godown, setGodown] = useDraftState<Godown>(`${__draftScope}.godown`, () => companyGodowns[0] || "");
+  const [physicalQty, setPhysicalQty] = useDraftState(`${__draftScope}.physicalQty`, "");
+  const [date, setDate] = useDraftState(`${__draftScope}.date`, new Date().toISOString().split("T")[0]);
+  const [note, setNote] = useDraftState(`${__draftScope}.note`, "");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {

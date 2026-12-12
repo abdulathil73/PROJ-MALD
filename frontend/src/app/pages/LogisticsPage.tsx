@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { SlidersHorizontal, ChevronDown, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, Trash2, Keyboard, Lock, User, CircleCheck, History, Activity, CalendarClock, Clock, AlertTriangle } from "lucide-react";
+import { SlidersHorizontal, ChevronDown, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, Trash2, Keyboard, Lock, User, CircleCheck, History, Activity, CalendarClock, Clock, AlertTriangle, FileCheck, Edit } from "lucide-react";
 import { toast } from "sonner";
 import type { Product, Customer, Supplier, InvoiceItem, StockEntry } from "../types";
 import {
@@ -10,6 +10,8 @@ import {
 } from "../components/SharedWidgets";
 import AddPartnerModal from "../components/AddPartnerModal";
 import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
+import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
+import { LOGISTICS_STAGES, getLogisticsStage, getStageInfo, stageDeliveryStatus, type LogisticsStage } from "../utils/logisticsStages";
 
 // ─── Logistics Console (Upcoming Deliveries & Purchases Tracker) ──────────────
 
@@ -23,6 +25,7 @@ function LogisticsPage({
   onUpdateEntry,
   onDeleteEntry,
   onAddSupplier,
+  isInvoiceOpen,
   paymentType,
   setPaymentType,
   setPage,
@@ -70,6 +73,9 @@ function LogisticsPage({
   viewMode?: "history" | "new";
   setViewMode?: React.Dispatch<React.SetStateAction<"history" | "new">>;
 }) {
+  // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
+  const __draftScope = "logistics";
+  useDraftRestoredNotice(__draftScope, "logistics entry");
   const pageTitle = "Logistics";
 
   // View Mode: controlled from App or fallback to internal state
@@ -202,16 +208,16 @@ function LogisticsPage({
     return { totalCount, upcomingCount, overdueCount, totalValue, supplierCount };
   }, [allLogisticsEntries, logisticsHistoryEntries, todayIso]);
 
-  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
-  const [selectedSupplierId, setSelectedSupplierId] = useState("");
-  const [purchaseCurrency, setPurchaseCurrency] = useState<"USD" | "MVR">("MVR");
-  const [usdToMvrRate, setUsdToMvrRate] = useState<number>(15.42);
+  const [editingEntryId, setEditingEntryId] = useDraftState<string | null>(`${__draftScope}.editingEntryId`, null);
+  const [selectedSupplierId, setSelectedSupplierId] = useDraftState(`${__draftScope}.selectedSupplierId`, "");
+  const [purchaseCurrency, setPurchaseCurrency] = useDraftState<"USD" | "MVR">(`${__draftScope}.purchaseCurrency`, "MVR");
+  const [usdToMvrRate, setUsdToMvrRate] = useDraftState<number>(`${__draftScope}.usdToMvrRate`, 15.42);
 
   const currSymbol = purchaseCurrency === "USD" ? "$" : "MVR ";
   const fmt = (val: number) =>
     `${currSymbol}${(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-  const [purchasePerson, setPurchasePerson] = useState("");
+  const [purchasePerson, setPurchasePerson] = useDraftState(`${__draftScope}.purchasePerson`, "");
   const [employeesList, setEmployeesList] = useState<{ id: string; employeeName?: string; username: string; role: string }[]>(() => {
     try {
       const raw = localStorage.getItem("master_users");
@@ -272,31 +278,27 @@ function LogisticsPage({
   const [showPurchasePersonSuggestions, setShowPurchasePersonSuggestions] = useState(false);
   const [purchasePersonSuggestionIdx, setPurchasePersonSuggestionIdx] = useState(0);
 
-  const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
-  const [expectedDeliveryDate, setExpectedDeliveryDate] = useState(() =>
+  const [date, setDate] = useDraftState(`${__draftScope}.date`, () => new Date().toISOString().split("T")[0]);
+  const [expectedDeliveryDate, setExpectedDeliveryDate] = useDraftState(`${__draftScope}.expectedDeliveryDate`, () =>
     addDaysToDate(new Date().toISOString().split("T")[0], 7)
   );
-  const [dueDate, setDueDate] = useState(() => {
+  const [dueDate, setDueDate] = useDraftState(`${__draftScope}.dueDate`, () => {
     const d = new Date();
     d.setDate(d.getDate() + 30);
     return d.toISOString().split("T")[0];
   });
-  const [note, setNote] = useState("");
-  const [supplierInvoiceNo, setSupplierInvoiceNo] = useState("");
+  const [note, setNote] = useDraftState(`${__draftScope}.note`, "");
+  const [supplierInvoiceNo, setSupplierInvoiceNo] = useDraftState(`${__draftScope}.supplierInvoiceNo`, "");
   // Default to "not_delivered" (Upcoming) for tracking upcoming purchases & deliveries
-  const [deliveryStatus, setDeliveryStatus] = useState<"delivered" | "not_delivered">("not_delivered");
+  const [logisticsStage, setLogisticsStage] = useDraftState<LogisticsStage>(`${__draftScope}.logisticsStage`, "to_be_loaded");
+  const deliveryStatus = stageDeliveryStatus(logisticsStage);
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
-  const [logisticsUiMode, setLogisticsUiMode] = useState<"ui_3" | "standard">((): "ui_3" | "standard" => {
-    const saved = localStorage.getItem("logistics_ui_mode");
-    if (saved === "standard" || saved === "ui_1") return "standard";
-    return "ui_3";
-  });
 
   // Cart Items State (without godown & packing)
-  const [cartItems, setCartItems] = useState<InvoiceItem[]>([]);
+  const [cartItems, setCartItems] = useDraftState<InvoiceItem[]>(`${__draftScope}.cartItems`, []);
 
   // Pull Purchase Order State
-  const [selectedPullPoId, setSelectedPullPoId] = useState("");
+  const [selectedPullPoId, setSelectedPullPoId] = useDraftState(`${__draftScope}.selectedPullPoId`, "");
 
   const poEntries = useMemo(() => {
     return (entries || []).filter(e => {
@@ -437,7 +439,7 @@ function LogisticsPage({
   const [suggestionIdx, setSuggestionIdx] = useState(0);
 
   // Supplier autocomplete search state
-  const [supplierSearch, setSupplierSearch] = useState("");
+  const [supplierSearch, setSupplierSearch] = useDraftState(`${__draftScope}.supplierSearch`, "");
   const [showSupplierSuggestions, setShowSupplierSuggestions] = useState(false);
   const [supplierSuggestionIdx, setSupplierSuggestionIdx] = useState(0);
 
@@ -477,7 +479,7 @@ function LogisticsPage({
     setSelectedPullPoId("");
     setExpectedDeliveryDate(defaultEta);
     setItemExpectedDeliveryDate(defaultEta);
-    setDeliveryStatus("not_delivered");
+    setLogisticsStage("to_be_loaded");
   };
 
   const handleStartNew = () => {
@@ -559,7 +561,7 @@ function LogisticsPage({
     if (activeEditRecord.paymentType) {
       setPaymentType(activeEditRecord.paymentType === "credit" ? "credit" : "cash");
     }
-    setDeliveryStatus(activeEditRecord.deliveryStatus === "delivered" ? "delivered" : "not_delivered");
+    setLogisticsStage(getLogisticsStage(activeEditRecord));
     setNote(activeEditRecord.note || "");
     setViewMode("new");
 
@@ -596,7 +598,7 @@ function LogisticsPage({
   };
 
   useEffect(() => {
-    if (viewMode === "new") {
+    if (viewMode === "new" && !isInvoiceOpen) {
       const focusFirstInput = () => {
         if (partnerInputRef.current) {
           partnerInputRef.current.focus();
@@ -609,7 +611,7 @@ function LogisticsPage({
       const t1 = setTimeout(focusFirstInput, 60);
       return () => clearTimeout(t1);
     }
-  }, [viewMode, logisticsUiMode]);
+  }, [viewMode, isInvoiceOpen]);
 
   useEffect(() => {
     const activeEl = document.querySelector("[data-active='true']");
@@ -766,7 +768,7 @@ function LogisticsPage({
     };
     window.addEventListener("keydown", handleGlobalKeys);
     return () => window.removeEventListener("keydown", handleGlobalKeys);
-  }, [cartItems, selectedSupplierId, supplierSearch, date, expectedDeliveryDate, note, activeSupplier, paymentType, deliveryStatus]);
+  }, [cartItems, selectedSupplierId, supplierSearch, date, expectedDeliveryDate, note, activeSupplier, paymentType, logisticsStage]);
 
   const handleProductSearchChange = (val: string) => {
     setProductSearch(val);
@@ -842,7 +844,7 @@ function LogisticsPage({
     }
     const resolvedEta = itemExpectedDeliveryDate || expectedDeliveryDate;
     if (!resolvedEta) {
-      toast.error("Please enter an Expected Delivery Date for the purchase!");
+      toast.error("Please enter an ETA for the purchase!");
       if (itemExpectedDeliveryRef.current) itemExpectedDeliveryRef.current.focus();
       else expectedDeliveryInputRef.current?.focus();
       return;
@@ -1002,7 +1004,7 @@ function LogisticsPage({
       cartItems.find(i => i.expectedDeliveryDate)?.expectedDeliveryDate ||
       "";
     if (!primaryEta) {
-      toast.error("Please specify the Expected Delivery Date of the purchase.");
+      toast.error("Please specify the ETA of the purchase.");
       expectedDeliveryInputRef.current?.focus();
       return;
     }
@@ -1039,7 +1041,8 @@ function LogisticsPage({
         currency: purchaseCurrency,
         currencyRate: purchaseCurrency === "USD" ? usdToMvrRate : 1,
         deliveryStatus,
-      });
+        logisticsStage,
+      } as Partial<StockEntry>);
       setSubmitting(false);
       toast.success("Logistics shipment record updated!");
       clearLogisticsForm();
@@ -1071,14 +1074,15 @@ function LogisticsPage({
       currency: purchaseCurrency,
       currencyRate: purchaseCurrency === "USD" ? usdToMvrRate : 1,
       deliveryStatus,
+      logisticsStage,
     };
 
     const entry = await onAddEntry(payload);
     setSubmitting(false);
     if (entry) {
+      // Stay on the entry form: the invoice popup overlays this page and the form is ready for the next entry.
       clearLogisticsForm();
       partnerInputRef.current?.focus();
-      setViewMode("history");
     }
   }
 
@@ -1129,7 +1133,7 @@ function LogisticsPage({
     if (e.supplierInvoiceNo) setSupplierInvoiceNo(e.supplierInvoiceNo);
     if (e.purchasePerson || e.salesPerson) setPurchasePerson(e.purchasePerson || e.salesPerson || "");
     if (e.paymentType) setPaymentType(e.paymentType === "credit" ? "credit" : "cash");
-    setDeliveryStatus(e.deliveryStatus === "delivered" ? "delivered" : "not_delivered");
+    setLogisticsStage(getLogisticsStage(e));
     setNote(e.note || "");
     setViewMode("new");
     toast.success(`Re-opened Logistics Record #${e.invoiceNo || e.id.slice(0, 6)} for editing!`);
@@ -1146,7 +1150,7 @@ function LogisticsPage({
               Logistics — Upcoming Deliveries & Purchases History
             </h2>
             <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
-              Track upcoming purchase shipments, expected delivery dates, and supplier arrival schedules
+              Track upcoming purchase shipments, ETAs, and supplier arrival schedules
             </p>
           </div>
           {isReadOnlyAll ? (
@@ -1276,7 +1280,7 @@ function LogisticsPage({
                 <tr>
                   <th className="px-4 py-3 font-semibold">Logistics Ref #</th>
                   <th className="px-4 py-3 font-semibold">Purchase Date</th>
-                  <th className="px-4 py-3 font-semibold">Expected Delivery</th>
+                  <th className="px-4 py-3 font-semibold">ETA</th>
                   <th className="px-4 py-3 font-semibold">Supplier Account</th>
                   <th className="px-4 py-3 font-semibold text-left">Items / Products</th>
                   <th className="px-4 py-3 font-semibold text-right">Grand Total (MVR / USD)</th>
@@ -1393,34 +1397,37 @@ function LogisticsPage({
                             ev.stopPropagation();
                           }}
                         >
-                          {isReadOnlyAll ? (
-                            <span
-                              className={`px-2.5 py-1 rounded-lg text-[10px] tabular-nums font-bold ${
-                                isDelivered
-                                  ? "bg-primary/20 text-primary border border-primary/25"
-                                  : "bg-amber-500/20 text-amber-600 border border-amber-500/40"
-                              }`}
-                            >
-                              {isDelivered ? "✓ DELIVERED" : "UPCOMING"}
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (onUpdateDeliveryStatus) {
-                                  onUpdateDeliveryStatus(e.id, isDelivered ? "not_delivered" : "delivered");
-                                }
-                              }}
-                              className={`px-3 py-1 rounded-lg text-[11px] tabular-nums font-extrabold border shadow-xs cursor-pointer transition-all ${
-                                isDelivered
-                                  ? "bg-primary/20 text-primary border-primary/25 hover:bg-primary/30"
-                                  : "bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40 hover:bg-amber-500/30"
-                              }`}
-                              title="Click to toggle shipment delivery status"
-                            >
-                              {isDelivered ? "✓ DELIVERED" : "UPCOMING"}
-                            </button>
-                          )}
+                          {(() => {
+                            const stage = getLogisticsStage(e);
+                            const info = getStageInfo(stage);
+                            if (isReadOnlyAll) {
+                              return (
+                                <span className={`px-2.5 py-1 rounded-lg text-[10px] tabular-nums font-bold border whitespace-nowrap ${info.badge}`}>
+                                  {info.short}
+                                </span>
+                              );
+                            }
+                            return (
+                              <select
+                                value={stage}
+                                onChange={ev => {
+                                  const next = ev.target.value as LogisticsStage;
+                                  if (!onUpdateEntry) return;
+                                  onUpdateEntry(e.id, { logisticsStage: next, deliveryStatus: stageDeliveryStatus(next) } as Partial<StockEntry>);
+                                  toast.success(`#${e.invoiceNo || e.id.slice(0, 6)} marked as ${getStageInfo(next).label}.`);
+                                }}
+                                className={`h-7 px-2 rounded-lg text-[11px] tabular-nums font-extrabold border shadow-xs cursor-pointer ${info.badge}`}
+                                title="Change shipment delivery status"
+                                aria-label="Delivery status"
+                              >
+                                {LOGISTICS_STAGES.map(st => (
+                                  <option key={st.id} value={st.id} className="bg-card text-foreground">
+                                    {st.label}
+                                  </option>
+                                ))}
+                              </select>
+                            );
+                          })()}
                         </td>
                         <td className="px-4 py-3 text-center">
                           <div className="flex items-center justify-center gap-1.5">
@@ -1435,10 +1442,11 @@ function LogisticsPage({
                                     `Loaded Logistics #${e.invoiceNo || e.id.slice(0, 6)} into Purchase Billing (select Godown to inward stock)`
                                   );
                                 }}
-                                className="px-2 py-1 bg-primary hover:bg-primary/90 text-white rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer"
-                                title="Convert upcoming purchase into Purchase Billing"
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-primary hover:bg-primary/90 text-white"
+                                title="To Bill — Convert upcoming purchase into Purchase Billing"
+                                aria-label="To Bill — Convert upcoming purchase into Purchase Billing"
                               >
-                                <SlidersHorizontal size={11} /> To Bill
+                                <FileCheck size={14} />
                               </button>
                             )}
                             {!isReadOnlyAll && (
@@ -1448,9 +1456,11 @@ function LogisticsPage({
                                   ev.stopPropagation();
                                   handleSelectEntryForEdit(e);
                                 }}
-                                className="px-2.5 py-1 bg-primary text-primary-foreground hover:bg-primary/90 rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer"
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-primary text-primary-foreground hover:bg-primary/90"
+                                title="Edit"
+                                aria-label="Edit"
                               >
-                                Edit
+                                <Edit size={14} />
                               </button>
                             )}
                             <button
@@ -1459,9 +1469,11 @@ function LogisticsPage({
                                 ev.stopPropagation();
                                 onViewInvoice && onViewInvoice(e);
                               }}
-                              className="px-2.5 py-1 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 cursor-pointer"
+                              className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-secondary hover:bg-secondary/80 border border-border text-foreground"
+                              title="Print"
+                              aria-label="Print"
                             >
-                              <Printer size={12} /> Print
+                              <Printer size={14} />
                             </button>
                             {!isReadOnlyAll && (
                               <button
@@ -1480,10 +1492,11 @@ function LogisticsPage({
                                     }
                                   }
                                 }}
-                                className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer transition-all"
-                                title="Delete logistics record"
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-red-600 hover:bg-red-700 text-white"
+                                title="Delete — Delete logistics record"
+                                aria-label="Delete — Delete logistics record"
                               >
-                                <Trash2 size={12} /> Delete
+                                <Trash2 size={14} />
                               </button>
                             )}
                           </div>
@@ -1539,38 +1552,20 @@ function LogisticsPage({
           )}
         </div>
 
-        <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border shadow-inner">
-          <button
-            type="button"
-            onClick={() => {
-              setLogisticsUiMode("ui_3");
-              localStorage.setItem("logistics_ui_mode", "ui_3");
-              toast.info("Switched to UI 3: Widescreen Logistics Ribbon");
-            }}
-            className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all cursor-pointer ${
-              logisticsUiMode === "ui_3"
-                ? "bg-rose-600 text-white shadow-md font-bold"
-                : "text-muted-foreground hover:bg-secondary/70"
-            }`}
-          >
-            UI 3 (WIDESCREEN)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setLogisticsUiMode("standard");
-              localStorage.setItem("logistics_ui_mode", "standard");
-              toast.info("Switched to UI 1: Standard Full Page");
-            }}
-            className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all cursor-pointer ${
-              logisticsUiMode === "standard"
-                ? "bg-primary text-primary-foreground shadow-md"
-                : "text-muted-foreground hover:bg-secondary/70"
-            }`}
-          >
-            UI 1 (FULL)
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            if (isReadOnlyAll) {
+              toast.error("Read-Only Mode: Switch to a specific company branch before uploading an invoice.");
+              return;
+            }
+            setIsPdfModalOpen(true);
+          }}
+          className="w-full sm:w-auto justify-center shrink-0 px-3.5 py-1.5 bg-primary text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer"
+        >
+          <SlidersHorizontal size={14} className="shrink-0 text-yellow-300" />
+          <span className="truncate">AI PDF Invoice Reader & Auto-Cart Filler</span>
+        </button>
 
         {/* Currency Switcher Toggle */}
         <div className="flex items-center gap-1.5 bg-secondary/50 p-1 rounded-lg border border-border shadow-inner">
@@ -1610,26 +1605,11 @@ function LogisticsPage({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            if (isReadOnlyAll) {
-              toast.error("Read-Only Mode: Switch to a specific company branch before uploading an invoice.");
-              return;
-            }
-            setIsPdfModalOpen(true);
-          }}
-          className="w-full sm:w-auto justify-center px-3.5 py-1.5 bg-primary text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer"
-        >
-          <SlidersHorizontal size={14} className="shrink-0 text-yellow-300" />
-          <span className="truncate">AI PDF Invoice Reader & Auto-Cart Filler</span>
-        </button>
       </div>
 
-      {logisticsUiMode === "ui_3" ? (
-        <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col lg:overflow-hidden bg-card border border-border rounded-lg shadow-sm p-3 gap-2.5 font-sans text-foreground relative">
+      <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col bg-card border border-border rounded-lg shadow-sm p-3 pb-0 gap-2.5 font-sans text-foreground relative">
           {/* 1. TOP HEADER RIBBON: Supplier Vendor Account, Expected Delivery Date & Controls */}
-          <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm relative z-20">
+          <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm relative z-40">
             <div className="flex flex-wrap items-end gap-2.5 sm:gap-3">
               {/* Supplier Search Box + Register Button */}
               <div className="w-full sm:flex-1 sm:min-w-[260px] min-w-0">
@@ -1798,7 +1778,7 @@ function LogisticsPage({
               <div className="w-full sm:w-48">
                 <div className="flex items-center justify-between mb-1 gap-1">
                   <span className="text-[10px] tabular-nums text-cyan-600 dark:text-cyan-400 font-extrabold flex items-center gap-1 whitespace-nowrap">
-                    <Truck size={12} /> EXPECTED DELIVERY
+                    <Truck size={12} /> ETA
                   </span>
                   {renderEtaStatusBadge(expectedDeliveryDate, deliveryStatus === "delivered")}
                 </div>
@@ -1948,39 +1928,9 @@ function LogisticsPage({
                 </div>
               </div>
 
-              {/* Delivery Status */}
-              <div className="w-full sm:w-56">
-                <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">
-                  DELIVERY STATUS
-                </span>
-                <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
-                  <button
-                    type="button"
-                    onClick={() => setDeliveryStatus("not_delivered")}
-                    className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
-                      deliveryStatus === "not_delivered"
-                        ? "bg-amber-600 text-white border-amber-500 font-bold shadow"
-                        : "bg-card text-muted-foreground border-border hover:bg-secondary"
-                    }`}
-                  >
-                    UPCOMING
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeliveryStatus("delivered")}
-                    className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
-                      deliveryStatus === "delivered"
-                        ? "bg-primary text-white border-primary/25 font-bold shadow"
-                        : "bg-card text-muted-foreground border-border hover:bg-secondary"
-                    }`}
-                  >
-                    ✓ DELIVERED
-                  </button>
-                </div>
-              </div>
             </div>
 
-            {/* Lower Row: Supplier Invoice #, Remarks & Pull PO */}
+            {/* Lower Row: Supplier Invoice #, Remarks & Delivery Status */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-t border-border/50 pt-2 text-xs">
               <div className="w-full sm:w-48">
                 <input
@@ -2005,30 +1955,32 @@ function LogisticsPage({
                   className="w-full h-9 sm:h-8 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
                 />
               </div>
-              <div className="w-full sm:w-60 min-w-0">
-                <select
-                  value={selectedPullPoId}
-                  onChange={e => handlePullPo(e.target.value)}
-                  className="w-full h-8 px-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
-                  title="Pull Purchase Order into Logistics"
-                >
-                  <option value="">Pull PO ({poEntries.length}) --</option>
-                  {poEntries.map(p => {
-                    const pRef = p.invoiceNo || `PO-${p.id.slice(0, 6)}`;
-                    const amt = p.grandTotal || (p.subTotal ? p.subTotal * 1.12 : 0);
-                    return (
-                      <option key={p.id} value={p.id}>
-                        #{pRef} | {p.partner} | MVR {amt.toFixed(0)}
-                      </option>
-                    );
-                  })}
-                </select>
+              <div className="w-full lg:w-auto min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] tabular-nums text-muted-foreground font-bold whitespace-nowrap">DELIVERY STATUS</span>
+                  <div className="flex flex-wrap gap-1 bg-background border border-border p-1 rounded-lg" role="radiogroup" aria-label="Delivery status">
+                    {LOGISTICS_STAGES.map(st => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={logisticsStage === st.id}
+                        onClick={() => setLogisticsStage(st.id)}
+                        className={`h-7 px-2.5 rounded-md text-[10px] tabular-nums font-bold uppercase whitespace-nowrap transition-all border cursor-pointer ${
+                          logisticsStage === st.id ? st.active + " shadow" : "bg-card text-muted-foreground border-border hover:bg-secondary"
+                        }`}
+                      >
+                        {st.short}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
           {/* 2. Horizontal item input bar (expected delivery date instead of godown/packing) */}
-          <div className="bg-secondary/30 border border-border p-2 rounded-lg flex flex-wrap md:flex-nowrap items-end gap-2 shadow-sm flex-shrink-0 relative z-20">
+          <div className="bg-secondary/30 border border-border p-2 rounded-lg flex flex-wrap md:flex-nowrap items-end gap-2 shadow-sm flex-shrink-0 relative z-30">
             {/* Product Search */}
             <div className="flex-1 min-w-[200px]">
               <div className="flex items-center justify-between mb-0.5 gap-1.5 overflow-hidden">
@@ -2108,7 +2060,7 @@ function LogisticsPage({
             {/* Expected Delivery Date (replaces Godown & Packing) */}
             <div className="w-36 xl:w-44 shrink-0">
               <label className="block text-[10px] tabular-nums text-cyan-600 dark:text-cyan-400 mb-0.5 uppercase font-bold truncate">
-                Expected Delivery Date
+                ETA
               </label>
               <DDMMYYYYDateInput
                 inputRef={itemExpectedDeliveryRef}
@@ -2241,7 +2193,7 @@ function LogisticsPage({
                   <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
                     <th className="px-4 py-2 text-center w-12">SI No</th>
                     <th className="px-4 py-2">Item Description</th>
-                    <th className="px-4 py-2 text-center">Expected Delivery Date</th>
+                    <th className="px-4 py-2 text-center">ETA</th>
                     <th className="px-4 py-2 text-center">Expiry Date</th>
                     <th className="px-4 py-2 text-right">Quantity</th>
                     <th className="px-4 py-2 text-right">Rate</th>
@@ -2366,7 +2318,8 @@ function LogisticsPage({
           </div>
 
           {/* 4. BOTTOM ACTION & SUMMARY BAR */}
-          <div className="bg-secondary/40 border border-border p-3 sm:p-2.5 rounded-lg flex flex-wrap items-center justify-between gap-3 sm:gap-4 flex-shrink-0 shadow-sm">
+          {/* Pinned to the bottom of the screen so totals and Save stay visible while the item list scrolls. */}
+          <div className="border border-border p-3 sm:p-2.5 rounded-lg flex flex-wrap items-center justify-between gap-3 sm:gap-4 flex-shrink-0 sticky bottom-0 z-20 bg-card shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.18)]">
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 sm:gap-8">
               <div>
                 <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">
@@ -2432,455 +2385,6 @@ function LogisticsPage({
             </div>
           </div>
         </div>
-      ) : (
-        /* UI 1: STANDARD FULL PAGE MODE */
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-          <div className="xl:col-span-12 space-y-4 min-h-[500px] flex flex-col">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-card border border-border p-4 rounded-lg shadow-sm">
-              <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div className="sm:col-span-2">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-1">
-                    Supplier Vendor
-                  </label>
-                  <div className="flex gap-2">
-                    <div className="relative flex-1">
-                      <input
-                        ref={partnerInputRef}
-                        value={supplierSearch}
-                        autoComplete="off"
-                        onChange={e => {
-                          const val = e.target.value;
-                          setSupplierSearch(val);
-                          setSelectedSupplierId("");
-                          setShowSupplierSuggestions(true);
-                          const match = suppliers.find(
-                            s => s && s.name.toLowerCase().trim() === val.toLowerCase().trim()
-                          );
-                          if (match) {
-                            setSelectedSupplierId(match.id);
-                            setPurchaseCurrency(match.currency === "USD" ? "USD" : "MVR");
-                          }
-                        }}
-                        onFocus={() => setShowSupplierSuggestions(true)}
-                        onBlur={() => setTimeout(() => setShowSupplierSuggestions(false), 200)}
-                        onKeyDown={handleSupplierSearchKeyDown}
-                        placeholder="Type supplier name..."
-                        className="w-full pl-3 pr-8 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring"
-                      />
-                      {showSupplierSuggestions && supplierSuggestions.length > 0 && (
-                        <div className="absolute left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-card border border-border rounded-lg shadow-lg z-30 font-sans text-xs">
-                          {supplierSuggestions.map((s, idx) => (
-                            <button
-                              key={s.id}
-                              type="button"
-                              onMouseDown={e => e.preventDefault()}
-                              onClick={() => handleSelectSupplier(s)}
-                              className={`w-full text-left px-3 py-2 border-b border-border/50 hover:bg-secondary/40 flex items-center justify-between ${
-                                idx === supplierSuggestionIdx ? "bg-primary/10 font-bold" : ""
-                              }`}
-                            >
-                              <span>{s.name}</span>
-                              <span className="tabular-nums text-muted-foreground text-[10px]">{s.phone || "No phone"}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsModalOpen(true)}
-                      className="px-2.5 py-1.5 bg-secondary border border-border rounded-lg text-xs hover:bg-secondary/80 flex items-center justify-center cursor-pointer"
-                      title="Add Supplier"
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
-                    Purchase Date
-                  </label>
-                  <DDMMYYYYDateInput
-                    inputRef={dateInputRef}
-                    value={date}
-                    onChange={setDate}
-                    className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] tabular-nums text-cyan-600 dark:text-cyan-400 mb-1 font-bold">
-                    Expected Delivery Date
-                  </label>
-                  <DDMMYYYYDateInput
-                    inputRef={expectedDeliveryInputRef}
-                    value={expectedDeliveryDate}
-                    onChange={handleHeaderExpectedDeliveryChange}
-                    className="w-full px-3 py-1.5 border-2 border-cyan-500/40 rounded-lg bg-input-background text-foreground text-xs font-bold"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
-                    Payment Mode
-                  </label>
-                  <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
-                    <button
-                      type="button"
-                      onClick={() => setPaymentType("cash")}
-                      className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
-                        paymentType === "cash"
-                          ? "bg-rose-600 text-white border-rose-500 font-bold shadow"
-                          : "bg-card text-muted-foreground border-border hover:bg-secondary"
-                      }`}
-                    >
-                      CASH
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentType("credit")}
-                      className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
-                        paymentType === "credit"
-                          ? "bg-rose-600 text-white border-rose-500 font-bold shadow"
-                          : "bg-card text-muted-foreground border-border hover:bg-secondary"
-                      }`}
-                    >
-                      CREDIT
-                    </button>
-                  </div>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
-                    Delivery Status
-                  </label>
-                  <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
-                    <button
-                      type="button"
-                      onClick={() => setDeliveryStatus("not_delivered")}
-                      className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
-                        deliveryStatus === "not_delivered"
-                          ? "bg-amber-600 text-white border-amber-500 font-bold shadow"
-                          : "bg-card text-muted-foreground border-border hover:bg-secondary"
-                      }`}
-                    >
-                      UPCOMING
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeliveryStatus("delivered")}
-                      className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
-                        deliveryStatus === "delivered"
-                          ? "bg-primary text-white border-primary/25 font-bold shadow"
-                          : "bg-card text-muted-foreground border-border hover:bg-secondary"
-                      }`}
-                    >
-                      ✓ DELIVERED
-                    </button>
-                  </div>
-                </div>
-
-                <div className="sm:col-span-4">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">
-                    Logistics / Shipment Notes
-                  </label>
-                  <input
-                    ref={noteInputRef}
-                    value={note}
-                    onChange={e => setNote(e.target.value)}
-                    placeholder="e.g. Sea freight container ETA, airway cargo reference..."
-                    className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs"
-                  />
-                </div>
-              </div>
-
-              {/* Live Total Display Panel */}
-              <div className="bg-[#0d1410]/95 text-green-400 rounded-lg p-4 flex flex-col justify-between shadow-inner border border-gray-800 h-full min-h-[110px]">
-                <div className="flex items-center justify-between">
-                  <div className="text-[10px] tabular-nums text-green-500 font-bold">
-                    UPCOMING PURCHASE TOTAL
-                  </div>
-                  <div className="text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded border bg-primary/20 text-primary border-primary/25">
-                    {purchaseCurrency}
-                  </div>
-                </div>
-                <div className="text-2xl md:text-3xl font-mono font-extrabold text-right tracking-tight select-all">
-                  {fmt(invoiceTotals.grandTotal)}
-                </div>
-                <div className="text-[10px] tabular-nums text-cyan-400 text-right">
-                  ETA: {expectedDeliveryDate ? formatDDMMYYYY(expectedDeliveryDate) : "Not set"} • {cartItems.length} lines
-                </div>
-              </div>
-            </div>
-
-            {/* Product Quick-Add Row (NO Godown, NO Packing) */}
-            <div className="bg-card border border-border p-4 rounded-lg shadow-sm space-y-3">
-              <div className="text-[10px] tabular-nums text-muted-foreground font-bold border-b border-border/50 pb-1.5 flex justify-between items-center">
-                <span>Add Upcoming Purchase Line</span>
-                <span className="text-[9px] text-muted-foreground font-normal">
-                  Use [Arrow Keys] + [Enter] to select & jump
-                </span>
-              </div>
-
-              <form onSubmit={handleAddItem} className="flex flex-wrap md:flex-nowrap items-end gap-2 w-full text-xs tabular-nums pb-1 relative z-30">
-                <div className="flex-[3] min-w-[180px] relative">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">
-                    1. Search Product
-                  </label>
-                  <input
-                    ref={productSearchRef}
-                    type="text"
-                    value={productSearch}
-                    autoComplete="off"
-                    onFocus={e => {
-                      setShowSuggestions(true);
-                      e.target.select();
-                    }}
-                    onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-                    onChange={e => handleProductSearchChange(e.target.value)}
-                    onKeyDown={handleProductSearchKeyDown}
-                    placeholder="Type product name..."
-                    className="w-full pl-3 pr-8 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
-                  />
-                  {showSuggestions && suggestions.length > 0 && (
-                    <div className="absolute left-0 right-0 mt-1 max-h-64 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
-                      {suggestions.map((prod, idx) => (
-                        <button
-                          key={prod.id}
-                          type="button"
-                          onMouseDown={e => e.preventDefault()}
-                          onClick={() => handleSelectSuggestion(prod)}
-                          className={`w-full text-left px-3.5 py-2.5 hover:bg-secondary/70 flex items-center justify-between gap-2 font-bold ${
-                            idx === suggestionIdx ? "bg-primary/20 text-primary" : "text-foreground"
-                          }`}
-                        >
-                          <span>{prod.name}</span>
-                          <span className="tabular-nums text-[10px] text-primary">MVR {prod.buyPrice || 0}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex-[1.5] min-w-[130px]">
-                  <label className="block text-[10px] tabular-nums text-cyan-600 dark:text-cyan-400 mb-1 uppercase font-bold truncate">
-                    2. Expected Delivery
-                  </label>
-                  <DDMMYYYYDateInput
-                    inputRef={itemExpectedDeliveryRef}
-                    value={itemExpectedDeliveryDate}
-                    onChange={setItemExpectedDeliveryDate}
-                    className="w-full px-2.5 py-2 border border-cyan-500/40 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
-                  />
-                </div>
-
-                <div className="flex-[1] min-w-[70px]">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">
-                    3. Qty
-                  </label>
-                  <input
-                    ref={quantityInputRef}
-                    type="number"
-                    min="1"
-                    value={quantity}
-                    onChange={e => setQuantity(e.target.value)}
-                    placeholder="Qty..."
-                    className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
-                  />
-                </div>
-
-                <div className="flex-[1] min-w-[80px]">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">
-                    4. Rate ({currSymbol.trim()})
-                  </label>
-                  <input
-                    ref={rateInputRef}
-                    type="number"
-                    step="0.01"
-                    value={rate}
-                    onChange={e => setRate(e.target.value)}
-                    placeholder="Rate"
-                    className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
-                  />
-                </div>
-
-                <div className="flex-[1] min-w-[75px] relative">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">
-                    GST %
-                  </label>
-                  <input
-                    ref={gstPercentInputRef}
-                    type="text"
-                    value={`${gstPercent}%`}
-                    onFocus={() => setShowGstSuggestions(true)}
-                    onBlur={() => setTimeout(() => setShowGstSuggestions(false), 200)}
-                    onKeyDown={handleGstKeyDown}
-                    readOnly
-                    className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold cursor-pointer"
-                  />
-                </div>
-
-                <div className="flex-[1.2] min-w-[110px]">
-                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">
-                    Expiry Date
-                  </label>
-                  <DDMMYYYYDateInput
-                    inputRef={itemExpiryDateInputRef}
-                    value={itemExpiryDate}
-                    onChange={setItemExpiryDate}
-                    className="w-full px-2.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs tabular-nums font-bold shadow cursor-pointer"
-                >
-                  + Add
-                </button>
-              </form>
-            </div>
-
-            {/* Items Table (Standard Mode) */}
-            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden flex-1 flex flex-col">
-              <div className="px-4 py-3 bg-secondary/20 border-b border-border flex justify-between items-center">
-                <span className="text-[10px] tabular-nums text-muted-foreground font-bold">
-                  Logistics Items Ledger
-                </span>
-                <span className="text-[10px] tabular-nums text-muted-foreground">{cartItems.length} lines added</span>
-              </div>
-              <div className="overflow-x-auto flex-1 max-h-[300px]">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
-                      <th className="px-4 py-2 text-center w-12">SI No</th>
-                      <th className="px-4 py-2">Item Description</th>
-                      <th className="px-4 py-2 text-center">Expected Delivery Date</th>
-                      <th className="px-4 py-2 text-center">Expiry Date</th>
-                      <th className="px-4 py-2 text-right">Quantity</th>
-                      <th className="px-4 py-2 text-right">Rate</th>
-                      <th className="px-4 py-2 text-center">GST %</th>
-                      <th className="px-4 py-2 text-right">Total ({purchaseCurrency})</th>
-                      <th className="px-4 py-2 text-center w-16">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/60">
-                    {cartItems.length === 0 ? (
-                      <tr>
-                        <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground italic bg-secondary/5">
-                          No items in the logistics ledger. Use the input row above to add products.
-                        </td>
-                      </tr>
-                    ) : (
-                      cartItems.map((item, idx) => {
-                        const prod = products.find(p => p && p.id === item.productId);
-                        return (
-                          <tr key={idx} className="hover:bg-secondary/10 transition-colors">
-                            <td className="px-2 py-1.5 text-center font-mono font-bold text-muted-foreground">
-                              {idx + 1}
-                            </td>
-                            <td className="px-2 py-1.5 font-semibold text-foreground">
-                              {prod?.name || "Product"}
-                            </td>
-                            <td className="px-2 py-1.5 text-center">
-                              <DDMMYYYYDateInput
-                                value={item.expectedDeliveryDate || expectedDeliveryDate || ""}
-                                onChange={val => handleUpdateCartItem(idx, { expectedDeliveryDate: val })}
-                                className="w-32 px-1.5 py-0.5 text-center tabular-nums text-xs border border-cyan-500/30 rounded bg-transparent"
-                              />
-                            </td>
-                            <td className="px-2 py-1.5 text-center">
-                              <DDMMYYYYDateInput
-                                value={item.expiryDate || ""}
-                                onChange={val => handleUpdateCartItem(idx, { expiryDate: val })}
-                                className="w-28 px-1.5 py-0.5 text-center tabular-nums text-xs border border-transparent hover:border-border rounded bg-transparent"
-                              />
-                            </td>
-                            <td className="px-2 py-1.5 text-right font-mono font-bold">
-                              {item.quantity} {item.unit || prod?.unit || "kg"}
-                            </td>
-                            <td className="px-2 py-1.5 text-right font-mono">{item.pricePerUnit.toFixed(2)}</td>
-                            <td className="px-2 py-1.5 text-center font-mono">{item.gstPercent}%</td>
-                            <td className="px-2 py-1.5 text-right font-mono font-bold">
-                              {item.grandTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                            </td>
-                            <td className="px-2 py-1.5 text-center">
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveItem(idx)}
-                                className="p-1 hover:bg-red-500/10 rounded text-red-500 cursor-pointer"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Summary Row */}
-            <div className="bg-card border border-border p-4 rounded-lg shadow-sm flex flex-col md:flex-row justify-between items-center gap-4">
-              <div className="grid grid-cols-3 gap-6 text-xs w-full md:w-auto items-center">
-                <div>
-                  <span className="text-muted-foreground block text-[9px] tabular-nums mb-0.5">
-                    Subtotal ({purchaseCurrency})
-                  </span>
-                  <span className="font-mono font-semibold text-foreground text-sm">{fmt(invoiceTotals.subTotal)}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground block text-[9px] tabular-nums mb-0.5">
-                    Tax (GST)
-                  </span>
-                  <span className="font-mono font-semibold text-foreground text-sm">{fmt(invoiceTotals.tax)}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground block text-[9px] tabular-nums mb-0.5">
-                    Total Value ({purchaseCurrency})
-                  </span>
-                  <span className="font-mono font-bold text-primary text-sm">
-                    {fmt(invoiceTotals.grandTotal)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex gap-3 w-full md:w-auto">
-                <button
-                  type="button"
-                  data-shortcut="save"
-                  onClick={handleSaveLogisticsPurchase}
-                  disabled={submitting || cartItems.length === 0}
-                  className="flex-1 md:flex-none px-6 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-xs font-bold rounded-lg shadow-md flex items-center justify-center gap-1.5 cursor-pointer btn-save-bill"
-                >
-                  {submitting ? (
-                    <>
-                      <RefreshCw size={13} className="animate-spin" /> Saving...
-                    </>
-                  ) : (
-                    <>
-                      <CheckCheck size={13} /> Save Logistics Purchase [Ctrl + Enter]
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-secondary/20 border border-border p-3 rounded-lg flex items-center gap-3 text-xs text-muted-foreground no-print mt-auto">
-              <Keyboard className="text-primary" size={16} />
-              <div>
-                <span className="font-semibold text-foreground">Shortcuts: </span>
-                <span className="tabular-nums">
-                  Ctrl+J Supplier | Ctrl+K Search Item | Ctrl+D Remove Last | Ctrl+L Clear Cart | Ctrl+Enter Save Purchase
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       <AddPartnerModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} onSave={handleSaveSupplier} type="Supplier" />
       <AIPdfInvoiceModal
@@ -2932,7 +2436,7 @@ function LogisticsPage({
           }
           setIsPdfModalOpen(false);
           toast.success(
-            `AI PDF Reader auto-filled ${items.length} item(s) into Logistics Cart with Expected Delivery Date.`
+            `AI PDF Reader auto-filled ${items.length} item(s) into Logistics Cart with ETA.`
           );
         }}
       />

@@ -378,7 +378,7 @@ export function ShipmentLedgerBoard({ products, entries, setPage }: { products: 
         <Truck size={20} className="mx-auto text-muted-foreground mb-1" />
         <p className="font-semibold text-foreground">No active inbound shipments scheduled</p>
         <p className="text-muted-foreground">
-          Record upcoming consignments and expected arrival dates in{" "}
+          Record upcoming consignments and ETAs in{" "}
           <button
             type="button"
             onClick={() => setPage?.("logistics")}

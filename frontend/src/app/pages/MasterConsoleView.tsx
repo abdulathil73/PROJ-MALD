@@ -7,6 +7,7 @@ import { PRECONFIGURED_COMPANIES } from "../utils/appUtils";
 import { MasterFormUploadModal } from "../components/MasterFormUploadModal";
 import { downloadBlankDigitalFormHtml, type MasterFormType } from "../utils/masterFormUtils";
 import { ACCESS_MODES, computeAccessWindow, formatAccessDate, getAccessState, toDateInput, type AccessMode } from "../utils/userAccess";
+import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
 
@@ -238,6 +239,9 @@ export default function MasterConsoleView({
   onUpdateSupplier?: (id: string, s: Partial<Supplier>) => Promise<boolean>;
   onUpdateProduct?: (id: string, p: Partial<Product>) => Promise<boolean>;
 }) {
+  // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
+  const __draftScope = "master";
+  useDraftRestoredNotice(__draftScope, "master form");
   const handleFormKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
     if (e.key === "Enter") {
       const target = e.target as HTMLElement;
@@ -596,12 +600,12 @@ export default function MasterConsoleView({
   const [isAddingRole, setIsAddingRole] = useState(false);
 
   // CRUD Form states
-  const [groupForm, setGroupForm] = useState<Omit<GroupItem, "id">>({ code: "", name: "", type: "Asset", description: "" });
-  const [ledgerForm, setLedgerForm] = useState<Omit<LedgerItem, "id">>({ code: "", name: "", group: "Current Assets", openingBalance: 0, description: "" });
-  const [categoryForm, setCategoryForm] = useState<Omit<CategoryItem, "id">>({ name: "", hsnCode: "", gstRate: 12, description: "" });
-  const [unitForm, setUnitForm] = useState<Omit<UnitItem, "id">>({ shortName: "", fullName: "", decimalPlaces: 2 });
-  const [packingForm, setPackingForm] = useState<Omit<PackingItem, "id">>({ name: "", capacityKg: 50, capacityUnit: "kg", material: "", notes: "" });
-  const [godownForm, setGodownForm] = useState<Omit<GodownMasterItem, "id">>({
+  const [groupForm, setGroupForm] = useDraftState<Omit<GroupItem, "id">>(`${__draftScope}.groupForm`, { code: "", name: "", type: "Asset", description: "" }, { paused: Boolean(selectedId) });
+  const [ledgerForm, setLedgerForm] = useDraftState<Omit<LedgerItem, "id">>(`${__draftScope}.ledgerForm`, { code: "", name: "", group: "Current Assets", openingBalance: 0, description: "" }, { paused: Boolean(selectedId) });
+  const [categoryForm, setCategoryForm] = useDraftState<Omit<CategoryItem, "id">>(`${__draftScope}.categoryForm`, { name: "", hsnCode: "", gstRate: 12, description: "" }, { paused: Boolean(selectedId) });
+  const [unitForm, setUnitForm] = useDraftState<Omit<UnitItem, "id">>(`${__draftScope}.unitForm`, { shortName: "", fullName: "", decimalPlaces: 2 }, { paused: Boolean(selectedId) });
+  const [packingForm, setPackingForm] = useDraftState<Omit<PackingItem, "id">>(`${__draftScope}.packingForm`, { name: "", capacityKg: 50, capacityUnit: "kg", material: "", notes: "" }, { paused: Boolean(selectedId) });
+  const [godownForm, setGodownForm] = useDraftState<Omit<GodownMasterItem, "id">>(`${__draftScope}.godownForm`, {
     code: "",
     name: "",
     location: "",
@@ -610,8 +614,8 @@ export default function MasterConsoleView({
     managerName: "",
     status: "Active",
     notes: ""
-  });
-  const [userForm, setUserForm] = useState<Omit<UserItem, "id">>({
+  }, { paused: Boolean(selectedId) });
+  const [userForm, setUserForm] = useDraftState<Omit<UserItem, "id">>(`${__draftScope}.userForm`, {
     employeeId: "",
     employeeName: "",
     passportNumber: "",
@@ -645,7 +649,7 @@ export default function MasterConsoleView({
     accessMode: "lifetime",
     accessStart: "",
     accessEnd: ""
-  });
+  }, { paused: Boolean(selectedId), omit: ["password"] });
   const [openPermissionCategories, setOpenPermissionCategories] = useState<string[]>([]);
 
   /** Problem with the chosen access period, or "" when it is fine. */
@@ -795,20 +799,20 @@ export default function MasterConsoleView({
   };
 
   // Custom customer add states
-  const [customerForm, setCustomerForm] = useState<Omit<Customer, "id">>({ name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: 0, creditLimitAmount: 0 });
+  const [customerForm, setCustomerForm] = useDraftState<Omit<Customer, "id">>(`${__draftScope}.customerForm`, { name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: 0, creditLimitAmount: 0 }, { paused: Boolean(selectedId) });
   const [addressLine1, setAddressLine1] = useState("");
   const [addressLine2, setAddressLine2] = useState("");
   const [addressLine3, setAddressLine3] = useState("");
   const [addressLine4, setAddressLine4] = useState("");
 
   // Custom supplier add states
-  const [supplierForm, setSupplierForm] = useState<Omit<Supplier, "id">>({ name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: 0, creditLimitAmount: 0 });
+  const [supplierForm, setSupplierForm] = useDraftState<Omit<Supplier, "id">>(`${__draftScope}.supplierForm`, { name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: 0, creditLimitAmount: 0 }, { paused: Boolean(selectedId) });
   const [supAddressLine1, setSupAddressLine1] = useState("");
   const [supAddressLine2, setSupAddressLine2] = useState("");
   const [supAddressLine3, setSupAddressLine3] = useState("");
   const [supAddressLine4, setSupAddressLine4] = useState("");
   // Custom item add states
-  const [itemForm, setItemForm] = useState<{
+  const [itemForm, setItemForm] = useDraftState<{
     name: string;
     category: string;
     unit: string;
@@ -824,7 +828,7 @@ export default function MasterConsoleView({
     price2: string | number;
     packing3: string;
     price3: string | number;
-  }>({
+  }>(`${__draftScope}.itemForm`, {
     name: "",
     category: "",
     unit: "kg",
@@ -839,7 +843,7 @@ export default function MasterConsoleView({
     price2: "",
     packing3: "",
     price3: ""
-  });
+  }, { paused: Boolean(selectedId) });
   const [isCreatingNewPacking, setIsCreatingNewPacking] = useState(false);
   const [isPackingDropdownOpen, setIsPackingDropdownOpen] = useState(false);
   const [newPackingName, setNewPackingName] = useState("");

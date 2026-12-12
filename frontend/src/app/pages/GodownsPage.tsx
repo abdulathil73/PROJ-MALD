@@ -10,10 +10,14 @@ import {
 import {
   Badge
 } from "../components/SharedWidgets";
+import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
 // ─── Godowns Overview Page ───────────────────────────────────────────────────
 
 function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { products: Product[]; analytics: Analytics | null; activeCompanyId?: string }) {
+  // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
+  const __draftScope = "godowns.create";
+  useDraftRestoredNotice(__draftScope, "godown form");
   const activeCompany = useMemo(() => {
     return PRECONFIGURED_COMPANIES.find(c => c && c.id === activeCompanyId) || PRECONFIGURED_COMPANIES[0];
   }, [activeCompanyId]);
@@ -47,11 +51,11 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
   // New Godown Form State
-  const [godownCode, setGodownCode] = useState("");
-  const [godownName, setGodownName] = useState("");
-  const [climateCategory, setClimateCategory] = useState("Ambient Dry Storage (20-25°C)");
-  const [maxCapacity, setMaxCapacity] = useState("");
-  const [locationAddress, setLocationAddress] = useState("");
+  const [godownCode, setGodownCode] = useDraftState(`${__draftScope}.godownCode`, "");
+  const [godownName, setGodownName] = useDraftState(`${__draftScope}.godownName`, "");
+  const [climateCategory, setClimateCategory] = useDraftState(`${__draftScope}.climateCategory`, "Ambient Dry Storage (20-25°C)");
+  const [maxCapacity, setMaxCapacity] = useDraftState(`${__draftScope}.maxCapacity`, "");
+  const [locationAddress, setLocationAddress] = useDraftState(`${__draftScope}.locationAddress`, "");
 
   // Sync godowns from PostgreSQL (/api/master/godowns) on company switch
   useEffect(() => {
