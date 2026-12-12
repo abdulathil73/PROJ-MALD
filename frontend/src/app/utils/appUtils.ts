@@ -4,6 +4,7 @@ import {
 import type { Godown, Category, CompanyBranch, Product, InvoiceItem, StockEntry, GodownBatchOption, ProductSuggestionItem } from "../types";
 import type { UserItem } from "../pages/MasterConsoleView";
 import { getPackingMultiplier, getProductRecordedBuyPrice } from "../packingUtils";
+import { computeHeldStockSummary, isQuotationEntry } from "./quotationHoldUtils";
 
 export const setupPdfWorker = (lib?: any) => {
   if (!lib || !lib.GlobalWorkerOptions) return;
@@ -363,7 +364,8 @@ export function computeProductGodownBatches(
   entries?: StockEntry[],
   godownsList: string[] = [],
   cartItems: InvoiceItem[] = [],
-  activeCompanyId?: string
+  activeCompanyId?: string,
+  excludeQuotationId?: string
 ): GodownBatchOption[] {
   if (!product) return [];
 
@@ -402,9 +404,9 @@ export function computeProductGodownBatches(
       }
     });
 
-    // Deduct recorded sales (out entries) for this product in this godown
+    // Deduct recorded sales (out entries, excluding quotations) for this product in this godown
     companyEntries.forEach(e => {
-      if (e.type === "out" && e.items && e.items.length > 0) {
+      if (e.type === "out" && !isQuotationEntry(e) && e.items && e.items.length > 0) {
         e.items.forEach(it => {
           if (it.productId === product.id && (it.godown === g || (!it.godown && g === cList[0]))) {
             const rawExp = it.expiryDate || e.expiryDate || "";
@@ -435,6 +437,7 @@ export function computeProductGodownBatches(
             expiryDate: formatDDMMYYYY(b.rawExp),
             totalBatchQty: allocated,
             availableQty: allocated,
+            heldQty: 0,
             daysRemaining: getDaysRemainingFromExpiry(b.rawExp)
           });
           remainingHubStock -= allocated;
@@ -456,6 +459,7 @@ export function computeProductGodownBatches(
           expiryDate: formatDDMMYYYY(fallbackExp),
           totalBatchQty: remainingHubStock,
           availableQty: remainingHubStock,
+          heldQty: 0,
           daysRemaining: getDaysRemainingFromExpiry(fallbackExp)
         });
       }
@@ -472,11 +476,58 @@ export function computeProductGodownBatches(
       expiryDate: formatDDMMYYYY(exactExp),
       totalBatchQty: product.stock || 0,
       availableQty: product.stock || 0,
+      heldQty: 0,
       daysRemaining: getDaysRemainingFromExpiry(exactExp)
     });
   }
 
-  // Deduct current session cart items for each specific batch
+  // FIRST EXPIRING PRODUCT MUST LIST FIRST: Ascending order of expiry date
+  batches.sort((a, b) => {
+    const tA = parseExpiryDateToTimestamp(a.rawExpiryDate || a.expiryDate);
+    const tB = parseExpiryDateToTimestamp(b.rawExpiryDate || b.expiryDate);
+    if (tA !== tB) return tA - tB;
+    return a.godown.localeCompare(b.godown);
+  });
+
+  // Deduct stock held by active (unbilled, uncancelled) quotations with holdStock === true
+  const holdSummary = computeHeldStockSummary(companyEntries, [product], {
+    excludeQuotationId,
+    fallbackGodown: cList[0] || "A",
+    activeCompanyId,
+  });
+  const holdingDetails = holdSummary.getHoldingQuotations(product.id);
+  if (holdingDetails.length > 0) {
+    for (const h of holdingDetails) {
+      let toHold = h.qty;
+      const gBatches = batches.filter(
+        (b) => b.godown.toUpperCase() === h.godown.toUpperCase()
+      );
+      // 1. Prefer batch matching exact expiryDate if specified on the quotation item
+      if (h.expiryDate) {
+        const expMatch = gBatches.find(
+          (b) =>
+            b.rawExpiryDate === h.expiryDate ||
+            b.expiryDate === formatDDMMYYYY(h.expiryDate)
+        );
+        if (expMatch && toHold > 0) {
+          const cap = Math.max(0, expMatch.totalBatchQty - (expMatch.heldQty || 0));
+          const take = Math.min(cap, toHold);
+          expMatch.heldQty = (expMatch.heldQty || 0) + take;
+          toHold -= take;
+        }
+      }
+      // 2. Otherwise allocate FIFO across earliest-expiring batches in that godown
+      for (const b of gBatches) {
+        if (toHold <= 0) break;
+        const cap = Math.max(0, b.totalBatchQty - (b.heldQty || 0));
+        const take = Math.min(cap, toHold);
+        b.heldQty = (b.heldQty || 0) + take;
+        toHold -= take;
+      }
+    }
+  }
+
+  // Deduct held quotation stock and current session cart items for each specific batch
   batches.forEach(b => {
     const inCart = (cartItems || [])
       .filter(item => 
@@ -485,15 +536,7 @@ export function computeProductGodownBatches(
         (item.expiryDate ? (item.expiryDate === b.rawExpiryDate || item.expiryDate === b.expiryDate) : true)
       )
       .reduce((sum, item) => sum + (Number(item.quantity) || 0) * getPackingMultiplier(item.packingType, product.unit), 0);
-    b.availableQty = Math.max(0, b.totalBatchQty - inCart);
-  });
-
-  // FIRST EXPIRING PRODUCT MUST LIST FIRST: Ascending order of expiry date
-  batches.sort((a, b) => {
-    const tA = parseExpiryDateToTimestamp(a.rawExpiryDate || a.expiryDate);
-    const tB = parseExpiryDateToTimestamp(b.rawExpiryDate || b.expiryDate);
-    if (tA !== tB) return tA - tB;
-    return a.godown.localeCompare(b.godown);
+    b.availableQty = Math.max(0, b.totalBatchQty - (b.heldQty || 0) - inCart);
   });
 
   return batches;
@@ -525,14 +568,14 @@ export function getGodownClimateLabel(g: string): string {
   return "Ambient Dry Storage";
 }
 
-export function getBestGodownForProduct(product?: Product | null, preferredGodown?: Godown | string, companyId?: string, entries?: StockEntry[]): Godown {
+export function getBestGodownForProduct(product?: Product | null, preferredGodown?: Godown | string, companyId?: string, entries?: StockEntry[], excludeQuotationId?: string): Godown {
   const companyGodowns = getCompanyGodowns(companyId || localStorage.getItem("active_company_id") || "fb_evening");
   const searchGodowns = companyGodowns.length > 0 ? companyGodowns : ALL_GODOWNS;
   if (preferredGodown && searchGodowns.includes(preferredGodown as Godown)) {
     return preferredGodown as Godown;
   }
   if (product) {
-    const batches = computeProductGodownBatches(product, entries, searchGodowns, [], companyId);
+    const batches = computeProductGodownBatches(product, entries, searchGodowns, [], companyId, excludeQuotationId);
     if (batches.length > 0 && batches[0].availableQty > 0) {
       return batches[0].godown;
     }

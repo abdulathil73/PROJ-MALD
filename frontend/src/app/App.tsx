@@ -9,6 +9,13 @@ import { getPackingMultiplier } from "./packingUtils";
 import {
   PRECONFIGURED_COMPANIES, ALL_COMPANIES_OBJECT, getCompanyGodowns, getStockEntrySubTotal, getStockEntryGrandTotal, isFinancialEntry, CATEGORIES, formatDDMMYYYY, NAV_ITEMS
 } from "./utils/appUtils";
+import {
+  computeHeldStockSummary,
+  getQuotationRefNo,
+  isQuotationEntry,
+  matchesQuotationIdentifier,
+  normalizeHoldGodown,
+} from "./utils/quotationHoldUtils";
 import PageErrorBoundary from "./components/PageErrorBoundary";
 
 import "./utils/storageBootstrap";
@@ -989,6 +996,61 @@ export default function App() {
       toast.error(`Delete failed: ${e.message || "Network error"}`);
     }
     return false;
+  };
+
+  const handleCancelQuotation = async (quotationId: string): Promise<boolean> => {
+    if (activeCompanyId === "all") {
+      toast.error("🔒 Read-Only Mode: Cancelling quotations is disabled in All Companies combined view.");
+      return false;
+    }
+    const target = (entries || []).find(
+      (e) => isQuotationEntry(e) && matchesQuotationIdentifier(e, quotationId)
+    );
+    if (!target) {
+      toast.error("Selected quotation not found.");
+      return false;
+    }
+    const refNo = getQuotationRefNo(target);
+    const wasHolding = Boolean(target.holdStock);
+    const cancelPatch: Partial<StockEntry> = {
+      isCancelled: true,
+      quotationStatus: "cancelled",
+      holdStock: false,
+      cancelledAt: new Date().toISOString(),
+    };
+
+    const updatedEntries = entries.map((e) =>
+      e.id === target.id ? { ...e, ...cancelPatch } : e
+    );
+    setEntries(updatedEntries);
+    localStorage.setItem(`company_${activeCompanyId}_stock_entries`, JSON.stringify(updatedEntries));
+
+    try {
+      const apiHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
+      let res = await fetch(`/api/entries/${encodeURIComponent(target.id)}/cancel-quotation`, {
+        method: "POST",
+        headers: apiHeaders,
+      });
+      if (!res.ok) {
+        res = await fetch(`/api/entries/${encodeURIComponent(target.id)}`, {
+          method: "PUT",
+          headers: apiHeaders,
+          body: JSON.stringify(cancelPatch),
+        });
+      }
+      if (!res.ok) {
+        console.warn("Server cancel quotation sync warning:", res.status);
+      }
+    } catch (err) {
+      console.warn("Cancel quotation server sync failed:", err);
+    }
+
+    toast.success(
+      wasHolding
+        ? `✅ Quotation #${refNo} cancelled! Held stock has been released back for billing.`
+        : `✅ Quotation #${refNo} cancelled.`
+    );
+    return true;
   };
 
   // Automatically focus the first visible input field whenever user navigates to ANY feature page
@@ -2180,6 +2242,7 @@ export default function App() {
       return null;
     }
     const invNo = ePayload.invoiceNo || (
+      ePayload.subType === "quotation" ? `QTN-${Date.now().toString().slice(-6)}` :
       ePayload.subType === "logistics" ? `LOG-${Date.now().toString().slice(-6)}` :
       ePayload.subType === "purchase_order" ? `PO-${Date.now().toString().slice(-6)}` :
       (ePayload.subType === "grn" || ePayload.subType === "purchase-grn") ? `GRN-${Date.now().toString().slice(-6)}` :
@@ -2196,20 +2259,68 @@ export default function App() {
       invoiceNo: invNo
     };
 
-    // Strictly enforce Out of Stock validation ONLY for Sales features (newEntry.type === "out")
-    if (newEntry.type === "out" && newEntry.subType !== "quotation" && newEntry.subType !== "credit_note" && newEntry.items && newEntry.items.length > 0) {
+    // Strictly enforce Out of Stock & Quotation Held Stock validation for outbound sales and stock-holding quotations
+    const shouldValidateOutboundStock =
+      newEntry.type === "out" &&
+      newEntry.subType !== "credit_note" &&
+      (newEntry.subType !== "quotation" || Boolean(newEntry.holdStock)) &&
+      newEntry.items &&
+      newEntry.items.length > 0;
+
+    if (shouldValidateOutboundStock && newEntry.items) {
+      const fallbackGodown = activeCompany.godowns[0] || "A";
+      const holdSummary = computeHeldStockSummary(entries, products, {
+        excludeQuotationId: newEntry.pulledQuotationId,
+        excludeQuotationNo: newEntry.quotationNo,
+        fallbackGodown,
+        activeCompanyId,
+      });
+
+      // Aggregate requested quantity per (productId, godown) so split lines cannot bypass limits
+      const requestedMap = new Map<string, { prod: Product; godown: string; reqQty: number }>();
       for (const item of newEntry.items) {
         const prod = products.find(p => p && p.id === item.productId);
-        if (prod) {
-          const itemGodown = (!item.godown || item.godown === "1" || item.godown === "Godown 1") ? "A" : item.godown;
-          const gStock = prod.godownStocks?.[itemGodown] ?? (Object.values(prod.godownStocks || {}).length > 0 ? (prod.godownStocks?.[itemGodown] || 0) : (prod.stock || 0));
-          const multiplier = getPackingMultiplier(item.packingType, prod.unit);
-          const effectiveQty = (item.quantity || 0) * multiplier;
+        if (!prod) continue;
+        const itemGodown = normalizeHoldGodown(item.godown, fallbackGodown);
+        const multiplier = getPackingMultiplier(item.packingType, prod.unit);
+        const effectiveQty = (item.quantity || 0) * multiplier;
+        const key = `${prod.id}::${itemGodown.toUpperCase()}`;
+        const prev = requestedMap.get(key);
+        requestedMap.set(key, {
+          prod,
+          godown: itemGodown,
+          reqQty: (prev?.reqQty || 0) + effectiveQty,
+        });
+      }
 
-          if (gStock <= 0 || gStock < effectiveQty) {
-            toast.error(`❌ SALES BILLING BLOCKED: Product "${prod.name}" is OUT OF STOCK in Godown ${itemGodown}! (Available Stock: ${gStock} ${prod.unit || "units"}, Requested: ${effectiveQty} ${prod.unit || "units"}). Please update stock or select another godown.`);
-            return null;
+      for (const { prod, godown: itemGodown, reqQty } of requestedMap.values()) {
+        const gStocks = prod.godownStocks || {};
+        const matchedKey = Object.keys(gStocks).find(
+          (k) => normalizeHoldGodown(k, fallbackGodown).toUpperCase() === itemGodown.toUpperCase()
+        );
+        const gStock =
+          matchedKey !== undefined
+            ? Number(gStocks[matchedKey] || 0)
+            : Object.keys(gStocks).length > 0
+            ? 0
+            : Number(prod.stock || 0);
+        const heldQty = holdSummary.getHeldQty(prod.id, itemGodown);
+        const availableUnheld = Math.max(0, gStock - heldQty);
+
+        if (availableUnheld <= 0 || availableUnheld + 1e-6 < reqQty) {
+          if (heldQty > 0) {
+            const holdingRefs = Array.from(
+              new Set(holdSummary.getHoldingQuotations(prod.id, itemGodown).map((h) => h.refNo))
+            ).join(", ");
+            toast.error(
+              `🔒 STOCK HELD BY QUOTATION (${holdingRefs}): "${prod.name}" has ${gStock} ${prod.unit || "units"} in Godown ${itemGodown}, but ${heldQty} is ON HOLD. Available: ${availableUnheld} ${prod.unit || "units"} (Requested: ${reqQty}). Cancel the quotation in Pull Quotation to release stock.`
+            );
+          } else {
+            toast.error(
+              `❌ SALES BILLING BLOCKED: Product "${prod.name}" is OUT OF STOCK in Godown ${itemGodown}! (Available Stock: ${gStock} ${prod.unit || "units"}, Requested: ${reqQty} ${prod.unit || "units"}). Please update stock or select another godown.`
+            );
           }
+          return null;
         }
       }
     }
@@ -2349,7 +2460,7 @@ export default function App() {
     }
 
     let existingEntries = [...entries];
-    if (newEntry.deliveryNoteNo || newEntry.grnNo || newEntry.poNo || newEntry.pulledGrnId || newEntry.pulledPoId || (newEntry as any).isFromGrn || newEntry.note?.match(/GRN/i)) {
+    if (newEntry.quotationNo || newEntry.pulledQuotationId || newEntry.deliveryNoteNo || newEntry.grnNo || newEntry.poNo || newEntry.pulledGrnId || newEntry.pulledPoId || (newEntry as any).isFromGrn || newEntry.note?.match(/GRN/i)) {
       const dnTarget = (newEntry.deliveryNoteNo || "").toLowerCase().trim();
       const dnClean = dnTarget.replace(/^(dn|inv|dln)-?/, "");
       const rawGrnNo = (newEntry.grnNo || "").replace(/^#/, "").trim();
@@ -2369,6 +2480,12 @@ export default function App() {
         const eInv = (e.invoiceNo || "").toLowerCase().trim();
         const eClean = eInv.replace(/^(dn|inv|dln|grn|bill|po)-?/, "");
         const eId = (e.id || "").toLowerCase().trim();
+
+        const matchesQTN =
+          newEntry.subType !== "quotation" &&
+          isQuotationEntry(e) &&
+          (matchesQuotationIdentifier(e, newEntry.pulledQuotationId) ||
+            matchesQuotationIdentifier(e, newEntry.quotationNo));
 
         const matchesDN = dnTarget && (
           eInv === dnTarget || 
@@ -2391,6 +2508,9 @@ export default function App() {
           (poClean && eId.includes(poClean))
         )) || (pulledPoIdTarget && (eId === pulledPoIdTarget || eInv === pulledPoIdTarget));
 
+        if (matchesQTN) {
+          return { ...e, isBilled: true, billedInvoiceNo: newEntry.invoiceNo, quotationStatus: "billed" as const };
+        }
         if (matchesDN || matchesGRN) {
           return { ...e, isBilled: true, billedInvoiceNo: newEntry.invoiceNo };
         }
@@ -2425,7 +2545,11 @@ export default function App() {
           await fetch(`/api/entries/${encodeURIComponent(e.id)}`, {
             method: "PUT",
             headers: apiHeaders,
-            body: JSON.stringify({ isBilled: true, billedInvoiceNo: newEntry.invoiceNo })
+            body: JSON.stringify({
+              isBilled: true,
+              billedInvoiceNo: newEntry.invoiceNo,
+              ...(e.quotationStatus ? { quotationStatus: e.quotationStatus } : {}),
+            })
           }).catch(() => {});
         }
       }
@@ -3165,15 +3289,15 @@ export default function App() {
           return <GodownsPage products={products} analytics={analytics} activeCompanyId={activeCompanyId} />;
         case "sales":
         case "sales-billing":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="billing" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="billing" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-quotation":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="quotation" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="quotation" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-delivery":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="delivery_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="delivery_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-transfer":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="stock_transfer" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="stock_transfer" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-credit":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="credit_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="credit_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "closing-stock-entry":
           return <ClosingStockPage products={products} entries={entries} activeCompanyId={activeCompanyId} setPage={setPage} onRefresh={loadData} />;
         
@@ -3438,25 +3562,11 @@ export default function App() {
             products={products}
             activeCompanyId={activeCompanyId}
             onConvertQuotationToBill={(qtn) => {
+              setActiveEditRecord(qtn);
               setPage("sales-billing");
-              try {
-                const qRef = qtn.invoiceNo || qtn.id?.slice(0, 6) || "";
-                setSelectedPullQuotationId(qtn.id || qtn.invoiceNo || qRef);
-                if (qtn.items && qtn.items.length > 0) setCartItems(qtn.items as any);
-                if (qtn.partner) {
-                  const matched = customers.find(c => c.name.toLowerCase().trim() === (qtn.partner || "").toLowerCase().trim());
-                  if (matched) {
-                    setSelectedCustomerId(matched.id);
-                    setCustomerSearch(matched.name);
-                  } else {
-                    setSelectedCustomerId("");
-                    setCustomerSearch(qtn.partner || "");
-                  }
-                }
-                toast.success(`Loaded Quotation ${qtn.invoiceNo || qRef} into Sales Billing.`);
-              } catch (err) {
-                toast.success(`Navigated to Sales Billing for Quotation #${qtn.invoiceNo || qtn.id.slice(0, 6)}`);
-              }
+              setIsInvoiceOpen(false);
+              const qRef = qtn.invoiceNo || `QTN-${qtn.id?.slice(0, 6) || ""}`;
+              toast.success(`Loaded Quotation #${qRef} into Sales Billing.`);
             }}
             onConvertDeliveryNoteToBill={(dNote) => {
               setPage("sales-billing");

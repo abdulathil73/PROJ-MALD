@@ -290,7 +290,17 @@ function InvoiceModal({
           </div>
 
           <div className="flex flex-wrap gap-1.5 items-center">
-            {isQuotationDoc && (
+            {isQuotationDoc && (invoice.isCancelled || invoice.quotationStatus === "cancelled") && (
+              <span className="px-2 py-0.5 bg-red-600/90 text-white rounded text-[10px] font-mono font-bold uppercase">
+                ✕ CANCELLED
+              </span>
+            )}
+            {isQuotationDoc && !invoice.isCancelled && invoice.quotationStatus !== "cancelled" && invoice.holdStock && !invoice.isBilled && (
+              <span className="px-2 py-0.5 bg-amber-500 text-slate-950 rounded text-[10px] font-mono font-bold uppercase">
+                🔒 STOCK HELD
+              </span>
+            )}
+            {isQuotationDoc && !invoice.isCancelled && invoice.quotationStatus !== "cancelled" && !invoice.isBilled && invoice.quotationStatus !== "billed" && (
               <button
                 type="button"
                 onClick={() => {

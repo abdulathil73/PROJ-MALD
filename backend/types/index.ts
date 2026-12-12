@@ -76,6 +76,12 @@ export interface StockEntry {
   productDeliveryStatus?: Record<string, "delivered" | "not_delivered" | "">;
   billedInvoiceNo?: string;
   isBilled?: boolean;
+  quotationNo?: string;
+  pulledQuotationId?: string;
+  holdStock?: boolean;
+  quotationStatus?: "active" | "billed" | "cancelled";
+  isCancelled?: boolean;
+  cancelledAt?: string;
 }
 
 export type VoucherType = "payment" | "receipt" | "contra" | "journal";

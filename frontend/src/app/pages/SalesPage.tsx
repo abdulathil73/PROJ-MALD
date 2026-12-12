@@ -1,12 +1,21 @@
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItemsTable";
-import { Package, Warehouse, SlidersHorizontal, ChevronDown, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CircleCheck, ShoppingCart, History, ArrowLeft, Activity, CreditCard } from "lucide-react";
+import { Package, Warehouse, SlidersHorizontal, ChevronDown, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, Unlock, Ban, User, Edit, Filter, CircleCheck, ShoppingCart, History, ArrowLeft, Activity, CreditCard } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Analytics, ProductSuggestionItem } from "../types";
 import { getPackingMultiplier, formatPackedStock } from "../packingUtils";
 import {
   PRECONFIGURED_COMPANIES, getCompanyGodowns, getStockEntryGrandTotal, getExactPurchaseExpiryDate, computeProductGodownBatches, ALL_GODOWNS, getBestGodownForProduct, fmt, getAvailableMasterUnits, getAvailableMasterCategories, getProductAllPackingTypes, getProductRecordedSellPrice, expandProductsToPackingSuggestions, getAvailablePackingTypesForUnit, formatDDMMYYYY, addDaysToDate
 } from "../utils/appUtils";
+import {
+  computeHeldStockSummary,
+  getPullableQuotations,
+  getQuotationRefNo,
+  getUsedQuotationRefs,
+  isQuotationBilled,
+  isQuotationCancelled,
+  normalizeHoldGodown,
+} from "../utils/quotationHoldUtils";
 import {
   DDMMYYYYDateInput
 } from "../components/SharedWidgets";
@@ -15,9 +24,10 @@ import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import AIOrderSlipScannerModal from "../components/AIOrderSlipScannerModal";
 import FloatingVoiceBillingWidget from "../components/FloatingVoiceBillingWidget";
 
-function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onDeleteEntry, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
+function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
   onDeleteEntry?: (id: string) => Promise<boolean>;
+  onCancelQuotation?: (quotationId: string) => Promise<boolean>;
   onUpdateDeliveryStatus?: (id: string, status: "delivered" | "not_delivered" | "", targetGodown?: string, targetProductId?: string, targetItemIndex?: number) => void;
   onUpdateDeliveryPhoto?: (id: string, itemIndex: number, url: string) => void;
   products?: Product[];
@@ -48,7 +58,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   let headerAccent = "border-l-4 border-l-emerald-500 pl-3";
   if (transactionType === "quotation") {
     pageTitle = "Sales Quotation (Cotation)";
-    pageSub = "Create and print customer sales quotations (does not affect stock/ledger)";
+    pageSub = "Create and print customer sales quotations — Hold the Stock reserves quoted qty until billed or cancelled";
     headerAccent = "border-l-4 border-l-indigo-500 pl-3";
   } else if (transactionType === "delivery_note") {
     pageTitle = "Sales Delivery Note";
@@ -337,9 +347,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [expandedHistoryRows, setExpandedHistoryRows] = useState<Record<string, boolean>>({});
   const toggleExpandRow = (id: string) => setExpandedHistoryRows(prev => ({ ...prev, [id]: !prev[id] }));
 
-  // Pull Quotation & Delivery Note State
+  // Pull Quotation, Quotation Hold Stock & Delivery Note State
   const [cashTendered, setCashTendered] = useState("");
   const [selectedPullQuotationId, setSelectedPullQuotationId] = useState("");
+  const [holdStock, setHoldStock] = useState<boolean>(true);
+  const [cancellingQuotation, setCancellingQuotation] = useState<boolean>(false);
   const [selectedPullDeliveryNoteId, setSelectedPullDeliveryNoteId] = useState("");
   const [selectedPullDeliveryNoteNo, setSelectedPullDeliveryNoteNo] = useState("");
 
@@ -409,26 +421,35 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setCartItems(newCartItems);
   };
 
-  const quotationEntries = useMemo(() => {
-    const all = (entries || []).filter(e => 
-      e.type === "out" && 
-      (
-        e.subType === "quotation" || 
-        e.subType === "sales-quotation" || 
-        (e.invoiceNo && e.invoiceNo.startsWith("QTN"))
-      )
-    );
+  const usedQuotationRefs = useMemo(() => getUsedQuotationRefs(entries), [entries]);
 
-    const usedQtnRefs = new Set<string>((entries || []).filter(en => en.quotationNo).map(en => en.quotationNo as string));
+  const quotationEntries = useMemo(() => getPullableQuotations(entries), [entries]);
 
-    return all.filter(q => {
-      if (!q) return false;
-      const qInvoice = q.invoiceNo || "";
-      const qIdShort = `QTN-${q.id?.slice(0, 6)}`;
-      if (usedQtnRefs.has(qInvoice) || usedQtnRefs.has(q.id || "") || usedQtnRefs.has(qIdShort)) return false;
-      return true;
-    });
-  }, [entries]);
+  const selectedPulledQuotation = useMemo(
+    () =>
+      quotationEntries.find(
+        (q) => q && (q.id === selectedPullQuotationId || q.invoiceNo === selectedPullQuotationId)
+      ) || null,
+    [quotationEntries, selectedPullQuotationId]
+  );
+
+  const heldQuotationsCount = useMemo(
+    () => quotationEntries.filter((q) => Boolean(q.holdStock)).length,
+    [quotationEntries]
+  );
+
+  const activeExcludeQuotationId =
+    transactionType === "billing" ? (selectedPulledQuotation?.id || selectedPullQuotationId || undefined) : undefined;
+
+  const heldStockSummary = useMemo(
+    () =>
+      computeHeldStockSummary(entries, products, {
+        excludeQuotationId: activeExcludeQuotationId,
+        fallbackGodown: companyGodownsList[0] || "A",
+        activeCompanyId,
+      }),
+    [entries, products, activeExcludeQuotationId, companyGodownsList, activeCompanyId]
+  );
 
   const deliveryNoteEntries = useMemo(() => {
     const usedDNRefs = new Set<string>();
@@ -634,6 +655,42 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     toast.success(`Pulled Quotation #${qtnRef}! Loaded ${qtn.items?.length || 1} item(s), customer & Sales Person (${personName || "N/A"}).`);
   };
 
+  const handleCancelSelectedQuotation = async (targetQtn?: StockEntry | null) => {
+    const qtn = targetQtn || selectedPulledQuotation;
+    if (!qtn) {
+      toast.info("Select a quotation in Pull Quotation first to cancel it.");
+      return;
+    }
+    const qRef = getQuotationRefNo(qtn);
+    const holdWarning = qtn.holdStock
+      ? "\n\nAll held product quantities from this quotation will be immediately released back for other billing."
+      : "";
+    if (!window.confirm(`Cancel Quotation #${qRef} (${qtn.partner || "Customer"})?${holdWarning}`)) {
+      return;
+    }
+    if (!onCancelQuotation) {
+      toast.error("Quotation cancellation handler is unavailable.");
+      return;
+    }
+    setCancellingQuotation(true);
+    try {
+      const ok = await onCancelQuotation(qtn.id);
+      if (
+        ok &&
+        selectedPullQuotationId &&
+        (selectedPullQuotationId === qtn.id || selectedPullQuotationId === qtn.invoiceNo)
+      ) {
+        setSelectedPullQuotationId("");
+        setCartItems([]);
+        setSelectedCustomerId("");
+        setCustomerSearch("");
+        setNote("");
+      }
+    } finally {
+      setCancellingQuotation(false);
+    }
+  };
+
   const handlePullDeliveryNote = (deliveryNoteId: string) => {
     setSelectedPullDeliveryNoteId(deliveryNoteId);
     setSelectedPullQuotationId("");
@@ -825,6 +882,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setSelectedCustomerId("");
     setCustomerSearch("");
     setSelectedPullQuotationId("");
+    setHoldStock(true);
     setSelectedPullDeliveryNoteId("");
     setSelectedPullDeliveryNoteNo("");
     setSplitPayments({ cash: 0, card: 0, transfer: 0, credit: 0 });
@@ -890,6 +948,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
     if (activeEditRecord.paymentType) setPaymentType(activeEditRecord.paymentType);
     const refStr = activeEditRecord.invoiceNo || (activeEditRecord.id ? `INV-${activeEditRecord.id.slice(0, 6)}` : "");
+    if (transactionType === "quotation" && isQtn) {
+      setHoldStock(activeEditRecord.holdStock !== false);
+    }
     if (transactionType === "billing" && isQtn) {
       setSelectedPullQuotationId(activeEditRecord.id || activeEditRecord.invoiceNo);
       setSelectedPullDeliveryNoteId("");
@@ -1236,8 +1297,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   const availableGodownBatches = useMemo(() => {
     if (!activeProduct) return [];
-    return computeProductGodownBatches(activeProduct, entries, companyGodownsList, cartItems, activeCompanyId);
-  }, [activeProduct, entries, companyGodownsList, cartItems, activeCompanyId]);
+    return computeProductGodownBatches(activeProduct, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId);
+  }, [activeProduct, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId]);
 
   // Autofill rate, GST and earliest expiring batch on product change
   useEffect(() => {
@@ -1256,7 +1317,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         setGodown(firstBatch.godown);
         setItemExpiryDate(firstBatch.rawExpiryDate || firstBatch.expiryDate);
       } else {
-        const bestGdn = getBestGodownForProduct(activeProduct, undefined, activeCompanyId, entries);
+        const bestGdn = getBestGodownForProduct(activeProduct, undefined, activeCompanyId, entries, activeExcludeQuotationId);
         setGodown(bestGdn);
       }
     }
@@ -1287,11 +1348,21 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     return [...startsWith, ...includes];
   }, [productSearch, products, selectedCategory, activeProduct]);
 
-  // Available stock in selected godown & specific expiry batch from Godown Hub
+  const activeProductHeldQty = useMemo(() => {
+    if (!activeProduct || !godown) return 0;
+    return heldStockSummary.getHeldQty(activeProduct.id, godown);
+  }, [activeProduct, godown, heldStockSummary]);
+
+  const activeProductHoldingQuotations = useMemo(() => {
+    if (!activeProduct || !godown) return [];
+    return heldStockSummary.getHoldingQuotations(activeProduct.id, godown);
+  }, [activeProduct, godown, heldStockSummary]);
+
+  // Available stock in selected godown & specific expiry batch from Godown Hub (after deducting active quotation holds & cart)
   const availableStock = useMemo(() => {
     if (!activeProduct || !godown) return 0;
     
-    // If a specific expiry date is chosen, find its exact batch available quantity
+    // If a specific expiry date is chosen, find its exact batch available quantity (already deducts heldQty & cart)
     if (itemExpiryDate && availableGodownBatches.length > 0) {
       const matchedBatch = availableGodownBatches.find(b => 
         b.godown === godown && 
@@ -1302,14 +1373,14 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       }
     }
 
-    // Deduct stock already added in the current session cart (in base stock units)
+    // Deduct held quotation stock + stock already added in the current session cart (in base stock units)
     const cartQty = cartItems
       .filter(item => item.productId === productId && item.godown === godown)
       .reduce((sum, item) => sum + item.quantity * getPackingMultiplier(item.packingType, activeProduct.unit), 0);
 
     const dbQty = activeProduct.godownStocks?.[godown] || 0;
-    return Math.max(0, dbQty - cartQty);
-  }, [activeProduct, godown, itemExpiryDate, availableGodownBatches, cartItems, productId]);
+    return Math.max(0, dbQty - activeProductHeldQty - cartQty);
+  }, [activeProduct, godown, itemExpiryDate, availableGodownBatches, cartItems, productId, activeProductHeldQty]);
 
   
   const handleDiscountChange = (val: string) => {
@@ -1453,12 +1524,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     if (prod.unit) {
       setSelectedUnit(prod.unit);
     }
-    const prodBatches = computeProductGodownBatches(prod, entries, companyGodownsList, cartItems, activeCompanyId);
+    const prodBatches = computeProductGodownBatches(prod, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId);
     if (prodBatches.length > 0) {
-      setGodown(prodBatches[0].godown);
-      setItemExpiryDate(prodBatches[0].rawExpiryDate || prodBatches[0].expiryDate);
+      const firstAvail = prodBatches.find((b) => b.availableQty > 0) || prodBatches[0];
+      setGodown(firstAvail.godown);
+      setItemExpiryDate(firstAvail.rawExpiryDate || firstAvail.expiryDate);
     } else {
-      const bestGdn = getBestGodownForProduct(prod, undefined, activeCompanyId, entries);
+      const bestGdn = getBestGodownForProduct(prod, undefined, activeCompanyId, entries, activeExcludeQuotationId);
       setGodown(bestGdn);
       const purchaseExp = getExactPurchaseExpiryDate(prod.id, bestGdn, entries, prod.expiryDays);
       setItemExpiryDate(purchaseExp);
@@ -1520,8 +1592,20 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     const packingMult = getPackingMultiplier(packingType, activeProduct?.unit);
     const requiredStock = qtyVal * packingMult;
 
-    if (transactionType !== "quotation" && transactionType !== "credit_note" && (availableStock <= 0 || availableStock < requiredStock)) {
-      toast.error(`CANNOT BILL PRODUCT: "${activeProduct?.name}" only has ${availableStock} ${activeProduct?.unit || "units"} available in Godown ${godown}${itemExpiryDate ? ` for expiry date ${formatDDMMYYYY(itemExpiryDate)}` : ''}! (Requested: ${requiredStock} ${activeProduct?.unit || "units"}). Please update quantity or select another batch.`);
+    const shouldEnforceStockCheck =
+      transactionType !== "credit_note" &&
+      (transactionType !== "quotation" || holdStock);
+
+    if (shouldEnforceStockCheck && (availableStock <= 0 || availableStock + 1e-6 < requiredStock)) {
+      if (activeProductHeldQty > 0) {
+        const refs = Array.from(new Set(activeProductHoldingQuotations.map((h) => h.refNo))).join(", ");
+        const totalInGdn = activeProduct?.godownStocks?.[godown] || 0;
+        toast.error(
+          `🔒 STOCK HELD BY QUOTATION (${refs}): "${activeProduct?.name}" has ${totalInGdn} ${activeProduct?.unit || "units"} in Godown ${godown}, but ${activeProductHeldQty} ${activeProduct?.unit || "units"} is ON HOLD. Available: ${availableStock} ${activeProduct?.unit || "units"} (Requested: ${requiredStock}). Cancel the quotation in Pull Quotation to release stock.`
+        );
+      } else {
+        toast.error(`CANNOT BILL PRODUCT: "${activeProduct?.name}" only has ${availableStock} ${activeProduct?.unit || "units"} available in Godown ${godown}${itemExpiryDate ? ` for expiry date ${formatDDMMYYYY(itemExpiryDate)}` : ''}! (Requested: ${requiredStock} ${activeProduct?.unit || "units"}). Please update quantity or select another batch.`);
+      }
       return;
     }
     const rateVal = (transactionType === "delivery_note" || transactionType === "stock_transfer") ? 0 : Number(rate);
@@ -1652,20 +1736,51 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       return;
     }
 
-    // Validate out of stock for all items in Sales features (skip ONLY for quotations and returns)
-    if (transactionType !== "quotation" && transactionType !== "credit_note") {
+    // Validate out of stock & quotation held stock for outbound Sales features (and Quotations with Hold Stock enabled)
+    const shouldEnforceBillStock =
+      transactionType !== "credit_note" &&
+      (transactionType !== "quotation" || holdStock);
+
+    if (shouldEnforceBillStock) {
+      const fallbackGdn = companyGodownsList[0] || "A";
+      const aggregatedReq = new Map<string, { prod: Product; godown: string; reqQty: number }>();
       for (const item of cartItems) {
         const prod = products.find(p => p && p.id === item.productId);
-        if (prod) {
-          const itemGodown = (!item.godown || item.godown === "1" || item.godown === "Godown 1") ? (companyGodownsList[0] || "A") : item.godown;
-          const gStock = prod.godownStocks?.[itemGodown] ?? (Object.values(prod.godownStocks || {}).length > 0 ? (prod.godownStocks?.[itemGodown] || 0) : (prod.stock || 0));
-          const packingMult = getPackingMultiplier(item.packingType, prod.unit);
-          const reqQty = (item.quantity || 0) * packingMult;
+        if (!prod) continue;
+        const itemGodown = normalizeHoldGodown(item.godown, fallbackGdn);
+        const packingMult = getPackingMultiplier(item.packingType, prod.unit);
+        const reqQty = (item.quantity || 0) * packingMult;
+        const key = `${prod.id}::${itemGodown.toUpperCase()}`;
+        const prev = aggregatedReq.get(key);
+        aggregatedReq.set(key, { prod, godown: itemGodown, reqQty: (prev?.reqQty || 0) + reqQty });
+      }
 
-          if (gStock <= 0 || gStock < reqQty) {
-            toast.error(`CANNOT GENERATE BILL: "${prod.name}" is OUT OF STOCK in Godown ${itemGodown}! (Available Stock: ${gStock} ${prod.unit || "units"}, Required: ${reqQty} ${prod.unit || "units"}). Please update stock or remove item.`);
-            return;
+      for (const { prod, godown: itemGodown, reqQty } of aggregatedReq.values()) {
+        const gStocks = prod.godownStocks || {};
+        const matchedKey = Object.keys(gStocks).find(
+          (k) => normalizeHoldGodown(k, fallbackGdn).toUpperCase() === itemGodown.toUpperCase()
+        );
+        const gStock =
+          matchedKey !== undefined
+            ? Number(gStocks[matchedKey] || 0)
+            : Object.keys(gStocks).length > 0
+            ? 0
+            : Number(prod.stock || 0);
+        const heldQty = heldStockSummary.getHeldQty(prod.id, itemGodown);
+        const availableUnheld = Math.max(0, gStock - heldQty);
+
+        if (availableUnheld <= 0 || availableUnheld + 1e-6 < reqQty) {
+          if (heldQty > 0) {
+            const refs = Array.from(
+              new Set(heldStockSummary.getHoldingQuotations(prod.id, itemGodown).map((h) => h.refNo))
+            ).join(", ");
+            toast.error(
+              `🔒 CANNOT GENERATE ${transactionType === "quotation" ? "QUOTATION" : "BILL"}: "${prod.name}" has ${gStock} ${prod.unit || "units"} in Godown ${itemGodown}, but ${heldQty} is HELD by quotation(s) [${refs}]. Available: ${availableUnheld} ${prod.unit || "units"} (Required: ${reqQty}). Cancel the quotation in Pull Quotation to release stock.`
+            );
+          } else {
+            toast.error(`CANNOT GENERATE ${transactionType === "quotation" ? "QUOTATION" : "BILL"}: "${prod.name}" is OUT OF STOCK in Godown ${itemGodown}! (Available Stock: ${gStock} ${prod.unit || "units"}, Required: ${reqQty} ${prod.unit || "units"}). Please update stock or remove item.`);
           }
+          return;
         }
       }
     }
@@ -1740,7 +1855,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
 
     setSubmitting(true);
-    const pulledQtn = quotationEntries.find(q => q && q.id === selectedPullQuotationId);
+    const pulledQtn = quotationEntries.find(q => q && (q.id === selectedPullQuotationId || q.invoiceNo === selectedPullQuotationId));
     const pulledDN = (entries || []).find(d => d && (d.id === selectedPullDeliveryNoteId || d.invoiceNo === selectedPullDeliveryNoteId || d.invoiceNo === selectedPullDeliveryNoteNo));
 
     const quotationNoStr = pulledQtn ? (pulledQtn.invoiceNo || `QTN-${pulledQtn.id.slice(0, 6)}`) : undefined;
@@ -1752,7 +1867,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       dueDate: effectivePaymentType === "credit" ? (dueDate || undefined) : undefined,
       partner: activeCustomer ? activeCustomer.name : customerSearch.trim(),
       salesPerson: salesPerson.trim() || undefined,
-      note: note || (transactionType === "quotation" ? "Sales Quotation" : transactionType === "delivery_note" ? "Delivery Note" : transactionType === "credit_note" ? "Credit Note Return" : "Multi-product Sale"),
+      note: note || (transactionType === "quotation" ? (holdStock ? "Sales Quotation (Stock Held)" : "Sales Quotation") : transactionType === "delivery_note" ? "Delivery Note" : transactionType === "credit_note" ? "Credit Note Return" : "Multi-product Sale"),
       paymentType: effectivePaymentType,
       partnerAddress: activeCustomer ? activeCustomer.address : "N/A",
       partnerPhone: activeCustomer ? activeCustomer.phone : "N/A",
@@ -1761,6 +1876,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       subType: transactionType,
       payments,
       quotationNo: quotationNoStr,
+      pulledQuotationId: pulledQtn?.id || undefined,
+      holdStock: transactionType === "quotation" ? holdStock : undefined,
+      quotationStatus: transactionType === "quotation" ? ("active" as const) : undefined,
       deliveryNoteNo: deliveryNoteNoStr,
       subTotal: invoiceTotals.subTotal,
       grandTotal: invoiceTotals.grandTotal,
@@ -2041,13 +2159,45 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                           </td>
                         ) : (
                           <td className="px-4 py-3 text-center">
-                            <span className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold uppercase ${
-                              e.paymentType === "cash" ? "bg-primary/10 text-primary border border-primary/25" :
-                              e.paymentType === "credit" ? "bg-amber-500/10 text-amber-600 border border-amber-500/30" :
-                              "bg-blue-500/10 text-blue-600 border border-blue-500/30"
-                            }`}>
-                              {e.paymentType || "Cash"}
-                            </span>
+                            <div className="flex flex-col items-center gap-1">
+                              <span className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold uppercase ${
+                                e.paymentType === "cash" ? "bg-primary/10 text-primary border border-primary/25" :
+                                e.paymentType === "credit" ? "bg-amber-500/10 text-amber-600 border border-amber-500/30" :
+                                "bg-blue-500/10 text-blue-600 border border-blue-500/30"
+                              }`}>
+                                {e.paymentType || "Cash"}
+                              </span>
+                              {transactionType === "quotation" && (() => {
+                                const qCancelled = isQuotationCancelled(e);
+                                const qBilled = isQuotationBilled(e, usedQuotationRefs);
+                                if (qCancelled) {
+                                  return (
+                                    <span className="px-2 py-0.5 rounded text-[9px] tabular-nums font-bold uppercase bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30">
+                                      ✕ CANCELLED
+                                    </span>
+                                  );
+                                }
+                                if (qBilled) {
+                                  return (
+                                    <span className="px-2 py-0.5 rounded text-[9px] tabular-nums font-bold uppercase bg-primary/15 text-primary border border-primary/30">
+                                      ✓ BILLED{e.billedInvoiceNo ? ` (#${e.billedInvoiceNo})` : ""}
+                                    </span>
+                                  );
+                                }
+                                if (e.holdStock) {
+                                  return (
+                                    <span className="px-2 py-0.5 rounded text-[9px] tabular-nums font-bold uppercase bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40">
+                                      🔒 STOCK HELD
+                                    </span>
+                                  );
+                                }
+                                return (
+                                  <span className="px-2 py-0.5 rounded text-[9px] tabular-nums font-bold uppercase bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
+                                    OPEN QUOTE
+                                  </span>
+                                );
+                              })()}
+                            </div>
                           </td>
                         )}
                         {transactionType === "billing" && (
@@ -2128,21 +2278,35 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                           </td>
                         )}
                         <td className="px-4 py-3 text-center">
-                          <div className="flex items-center justify-center gap-1.5">
-                            {!isReadOnlyAll && transactionType === "quotation" && (
-                              <button
-                                type="button"
-                                onClick={(ev) => {
-                                  ev.stopPropagation();
-                                  if (setActiveEditRecord) setActiveEditRecord(e);
-                                  if (setPage) setPage("sales-billing");
-                                  toast.success(`Loaded Quotation #${e.invoiceNo || e.id.slice(0, 6)} into Sales Billing`);
-                                }}
-                                className="px-2 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer"
-                                title="Convert Quotation to Sales Bill"
-                              >
-                                <SlidersHorizontal size={11} /> To Bill
-                              </button>
+                          <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                            {!isReadOnlyAll && transactionType === "quotation" && !isQuotationCancelled(e) && !isQuotationBilled(e, usedQuotationRefs) && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={(ev) => {
+                                    ev.stopPropagation();
+                                    if (setActiveEditRecord) setActiveEditRecord(e);
+                                    if (setPage) setPage("sales-billing");
+                                    toast.success(`Loaded Quotation #${e.invoiceNo || e.id.slice(0, 6)} into Sales Billing`);
+                                  }}
+                                  className="px-2 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer"
+                                  title="Convert Quotation to Sales Bill"
+                                >
+                                  <SlidersHorizontal size={11} /> To Bill
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={cancellingQuotation}
+                                  onClick={(ev) => {
+                                    ev.stopPropagation();
+                                    handleCancelSelectedQuotation(e);
+                                  }}
+                                  className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-[11px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer disabled:opacity-50"
+                                  title={e.holdStock ? "Cancel quotation and release held stock" : "Cancel quotation"}
+                                >
+                                  <Ban size={11} /> Cancel QTN
+                                </button>
+                              </>
                             )}
                             {!isReadOnlyAll && transactionType === "delivery_note" && (
                               <button
@@ -2704,42 +2868,105 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               ) : null}
             </div>
 
-            {/* Lower Row: Pull Quotation, Pull Delivery Note, Ledger Note & Customer Banner */}
+            {/* Lower Row: Hold Stock (Quotation), Pull Quotation + Cancel, Pull Delivery Note, Ledger Note */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-2.5">
+              {transactionType === "quotation" && (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHoldStock((prev) => {
+                        const next = !prev;
+                        toast.info(
+                          next
+                            ? "🔒 Hold the Stock ENABLED: Quoted items & quantities will be reserved until billed or cancelled."
+                            : "🔓 Hold the Stock DISABLED: Price quotation only (stock will not be locked)."
+                        );
+                        return next;
+                      });
+                    }}
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-mono font-bold flex items-center gap-2 transition-all cursor-pointer shadow-xs ${
+                      holdStock
+                        ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/50 hover:bg-amber-500/25"
+                        : "bg-secondary/60 text-muted-foreground border-border hover:bg-secondary"
+                    }`}
+                    title="Reserve quoted product quantities so they cannot be used for other billing unless this quotation is cancelled"
+                  >
+                    {holdStock ? <Lock size={13} className="text-amber-600 dark:text-amber-400" /> : <Unlock size={13} />}
+                    <span>HOLD THE STOCK: {holdStock ? "ON" : "OFF"}</span>
+                  </button>
+                  <span className="text-[10px] font-mono text-muted-foreground hidden lg:inline">
+                    {holdStock
+                      ? "Quoted products & qty will be held from other bills until billed or cancelled in Pull Quotation."
+                      : "Quote only — stock will remain available for other bills."}
+                  </span>
+                </div>
+              )}
+
               {transactionType === "billing" && (
                 <>
-                  {/* Pull Quotation Dropdown */}
-                  <div className="w-56">
-                    <div className="flex items-center justify-between mb-0.5">
+                  {/* Pull Quotation Dropdown + Cancel Quotation Button */}
+                  <div className="min-w-[290px]">
+                    <div className="flex items-center justify-between gap-2 mb-0.5">
                       <span className="text-[10px] tabular-nums text-primary font-bold flex items-center gap-1">
                         <SlidersHorizontal size={11} /> PULL QUOTATION
+                        {heldQuotationsCount > 0 && (
+                          <span className="ml-1 px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9px]">
+                            🔒 {heldQuotationsCount} Held
+                          </span>
+                        )}
                       </span>
                       {selectedPullQuotationId && (
                         <button
                           type="button"
                           onClick={() => { setSelectedPullQuotationId(""); setCartItems([]); setCustomerSearch(""); setNote(""); toast.info("Cleared quotation."); }}
-                          className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums"
+                          className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums cursor-pointer"
                         >
                           Clear
                         </button>
                       )}
                     </div>
-                    <select
-                      value={selectedPullQuotationId}
-                      onChange={e => handlePullQuotation(e.target.value)}
-                      className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
-                    >
-                      <option value="">-- Select Quotation ({quotationEntries.length}) --</option>
-                      {quotationEntries.map(q => {
-                        const qRef = q.invoiceNo || `QTN-${q.id.slice(0, 6)}`;
-                        const amt = q.grandTotal || (q.subTotal ? q.subTotal * 1.12 : 0);
-                        return (
-                          <option key={q.id} value={q.id}>
-                            #{qRef} | {q.partner} | MVR {amt.toFixed(0)}
-                          </option>
-                        );
-                      })}
-                    </select>
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={selectedPullQuotationId}
+                        onChange={e => handlePullQuotation(e.target.value)}
+                        className="flex-1 min-w-[200px] px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
+                      >
+                        <option value="">-- Select Quotation ({quotationEntries.length}) --</option>
+                        {quotationEntries.map(q => {
+                          const qRef = q.invoiceNo || `QTN-${q.id.slice(0, 6)}`;
+                          const amt = q.grandTotal || (q.subTotal ? q.subTotal * 1.12 : 0);
+                          return (
+                            <option key={q.id} value={q.id}>
+                              #{qRef} | {q.partner} | MVR {amt.toFixed(0)}{q.holdStock ? " [🔒 HOLD]" : ""}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={cancellingQuotation}
+                        onClick={() => handleCancelSelectedQuotation()}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] tabular-nums font-bold flex items-center gap-1 transition-all shrink-0 cursor-pointer border ${
+                          selectedPulledQuotation
+                            ? "bg-red-600 hover:bg-red-700 text-white border-red-600 shadow-sm"
+                            : "bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border-red-500/30"
+                        } disabled:opacity-50`}
+                        title={
+                          selectedPulledQuotation
+                            ? "Cancel this quotation and release any held stock back for other billing"
+                            : "Select a quotation from the dropdown to cancel it and release held stock"
+                        }
+                      >
+                        <Ban size={12} /> Cancel Quotation
+                      </button>
+                    </div>
+                    {selectedPulledQuotation?.holdStock && (
+                      <div className="mt-1 text-[9.5px] tabular-nums font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1">
+                        <Lock size={10} className="shrink-0" />
+                        <span>Stock held by #{getQuotationRefNo(selectedPulledQuotation)} — bill now or click Cancel Quotation to release.</span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Pull Delivery Note Dropdown */}
@@ -2836,6 +3063,14 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     <span className="text-primary font-bold truncate">
                       STOCK: {formatPackedStock(availableStock, packingType, activeProduct.unit).toUpperCase()}
                     </span>
+                    {activeProductHeldQty > 0 && (
+                      <span
+                        className="font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-1 py-0.2 rounded border border-amber-500/30 shrink-0"
+                        title={`Held by quotation(s): ${Array.from(new Set(activeProductHoldingQuotations.map((h) => h.refNo))).join(", ")}`}
+                      >
+                        🔒 HELD: {activeProductHeldQty} {activeProduct.unit || "kg"}
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
@@ -2880,9 +3115,23 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             GST {item.product.gstPercent ?? 0}%
                           </span>
                         </div>
-                        <span className="tabular-nums text-[10px] text-primary font-bold flex-shrink-0 bg-primary/10 px-1.5 py-0.5 rounded border border-primary/25">
-                          {formatPackedStock(item.product?.stock ?? 0, item.packingType, item.product?.unit)}
-                        </span>
+                        {(() => {
+                          const totalSt = item.product?.stock ?? 0;
+                          const heldSt = heldStockSummary.getHeldQty(item.product.id);
+                          const freeSt = Math.max(0, totalSt - heldSt);
+                          return (
+                            <div className="flex items-center gap-1 flex-shrink-0">
+                              <span className="tabular-nums text-[10px] text-primary font-bold bg-primary/10 px-1.5 py-0.5 rounded border border-primary/25">
+                                {formatPackedStock(freeSt, item.packingType, item.product?.unit)}
+                              </span>
+                              {heldSt > 0 && (
+                                <span className="tabular-nums text-[9.5px] text-amber-700 dark:text-amber-300 font-bold bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30">
+                                  🔒 {heldSt} held
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </button>
                     ))}
                   </div>
@@ -2962,9 +3211,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                 </span>
                               )}
                             </div>
-                            <span className="tabular-nums text-foreground text-[11px] bg-secondary/80 px-2 py-0.5 rounded border border-border font-bold">
-                              {b.availableQty} {activeProduct?.unit || "kg"}
-                            </span>
+                            <div className="flex flex-col items-end gap-0.5">
+                              <span className="tabular-nums text-foreground text-[11px] bg-secondary/80 px-2 py-0.5 rounded border border-border font-bold">
+                                {b.availableQty} {activeProduct?.unit || "kg"}
+                              </span>
+                              {(b.heldQty || 0) > 0 && (
+                                <span className="text-[9px] tabular-nums font-bold text-amber-700 dark:text-amber-300">
+                                  🔒 {b.heldQty} held
+                                </span>
+                              )}
+                            </div>
                           </button>
                         );
                       })
@@ -3477,37 +3733,112 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 </div>
               )}
 
+              {transactionType === "quotation" && (
+                <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/5">
+                  <div className="flex items-center gap-2 text-xs font-mono">
+                    {holdStock ? (
+                      <Lock size={15} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                    ) : (
+                      <Unlock size={15} className="text-muted-foreground shrink-0" />
+                    )}
+                    <div>
+                      <span className="font-bold text-foreground uppercase tracking-wide">
+                        Hold the Stock
+                      </span>
+                      <span className="text-muted-foreground ml-2 text-[11px]">
+                        {holdStock
+                          ? "Active — quoted products & qty will be locked from other billing until billed or cancelled in Pull Quotation."
+                          : "Off — price quotation only (stock will not be held)."}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHoldStock((prev) => {
+                        const next = !prev;
+                        toast.info(
+                          next
+                            ? "🔒 Hold the Stock ENABLED for this quotation."
+                            : "🔓 Hold the Stock DISABLED for this quotation."
+                        );
+                        return next;
+                      });
+                    }}
+                    className={`px-3 py-1 rounded-lg border text-xs font-mono font-bold transition-all cursor-pointer ${
+                      holdStock
+                        ? "bg-amber-600 hover:bg-amber-700 text-white border-amber-600 shadow-xs"
+                        : "bg-secondary hover:bg-secondary/80 text-foreground border-border"
+                    }`}
+                  >
+                    {holdStock ? "🔒 HOLD STOCK: ON" : "🔓 HOLD STOCK: OFF"}
+                  </button>
+                </div>
+              )}
+
               {transactionType === "billing" ? (
                 <>
-                  <div>
+                  <div className="sm:col-span-2">
                     <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold text-primary flex items-center justify-between">
-                      <span className="flex items-center gap-1"><SlidersHorizontal size={11} /> Pull Quotation</span>
+                      <span className="flex items-center gap-1">
+                        <SlidersHorizontal size={11} /> Pull Quotation
+                        {heldQuotationsCount > 0 && (
+                          <span className="ml-1 px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9px]">
+                            🔒 {heldQuotationsCount} Held
+                          </span>
+                        )}
+                      </span>
                       {selectedPullQuotationId && (
                         <button
                           type="button"
                           onClick={() => { setSelectedPullQuotationId(""); setCartItems([]); setCustomerSearch(""); setNote(""); toast.info("Cleared quotation."); }}
-                          className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums font-normal"
+                          className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums font-normal cursor-pointer"
                         >
                           Clear
                         </button>
                       )}
                     </label>
-                    <select
-                      value={selectedPullQuotationId}
-                      onChange={e => handlePullQuotation(e.target.value)}
-                      className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
-                    >
-                      <option value="">-- Select Quotation ({quotationEntries.length}) --</option>
-                      {quotationEntries.map(q => {
-                        const qRef = q.invoiceNo || `QTN-${q.id.slice(0, 6)}`;
-                        const amt = q.grandTotal || (q.subTotal ? q.subTotal * 1.12 : 0);
-                        return (
-                          <option key={q.id} value={q.id}>
-                            #{qRef} | {q.partner} | MVR {amt.toFixed(0)}
-                          </option>
-                        );
-                      })}
-                    </select>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={selectedPullQuotationId}
+                        onChange={e => handlePullQuotation(e.target.value)}
+                        className="flex-1 px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
+                      >
+                        <option value="">-- Select Quotation ({quotationEntries.length}) --</option>
+                        {quotationEntries.map(q => {
+                          const qRef = q.invoiceNo || `QTN-${q.id.slice(0, 6)}`;
+                          const amt = q.grandTotal || (q.subTotal ? q.subTotal * 1.12 : 0);
+                          return (
+                            <option key={q.id} value={q.id}>
+                              #{qRef} | {q.partner} | MVR {amt.toFixed(0)}{q.holdStock ? " [🔒 HOLD]" : ""}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={cancellingQuotation}
+                        onClick={() => handleCancelSelectedQuotation()}
+                        className={`px-3 py-1.5 rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer border ${
+                          selectedPulledQuotation
+                            ? "bg-red-600 hover:bg-red-700 text-white border-red-600 shadow-sm"
+                            : "bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border-red-500/30"
+                        } disabled:opacity-50`}
+                        title={
+                          selectedPulledQuotation
+                            ? "Cancel this quotation and release any held stock back for other billing"
+                            : "Select a quotation from the dropdown to cancel it and release held stock"
+                        }
+                      >
+                        <Ban size={13} /> Cancel Quotation
+                      </button>
+                    </div>
+                    {selectedPulledQuotation?.holdStock && (
+                      <div className="mt-1 text-[10px] tabular-nums font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1">
+                        <Lock size={10} className="shrink-0" />
+                        <span>Stock held by #{getQuotationRefNo(selectedPulledQuotation)} — bill now or click Cancel Quotation to release held stock.</span>
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -3708,9 +4039,23 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             GST {item.product.gstPercent ?? 0}%
                           </span>
                         </div>
-                        <span className="tabular-nums text-[10px] text-primary bg-primary/10 px-1.5 py-0.5 rounded border border-primary/25 flex-shrink-0 font-bold">
-                          {formatPackedStock(item.product?.stock ?? 0, item.packingType, item.product?.unit)}
-                        </span>
+                        {(() => {
+                          const totalSt = item.product?.stock ?? 0;
+                          const heldSt = heldStockSummary.getHeldQty(item.product.id);
+                          const freeSt = Math.max(0, totalSt - heldSt);
+                          return (
+                            <div className="flex items-center gap-1 flex-shrink-0">
+                              <span className="tabular-nums text-[10px] text-primary bg-primary/10 px-1.5 py-0.5 rounded border border-primary/25 font-bold">
+                                {formatPackedStock(freeSt, item.packingType, item.product?.unit)}
+                              </span>
+                              {heldSt > 0 && (
+                                <span className="tabular-nums text-[9.5px] text-amber-700 dark:text-amber-300 font-bold bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30">
+                                  🔒 {heldSt} held
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </button>
                     ))}
                   </div>
@@ -3775,9 +4120,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                   </span>
                                 )}
                               </div>
-                              <span className="font-mono text-foreground text-[10.5px] bg-secondary/80 px-2 py-0.5 rounded border border-border font-bold">
-                                {b.availableQty} {activeProduct?.unit || "units"}
-                              </span>
+                              <div className="flex flex-col items-end gap-0.5">
+                                <span className="font-mono text-foreground text-[10.5px] bg-secondary/80 px-2 py-0.5 rounded border border-border font-bold">
+                                  {b.availableQty} {activeProduct?.unit || "units"}
+                                </span>
+                                {(b.heldQty || 0) > 0 && (
+                                  <span className="text-[9px] font-mono font-bold text-amber-700 dark:text-amber-300">
+                                    🔒 {b.heldQty} held
+                                  </span>
+                                )}
+                              </div>
                             </button>
                           );
                         })
