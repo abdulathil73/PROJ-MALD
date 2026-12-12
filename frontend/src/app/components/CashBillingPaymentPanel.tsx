@@ -23,10 +23,6 @@ import { DDMMYYYYDateInput } from "./SharedWidgets";
 
 interface CashBillingPaymentPanelProps {
   grandTotal: number;
-  isSplitPayment: boolean;
-  onToggleSplitPayment: (split: boolean) => void;
-  cashSingleMethod: PaymentMethod;
-  onSelectSingleMethod: (method: PaymentMethod) => void;
   splitInputs: SplitPaymentInputs;
   splitAmounts: SplitPaymentAmounts;
   onSplitInputChange: (method: PaymentMethod, value: string) => void;
@@ -43,7 +39,6 @@ const METHOD_META: Record<
   PaymentMethod,
   {
     icon: React.ComponentType<{ size?: number; className?: string }>;
-    activeBtn: string;
     activeCard: string;
     labelColor: string;
     fillBtn: string;
@@ -51,29 +46,25 @@ const METHOD_META: Record<
 > = {
   cash: {
     icon: Banknote,
-    activeBtn: "bg-primary text-white border-primary shadow-sm",
-    activeCard: "border-primary/60 bg-primary/5",
+    activeCard: "border-primary/70 bg-primary/8 shadow-xs",
     labelColor: "text-primary",
     fillBtn: "bg-primary/15 hover:bg-primary/25 text-primary border-primary/30",
   },
   credit: {
     icon: Clock,
-    activeBtn: "bg-amber-600 text-white border-amber-600 shadow-sm",
-    activeCard: "border-amber-500/60 bg-amber-500/5",
+    activeCard: "border-amber-500/70 bg-amber-500/8 shadow-xs",
     labelColor: "text-amber-600 dark:text-amber-400",
     fillBtn: "bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border-amber-500/30",
   },
   transfer: {
     icon: ArrowLeftRight,
-    activeBtn: "bg-blue-600 text-white border-blue-600 shadow-sm",
-    activeCard: "border-blue-500/60 bg-blue-500/5",
+    activeCard: "border-blue-500/70 bg-blue-500/8 shadow-xs",
     labelColor: "text-blue-600 dark:text-blue-400",
     fillBtn: "bg-blue-500/15 hover:bg-blue-500/25 text-blue-700 dark:text-blue-300 border-blue-500/30",
   },
   card: {
     icon: CreditCard,
-    activeBtn: "bg-violet-600 text-white border-violet-600 shadow-sm",
-    activeCard: "border-violet-500/60 bg-violet-500/5",
+    activeCard: "border-violet-500/70 bg-violet-500/8 shadow-xs",
     labelColor: "text-violet-600 dark:text-violet-400",
     fillBtn: "bg-violet-500/15 hover:bg-violet-500/25 text-violet-700 dark:text-violet-300 border-violet-500/30",
   },
@@ -81,10 +72,6 @@ const METHOD_META: Record<
 
 export default function CashBillingPaymentPanel({
   grandTotal,
-  isSplitPayment,
-  onToggleSplitPayment,
-  cashSingleMethod,
-  onSelectSingleMethod,
   splitInputs,
   splitAmounts,
   onSplitInputChange,
@@ -98,16 +85,15 @@ export default function CashBillingPaymentPanel({
 }: CashBillingPaymentPanelProps) {
   const safeGrandTotal = roundMoney(Math.max(0, grandTotal || 0));
   const totalAllocated = getSplitTotalAllocated(splitAmounts);
+  const hasAnyEntered = totalAllocated > 0;
   const diff = roundMoney(safeGrandTotal - totalAllocated);
-  const isMatched = safeGrandTotal > 0 && Math.abs(diff) <= 0.05;
-  const isOver = diff < -0.05;
+  const isMatched = hasAnyEntered && safeGrandTotal > 0 && Math.abs(diff) <= 0.05;
+  const isOver = hasAnyEntered && diff < -0.05;
+  const activeCount = CASH_BILLING_PAYMENT_METHODS.filter((m) => splitAmounts[m] > 0).length;
 
-  const creditPortion = isSplitPayment
-    ? roundMoney(splitAmounts.credit)
-    : cashSingleMethod === "credit"
-    ? safeGrandTotal
-    : 0;
-  const showCreditControls = creditPortion > 0 || (!isSplitPayment && cashSingleMethod === "credit");
+  const creditPortion = roundMoney(splitAmounts.credit);
+  const nonCreditPaid = roundMoney(splitAmounts.cash + splitAmounts.transfer + splitAmounts.card);
+  const showCreditControls = creditPortion > 0;
   const creditLimitAmount = Number(activeCustomer?.creditLimitAmount || 0);
   const isCreditLimitExceeded = creditLimitAmount > 0 && creditPortion > creditLimitAmount;
 
@@ -117,168 +103,145 @@ export default function CashBillingPaymentPanel({
         compact ? "px-3 py-2 space-y-2" : "p-3.5 space-y-2.5"
       }`}
     >
-      {/* Header Row: Title, Quick 4-Method Pills (when Single), Split Toggle & Live Allocation Status */}
+      {/* Header Row: Title, Live Split Status & Reset */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[10px] tabular-nums font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
+          <span className="text-[10px] tabular-nums font-bold uppercase tracking-wide text-foreground flex items-center gap-1.5">
             <Layers size={12} className="text-primary shrink-0" />
-            Payment Methods (Cash Billing)
+            Split Payment (Cash Billing)
           </span>
 
-          {!isSplitPayment ? (
-            <div
-              className="flex flex-wrap items-center gap-1"
-              role="group"
-              aria-label="Select Cash Billing payment method"
-            >
-              {CASH_BILLING_PAYMENT_METHODS.map((method) => {
-                const meta = METHOD_META[method];
-                const Icon = meta.icon;
-                const isActive = cashSingleMethod === method;
-                return (
-                  <button
-                    key={method}
-                    type="button"
-                    aria-pressed={isActive}
-                    onClick={() => onSelectSingleMethod(method)}
-                    className={`px-2.5 py-1 rounded-md border text-[11px] tabular-nums font-bold uppercase transition-all flex items-center gap-1.5 cursor-pointer ${
-                      isActive
-                        ? meta.activeBtn
-                        : "bg-secondary/50 text-muted-foreground border-border hover:bg-secondary hover:text-foreground"
-                    }`}
-                  >
-                    <Icon size={12} />
-                    <span>{PAYMENT_METHOD_LABELS[method]}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
-              <span className="px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/25 font-bold uppercase text-[10px]">
-                Multiple Payment
+          <div className="flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
+            {safeGrandTotal <= 0 ? (
+              <span className="px-2 py-0.5 rounded bg-secondary text-muted-foreground text-[10px] font-semibold">
+                Add items to enter payment amounts
               </span>
-              <span className="text-muted-foreground font-semibold">
-                Allocated:{" "}
-                <strong className="text-foreground font-mono">
-                  MVR {totalAllocated.toFixed(2)}
-                </strong>{" "}
-                / MVR {safeGrandTotal.toFixed(2)}
+            ) : !hasAnyEntered ? (
+              <span className="px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/25 text-[10px] font-bold">
+                Default: Full Cash (MVR {safeGrandTotal.toFixed(2)}) — or enter split amounts below
               </span>
-              {safeGrandTotal <= 0 ? (
-                <span className="px-2 py-0.5 rounded bg-secondary text-muted-foreground text-[10px] font-semibold">
-                  Add items to split
+            ) : (
+              <>
+                <span className="text-muted-foreground font-semibold">
+                  Paid / Allocated:{" "}
+                  <strong className="text-foreground font-mono">
+                    MVR {totalAllocated.toFixed(2)}
+                  </strong>{" "}
+                  / MVR {safeGrandTotal.toFixed(2)}
                 </span>
-              ) : isMatched ? (
-                <span className="px-2 py-0.5 rounded bg-primary/15 text-primary border border-primary/30 text-[10px] font-bold inline-flex items-center gap-1">
-                  <CircleCheck size={11} /> Balanced
-                </span>
-              ) : isOver ? (
-                <span className="px-2 py-0.5 rounded bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30 text-[10px] font-bold">
-                  Over by MVR {Math.abs(diff).toFixed(2)}
-                </span>
-              ) : (
-                <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold">
-                  Remaining: MVR {diff.toFixed(2)}
-                </span>
-              )}
-            </div>
-          )}
+
+                {isMatched ? (
+                  <span className="px-2 py-0.5 rounded bg-primary/15 text-primary border border-primary/30 text-[10px] font-bold inline-flex items-center gap-1">
+                    <CircleCheck size={11} />
+                    {creditPortion > 0
+                      ? `Balanced (Paid MVR ${nonCreditPaid.toFixed(2)} + Credit MVR ${creditPortion.toFixed(2)})`
+                      : activeCount > 1
+                      ? `Paid Fully (${activeCount} methods)`
+                      : "Paid Fully"}
+                  </span>
+                ) : isOver ? (
+                  <span className="px-2 py-0.5 rounded bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30 text-[10px] font-bold">
+                    Over by MVR {Math.abs(diff).toFixed(2)}
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold">
+                    Remaining: MVR {diff.toFixed(2)}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {isSplitPayment && (
-            <button
-              type="button"
-              onClick={onResetSplit}
-              className="px-2 py-1 rounded-md border border-border bg-secondary/50 hover:bg-secondary text-muted-foreground hover:text-foreground text-[10px] tabular-nums font-bold uppercase flex items-center gap-1 transition-colors cursor-pointer"
-              title="Clear all split payment amounts"
-            >
-              <RotateCcw size={11} /> Reset
-            </button>
-          )}
+        {hasAnyEntered && (
           <button
             type="button"
-            onClick={() => onToggleSplitPayment(!isSplitPayment)}
-            aria-pressed={isSplitPayment}
-            className={`px-2.5 py-1 rounded-md border text-[10px] tabular-nums font-bold uppercase flex items-center gap-1.5 transition-all cursor-pointer ${
-              isSplitPayment
-                ? "bg-foreground text-background border-foreground hover:opacity-90"
-                : "bg-primary/10 hover:bg-primary/20 text-primary border-primary/30"
-            }`}
+            onClick={onResetSplit}
+            className="px-2 py-1 rounded-md border border-border bg-secondary/50 hover:bg-secondary text-muted-foreground hover:text-foreground text-[10px] tabular-nums font-bold uppercase flex items-center gap-1 transition-colors cursor-pointer"
+            title="Clear all 4 split payment amounts"
           >
-            <Layers size={11} />
-            <span>{isSplitPayment ? "Use Single Method" : "Multiple Payment (Split)"}</span>
+            <RotateCcw size={11} /> Clear Split
           </button>
-        </div>
+        )}
       </div>
 
-      {/* 4-Method Split Input Grid (Cash, Credit, Transfer, Card) */}
-      {isSplitPayment && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-          {CASH_BILLING_PAYMENT_METHODS.map((method) => {
-            const meta = METHOD_META[method];
-            const Icon = meta.icon;
-            const numericVal = splitAmounts[method];
-            const isPositive = numericVal > 0;
-            return (
-              <div
-                key={method}
-                className={`rounded-lg border p-2 transition-colors ${
-                  isPositive ? meta.activeCard : "border-border bg-background/60"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1 mb-1">
-                  <label
-                    htmlFor={`cash-split-${method}`}
-                    className={`text-[10px] tabular-nums font-bold uppercase flex items-center gap-1 ${
-                      isPositive ? meta.labelColor : "text-muted-foreground"
-                    }`}
-                  >
-                    <Icon size={11} />
-                    <span>{PAYMENT_METHOD_LABELS[method]}</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => onAutofillMethod(method)}
-                    disabled={safeGrandTotal <= 0}
-                    className={`px-1.5 py-0.5 rounded border text-[9px] tabular-nums font-bold uppercase transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${meta.fillBtn}`}
-                    title={`Fill remaining balance into ${PAYMENT_METHOD_LABELS[method]}`}
-                  >
-                    Fill
-                  </button>
-                </div>
-                <div className="relative">
-                  <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-muted-foreground pointer-events-none">
-                    MVR
-                  </span>
-                  <input
-                    id={`cash-split-${method}`}
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    inputMode="decimal"
-                    value={splitInputs[method]}
-                    onChange={(e) => onSplitInputChange(method, e.target.value)}
-                    placeholder="0.00"
-                    className="w-full pl-9 pr-2 py-1 text-right font-mono font-bold text-xs border border-border rounded-md bg-input-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {/* Direct 4-Method Split Payment Grid: Cash, Credit, Transfer, Card */}
+      <div
+        className="grid grid-cols-2 lg:grid-cols-4 gap-2"
+        role="group"
+        aria-label="Split payment methods for Cash Billing"
+      >
+        {CASH_BILLING_PAYMENT_METHODS.map((method) => {
+          const meta = METHOD_META[method];
+          const Icon = meta.icon;
+          const numericVal = splitAmounts[method];
+          const isPositive = numericVal > 0;
+          const fillAmount = roundMoney(
+            Math.max(0, safeGrandTotal - (totalAllocated - numericVal))
+          );
 
-      {/* Credit Due Date & Limit Warning when Credit portion > 0 inside Cash Billing */}
+          return (
+            <div
+              key={method}
+              className={`rounded-lg border p-2 transition-colors ${
+                isPositive ? meta.activeCard : "border-border bg-background/60"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1 mb-1">
+                <label
+                  htmlFor={`cash-split-${method}`}
+                  className={`text-[10px] tabular-nums font-bold uppercase flex items-center gap-1 ${
+                    isPositive ? meta.labelColor : "text-muted-foreground"
+                  }`}
+                >
+                  <Icon size={11} />
+                  <span>{PAYMENT_METHOD_LABELS[method]}</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => onAutofillMethod(method)}
+                  disabled={safeGrandTotal <= 0 || fillAmount <= 0}
+                  className={`px-1.5 py-0.5 rounded border text-[9px] tabular-nums font-bold uppercase transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${meta.fillBtn}`}
+                  title={
+                    fillAmount > 0
+                      ? `Fill MVR ${fillAmount.toFixed(2)} into ${PAYMENT_METHOD_LABELS[method]}`
+                      : `No remaining balance to fill`
+                  }
+                >
+                  {!hasAnyEntered && safeGrandTotal > 0
+                    ? "Full"
+                    : fillAmount > 0 && !isPositive
+                    ? `+${fillAmount.toFixed(0)}`
+                    : "Fill"}
+                </button>
+              </div>
+              <div className="relative">
+                <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-muted-foreground pointer-events-none">
+                  MVR
+                </span>
+                <input
+                  id={`cash-split-${method}`}
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={splitInputs[method]}
+                  onChange={(e) => onSplitInputChange(method, e.target.value)}
+                  placeholder="0.00"
+                  className="w-full pl-9 pr-2 py-1 text-right font-mono font-bold text-xs border border-border rounded-md bg-input-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Credit Due Date & Limit Warning when Credit portion > 0 inside Split Payment */}
       {showCreditControls && (
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/60">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[10px] tabular-nums font-bold uppercase text-amber-600 dark:text-amber-400">
-              Credit Due Date
-              {isSplitPayment && creditPortion > 0
-                ? ` (Credit Part: MVR ${creditPortion.toFixed(2)})`
-                : ""}
+              Credit Due Date (Credit Part: MVR {creditPortion.toFixed(2)})
             </span>
             <DDMMYYYYDateInput
               inputRef={dueDateInputRef}

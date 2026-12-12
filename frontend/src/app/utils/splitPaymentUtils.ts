@@ -53,7 +53,7 @@ export function roundMoney(value: number): number {
 }
 
 /**
- * Multi-payment (Cash, Credit, Transfer, Card) is strictly enabled ONLY
+ * 4-method split payment (Cash, Credit, Transfer, Card) is strictly enabled ONLY
  * in Sales Billing while in Cash billing mode.
  */
 export function isCashSalesBillingMode(
@@ -110,11 +110,17 @@ export interface ResolvedBillingPayment {
   error?: string;
 }
 
+/**
+ * Resolves billing payment allocations:
+ * - Outside Sales Billing (Cash): uses pure single `paymentType` (ignores split inputs).
+ * - Inside Sales Billing (Cash): directly uses the 4 split amounts (Cash, Credit, Transfer, Card).
+ *   - If all 4 inputs are empty (0), defaults to 100% Cash for fast checkout.
+ *   - If any amount is entered across Cash / Credit / Transfer / Card, the sum MUST equal
+ *     `grandTotal` (within 0.05 MVR rounding tolerance) so the bill is fully allocated.
+ */
 export function resolveBillingPayments(params: {
   transactionType: string;
   paymentType: PaymentMethod;
-  isSplitPayment: boolean;
-  cashSingleMethod: PaymentMethod;
   splitPayments: SplitPaymentAmounts;
   grandTotal: number;
 }): ResolvedBillingPayment {
@@ -137,25 +143,6 @@ export function resolveBillingPayments(params: {
     };
   }
 
-  if (!params.isSplitPayment) {
-    const method = CASH_BILLING_PAYMENT_METHODS.includes(params.cashSingleMethod)
-      ? params.cashSingleMethod
-      : "cash";
-    const creditAmount = method === "credit" ? grandTotal : 0;
-    const nonCreditPaidAmount = method === "credit" ? 0 : grandTotal;
-    return {
-      payments: grandTotal > 0 ? [{ method, amount: grandTotal }] : [],
-      effectivePaymentType: method,
-      creditAmount,
-      nonCreditPaidAmount,
-      isPaid: method !== "credit" && grandTotal > 0,
-      totalAllocated: grandTotal,
-      remaining: 0,
-      isValid: true,
-    };
-  }
-
-  // Split / multiple payment mode inside Sales Billing (Cash)
   const sanitized: SplitPaymentAmounts = {
     cash: roundMoney(Number(params.splitPayments.cash || 0)),
     credit: roundMoney(Number(params.splitPayments.credit || 0)),
@@ -183,24 +170,28 @@ export function resolveBillingPayments(params: {
     .map((method) => ({ method, amount: sanitized[method] }))
     .filter((p) => p.amount > 0);
 
-  const totalAllocated = getSplitTotalAllocated(sanitized);
-  const remaining = roundMoney(grandTotal - totalAllocated);
-
-  if (grandTotal > 0 && payments.length === 0) {
+  // If no split amount was entered in Cash Billing, default to 100% Cash.
+  if (payments.length === 0) {
     return {
-      payments: [],
+      payments: grandTotal > 0 ? [{ method: "cash", amount: grandTotal }] : [],
       effectivePaymentType: "cash",
       creditAmount: 0,
-      nonCreditPaidAmount: 0,
-      isPaid: false,
-      totalAllocated: 0,
-      remaining: grandTotal,
-      isValid: false,
-      error: "Please enter at least one payment amount across Cash, Credit, Transfer, or Card.",
+      nonCreditPaidAmount: grandTotal,
+      isPaid: grandTotal > 0,
+      totalAllocated: grandTotal,
+      remaining: 0,
+      isValid: true,
     };
   }
 
+  const totalAllocated = getSplitTotalAllocated(sanitized);
+  const remaining = roundMoney(grandTotal - totalAllocated);
+
   if (Math.abs(totalAllocated - grandTotal) > 0.05) {
+    const diffMsg =
+      remaining > 0
+        ? `Remaining MVR ${remaining.toFixed(2)} is still unpaid.`
+        : `Overpaid by MVR ${Math.abs(remaining).toFixed(2)}.`;
     return {
       payments,
       effectivePaymentType: sanitized.credit > 0 ? "credit" : "cash",
@@ -210,7 +201,7 @@ export function resolveBillingPayments(params: {
       totalAllocated,
       remaining,
       isValid: false,
-      error: `Payment allocation mismatch! Total allocated: MVR ${totalAllocated.toFixed(2)}, Grand Total: MVR ${grandTotal.toFixed(2)}.`,
+      error: `Split payment mismatch! ${diffMsg} Total entered: MVR ${totalAllocated.toFixed(2)}, Bill Total: MVR ${grandTotal.toFixed(2)}.`,
     };
   }
 
@@ -281,10 +272,9 @@ export function getNormalizedEntryPayments(entry: {
 export function hydrateCashBillingPaymentState(entry: {
   paymentType?: string;
   payments?: { method: string; amount: number }[];
+  grandTotal?: number;
 }): {
   billingMode: "cash" | "credit";
-  isSplitPayment: boolean;
-  cashSingleMethod: PaymentMethod;
   splitInputs: SplitPaymentInputs;
 } {
   const normalized = getNormalizedEntryPayments(entry);
@@ -296,8 +286,6 @@ export function hydrateCashBillingPaymentState(entry: {
     }
     return {
       billingMode: "cash",
-      isSplitPayment: true,
-      cashSingleMethod: "cash",
       splitInputs: inputs,
     };
   }
@@ -306,18 +294,19 @@ export function hydrateCashBillingPaymentState(entry: {
   if (singleMethodRaw === "credit") {
     return {
       billingMode: "credit",
-      isSplitPayment: false,
-      cashSingleMethod: "cash",
       splitInputs: { ...EMPTY_SPLIT_PAYMENT_INPUTS },
     };
   }
 
   const singleMethod: PaymentMethod =
     singleMethodRaw === "transfer" || singleMethodRaw === "card" ? singleMethodRaw : "cash";
+  const singleAmt = roundMoney(Number(normalized[0]?.amount || entry.grandTotal || 0));
+  const inputs: SplitPaymentInputs = { ...EMPTY_SPLIT_PAYMENT_INPUTS };
+  if (singleAmt > 0 && (singleMethod === "transfer" || singleMethod === "card")) {
+    inputs[singleMethod] = singleAmt.toFixed(2);
+  }
   return {
     billingMode: "cash",
-    isSplitPayment: false,
-    cashSingleMethod: singleMethod,
-    splitInputs: { ...EMPTY_SPLIT_PAYMENT_INPUTS },
+    splitInputs: inputs,
   };
 }

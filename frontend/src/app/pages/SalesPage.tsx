@@ -837,9 +837,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Split / multiple payment state (ONLY active in Sales Billing in Cash mode)
-  const [isSplitPayment, setIsSplitPayment] = useState(false);
-  const [cashSingleMethod, setCashSingleMethod] = useState<PaymentMethod>("cash");
+  // Direct 4-method split payment state (ONLY active in Sales Billing in Cash mode)
   const [splitPaymentInputs, setSplitPaymentInputs] = useState<SplitPaymentInputs>({
     ...EMPTY_SPLIT_PAYMENT_INPUTS,
   });
@@ -851,8 +849,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   useEffect(() => {
     if (!isCashSalesBilling) {
-      setIsSplitPayment(false);
-      setCashSingleMethod("cash");
       setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
     }
   }, [isCashSalesBilling]);
@@ -916,8 +912,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setSelectedPullDeliveryNoteId("");
     setSelectedPullDeliveryNoteNo("");
     setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
-    setIsSplitPayment(false);
-    setCashSingleMethod("cash");
   };
 
   const handleStartNew = () => {
@@ -980,8 +974,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     if (transactionType === "billing" && !isQtn && !isDn) {
       const hydrated = hydrateCashBillingPaymentState(activeEditRecord);
       setPaymentType(hydrated.billingMode);
-      setIsSplitPayment(hydrated.isSplitPayment);
-      setCashSingleMethod(hydrated.cashSingleMethod);
       setSplitPaymentInputs(hydrated.splitInputs);
     } else if (activeEditRecord.paymentType) {
       setPaymentType(activeEditRecord.paymentType === "credit" ? "credit" : "cash");
@@ -1304,9 +1296,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // Synchronize Credit Due Date automatically when customer, billing date, or credit mode changes
   const hasCreditPayment =
     paymentType === "credit" ||
-    (isCashSalesBilling &&
-      ((!isSplitPayment && cashSingleMethod === "credit") ||
-        (isSplitPayment && splitPayments.credit > 0)));
+    (isCashSalesBilling && splitPayments.credit > 0);
   const prevCreditSyncRef = useRef<{ custId?: string; date?: string; hasCredit?: boolean }>({});
 
   useEffect(() => {
@@ -1779,19 +1769,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
   };
 
-  const handleToggleSplitPayment = (nextSplit: boolean) => {
-    setIsSplitPayment(nextSplit);
-    if (!nextSplit) {
-      setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
-    }
-  };
-
-  const handleSelectCashSingleMethod = (method: PaymentMethod) => {
-    setCashSingleMethod(method);
-    setIsSplitPayment(false);
-    setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
-  };
-
   async function handleGenerateBill() {
     if (cartItems.length === 0) {
       toast.error("Cart is empty! Please add products.");
@@ -1891,8 +1868,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     const resolvedPayment = resolveBillingPayments({
       transactionType,
       paymentType,
-      isSplitPayment,
-      cashSingleMethod,
       splitPayments,
       grandTotal: invoiceTotals.grandTotal,
     });
@@ -3529,10 +3504,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           {isCashSalesBilling && (
             <CashBillingPaymentPanel
               grandTotal={invoiceTotals.grandTotal}
-              isSplitPayment={isSplitPayment}
-              onToggleSplitPayment={handleToggleSplitPayment}
-              cashSingleMethod={cashSingleMethod}
-              onSelectSingleMethod={handleSelectCashSingleMethod}
               splitInputs={splitPaymentInputs}
               splitAmounts={splitPayments}
               onSplitInputChange={handleSplitChange}
@@ -3610,7 +3581,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
               <button
                 type="button"
-                onClick={() => { setCartItems([]); toast.info("Cleared transfer sheet."); }}
+                onClick={() => { setCartItems([]); setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS }); toast.info("Cleared transfer sheet."); }}
                 className="px-3.5 py-2 bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold transition-all"
               >
                 CLEAR SHEET
@@ -4478,10 +4449,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           {isCashSalesBilling && (
             <CashBillingPaymentPanel
               grandTotal={invoiceTotals.grandTotal}
-              isSplitPayment={isSplitPayment}
-              onToggleSplitPayment={handleToggleSplitPayment}
-              cashSingleMethod={cashSingleMethod}
-              onSelectSingleMethod={handleSelectCashSingleMethod}
               splitInputs={splitPaymentInputs}
               splitAmounts={splitPayments}
               onSplitInputChange={handleSplitChange}
@@ -4562,7 +4529,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               {cartItems.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setCartItems([])}
+                  onClick={() => { setCartItems([]); setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS }); }}
                   className="px-4 py-2 border border-border hover:bg-secondary/40 text-muted-foreground hover:text-foreground text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5"
                 >
                   <Trash2 size={13} /> Clear
@@ -4626,7 +4593,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           if (pdfPaymentType) {
             if (transactionType === "billing" && (pdfPaymentType === "card" || pdfPaymentType === "transfer")) {
               setPaymentType("cash");
-              setCashSingleMethod(pdfPaymentType);
+              const extractedTotal = (items || []).reduce((s: number, it: any) => s + Number(it?.grandTotal || 0), 0);
+              setSplitPaymentInputs({
+                ...EMPTY_SPLIT_PAYMENT_INPUTS,
+                [pdfPaymentType]: extractedTotal > 0 ? extractedTotal.toFixed(2) : "",
+              });
             } else {
               setPaymentType(pdfPaymentType);
             }
@@ -4670,7 +4641,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             if (voicePayType) {
               if (transactionType === "billing" && (voicePayType === "card" || voicePayType === "transfer")) {
                 setPaymentType("cash");
-                setCashSingleMethod(voicePayType);
+                const voiceTotal = (items || []).reduce((s: number, it: any) => s + Number(it?.grandTotal || 0), 0);
+                setSplitPaymentInputs({
+                  ...EMPTY_SPLIT_PAYMENT_INPUTS,
+                  [voicePayType]: voiceTotal > 0 ? voiceTotal.toFixed(2) : "",
+                });
               } else {
                 setPaymentType(voicePayType);
               }
