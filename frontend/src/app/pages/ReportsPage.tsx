@@ -6,6 +6,7 @@ import { Package, TrendingUp, TrendingDown, Warehouse, ArrowDownToLine, ChevronR
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, StockEntry, Voucher, SpoilageRecord, Analytics } from "../types";
 import { getPackingMultiplier } from "../packingUtils";
+import SearchableSelect from "../components/SearchableSelect";
 import {
   PRECONFIGURED_COMPANIES, getCompanyGodowns, isFinancialEntry, normalizeToISODate, fmt, formatDDMMYYYY
 } from "../utils/appUtils";
@@ -304,7 +305,8 @@ function ReportsPage({
   const [searchPartner, setSearchPartner] = useState<string>("");
 
   // New report local states
-  const [selectedLedger, setSelectedLedger] = useState<string>("HDFC Bank A/C");
+  // Starts empty: the user types or picks the ledger to audit (no pre-selected default).
+  const [selectedLedger, setSelectedLedger] = useState<string>("");
   const [payableSearch, setPayableSearch] = useState<string>("");
   const [receivableSearch, setReceivableSearch] = useState<string>("");
   const [selectedSalesPerson, setSelectedSalesPerson] = useState<string>("all");
@@ -394,6 +396,23 @@ function ReportsPage({
       ...(customers || []).map(c => `Customer: ${c?.name || ""}`),
       ...(suppliers || []).map(s => `Supplier: ${s?.name || ""}`),
     ];
+    // Ledgers created in Master Data → Accounts also appear in the list.
+    try {
+      const cId = localStorage.getItem("active_company_id") || "1";
+      const raw = localStorage.getItem(`company_${cId}_master_ledgers`) || localStorage.getItem("master_ledgers");
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) {
+        const seen = new Set(options.map(o => o.toLowerCase().trim()));
+        parsed.forEach((l: any) => {
+          const name = String(l?.name || "").trim();
+          if (name && !seen.has(name.toLowerCase())) { seen.add(name.toLowerCase()); options.push(name); }
+        });
+      }
+    } catch (e) {}
+
+    if (!selectedLedger.trim()) {
+      return { options, initialBalance: 0, balanceType: "Dr" as "Dr" | "Cr", finalTxs: [] as { date: string; ref: string; type: string; dr: number; cr: number; balance: number }[] };
+    }
 
     let initialBalance = 0;
     let balanceType: "Dr" | "Cr" = "Dr";
@@ -1445,6 +1464,10 @@ function ReportsPage({
 
   // Direct PDF Export Generator
   const handleExportPDF = async () => {
+    if ((activeReportTab as any) === "ledger" && !selectedLedger.trim()) {
+      toast.error("Select an account ledger first.");
+      return;
+    }
     try {
       const { jsPDF } = await import("jspdf");
       const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
@@ -4474,96 +4497,102 @@ function ReportsPage({
               </div>
               <div className="w-full md:w-80">
                 <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">Select Account Ledger</label>
-                <select
+                <SearchableSelect
                   value={selectedLedger}
-                  onChange={e => setSelectedLedger(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer font-sans"
-                >
-                  {ledgerDetails.options.map(opt => (
-                    <option key={opt} value={opt}>{opt}</option>
-                  ))}
-                </select>
+                  onChange={setSelectedLedger}
+                  options={ledgerDetails.options}
+                  placeholder="Type or pick an account ledger…"
+                  ariaLabel="Select Account Ledger"
+                  allowCustom
+                />
               </div>
             </div>
           </div>
 
-          <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
-            <div className="px-5 py-4 border-b border-border bg-secondary/20 flex justify-between items-center flex-wrap gap-2">
-              <span className="text-xs tabular-nums font-bold text-muted-foreground">
-                Running Account Statement: {selectedLedger}
-              </span>
-              <span className="text-xs tabular-nums font-bold px-3 py-1 bg-primary/10 text-primary border border-primary/20 rounded-lg">
-                Opening Balance: {fmt(ledgerDetails.initialBalance)} ({ledgerDetails.balanceType})
-              </span>
+          {!selectedLedger.trim() ? (
+            <div className="bg-card border border-dashed border-border rounded-lg px-5 py-10 text-center">
+              <p className="text-sm font-semibold text-foreground">No ledger selected</p>
+              <p className="text-xs text-muted-foreground mt-1">Type or pick an account ledger above to see its running statement.</p>
             </div>
+          ) : (
+            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+              <div className="px-5 py-4 border-b border-border bg-secondary/20 flex justify-between items-center flex-wrap gap-2">
+                <span className="text-xs tabular-nums font-bold text-muted-foreground">
+                  Running Account Statement: {selectedLedger}
+                </span>
+                <span className="text-xs tabular-nums font-bold px-3 py-1 bg-primary/10 text-primary border border-primary/20 rounded-lg">
+                  Opening Balance: {fmt(ledgerDetails.initialBalance)} ({ledgerDetails.balanceType})
+                </span>
+              </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
-                    <th className="px-4 py-2.5">Date</th>
-                    <th className="px-4 py-2.5">Particulars / Description</th>
-                    <th className="px-4 py-2.5">Voucher / Invoice No</th>
-                    <th className="px-4 py-2.5 text-right">Debit (Dr)</th>
-                    <th className="px-4 py-2.5 text-right">Credit (Cr)</th>
-                    <th className="px-4 py-2.5 text-right">Running Balance</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60 font-mono">
-                  <tr className="bg-secondary/5 font-semibold text-muted-foreground">
-                    <td className="px-4 py-2.5" colSpan={3}>Opening Balance Carried Forward</td>
-                    <td className="px-4 py-2.5 text-right">-</td>
-                    <td className="px-4 py-2.5 text-right">-</td>
-                    <td className="px-4 py-2.5 text-right text-foreground">{fmt(ledgerDetails.initialBalance)} ({ledgerDetails.balanceType})</td>
-                  </tr>
-                  {ledgerDetails.finalTxs.length === 0 ? (
-                    <tr>
-                      <td className="px-4 py-8 text-center text-muted-foreground font-sans text-xs" colSpan={6}>
-                        No transactions recorded for this ledger in the selected period.
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
+                      <th className="px-4 py-2.5">Date</th>
+                      <th className="px-4 py-2.5">Particulars / Description</th>
+                      <th className="px-4 py-2.5">Voucher / Invoice No</th>
+                      <th className="px-4 py-2.5 text-right">Debit (Dr)</th>
+                      <th className="px-4 py-2.5 text-right">Credit (Cr)</th>
+                      <th className="px-4 py-2.5 text-right">Running Balance</th>
                     </tr>
-                  ) : (
-                    ledgerDetails.finalTxs.map((t, idx) => (
-                      <tr
-                        key={idx}
-                        onClick={() => onEditEntryFromHistory && onEditEntryFromHistory(t.ref)}
-                        className="hover:bg-blue-500/10 dark:hover:bg-blue-950/30 transition-colors cursor-pointer group"
-                        title="Click to re-open transaction in Editable Procedure Form"
-                      >
-                        <td className="px-4 py-2.5 text-muted-foreground group-hover:text-foreground">{formatDDMMYYYY(t.date)}</td>
-                        <td className="px-4 py-2.5 font-bold text-foreground group-hover:text-blue-600">{t.type}</td>
-                        <td className="px-4 py-2.5 font-bold">
-                          <span className="text-blue-600 dark:text-blue-400 group-hover:underline flex items-center gap-1">
-                            {t.ref}
-                          </span>
-                        </td>
-                        <td className="px-4 py-2.5 text-right text-primary font-semibold">{t.dr > 0 ? fmt(t.dr) : "-"}</td>
-                        <td className="px-4 py-2.5 text-right text-blue-600 font-semibold">{t.cr > 0 ? fmt(t.cr) : "-"}</td>
-                        <td className="px-4 py-2.5 text-right font-bold text-foreground">
-                          {fmt(t.balance)} ({ledgerDetails.balanceType})
+                  </thead>
+                  <tbody className="divide-y divide-border/60 font-mono">
+                    <tr className="bg-secondary/5 font-semibold text-muted-foreground">
+                      <td className="px-4 py-2.5" colSpan={3}>Opening Balance Carried Forward</td>
+                      <td className="px-4 py-2.5 text-right">-</td>
+                      <td className="px-4 py-2.5 text-right">-</td>
+                      <td className="px-4 py-2.5 text-right text-foreground">{fmt(ledgerDetails.initialBalance)} ({ledgerDetails.balanceType})</td>
+                    </tr>
+                    {ledgerDetails.finalTxs.length === 0 ? (
+                      <tr>
+                        <td className="px-4 py-8 text-center text-muted-foreground font-sans text-xs" colSpan={6}>
+                          No transactions recorded for this ledger in the selected period.
                         </td>
                       </tr>
-                    ))
-                  )}
-                  <tr className="bg-primary/5 font-bold border-primary/20 text-[13px]">
-                    <td className="px-4 py-3" colSpan={3}>CLOSING BALANCE AS OF PERIOD END</td>
-                    <td className="px-4 py-3 text-right text-primary font-bold">
-                      {fmt(ledgerDetails.finalTxs.reduce((sum, t) => sum + t.dr, 0))} (Dr)
-                    </td>
-                    <td className="px-4 py-3 text-right text-blue-600 font-bold">
-                      {fmt(ledgerDetails.finalTxs.reduce((sum, t) => sum + t.cr, 0))} (Cr)
-                    </td>
-                    <td className="px-4 py-3 text-right text-foreground font-black">
-                      {ledgerDetails.finalTxs.length > 0
-                        ? `${fmt(ledgerDetails.finalTxs[ledgerDetails.finalTxs.length - 1].balance)} (${ledgerDetails.balanceType})`
-                        : `${fmt(ledgerDetails.initialBalance)} (${ledgerDetails.balanceType})`
-                      }
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+                    ) : (
+                      ledgerDetails.finalTxs.map((t, idx) => (
+                        <tr
+                          key={idx}
+                          onClick={() => onEditEntryFromHistory && onEditEntryFromHistory(t.ref)}
+                          className="hover:bg-blue-500/10 dark:hover:bg-blue-950/30 transition-colors cursor-pointer group"
+                          title="Click to re-open transaction in Editable Procedure Form"
+                        >
+                          <td className="px-4 py-2.5 text-muted-foreground group-hover:text-foreground">{formatDDMMYYYY(t.date)}</td>
+                          <td className="px-4 py-2.5 font-bold text-foreground group-hover:text-blue-600">{t.type}</td>
+                          <td className="px-4 py-2.5 font-bold">
+                            <span className="text-blue-600 dark:text-blue-400 group-hover:underline flex items-center gap-1">
+                              {t.ref}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-right text-primary font-semibold">{t.dr > 0 ? fmt(t.dr) : "-"}</td>
+                          <td className="px-4 py-2.5 text-right text-blue-600 font-semibold">{t.cr > 0 ? fmt(t.cr) : "-"}</td>
+                          <td className="px-4 py-2.5 text-right font-bold text-foreground">
+                            {fmt(t.balance)} ({ledgerDetails.balanceType})
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                    <tr className="bg-primary/5 font-bold border-primary/20 text-[13px]">
+                      <td className="px-4 py-3" colSpan={3}>CLOSING BALANCE AS OF PERIOD END</td>
+                      <td className="px-4 py-3 text-right text-primary font-bold">
+                        {fmt(ledgerDetails.finalTxs.reduce((sum, t) => sum + t.dr, 0))} (Dr)
+                      </td>
+                      <td className="px-4 py-3 text-right text-blue-600 font-bold">
+                        {fmt(ledgerDetails.finalTxs.reduce((sum, t) => sum + t.cr, 0))} (Cr)
+                      </td>
+                      <td className="px-4 py-3 text-right text-foreground font-black">
+                        {ledgerDetails.finalTxs.length > 0
+                          ? `${fmt(ledgerDetails.finalTxs[ledgerDetails.finalTxs.length - 1].balance)} (${ledgerDetails.balanceType})`
+                          : `${fmt(ledgerDetails.initialBalance)} (${ledgerDetails.balanceType})`
+                        }
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 

@@ -186,6 +186,13 @@ export interface StockEntry {
   currencyRate?: number;
 
   quotationNo?: string;
+  pulledQuotationId?: string;
+  holdStock?: boolean;
+  quotationStatus?: "active" | "billed" | "cancelled";
+  isCancelled?: boolean;
+  cancelledAt?: string;
+  billedInvoiceNo?: string;
+  isBilled?: boolean;
   deliveryNoteNo?: string;
   poNo?: string;
   grnNo?: string;
@@ -199,6 +206,8 @@ export interface StockEntry {
   productDeliveryStatus?: Record<string, "delivered" | "not_delivered" | "">;
   items?: InvoiceItem[];
   payments?: { method: "cash" | "card" | "transfer" | "credit"; amount: number }[];
+  paidAmount?: number;
+  isPaid?: boolean;
 }
 
 export interface Voucher {
@@ -218,8 +227,9 @@ export interface GodownBatchOption {
   godown: Godown;
   expiryDate: string;       // Formatted DD/MM/YYYY
   rawExpiryDate: string;    // Raw or ISO format YYYY-MM-DD
-  availableQty: number;     // Qty remaining after deducting current session cart
+  availableQty: number;     // Qty remaining after deducting held quotation stock & current session cart
   totalBatchQty: number;    // Qty held by this batch in Godown Hub
+  heldQty?: number;         // Qty reserved/held by active stock-holding quotations
   daysRemaining?: number;
 }
 

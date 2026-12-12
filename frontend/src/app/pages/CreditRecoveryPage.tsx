@@ -6,6 +6,7 @@ import type { Customer, StockEntry } from "../types";
 import {
   PRECONFIGURED_COMPANIES, fmt, formatDDMMYYYY
 } from "../utils/appUtils";
+import { getEntryCreditPaidAmount, getNormalizedEntryPayments } from "../utils/splitPaymentUtils";
 
 // ─── Credit Recovery & Reminders Cockpit ─────────────────────────────────────
 
@@ -104,19 +105,22 @@ function CreditRecoveryPage({
   const formatDDMMYYYY = ddmmyyyy;
   const bank = settings?.bank ?? null;
 
-  // Filter credit entries that are sales (type === "out"), paymentType === "credit", and ONLY Invoice Bills (No Debit Notes)
+  // Filter credit entries that are sales (type === "out"), paymentType === "credit" (or split with credit), and ONLY Invoice Bills (No Debit Notes)
   const creditEntries = useMemo(() => {
     const today = localToday();
     return entries
       .filter(e => {
-        if (e.type !== "out" || e.paymentType !== "credit") return false;
+        const hasCreditPortion =
+          e.paymentType === "credit" ||
+          getNormalizedEntryPayments(e).some(p => p.method === "credit" && p.amount > 0);
+        if (e.type !== "out" || !hasCreditPortion) return false;
         const invNum = (e.invoiceNo || e.id || "").toUpperCase();
         // Exclude Debit Notes (DN, DN-INV, etc.)
         if (invNum.startsWith("DN") || invNum.includes("DN-") || (e as any).isDebitNote || (e as any).docType === "DN") {
           return false;
         }
         const grandTotal = e.grandTotal || e.subTotal || (e.quantity || 0) * (e.pricePerUnit || 0);
-        const paidAmount = (e as any).paidAmount || 0;
+        const paidAmount = getEntryCreditPaidAmount(e);
         const remainingPayable = Math.max(0, grandTotal - paidAmount);
         if (remainingPayable <= 0.01 || (e as any).isPaid) {
           return false;
@@ -125,7 +129,7 @@ function CreditRecoveryPage({
       })
       .map(e => {
         const grandTotal = e.grandTotal || e.subTotal || (e.quantity || 0) * (e.pricePerUnit || 0);
-        const paidAmount = (e as any).paidAmount || 0;
+        const paidAmount = getEntryCreditPaidAmount(e);
         const remainingPayable = Math.max(0, grandTotal - paidAmount);
         const due = e.dueDate || e.date;
         const diffMs = new Date(today).getTime() - new Date(due).getTime();

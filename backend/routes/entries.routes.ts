@@ -38,6 +38,19 @@ router.put("/:id", async (req, res) => {
   }
 });
 
+router.post("/:id/cancel-quotation", async (req, res) => {
+  try {
+    const cancelled = await Database.cancelQuotation(req.params.id);
+    if (cancelled) {
+      res.json(cancelled);
+    } else {
+      res.status(404).json({ error: "Quotation not found" });
+    }
+  } catch (e: any) {
+    res.status(500).json({ error: e.message || "Failed to cancel quotation" });
+  }
+});
+
 router.post("/", async (req, res) => {
   try {
     const {

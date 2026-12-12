@@ -5,6 +5,7 @@ import type { Product, StockEntry } from "../types";
 import {
   CATEGORY_COLORS, fmt, getAvailableMasterCategories
 } from "../utils/appUtils";
+import { computeHeldStockSummary } from "../utils/quotationHoldUtils";
 import {
   Badge
 } from "../components/SharedWidgets";
@@ -33,6 +34,10 @@ function InventoryPage({
   const masterCategoriesList = useMemo(() =>{
     return getAvailableMasterCategories(products);
   }, [products, activeCompanyId]);
+
+  const heldStockSummary = useMemo(() => {
+    return computeHeldStockSummary(entries, products, { activeCompanyId });
+  }, [entries, products, activeCompanyId]);
 
   const filtered = useMemo(() =>{
     return (products || [])
@@ -110,15 +115,31 @@ function InventoryPage({
 
     return (
       <div className="flex flex-wrap gap-1">
-        {Array.from(godownsMap.entries()).map(([gName, qty]) =>(
-          <span
-            key={gName}
-            className="px-1.5 py-0.5 rounded text-[11px] font-medium tabular-nums border border-border bg-secondary/70 text-foreground"
-            title={`${qty} ${p.unit || "units"} stored in Godown ${gName}`}
-          >
-            {gName} <span className="text-muted-foreground">({qty})</span>
-          </span>
-        ))}
+        {Array.from(godownsMap.entries()).map(([gName, qty]) => {
+          const heldQty = heldStockSummary.getHeldQty(p.id, gName);
+          const freeQty = Math.max(0, qty - heldQty);
+          const holdingRefs = heldQty > 0
+            ? Array.from(new Set(heldStockSummary.getHoldingQuotations(p.id, gName).map((h) => h.refNo))).join(", ")
+            : "";
+          return (
+            <span
+              key={gName}
+              className="px-1.5 py-0.5 rounded text-[11px] font-medium tabular-nums border border-border bg-secondary/70 text-foreground inline-flex items-center gap-1"
+              title={
+                heldQty > 0
+                  ? `${qty} ${p.unit || "units"} in Godown ${gName} | 🔒 ${heldQty} held by quotation(s) [${holdingRefs}] | ${freeQty} available for billing`
+                  : `${qty} ${p.unit || "units"} stored in Godown ${gName}`
+              }
+            >
+              <span>{gName} <span className="text-muted-foreground">({qty})</span></span>
+              {heldQty > 0 && (
+                <span className="px-1 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 text-[9.5px] font-mono font-bold">
+                  🔒 {heldQty} held
+                </span>
+              )}
+            </span>
+          );
+        })}
       </div>
     );
   };

@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import type { Godown, Category, Product } from "../types";
 import { formatPackedStock } from "../packingUtils";
 import {
-  getCompanyGodowns, getExactPurchaseExpiryDate, getDaysRemainingFromExpiry, computeProductGodownBatches, formatDDMMYYYY
+  getCompanyGodowns, getExactPurchaseExpiryDate, getDaysRemainingFromExpiry, computeProductGodownBatches, formatDDMMYYYY,
+  parseExpiryDateToTimestamp
 } from "../utils/appUtils";
 
 // ─── Expiry & Shelf Life Tracker Page ───────────────────────────────────────
@@ -114,7 +115,17 @@ function ExpiryPage({
         const hasStock = (b.qty || 0) > 0;
         return matchesGodown && matchesSearch && hasStock;
       })
-      .sort((a, b) => a.daysLeft - b.daysLeft);
+      // Earliest expiry first. Batches without a valid expiry date go last; same date → product name A→Z.
+      .sort((a, b) => {
+        const tA = parseExpiryDateToTimestamp(a.rawExpDate || a.expDate);
+        const tB = parseExpiryDateToTimestamp(b.rawExpDate || b.expDate);
+        if (tA !== tB) {
+          if (tA === Infinity) return 1;
+          if (tB === Infinity) return -1;
+          return tA - tB;
+        }
+        return String(a.item || "").localeCompare(String(b.item || ""), undefined, { numeric: true, sensitivity: "base" });
+      });
   }, [products, entries, activeCompanyId, companyGodowns, filterGodown, searchQuery]);
 
   const criticalCount = expiryItems.filter(i => i.status === "critical").length;
@@ -231,7 +242,13 @@ function ExpiryPage({
                       ? "bg-amber-500/10 text-amber-600 border-amber-500/30"
                       : "bg-primary/10 text-primary border-primary/25"
                   }`}>
-                    {b.status === "critical" ? `${b.daysLeft} Days Left` : b.status === "warning" ? `${b.daysLeft} Days Left` : `${b.daysLeft} Days Left`}
+                    {typeof b.daysLeft !== "number" || Number.isNaN(b.daysLeft)
+                      ? "No expiry date"
+                      : b.daysLeft < 0
+                      ? `Expired ${-b.daysLeft} day${b.daysLeft === -1 ? "" : "s"} ago`
+                      : b.daysLeft === 0
+                      ? "Expires today"
+                      : `${b.daysLeft} Day${b.daysLeft === 1 ? "" : "s"} Left`}
                   </span>
                 </td>
                 <td className="p-3 text-center">

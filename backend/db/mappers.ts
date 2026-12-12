@@ -413,3 +413,116 @@ export function computeStockFromEntries(entries: StockEntry[], productId: string
   }
   return index.totalByProduct.get(productId) || 0;
 }
+
+export function getServerPackingMultiplier(packingTypeStr?: string, productUnit?: string): number {
+  if (!packingTypeStr || !String(packingTypeStr).trim()) return 1;
+  const str = String(packingTypeStr).trim();
+  const prodUnit = String(productUnit || "").trim().toLowerCase();
+  if (str.toLowerCase() === prodUnit || str.toLowerCase() === "standard" || str.toLowerCase() === "default") {
+    return 1;
+  }
+  const match = str.match(
+    /(\d+(?:\.\d+)?)\s*(kg|kilo|kilograms?|g|gram|grams?|gm|l|liter|litres?|ltr|ml|pkt|packets?|pack|packs|tin|tins|can|cans|bottle|bottles|jar|jars|box|boxes|bag|bags|pcs|pc|piece|pieces|ctn|carton|cartons|roll|rolls|sack|sacks|drum|drums)?/i
+  );
+  if (match) {
+    const numVal = parseFloat(match[1]);
+    if (!Number.isNaN(numVal) && numVal > 0) {
+      const pu = (match[2] || "").toLowerCase();
+      if (["g", "gram", "grams", "gm"].includes(pu) && ["kg", "kilo", "kilograms"].includes(prodUnit)) {
+        return numVal / 1000;
+      }
+      if (["kg", "kilo", "kilograms"].includes(pu) && ["g", "gram", "grams", "gm"].includes(prodUnit)) {
+        return numVal * 1000;
+      }
+      if (["ml"].includes(pu) && ["l", "liter", "litres", "ltr"].includes(prodUnit)) {
+        return numVal / 1000;
+      }
+      if (["l", "liter", "litres", "ltr"].includes(pu) && ["ml"].includes(prodUnit)) {
+        return numVal * 1000;
+      }
+      return numVal;
+    }
+  }
+  return 1;
+}
+
+export function normalizeServerHoldGodown(raw?: string): string {
+  const s = String(raw || "").trim();
+  if (!s || s === "1" || s.toLowerCase() === "godown 1") return "A";
+  return s.replace(/^Godown\s+/i, "").trim().toUpperCase();
+}
+
+export function isServerQuotationEntry(e?: StockEntry | null): boolean {
+  if (!e || e.type !== "out") return false;
+  const sub = String(e.subType || "").toLowerCase();
+  return sub === "quotation" || sub === "sales-quotation" || Boolean(e.invoiceNo && e.invoiceNo.toUpperCase().startsWith("QTN"));
+}
+
+export function computeServerHeldStock(
+  entries: StockEntry[],
+  products: Product[],
+  excludeQuotationId?: string,
+  excludeQuotationNo?: string
+): {
+  heldByKey: Map<string, number>;
+  refsByKey: Map<string, string[]>;
+} {
+  const prodMap = new Map<string, Product>();
+  for (const p of products || []) {
+    if (p?.id) prodMap.set(p.id, p);
+  }
+
+  const usedRefs = new Set<string>();
+  for (const en of entries || []) {
+    if (!en || isServerQuotationEntry(en)) continue;
+    if ((en as any).isCancelled || String((en as any).quotationStatus || "").toLowerCase() === "cancelled") continue;
+    const qNo = String((en as any).quotationNo || "").trim();
+    const qPid = String((en as any).pulledQuotationId || "").trim();
+    if (qNo) usedRefs.add(qNo.toLowerCase());
+    if (qPid) usedRefs.add(qPid.toLowerCase());
+  }
+
+  const exId = String(excludeQuotationId || "").trim().toLowerCase();
+  const exNo = String(excludeQuotationNo || "").trim().toLowerCase();
+
+  const heldByKey = new Map<string, number>();
+  const refsByKey = new Map<string, string[]>();
+
+  for (const q of entries || []) {
+    if (!isServerQuotationEntry(q)) continue;
+    if (!(q as any).holdStock) continue;
+    if ((q as any).isCancelled || String((q as any).quotationStatus || "").toLowerCase() === "cancelled") continue;
+    if (q.isBilled || q.billedInvoiceNo || String((q as any).quotationStatus || "").toLowerCase() === "billed") continue;
+
+    const qId = String(q.id || "").trim().toLowerCase();
+    const qInv = String(q.invoiceNo || "").trim().toLowerCase();
+    const qShort = `qtn-${qId.slice(0, 6)}`;
+    if (usedRefs.has(qId) || (qInv && usedRefs.has(qInv)) || usedRefs.has(qShort)) continue;
+    if (exId && (exId === qId || (qInv && exId === qInv) || exId === qShort)) continue;
+    if (exNo && (exNo === qId || (qInv && exNo === qInv) || exNo === qShort)) continue;
+
+    const refLabel = q.invoiceNo || `QTN-${(q.id || "").slice(0, 6)}`;
+    const qItems =
+      q.items && q.items.length > 0
+        ? q.items
+        : q.productId && q.quantity
+        ? [{ productId: q.productId, godown: q.godown || "A", quantity: q.quantity, packingType: (q as any).packingType }]
+        : [];
+
+    for (const it of qItems as any[]) {
+      if (!it?.productId) continue;
+      const prod = prodMap.get(it.productId);
+      const mult = getServerPackingMultiplier(it.packingType, prod?.unit);
+      const qty = Math.max(0, (Number(it.quantity) || 0) * mult);
+      if (qty <= 0) continue;
+      const g = normalizeServerHoldGodown(it.godown);
+      const key = `${it.productId}::${g}`;
+      heldByKey.set(key, (heldByKey.get(key) || 0) + qty);
+      const list = refsByKey.get(key) || [];
+      if (!list.includes(refLabel)) list.push(refLabel);
+      refsByKey.set(key, list);
+    }
+  }
+
+  return { heldByKey, refsByKey };
+}

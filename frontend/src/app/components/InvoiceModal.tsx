@@ -9,6 +9,10 @@ import {
 } from "../utils/appUtils";
 import { buildInvoicePdf, invoicePdfFileName } from "../utils/invoicePdf";
 import ViberShareInvoiceModal from "./ViberShareInvoiceModal";
+import {
+  PAYMENT_METHOD_LABELS,
+  getNormalizedEntryPayments,
+} from "../utils/splitPaymentUtils";
 
 function InvoiceModal({
   isOpen,
@@ -91,6 +95,18 @@ function InvoiceModal({
   const invSymbol = isUsd ? "$" : "Rf ";
   const invRate = invoice.currencyRate || 15.42;
 
+  const isBillingDoc =
+    !isQuotationDoc && !isDeliveryNoteDoc && !isGrnDoc && !isPoDoc && !isLogisticsDoc;
+  const normalizedPayments = getNormalizedEntryPayments(invoice);
+  const isMultiPayment = normalizedPayments.length > 1;
+  const displayPaymentSummary = isMultiPayment
+    ? normalizedPayments
+        .map((p) => `${PAYMENT_METHOD_LABELS[p.method]}: ${invSymbol}${p.amount.toFixed(2)}`)
+        .join(" | ")
+    : PAYMENT_METHOD_LABELS[
+        (normalizedPayments[0]?.method || invoice.paymentType || "cash") as keyof typeof PAYMENT_METHOD_LABELS
+      ] || (invoice.paymentType || "Cash").toUpperCase();
+
   const handleDownloadPdf = async () => {
     try {
       const doc = await buildInvoicePdf(invoice, products, activeCompanyId);
@@ -142,7 +158,17 @@ function InvoiceModal({
           </div>
 
           <div className="flex flex-wrap gap-1.5 items-center">
-            {isQuotationDoc && (
+            {isQuotationDoc && (invoice.isCancelled || invoice.quotationStatus === "cancelled") && (
+              <span className="px-2 py-0.5 bg-red-600/90 text-white rounded text-[10px] font-mono font-bold uppercase">
+                ✕ CANCELLED
+              </span>
+            )}
+            {isQuotationDoc && !invoice.isCancelled && invoice.quotationStatus !== "cancelled" && invoice.holdStock && !invoice.isBilled && (
+              <span className="px-2 py-0.5 bg-amber-500 text-slate-950 rounded text-[10px] font-mono font-bold uppercase">
+                🔒 STOCK HELD
+              </span>
+            )}
+            {isQuotationDoc && !invoice.isCancelled && invoice.quotationStatus !== "cancelled" && !invoice.isBilled && invoice.quotationStatus !== "billed" && (
               <button
                 type="button"
                 onClick={() => {
@@ -371,7 +397,35 @@ function InvoiceModal({
             </tbody>
           </table>
 
-          <div className="flex justify-end border-t border-slate-300 pt-2">
+          <div className="flex flex-wrap justify-between items-start gap-3 border-t border-slate-300 pt-2">
+            {isBillingDoc && (isMultiPayment || invoice.paymentType) ? (
+              <div className="bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 text-[11px] tabular-nums min-w-[200px]">
+                <div className="text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  {isMultiPayment ? "Payment Breakdown" : "Payment Mode"}
+                </div>
+                {isMultiPayment ? (
+                  <div className="space-y-0.5">
+                    {normalizedPayments.map((p, idx) => (
+                      <div key={`${p.method}-${idx}`} className="flex justify-between gap-4 text-slate-800">
+                        <span className="font-medium">{PAYMENT_METHOD_LABELS[p.method]}</span>
+                        <span className="font-mono font-bold text-slate-950">
+                          {invSymbol}{p.amount.toFixed(2)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="font-bold uppercase text-slate-900">{displayPaymentSummary}</div>
+                )}
+                {invoice.dueDate && (invoice.paymentType === "credit" || normalizedPayments.some((p) => p.method === "credit")) && (
+                  <div className="text-[10px] text-amber-700 font-semibold mt-1 pt-1 border-t border-slate-200">
+                    Credit Due: {formatDDMMYYYY(invoice.dueDate)}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div />
+            )}
             <div className="w-64 space-y-0.5 text-xs tabular-nums">
               <div className="flex justify-between text-slate-600">
                 <span>Total Rate ({invCurrency}):</span>

@@ -60,7 +60,7 @@ export interface StockEntry {
   subType?: string; // quotation | billing | delivery_note | credit_note | purchase_order | grn | debit_note
   
   // Invoice details
-  paymentType?: "cash" | "credit";
+  paymentType?: "cash" | "card" | "transfer" | "credit";
   partnerAddress?: string;
   partnerPhone?: string;
   partnerGST?: string;
@@ -71,11 +71,19 @@ export interface StockEntry {
   
   items?: InvoiceItem[];
   payments?: { method: "cash" | "card" | "transfer" | "credit"; amount: number }[];
+  paidAmount?: number;
+  isPaid?: boolean;
   deliveryStatus?: "delivered" | "not_delivered" | "";
   godownDeliveryStatus?: Record<string, "delivered" | "not_delivered" | "">;
   productDeliveryStatus?: Record<string, "delivered" | "not_delivered" | "">;
   billedInvoiceNo?: string;
   isBilled?: boolean;
+  quotationNo?: string;
+  pulledQuotationId?: string;
+  holdStock?: boolean;
+  quotationStatus?: "active" | "billed" | "cancelled";
+  isCancelled?: boolean;
+  cancelledAt?: string;
 }
 
 export type VoucherType = "payment" | "receipt" | "contra" | "journal";

@@ -2,6 +2,7 @@ import type { Product, StockEntry } from "../types";
 import {
   PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY
 } from "./appUtils";
+import { PAYMENT_METHOD_LABELS, getNormalizedEntryPayments } from "./splitPaymentUtils";
 
 /** Download file name used by the existing "PDF" button, e.g. "INV-1001.pdf". */
 export function invoicePdfFileName(invoice: StockEntry): string {
@@ -33,6 +34,18 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
   const invCurrency = isUsd ? "USD" : "MVR";
   const invSymbol = isUsd ? "$" : "Rf ";
   const invRate = invoice.currencyRate || 15.42;
+
+  const isBillingDoc =
+    !isQuotationDoc && !isDeliveryNoteDoc && !isGrnDoc && !isPoDoc && !isLogisticsDoc;
+  const normalizedPayments = getNormalizedEntryPayments(invoice);
+  const isMultiPayment = normalizedPayments.length > 1;
+  const displayPaymentSummary = isMultiPayment
+    ? normalizedPayments
+        .map((p) => `${PAYMENT_METHOD_LABELS[p.method]}: ${invSymbol}${p.amount.toFixed(2)}`)
+        .join(" | ")
+    : PAYMENT_METHOD_LABELS[
+        (normalizedPayments[0]?.method || invoice.paymentType || "cash") as keyof typeof PAYMENT_METHOD_LABELS
+      ] || (invoice.paymentType || "Cash").toUpperCase();
 
 
     const { jsPDF } = await import("jspdf");
@@ -196,6 +209,42 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
       doc.text(`(Exchange Rate: 1 USD = ${invRate} MVR  ≈ Rf ${(effectiveGrandTotal * invRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`, 192, y + 1, { align: "right" });
     }
 
+    if (isBillingDoc && (isMultiPayment || invoice.paymentType)) {
+      y += 10;
+      doc.setFillColor(248, 250, 252);
+      const boxHeight = isMultiPayment ? 8 + normalizedPayments.length * 4.5 : 8;
+      doc.rect(14, y - 3, 182, boxHeight, "F");
+      doc.setDrawColor(226, 232, 240);
+      doc.rect(14, y - 3, 182, boxHeight, "S");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8);
+      doc.setTextColor(15, 23, 42);
+      doc.text(
+        isMultiPayment ? "PAYMENT BREAKDOWN (MULTIPLE METHODS):" : `PAYMENT MODE: ${displayPaymentSummary.toUpperCase()}`,
+        18,
+        y + 2
+      );
+      if (isMultiPayment) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8);
+        let py = y + 6.5;
+        normalizedPayments.forEach((p) => {
+          doc.setTextColor(71, 85, 105);
+          doc.text(`${PAYMENT_METHOD_LABELS[p.method]}:`, 22, py);
+          doc.setFont("helvetica", "bold");
+          doc.setTextColor(15, 23, 42);
+          doc.text(`${invSymbol}${p.amount.toFixed(2)}`, 80, py, { align: "right" });
+          doc.setFont("helvetica", "normal");
+          py += 4.5;
+        });
+      }
+      if (invoice.dueDate && (invoice.paymentType === "credit" || normalizedPayments.some((p) => p.method === "credit"))) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(7.5);
+        doc.setTextColor(180, 83, 9);
+        doc.text(`Credit Due Date: ${formatDDMMYYYY(invoice.dueDate)}`, 192, y + 2, { align: "right" });
+      }
+    }
 
   return doc;
 }
