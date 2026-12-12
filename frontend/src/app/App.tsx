@@ -15,6 +15,7 @@ import "./utils/storageBootstrap";
 import Sidebar from "./components/layout/Sidebar";
 import TopHeader from "./components/layout/TopHeader";
 import IntroSplashScreen from "./pages/IntroSplashScreen";
+import { formatAccessDate, isOwnerAccount } from "./utils/userAccess";
 import LoginPage from "./pages/LoginPage";
 
 // Route-level code splitting for all heavy workspace modules & on-demand modals
@@ -375,6 +376,39 @@ export default function App() {
     setAppState("intro");
     toast.info("Signed out.");
   }, [syncPreviousPage]);
+
+  // Time-limited access: sign a staff user out as soon as their access period ends or the
+  // administrator deactivates / deletes the account. Checked on load and every minute.
+  useEffect(() => {
+    if (appState !== "main" || isOwnerAccount(currentUser) || !currentUser?.id) return;
+    let stopped = false;
+    const endSession = (message: string) => {
+      if (stopped) return;
+      stopped = true;
+      // The login screen shows this message (the app's own toasts disappear with the sign-out).
+      try { sessionStorage.setItem("signout_reason", message || "Your access has ended. Please contact the administrator."); } catch {}
+      handleSignOut();
+    };
+    const check = async () => {
+      const end = currentUser.accessEnd ? Date.parse(currentUser.accessEnd) : NaN;
+      if (!Number.isNaN(end) && end <= Date.now()) {
+        endSession(`Your access expired on ${formatAccessDate(currentUser.accessEnd)}. Please contact the administrator.`);
+        return;
+      }
+      try {
+        const headers: Record<string, string> = currentUser.companyId ? { "X-Company-Id": currentUser.companyId } : {};
+        const res = await fetch(`/api/users/${encodeURIComponent(currentUser.id)}/session`, { headers });
+        if (!res.ok) return; // server hiccup: keep the session, the next check retries
+        const data = await res.json();
+        if (data && data.allowed === false) endSession(data.message);
+      } catch {
+        /* offline: the local expiry check above still applies */
+      }
+    };
+    check();
+    const timer = setInterval(check, 60_000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [appState, currentUser, handleSignOut]);
 
   const handleCancelSignOut = useCallback(() => {
     setIsSignOutPromptOpen(false);
@@ -3290,6 +3324,7 @@ export default function App() {
         <LoginPage onLogin={(user) => {
           setCurrentUser(user);
           localStorage.setItem("active_user_session", JSON.stringify(user));
+          if (user?.companyId) setActiveCompanyId(user.companyId);
           pageRef.current = "dashboard";
           setPageState("dashboard");
           initializeWorkspaceHistory("dashboard");
@@ -3420,6 +3455,7 @@ export default function App() {
               onLogin={(user) => {
                 setCurrentUser(user);
                 localStorage.setItem("active_user_session", JSON.stringify(user));
+                if (user?.companyId) setActiveCompanyId(user.companyId);
                 setIsLoginModalOpen(false);
                 setAppState("main");
               }}

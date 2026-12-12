@@ -228,7 +228,7 @@ async function deliver(
       },
     },
     { channel: "whatsapp", configured: isWhatsAppConfigured(), run: () => sendWhatsApp(customer.phone, p.partner, text) },
-    { channel: "viber", configured: isViberConfigured(), run: () => sendViber(customer.viberId, text) },
+    { channel: "viber", configured: isViberConfigured(), run: () => sendViber({ phone: customer.phone, viberId: customer.viberId }, text) },
   ];
 
   for (const c of channels) {
