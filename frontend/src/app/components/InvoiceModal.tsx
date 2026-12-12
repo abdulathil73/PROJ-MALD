@@ -7,6 +7,10 @@ import type { Product, StockEntry } from "../types";
 import {
   PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY
 } from "../utils/appUtils";
+import {
+  PAYMENT_METHOD_LABELS,
+  getNormalizedEntryPayments,
+} from "../utils/splitPaymentUtils";
 
 function InvoiceModal({
   isOpen,
@@ -78,6 +82,18 @@ function InvoiceModal({
   const invCurrency = isUsd ? "USD" : "MVR";
   const invSymbol = isUsd ? "$" : "Rf ";
   const invRate = invoice.currencyRate || 15.42;
+
+  const isBillingDoc =
+    !isQuotationDoc && !isDeliveryNoteDoc && !isGrnDoc && !isPoDoc && !isLogisticsDoc;
+  const normalizedPayments = getNormalizedEntryPayments(invoice);
+  const isMultiPayment = normalizedPayments.length > 1;
+  const displayPaymentSummary = isMultiPayment
+    ? normalizedPayments
+        .map((p) => `${PAYMENT_METHOD_LABELS[p.method]}: ${invSymbol}${p.amount.toFixed(2)}`)
+        .join(" | ")
+    : PAYMENT_METHOD_LABELS[
+        (normalizedPayments[0]?.method || invoice.paymentType || "cash") as keyof typeof PAYMENT_METHOD_LABELS
+      ] || (invoice.paymentType || "Cash").toUpperCase();
 
   const handleDownloadPdf = async () => {
     try {
@@ -240,6 +256,43 @@ function InvoiceModal({
         doc.setFont("helvetica", "italic");
         doc.setTextColor(100, 116, 139);
         doc.text(`(Exchange Rate: 1 USD = ${invRate} MVR  ≈ Rf ${(effectiveGrandTotal * invRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`, 192, y + 1, { align: "right" });
+      }
+
+      if (isBillingDoc && (isMultiPayment || invoice.paymentType)) {
+        y += 10;
+        doc.setFillColor(248, 250, 252);
+        const boxHeight = isMultiPayment ? 8 + normalizedPayments.length * 4.5 : 8;
+        doc.rect(14, y - 3, 182, boxHeight, "F");
+        doc.setDrawColor(226, 232, 240);
+        doc.rect(14, y - 3, 182, boxHeight, "S");
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8);
+        doc.setTextColor(15, 23, 42);
+        doc.text(
+          isMultiPayment ? "PAYMENT BREAKDOWN (MULTIPLE METHODS):" : `PAYMENT MODE: ${displayPaymentSummary.toUpperCase()}`,
+          18,
+          y + 2
+        );
+        if (isMultiPayment) {
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(8);
+          let py = y + 6.5;
+          normalizedPayments.forEach((p) => {
+            doc.setTextColor(71, 85, 105);
+            doc.text(`${PAYMENT_METHOD_LABELS[p.method]}:`, 22, py);
+            doc.setFont("helvetica", "bold");
+            doc.setTextColor(15, 23, 42);
+            doc.text(`${invSymbol}${p.amount.toFixed(2)}`, 80, py, { align: "right" });
+            doc.setFont("helvetica", "normal");
+            py += 4.5;
+          });
+        }
+        if (invoice.dueDate && (invoice.paymentType === "credit" || normalizedPayments.some((p) => p.method === "credit"))) {
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(7.5);
+          doc.setTextColor(180, 83, 9);
+          doc.text(`Credit Due Date: ${formatDDMMYYYY(invoice.dueDate)}`, 192, y + 2, { align: "right" });
+        }
       }
 
       const saveName = `${(invoice.invoiceNo || "Invoice").replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
@@ -519,7 +572,35 @@ function InvoiceModal({
             </tbody>
           </table>
 
-          <div className="flex justify-end border-t border-slate-300 pt-2">
+          <div className="flex flex-wrap justify-between items-start gap-3 border-t border-slate-300 pt-2">
+            {isBillingDoc && (isMultiPayment || invoice.paymentType) ? (
+              <div className="bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 text-[11px] tabular-nums min-w-[200px]">
+                <div className="text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  {isMultiPayment ? "Payment Breakdown" : "Payment Mode"}
+                </div>
+                {isMultiPayment ? (
+                  <div className="space-y-0.5">
+                    {normalizedPayments.map((p, idx) => (
+                      <div key={`${p.method}-${idx}`} className="flex justify-between gap-4 text-slate-800">
+                        <span className="font-medium">{PAYMENT_METHOD_LABELS[p.method]}</span>
+                        <span className="font-mono font-bold text-slate-950">
+                          {invSymbol}{p.amount.toFixed(2)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="font-bold uppercase text-slate-900">{displayPaymentSummary}</div>
+                )}
+                {invoice.dueDate && (invoice.paymentType === "credit" || normalizedPayments.some((p) => p.method === "credit")) && (
+                  <div className="text-[10px] text-amber-700 font-semibold mt-1 pt-1 border-t border-slate-200">
+                    Credit Due: {formatDDMMYYYY(invoice.dueDate)}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div />
+            )}
             <div className="w-64 space-y-0.5 text-xs tabular-nums">
               <div className="flex justify-between text-slate-600">
                 <span>Total Rate ({invCurrency}):</span>

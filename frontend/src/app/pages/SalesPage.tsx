@@ -19,6 +19,20 @@ import {
 import {
   DDMMYYYYDateInput
 } from "../components/SharedWidgets";
+import CashBillingPaymentPanel from "../components/CashBillingPaymentPanel";
+import {
+  EMPTY_SPLIT_PAYMENT_INPUTS,
+  PAYMENT_METHOD_LABELS,
+  computeAutofillSplitAmount,
+  getEntryCreditPaidAmount,
+  getNormalizedEntryPayments,
+  hydrateCashBillingPaymentState,
+  isCashSalesBillingMode,
+  parseSplitPaymentInputs,
+  resolveBillingPayments,
+  type PaymentMethod,
+  type SplitPaymentInputs,
+} from "../utils/splitPaymentUtils";
 import AddPartnerModal from "../components/AddPartnerModal";
 import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import AIOrderSlipScannerModal from "../components/AIOrderSlipScannerModal";
@@ -823,9 +837,25 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Split payment state
+  // Split / multiple payment state (ONLY active in Sales Billing in Cash mode)
   const [isSplitPayment, setIsSplitPayment] = useState(false);
-  const [splitPayments, setSplitPayments] = useState({ cash: 0, card: 0, transfer: 0, credit: 0 });
+  const [cashSingleMethod, setCashSingleMethod] = useState<PaymentMethod>("cash");
+  const [splitPaymentInputs, setSplitPaymentInputs] = useState<SplitPaymentInputs>({
+    ...EMPTY_SPLIT_PAYMENT_INPUTS,
+  });
+  const splitPayments = useMemo(
+    () => parseSplitPaymentInputs(splitPaymentInputs),
+    [splitPaymentInputs]
+  );
+  const isCashSalesBilling = isCashSalesBillingMode(transactionType, paymentType);
+
+  useEffect(() => {
+    if (!isCashSalesBilling) {
+      setIsSplitPayment(false);
+      setCashSingleMethod("cash");
+      setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
+    }
+  }, [isCashSalesBilling]);
 
   const handleCloseModal = () => {
     setIsModalOpen(false);
@@ -885,8 +915,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setHoldStock(true);
     setSelectedPullDeliveryNoteId("");
     setSelectedPullDeliveryNoteNo("");
-    setSplitPayments({ cash: 0, card: 0, transfer: 0, credit: 0 });
+    setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
     setIsSplitPayment(false);
+    setCashSingleMethod("cash");
   };
 
   const handleStartNew = () => {
@@ -946,7 +977,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       setDate(activeEditRecord.date);
     }
 
-    if (activeEditRecord.paymentType) setPaymentType(activeEditRecord.paymentType);
+    if (transactionType === "billing" && !isQtn && !isDn) {
+      const hydrated = hydrateCashBillingPaymentState(activeEditRecord);
+      setPaymentType(hydrated.billingMode);
+      setIsSplitPayment(hydrated.isSplitPayment);
+      setCashSingleMethod(hydrated.cashSingleMethod);
+      setSplitPaymentInputs(hydrated.splitInputs);
+    } else if (activeEditRecord.paymentType) {
+      setPaymentType(activeEditRecord.paymentType === "credit" ? "credit" : "cash");
+    }
     const refStr = activeEditRecord.invoiceNo || (activeEditRecord.id ? `INV-${activeEditRecord.id.slice(0, 6)}` : "");
     if (transactionType === "quotation" && isQtn) {
       setHoldStock(activeEditRecord.holdStock !== false);
@@ -1262,19 +1301,24 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     dateInputRef.current?.focus();
   };
 
-  // Synchronize Credit Due Date automatically when customer, billing date, or payment type changes
-  const prevCreditSyncRef = useRef<{ custId?: string; date?: string; paymentType?: string }>({});
+  // Synchronize Credit Due Date automatically when customer, billing date, or credit mode changes
+  const hasCreditPayment =
+    paymentType === "credit" ||
+    (isCashSalesBilling &&
+      ((!isSplitPayment && cashSingleMethod === "credit") ||
+        (isSplitPayment && splitPayments.credit > 0)));
+  const prevCreditSyncRef = useRef<{ custId?: string; date?: string; hasCredit?: boolean }>({});
 
   useEffect(() => {
     const custId = activeCustomer?.id;
     const prev = prevCreditSyncRef.current;
     const custChanged = custId !== prev.custId;
     const dateChanged = date !== prev.date;
-    const switchedToCredit = paymentType === "credit" && prev.paymentType !== "credit";
+    const switchedToCredit = hasCreditPayment && !prev.hasCredit;
 
-    prevCreditSyncRef.current = { custId, date, paymentType };
+    prevCreditSyncRef.current = { custId, date, hasCredit: hasCreditPayment };
 
-    if (paymentType === "credit" && (custChanged || dateChanged || switchedToCredit)) {
+    if (hasCreditPayment && (custChanged || dateChanged || switchedToCredit)) {
       const creditDays = Number(activeCustomer?.creditLimitDays) || 0;
       if (creditDays > 0) {
         const calculated = addDaysToDate(date, creditDays);
@@ -1286,7 +1330,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         setDueDate(addDaysToDate(date, 30));
       }
     }
-  }, [activeCustomer, date, paymentType]);
+  }, [activeCustomer, date, hasCreditPayment]);
 
   const availableGodowns = useMemo(() => {
     if (!activeProduct) return companyGodownsList;
@@ -1710,23 +1754,42 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     return false;
   };
 
-  const totalAllocated = useMemo(() => {
-    return Number(splitPayments.cash || 0) + Number(splitPayments.card || 0) + Number(splitPayments.transfer || 0) + Number(splitPayments.credit || 0);
-  }, [splitPayments]);
-
-  const remainingToAllocate = useMemo(() => {
-    return Math.max(0, invoiceTotals.grandTotal - totalAllocated);
-  }, [totalAllocated, invoiceTotals.grandTotal]);
-
-  const handleSplitChange = (method: "cash" | "card" | "transfer" | "credit", val: string) => {
-    const num = parseFloat(val) || 0;
-    setSplitPayments(prev => ({ ...prev, [method]: num }));
+  const handleSplitChange = (method: PaymentMethod, val: string) => {
+    if (val === "") {
+      setSplitPaymentInputs((prev) => ({ ...prev, [method]: "" }));
+      return;
+    }
+    const sanitized = val.replace(/[^0-9.]/g, "");
+    setSplitPaymentInputs((prev) => ({ ...prev, [method]: sanitized }));
   };
 
-  const autofillSplit = (method: "cash" | "card" | "transfer" | "credit") => {
-    const currentAllocatedWithoutMethod = totalAllocated - Number(splitPayments[method]);
-    const remainder = Math.max(0, invoiceTotals.grandTotal - currentAllocatedWithoutMethod);
-    setSplitPayments(prev => ({ ...prev, [method]: remainder }));
+  const autofillSplit = (method: PaymentMethod) => {
+    const remainder = computeAutofillSplitAmount(
+      splitPayments,
+      method,
+      invoiceTotals.grandTotal
+    );
+    setSplitPaymentInputs((prev) => ({
+      ...prev,
+      [method]: remainder > 0 ? remainder.toFixed(2) : "",
+    }));
+  };
+
+  const handleResetSplitPayments = () => {
+    setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
+  };
+
+  const handleToggleSplitPayment = (nextSplit: boolean) => {
+    setIsSplitPayment(nextSplit);
+    if (!nextSplit) {
+      setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
+    }
+  };
+
+  const handleSelectCashSingleMethod = (method: PaymentMethod) => {
+    setCashSingleMethod(method);
+    setIsSplitPayment(false);
+    setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
   };
 
   async function handleGenerateBill() {
@@ -1825,32 +1888,25 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       return;
     }
 
-    const payments = isSplitPayment
-      ? [
-          { method: "cash" as const, amount: Number(splitPayments.cash || 0) },
-          { method: "card" as const, amount: Number(splitPayments.card || 0) },
-          { method: "transfer" as const, amount: Number(splitPayments.transfer || 0) },
-          { method: "credit" as const, amount: Number(splitPayments.credit || 0) },
-        ].filter(p => p.amount > 0)
-      : [
-          { method: paymentType, amount: invoiceTotals.grandTotal }
-        ];
+    const resolvedPayment = resolveBillingPayments({
+      transactionType,
+      paymentType,
+      isSplitPayment,
+      cashSingleMethod,
+      splitPayments,
+      grandTotal: invoiceTotals.grandTotal,
+    });
 
-    if (isSplitPayment) {
-      const diff = Math.abs(totalAllocated - invoiceTotals.grandTotal);
-      if (diff > 0.05) {
-        toast.error(`Payment allocation mismatch! Total allocated: MVR ${totalAllocated.toFixed(2)}, Grand Total: MVR ${invoiceTotals.grandTotal.toFixed(2)}.`);
-        return;
-      }
+    if (!resolvedPayment.isValid) {
+      toast.error(resolvedPayment.error || "Invalid payment allocation.");
+      return;
     }
 
-    const effectivePaymentType = isSplitPayment 
-      ? (splitPayments.credit > 0 ? "credit" as const : (splitPayments.cash > 0 ? "cash" as const : paymentType))
-      : paymentType;
+    const { payments, effectivePaymentType, creditAmount, nonCreditPaidAmount, isPaid } = resolvedPayment;
 
-    if (effectivePaymentType === "credit" && activeCustomer?.creditLimitAmount && Number(activeCustomer.creditLimitAmount) > 0) {
-      if (invoiceTotals.grandTotal > Number(activeCustomer.creditLimitAmount)) {
-        toast.warning(`Notice: Bill total (MVR ${invoiceTotals.grandTotal.toFixed(2)}) exceeds customer credit limit (MVR ${Number(activeCustomer.creditLimitAmount).toFixed(2)})`);
+    if (creditAmount > 0 && activeCustomer?.creditLimitAmount && Number(activeCustomer.creditLimitAmount) > 0) {
+      if (creditAmount > Number(activeCustomer.creditLimitAmount)) {
+        toast.warning(`Notice: Credit amount (MVR ${creditAmount.toFixed(2)}) exceeds customer credit limit (MVR ${Number(activeCustomer.creditLimitAmount).toFixed(2)})`);
       }
     }
 
@@ -1864,7 +1920,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     const payload = {
       type: (transactionType === "credit_note" ? "in" : "out") as const,
       date,
-      dueDate: effectivePaymentType === "credit" ? (dueDate || undefined) : undefined,
+      dueDate: creditAmount > 0 ? (dueDate || undefined) : undefined,
       partner: activeCustomer ? activeCustomer.name : customerSearch.trim(),
       salesPerson: salesPerson.trim() || undefined,
       note: note || (transactionType === "quotation" ? (holdStock ? "Sales Quotation (Stock Held)" : "Sales Quotation") : transactionType === "delivery_note" ? "Delivery Note" : transactionType === "credit_note" ? "Credit Note Return" : "Multi-product Sale"),
@@ -1875,6 +1931,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       items: cartItems,
       subType: transactionType,
       payments,
+      ...(transactionType === "billing"
+        ? {
+            paidAmount: nonCreditPaidAmount,
+            isPaid,
+          }
+        : {}),
       quotationNo: quotationNoStr,
       pulledQuotationId: pulledQtn?.id || undefined,
       holdStock: transactionType === "quotation" ? holdStock : undefined,
@@ -1969,7 +2031,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
           <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto">
             <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Payment Filter:</span>
-            {(["all", "cash", "credit", "card", "transfer"] as const).map(mode => (
+            {(["all", "cash", "credit", "transfer", "card"] as const).map(mode => (
               <button
                 key={mode}
                 type="button"
@@ -2160,13 +2222,50 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         ) : (
                           <td className="px-4 py-3 text-center">
                             <div className="flex flex-col items-center gap-1">
-                              <span className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold uppercase ${
-                                e.paymentType === "cash" ? "bg-primary/10 text-primary border border-primary/25" :
-                                e.paymentType === "credit" ? "bg-amber-500/10 text-amber-600 border border-amber-500/30" :
-                                "bg-blue-500/10 text-blue-600 border border-blue-500/30"
-                              }`}>
-                                {e.paymentType || "Cash"}
-                              </span>
+                              {(() => {
+                                const normalizedPays = getNormalizedEntryPayments(e);
+                                if (normalizedPays.length > 1) {
+                                  return (
+                                    <>
+                                      <span className="px-2 py-0.5 rounded text-[10px] tabular-nums font-bold uppercase bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
+                                        MULTI ({normalizedPays.length})
+                                      </span>
+                                      <div className="flex flex-wrap items-center justify-center gap-1 max-w-[190px]">
+                                        {normalizedPays.map((p, pIdx) => (
+                                          <span
+                                            key={`${p.method}-${pIdx}`}
+                                            className={`px-1.5 py-0.2 rounded text-[9px] tabular-nums font-bold uppercase border ${
+                                              p.method === "cash"
+                                                ? "bg-primary/10 text-primary border-primary/25"
+                                                : p.method === "credit"
+                                                ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30"
+                                                : p.method === "transfer"
+                                                ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30"
+                                                : "bg-violet-500/10 text-violet-600 dark:text-violet-400 border-violet-500/30"
+                                            }`}
+                                          >
+                                            {PAYMENT_METHOD_LABELS[p.method]} {p.amount.toFixed(0)}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    </>
+                                  );
+                                }
+                                const singleMode = (normalizedPays[0]?.method || e.paymentType || "cash").toLowerCase();
+                                return (
+                                  <span className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold uppercase ${
+                                    singleMode === "cash"
+                                      ? "bg-primary/10 text-primary border border-primary/25"
+                                      : singleMode === "credit"
+                                      ? "bg-amber-500/10 text-amber-600 border border-amber-500/30"
+                                      : singleMode === "card"
+                                      ? "bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/30"
+                                      : "bg-blue-500/10 text-blue-600 border border-blue-500/30"
+                                  }`}>
+                                    {singleMode}
+                                  </span>
+                                );
+                              })()}
                               {transactionType === "quotation" && (() => {
                                 const qCancelled = isQuotationCancelled(e);
                                 const qBilled = isQuotationBilled(e, usedQuotationRefs);
@@ -2203,11 +2302,14 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         {transactionType === "billing" && (
                           <td className="px-4 py-3 text-center" onClick={ev => ev.stopPropagation()}>
                             {(() => {
-                              const isCreditInvoice = (e.paymentType || "").toLowerCase() === "credit";
+                              const normalizedPays = getNormalizedEntryPayments(e);
+                              const isCreditInvoice =
+                                (e.paymentType || "").toLowerCase() === "credit" ||
+                                normalizedPays.some((p) => p.method === "credit" && p.amount > 0);
                               if (!isCreditInvoice) {
                                 return <span className="text-muted-foreground/40 tabular-nums text-xs">—</span>;
                               }
-                              const paidAmt = Number((e as any).paidAmount || 0);
+                              const paidAmt = getEntryCreditPaidAmount(e);
                               const remainingAmt = Math.max(0, amt - paidAmt);
                               const isFullyPaid = Boolean((e as any).isPaid) || (amt > 0 && remainingAmt <= 0.01);
 
@@ -3423,6 +3525,27 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             </div>
           </div>
 
+          {/* 3.5 MULTIPLE PAYMENT METHODS (ONLY IN SALES BILLING - CASH) */}
+          {isCashSalesBilling && (
+            <CashBillingPaymentPanel
+              grandTotal={invoiceTotals.grandTotal}
+              isSplitPayment={isSplitPayment}
+              onToggleSplitPayment={handleToggleSplitPayment}
+              cashSingleMethod={cashSingleMethod}
+              onSelectSingleMethod={handleSelectCashSingleMethod}
+              splitInputs={splitPaymentInputs}
+              splitAmounts={splitPayments}
+              onSplitInputChange={handleSplitChange}
+              onAutofillMethod={autofillSplit}
+              onResetSplit={handleResetSplitPayments}
+              dueDate={dueDate}
+              setDueDate={setDueDate}
+              activeCustomer={activeCustomer}
+              dueDateInputRef={dueDateInputRef}
+              compact
+            />
+          )}
+
           {/* 4. FOOTER COMMAND DOCK (Executive Summary & Action Buttons) */}
           <div className="bg-secondary/30 border border-border p-3 rounded-lg flex-shrink-0 flex flex-wrap items-center justify-between gap-3 sm:gap-4 shadow-sm">
             
@@ -4351,6 +4474,26 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             </div>
           </div>
 
+          {/* Multiple Payment Methods (ONLY in Sales Billing - Cash) */}
+          {isCashSalesBilling && (
+            <CashBillingPaymentPanel
+              grandTotal={invoiceTotals.grandTotal}
+              isSplitPayment={isSplitPayment}
+              onToggleSplitPayment={handleToggleSplitPayment}
+              cashSingleMethod={cashSingleMethod}
+              onSelectSingleMethod={handleSelectCashSingleMethod}
+              splitInputs={splitPaymentInputs}
+              splitAmounts={splitPayments}
+              onSplitInputChange={handleSplitChange}
+              onAutofillMethod={autofillSplit}
+              onResetSplit={handleResetSplitPayments}
+              dueDate={dueDate}
+              setDueDate={setDueDate}
+              activeCustomer={activeCustomer}
+              dueDateInputRef={dueDateInputRef}
+            />
+          )}
+
           {/* Bill Summary and Print Row */}
           <div className="bg-card border border-border p-4 rounded-lg shadow-sm flex flex-col md:flex-row justify-between items-center gap-4">
             {transactionType === "delivery_note" ? (
@@ -4480,7 +4623,14 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           }
           if (pdfDate) setDate(pdfDate);
           if (pdfDueDate) setDueDate(pdfDueDate);
-          if (pdfPaymentType) setPaymentType(pdfPaymentType);
+          if (pdfPaymentType) {
+            if (transactionType === "billing" && (pdfPaymentType === "card" || pdfPaymentType === "transfer")) {
+              setPaymentType("cash");
+              setCashSingleMethod(pdfPaymentType);
+            } else {
+              setPaymentType(pdfPaymentType);
+            }
+          }
           if (notes) setNote(notes);
           if (items && items.length > 0) {
             setCartItems(prev => [...prev, ...items]);
@@ -4518,7 +4668,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               setCustomerSearch(partyName);
             }
             if (voicePayType) {
-              setPaymentType(voicePayType);
+              if (transactionType === "billing" && (voicePayType === "card" || voicePayType === "transfer")) {
+                setPaymentType("cash");
+                setCashSingleMethod(voicePayType);
+              } else {
+                setPaymentType(voicePayType);
+              }
             }
             if (notes) {
               setNote((prev) => (prev ? `${prev} | ${notes}` : notes));

@@ -204,6 +204,8 @@ export interface StockEntry {
   productDeliveryStatus?: Record<string, "delivered" | "not_delivered" | "">;
   items?: InvoiceItem[];
   payments?: { method: "cash" | "card" | "transfer" | "credit"; amount: number }[];
+  paidAmount?: number;
+  isPaid?: boolean;
 }
 
 export interface Voucher {

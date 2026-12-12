@@ -506,7 +506,7 @@ LEFT JOIN (
         WHEN se.is_paid = TRUE THEN (CASE WHEN se.grand_total > 0 THEN se.grand_total ELSE se.quantity * se.price_per_unit END)
         WHEN COALESCE(se.paid_amount, 0) > 0 THEN se.paid_amount
         WHEN COALESCE(ep.paid_sum, 0) > 0 THEN ep.paid_sum
-        WHEN COALESCE(se.payment_type, 'cash') = 'cash' THEN (CASE WHEN se.grand_total > 0 THEN se.grand_total ELSE se.quantity * se.price_per_unit END)
+        WHEN COALESCE(se.payment_type, 'cash') IN ('cash', 'card', 'transfer') THEN (CASE WHEN se.grand_total > 0 THEN se.grand_total ELSE se.quantity * se.price_per_unit END)
         ELSE 0
       END
     ) AS total_paid,

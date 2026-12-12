@@ -801,6 +801,25 @@ export class Database {
         expiryDate: entryData.expiryDate,
       };
 
+      const rawPayments = Array.isArray((entryData as any).payments)
+        ? ((entryData as any).payments as { method: string; amount: number }[]).filter(
+            (p) => p && Number(p.amount) > 0
+          )
+        : [];
+      const isSalesBilling = entryData.type === "out" && (subTypeLower === "billing" || !subTypeLower);
+      let derivedPaidAmount = (entryData as any).paidAmount;
+      let derivedIsPaid = (entryData as any).isPaid;
+      if (isSalesBilling && rawPayments.length > 0 && derivedPaidAmount === undefined) {
+        const nonCreditPaid = rawPayments
+          .filter((p) => String(p.method || "").toLowerCase() !== "credit")
+          .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+        const creditPart = rawPayments
+          .filter((p) => String(p.method || "").toLowerCase() === "credit")
+          .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+        derivedPaidAmount = Math.round((nonCreditPaid + Number.EPSILON) * 100) / 100;
+        derivedIsPaid = creditPart <= 0.01 && (totalGrand <= 0 || derivedPaidAmount >= totalGrand - 0.05);
+      }
+
       const newEntry: StockEntry = {
         ...entryData,
         id: (entryData as any).id || "e_" + Math.random().toString(36).substring(2, 9),
@@ -825,6 +844,8 @@ export class Database {
         invoiceNo: (entryData as any).invoiceNo || invoiceNo,
         items,
         payments: (entryData as any).payments,
+        ...(derivedPaidAmount !== undefined ? { paidAmount: derivedPaidAmount } : {}),
+        ...(derivedIsPaid !== undefined ? { isPaid: derivedIsPaid } : {}),
         deliveryStatus: (entryData as any).deliveryStatus || "not_delivered",
         godownDeliveryStatus: (entryData as any).godownDeliveryStatus || {},
         productDeliveryStatus: (entryData as any).productDeliveryStatus || {},

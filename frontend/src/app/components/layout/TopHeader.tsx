@@ -168,9 +168,9 @@ export default function TopHeader({
             <button
               type="button"
               onClick={() => setSalesPaymentType("cash")}
-              aria-pressed={salesPaymentType === "cash"}
+              aria-pressed={salesPaymentType !== "credit"}
               className={`flex items-center gap-1.5 px-2.5 min-h-[30px] rounded text-xs font-medium transition-colors cursor-pointer ${
-                salesPaymentType === "cash"
+                salesPaymentType !== "credit"
                   ? "bg-card text-foreground shadow-2xs border border-border/80"
                   : "text-muted-foreground hover:text-foreground"
               }`}

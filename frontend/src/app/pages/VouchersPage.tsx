@@ -5,6 +5,7 @@ import type { VoucherType, Customer, Supplier, StockEntry, Voucher } from "../ty
 import {
   DDMMYYYYDateInput
 } from "../components/SharedWidgets";
+import { getEntryCreditPaidAmount } from "../utils/splitPaymentUtils";
 
 // ─── Voucher Management Cockpit ──────────────────────────────────────────────
 
@@ -78,13 +79,13 @@ function VouchersPage({
       .filter(e => {
         if (e.subType === "quotation" || e.subType === "purchase_order") return false;
         const total = e.grandTotal || (e.subTotal || 0) || ((e.quantity || 0) * (e.pricePerUnit || 0));
-        const paid = (e as any).paidAmount || 0;
+        const paid = getEntryCreditPaidAmount(e);
         const remaining = Math.max(0, total - paid);
         return remaining > 0.01 && !(e as any).isPaid;
       })
       .map(e => {
         const total = e.grandTotal || (e.subTotal || 0) || ((e.quantity || 0) * (e.pricePerUnit || 0));
-        const paid = (e as any).paidAmount || 0;
+        const paid = getEntryCreditPaidAmount(e);
         const remaining = Math.max(0, total - paid);
         const isSales = e.type === "out";
         return {
@@ -293,7 +294,7 @@ function VouchersPage({
       // If referenceNo matches an invoice/bill, deduct amount from invoice remaining balance
       if (matchedInvoice) {
         const vAmount = Number(formAmount);
-        const prevPaid = (matchedInvoice as any).paidAmount || 0;
+        const prevPaid = getEntryCreditPaidAmount(matchedInvoice);
         const newPaid = prevPaid + vAmount;
         const invTotal = matchedInvoice.grandTotal || (matchedInvoice.subTotal || 0) || ((matchedInvoice.quantity || 0) * (matchedInvoice.pricePerUnit || 0));
         const isFullyPaid = newPaid >= invTotal - 0.01;
@@ -556,7 +557,7 @@ function VouchersPage({
                       }
                     }
                     const invTot = found.grandTotal || (found.subTotal || 0) || ((found.quantity || 0) * (found.pricePerUnit || 0));
-                    const rem = Math.max(0, invTot - ((found as any).paidAmount || 0));
+                    const rem = Math.max(0, invTot - getEntryCreditPaidAmount(found));
                     if (!formAmount && rem > 0) {
                       setFormAmount(String(rem));
                     }
@@ -579,7 +580,7 @@ function VouchersPage({
               {matchedInvoice && (() => {
                 const isSales = matchedInvoice.type === "out";
                 const invTotal = matchedInvoice.grandTotal || (matchedInvoice.subTotal || 0) || ((matchedInvoice.quantity || 0) * (matchedInvoice.pricePerUnit || 0));
-                const prevPaid = (matchedInvoice as any).paidAmount || 0;
+                const prevPaid = getEntryCreditPaidAmount(matchedInvoice);
                 const currentBalance = Math.max(0, invTotal - prevPaid);
                 const enteredAmt = Number(formAmount) || 0;
                 const newBalanceAfter = Math.max(0, currentBalance - enteredAmt);
