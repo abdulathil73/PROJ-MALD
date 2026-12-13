@@ -1,39 +1,104 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  RefreshCw, ClipboardList
+  RefreshCw, ClipboardList, Warehouse
 } from "lucide-react";
 import { toast } from "sonner";
-import type { Godown, Product } from "../types";
+import type { Godown, Product, StockEntry } from "../types";
 import {
-  getCompanyGodowns
+  getCompanyGodowns,
+  getGodownDisplayName,
 } from "../utils/appUtils";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
+import {
+  collectAllPhysicalStockGodowns,
+  formatISOToDDMMYYYY,
+  getExpiryBadgeStatus,
+  getProductGodownBreakdown,
+  getProductStockForGodown,
+  resolveProductExpiryInfo,
+} from "../utils/physicalStockUtils";
 
 // ─── Physical Stock Verification Entry Page ─────────────────────────────────
-function PhysicalStockPage({ products, onAddEntry, onRefresh }: {
+function PhysicalStockPage({
+  products,
+  entries = [],
+  activeCompanyId = localStorage.getItem("active_company_id") || "fb_evening",
+  onAddEntry,
+  onRefresh,
+}: {
   products: Product[];
+  entries?: StockEntry[];
+  activeCompanyId?: string;
   onAddEntry: (e: any) => Promise<any>;
   onRefresh: () => Promise<void>;
 }) {
+  const [serverGodowns, setServerGodowns] = useState<Array<{ id?: string; code?: string; name?: string }>>([]);
+
+  useEffect(() => {
+    if (!activeCompanyId || activeCompanyId === "all") return;
+    let cancelled = false;
+    fetch("/api/master/godowns", { headers: { "X-Company-Id": activeCompanyId } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((rows) => {
+        if (!cancelled && Array.isArray(rows)) setServerGodowns(rows);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCompanyId]);
+
+  const allGodowns = useMemo(
+    () =>
+      collectAllPhysicalStockGodowns({
+        serverGodowns,
+        companyGodownCodes: getCompanyGodowns(activeCompanyId),
+        products,
+        entries,
+        resolveDisplayName: (code) => getGodownDisplayName(activeCompanyId === "all" ? undefined : activeCompanyId, code),
+      }),
+    [serverGodowns, activeCompanyId, products, entries]
+  );
+
   // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
   const __draftScope = "physical-stock";
   useDraftRestoredNotice(__draftScope, "stock entry");
-  const companyGodowns = useMemo(() => getCompanyGodowns(), []);
+
   const [productId, setProductId] = useDraftState(`${__draftScope}.productId`, "");
-  const [godown, setGodown] = useDraftState<Godown>(`${__draftScope}.godown`, () => companyGodowns[0] || "");
+  const [godown, setGodown] = useDraftState<Godown>(`${__draftScope}.godown`, () => allGodowns[0]?.code || "");
   const [physicalQty, setPhysicalQty] = useDraftState(`${__draftScope}.physicalQty`, "");
   const [date, setDate] = useDraftState(`${__draftScope}.date`, new Date().toISOString().split("T")[0]);
+  const [expiryDate, setExpiryDate] = useDraftState(`${__draftScope}.expiryDate`, "");
   const [note, setNote] = useDraftState(`${__draftScope}.note`, "");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (companyGodowns.length > 0 && !companyGodowns.includes(godown)) {
-      setGodown(companyGodowns[0]);
+    if (allGodowns.length > 0 && !allGodowns.some((g) => g.code === godown)) {
+      setGodown(allGodowns[0].code);
     }
-  }, [companyGodowns]);
+  }, [allGodowns, godown]);
 
-  const selectedProduct = products.find(p => p && p.id === productId);
-  const currentStock = selectedProduct ? (selectedProduct.godownStocks?.[godown] || 0) : 0;
+  const selectedProduct = products.find((p) => p && p.id === productId);
+  const currentStock = selectedProduct ? getProductStockForGodown(selectedProduct, godown) : 0;
+  const godownBreakdown = useMemo(
+    () => getProductGodownBreakdown(selectedProduct, allGodowns),
+    [selectedProduct, allGodowns]
+  );
+
+  useEffect(() => {
+    if (!productId) {
+      setExpiryDate("");
+      return;
+    }
+    const resolved = resolveProductExpiryInfo({
+      productId,
+      selectedGodown: godown || "all",
+      entries,
+    });
+    setExpiryDate(resolved.expiryDate || "");
+  }, [productId, godown, entries]);
+
+  const expiryStatus = getExpiryBadgeStatus(expiryDate, date);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,8 +127,9 @@ function PhysicalStockPage({ products, onAddEntry, onRefresh }: {
         type,
         subType: "physical_adjustment",
         date,
+        expiryDate: expiryDate || undefined,
         partner: "Physical Count Discrepancy",
-        note: `Physical stock count adjustment (${discrepancy > 0 ? "+" : "-"}${adjustQty} ${selectedProduct?.unit}). ${note}`,
+        note: `Physical stock count adjustment (${discrepancy > 0 ? "+" : "-"}${adjustQty} ${selectedProduct?.unit}${expiryDate ? ` | Exp: ${formatISOToDDMMYYYY(expiryDate)}` : ""}). ${note}`,
         items: [{
           productId,
           godown,
@@ -71,8 +137,9 @@ function PhysicalStockPage({ products, onAddEntry, onRefresh }: {
           pricePerUnit: 0,
           gstPercent: 0,
           subTotal: 0,
-          grandTotal: 0
-        }]
+          grandTotal: 0,
+          expiryDate: expiryDate || undefined,
+        }],
       });
 
       if (res) {
@@ -92,13 +159,15 @@ function PhysicalStockPage({ products, onAddEntry, onRefresh }: {
   const diffValue = selectedProduct && !isNaN(parsedPhysical) ? parsedPhysical - currentStock : null;
 
   return (
-    <div className="space-y-4 max-w-xl mx-auto">
+    <div className="space-y-4 max-w-2xl mx-auto">
       <div className="pb-3 border-b border-border flex items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold tracking-[-0.015em] text-foreground flex items-center gap-2">
             <ClipboardList size={18} className="text-primary" /> Physical stock adjustment
           </h1>
-          <p className="text-muted-foreground text-xs mt-0.5">Reconcile godown book stock against physical count findings</p>
+          <p className="text-muted-foreground text-xs mt-0.5">
+            Reconcile godown book stock and expiry dates against physical count findings across all {allGodowns.length} godowns
+          </p>
         </div>
       </div>
 
@@ -108,32 +177,69 @@ function PhysicalStockPage({ products, onAddEntry, onRefresh }: {
             <label className="block text-xs font-medium text-muted-foreground mb-1.5">Product</label>
             <select
               value={productId}
-              onChange={e => setProductId(e.target.value)}
+              onChange={(e) => setProductId(e.target.value)}
               required
               className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-ring font-medium"
             >
               <option value="">Choose product...</option>
-              {products.map(p => (
-                <option key={p.id} value={p.id}>{p.name} (Book stock: {p.stock} {p.unit})</option>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} (Book stock: {p.stock} {p.unit})
+                </option>
               ))}
             </select>
           </div>
 
+          {selectedProduct && godownBreakdown.length > 0 && (
+            <div className="p-2.5 rounded-md bg-secondary/40 border border-border space-y-1.5">
+              <div className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+                <Warehouse size={12} className="text-primary" />
+                <span>Stock across all godowns ({godownBreakdown.length}):</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {godownBreakdown.map((g) => (
+                  <button
+                    key={g.code}
+                    type="button"
+                    onClick={() => setGodown(g.code)}
+                    className={`px-2 py-1 rounded text-xs tabular-nums border transition-colors cursor-pointer ${
+                      godown === g.code
+                        ? "bg-primary text-primary-foreground border-primary font-semibold"
+                        : g.qty > 0
+                        ? "bg-card text-foreground border-primary/30 hover:bg-secondary"
+                        : "bg-secondary/60 text-muted-foreground border-border hover:bg-secondary"
+                    }`}
+                  >
+                    {g.name.toUpperCase() === g.code.toUpperCase() ? `Godown ${g.code}` : `${g.name} (${g.code})`}: {g.qty}{" "}
+                    {selectedProduct.unit}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1.5">Godown</label>
+              <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                Godown ({allGodowns.length} available)
+              </label>
               <select
                 value={godown}
-                onChange={e => setGodown(e.target.value as Godown)}
+                onChange={(e) => setGodown(e.target.value as Godown)}
                 className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-ring"
               >
-                {companyGodowns.map(g => (
-                  <option key={g} value={g}>Godown {g}</option>
+                {allGodowns.map((g) => (
+                  <option key={g.code} value={g.code}>
+                    {g.name.toUpperCase() === g.code.toUpperCase() ? `Godown ${g.code}` : `${g.name} (${g.code})`}
+                  </option>
                 ))}
               </select>
               {selectedProduct && (
                 <span className="text-xs text-muted-foreground tabular-nums mt-1 block">
-                  System book stock: <strong className="text-foreground font-medium">{currentStock} {selectedProduct.unit}</strong>
+                  System book stock:{" "}
+                  <strong className="text-foreground font-medium">
+                    {currentStock} {selectedProduct.unit}
+                  </strong>
                 </span>
               )}
             </div>
@@ -146,22 +252,45 @@ function PhysicalStockPage({ products, onAddEntry, onRefresh }: {
                 required
                 placeholder="e.g. 150"
                 value={physicalQty}
-                onChange={e => setPhysicalQty(e.target.value)}
+                onChange={(e) => setPhysicalQty(e.target.value)}
                 className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-medium text-muted-foreground mb-1.5">Verification date</label>
               <input
                 type="date"
                 required
                 value={date}
-                onChange={e => setDate(e.target.value)}
+                onChange={(e) => setDate(e.target.value)}
                 className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-muted-foreground mb-1.5">Expiry Date</label>
+              <input
+                type="date"
+                value={expiryDate}
+                onChange={(e) => setExpiryDate(e.target.value)}
+                className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+              {expiryDate && (
+                <span
+                  className={`text-[11px] tabular-nums mt-1 block font-medium ${
+                    expiryStatus.status === "expired"
+                      ? "text-destructive"
+                      : expiryStatus.status === "soon"
+                      ? "text-amber-600 dark:text-amber-400"
+                      : "text-primary"
+                  }`}
+                >
+                  {expiryStatus.label}
+                </span>
+              )}
             </div>
 
             <div>
@@ -186,7 +315,7 @@ function PhysicalStockPage({ products, onAddEntry, onRefresh }: {
               type="text"
               placeholder="e.g. Shortage during physical audit or moisture weight loss"
               value={note}
-              onChange={e => setNote(e.target.value)}
+              onChange={(e) => setNote(e.target.value)}
               className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>
