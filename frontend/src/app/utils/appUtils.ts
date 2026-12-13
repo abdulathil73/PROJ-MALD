@@ -715,36 +715,55 @@ export function getGodownDisplayName(companyId: string | undefined, value: strin
   return /^[0-9]+$/.test(v) ? `Godown ${v}` : v;
 }
 
-export function getAvailableMasterGodowns(): { id: string; name: string; code: string }[] {
+export function getAvailableMasterGodowns(companyId?: string): { id: string; name: string; code: string }[] {
+  const cId = companyId || localStorage.getItem("active_company_id") || "city_sales";
   const list: { id: string; name: string; code: string }[] = [];
-  const addedIds = new Set<string>();
+  const addedCodes = new Set<string>();
+  const legacyCodes = new Set("ABCDEFGHIJKLMNOPQR".split(""));
+
+  const addEntry = (rawCode: string, rawName?: string) => {
+    const code = String(rawCode || "").replace(/^Godown\s+/i, "").trim().toUpperCase();
+    if (!code || legacyCodes.has(code) || addedCodes.has(code)) return;
+    addedCodes.add(code);
+    const displayName =
+      String(rawName || "").trim() ||
+      getGodownDisplayName(cId === "all" ? undefined : cId, code);
+    list.push({
+      id: code,
+      name: displayName,
+      code,
+    });
+  };
+
+  const targetCompanies =
+    cId === "all" ? ["city_sales", "fb_evening", "fb_fihara", "annlee"] : [cId];
 
   try {
-    const stored = localStorage.getItem("master_godowns");
-    if (stored) {
-      const parsed = JSON.parse(stored);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        parsed.forEach((g: any) => {
-          if (g && (g.name || g.code || g.id)) {
-            const id = String(g.id || g.code || g.name).trim();
-            if (!addedIds.has(id.toLowerCase())) {
-              addedIds.add(id.toLowerCase());
-              list.push({
-                id: id,
-                name: String(g.name || `Godown ${g.code || g.id}`).trim(),
-                code: String(g.code || g.id || "GW").trim()
-              });
-            }
+    targetCompanies.forEach((compId) => {
+      const keys = [`company_${compId}_master_godowns`, ...(compId === "fb_evening" ? ["master_godowns"] : [])];
+      keys.forEach((k) => {
+        const stored = localStorage.getItem(k);
+        if (!stored) return;
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) {
+            parsed.forEach((g: any) => {
+              if (!g) return;
+              const code = String(g.code || g.id || g.name || "").trim();
+              if (code) addEntry(code, g.name);
+            });
           }
-        });
-      }
-    }
+        } catch {}
+      });
+
+      getCompanyGodowns(compId).forEach((code) => {
+        addEntry(code, getGodownDisplayName(compId, code));
+      });
+    });
   } catch (e) {}
 
   if (list.length === 0) {
-    [
-      { id: "1", name: "CGP GODOWN", code: "GW-1" }
-    ].forEach(g => list.push(g));
+    getCompanyGodowns(cId).forEach((code) => addEntry(code));
   }
 
   return list;

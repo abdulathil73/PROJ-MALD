@@ -8,8 +8,15 @@ import type { Godown, Category, Product, Customer, Supplier, StockEntry, Voucher
 import { getPackingMultiplier } from "../packingUtils";
 import SearchableSelect from "../components/SearchableSelect";
 import {
-  PRECONFIGURED_COMPANIES, getCompanyGodowns, isFinancialEntry, normalizeToISODate, fmt, formatDDMMYYYY
+  PRECONFIGURED_COMPANIES, getCompanyGodowns, getGodownDisplayName, isFinancialEntry, normalizeToISODate, fmt, formatDDMMYYYY
 } from "../utils/appUtils";
+import {
+  collectAllPhysicalStockGodowns,
+  formatISOToDDMMYYYY,
+  getExpiryBadgeStatus,
+  getProductGodownBreakdown,
+  resolveProductExpiryInfo,
+} from "../utils/physicalStockUtils";
 import {
   DDMMYYYYDateInput, StatCard
 } from "../components/SharedWidgets";
@@ -4294,11 +4301,45 @@ function ReportsPage({
 
       {/* VIEW: CLOSING STOCK REPORT */}
       {activeReportTab === ("closing-stock" as any) && (() => {
+        const reportGodowns = collectAllPhysicalStockGodowns({
+          companyGodownCodes: getCompanyGodowns(activeCompanyId),
+          products,
+          entries,
+          resolveDisplayName: (code) =>
+            getGodownDisplayName(activeCompanyId === "all" ? undefined : activeCompanyId, code),
+        });
+
+        let latestSavedClosingItems: Record<string, { expiryDate?: string }> = {};
+        try {
+          const rawDaily = localStorage.getItem("daily_closing_stocks");
+          if (rawDaily) {
+            const parsed = JSON.parse(rawDaily);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              const latest = parsed[0];
+              if (latest && Array.isArray(latest.items)) {
+                latest.items.forEach((it: any) => {
+                  if (it?.productId && it.expiryDate) {
+                    latestSavedClosingItems[it.productId] = { expiryDate: it.expiryDate };
+                  }
+                });
+              }
+            }
+          }
+        } catch {}
+
         const stockRows = (products || []).map(p => {
           const qty = Number(p?.stock || 0);
           const cost = Number(p?.buyPrice || 0);
           const value = qty * cost;
-          return { ...p, qty, cost, value };
+          const godownsBreakdown = getProductGodownBreakdown(p, reportGodowns);
+          const expInfo = resolveProductExpiryInfo({
+            productId: p.id,
+            selectedGodown: "all",
+            entries,
+            savedExpiryDate: latestSavedClosingItems[p.id]?.expiryDate,
+          });
+          const expStatus = getExpiryBadgeStatus(expInfo.expiryDate);
+          return { ...p, qty, cost, value, godownsBreakdown, expiryDate: expInfo.expiryDate, expStatus };
         });
 
         const grandValuation = stockRows.reduce((sum, r) => sum + r.value, 0);
@@ -4309,7 +4350,9 @@ function ReportsPage({
             <div className="bg-card border border-border p-5 rounded-lg shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <h3 className="font-serif font-bold text-lg text-foreground">Closing Stock Inventory Valuation</h3>
-                <p className="text-xs text-muted-foreground tabular-nums">Consolidated statement of on-hand inventory stock valuation as of period end</p>
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  Consolidated statement of on-hand stock valuation across all {reportGodowns.length} godowns with expiry tracking
+                </p>
               </div>
               <div className="bg-primary/10 border border-primary/20 px-4 py-2.5 rounded-lg flex flex-col items-end">
                 <span className="text-[10px] tabular-nums font-bold text-primary">Total Inventory Value</span>
@@ -4318,8 +4361,10 @@ function ReportsPage({
             </div>
 
             <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
-              <div className="px-5 py-4 border-b border-border bg-secondary/20 flex justify-between items-center">
-                <span className="text-xs tabular-nums font-bold text-muted-foreground">Product Stock Sheet</span>
+              <div className="px-5 py-4 border-b border-border bg-secondary/20 flex flex-wrap justify-between items-center gap-2">
+                <span className="text-xs tabular-nums font-bold text-muted-foreground">
+                  Product Stock Sheet ({reportGodowns.length} Godowns)
+                </span>
                 <span className="text-xs tabular-nums text-muted-foreground">Total Quantity: <strong className="text-foreground">{grandQty} units</strong></span>
               </div>
               <div className="overflow-x-auto">
@@ -4329,6 +4374,8 @@ function ReportsPage({
                       <th className="px-4 py-2.5">Product SKU/ID</th>
                       <th className="px-4 py-2.5">Product Description</th>
                       <th className="px-4 py-2.5">Category</th>
+                      <th className="px-4 py-2.5">All Godowns</th>
+                      <th className="px-4 py-2.5">Expiry Date</th>
                       <th className="px-4 py-2.5 text-right">Available Stock</th>
                       <th className="px-4 py-2.5 text-right">Unit Buy Cost</th>
                       <th className="px-4 py-2.5 text-right">Total Valuation</th>
@@ -4337,7 +4384,7 @@ function ReportsPage({
                   <tbody className="divide-y divide-border/60 font-mono">
                     {stockRows.length === 0 ? (
                       <tr>
-                        <td className="px-4 py-8 text-center text-muted-foreground" colSpan={6}>No products registered in the inventory.</td>
+                        <td className="px-4 py-8 text-center text-muted-foreground" colSpan={8}>No products registered in the inventory.</td>
                       </tr>
                     ) : (
                       stockRows.map((r, i) => (
@@ -4345,6 +4392,39 @@ function ReportsPage({
                           <td className="px-4 py-2.5 font-bold text-muted-foreground">{r.id}</td>
                           <td className="px-4 py-2.5 font-bold text-foreground">{r.name}</td>
                           <td className="px-4 py-2.5 text-muted-foreground">{r.category || "General"}</td>
+                          <td className="px-4 py-2.5">
+                            <div className="flex flex-wrap gap-1">
+                              {r.godownsBreakdown.map((g) => (
+                                <span
+                                  key={g.code}
+                                  className={`px-1.5 py-0.5 rounded text-[10px] border ${
+                                    g.qty > 0
+                                      ? "bg-primary/10 text-foreground border-primary/25 font-bold"
+                                      : "bg-secondary/40 text-muted-foreground border-border/60"
+                                  }`}
+                                >
+                                  {g.code}: {g.qty}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5">
+                            {r.expiryDate ? (
+                              <span
+                                className={`inline-block px-1.5 py-0.5 rounded text-[10px] border font-semibold ${
+                                  r.expStatus.status === "expired"
+                                    ? "bg-destructive/15 text-destructive border-destructive/30"
+                                    : r.expStatus.status === "soon"
+                                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                                    : "bg-primary/10 text-primary border-primary/25"
+                                }`}
+                              >
+                                {formatISOToDDMMYYYY(r.expiryDate)}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                          </td>
                           <td className="px-4 py-2.5 text-right font-bold text-foreground">{r.qty}</td>
                           <td className="px-4 py-2.5 text-right text-muted-foreground">{fmt(r.cost)}</td>
                           <td className="px-4 py-2.5 text-right text-primary font-bold">{fmt(r.value)}</td>
@@ -4352,7 +4432,7 @@ function ReportsPage({
                       ))
                     )}
                     <tr className="bg-secondary/20 font-bold border-border text-sm">
-                      <td className="px-4 py-3 uppercase text-foreground" colSpan={3}>Grand Total Valuation</td>
+                      <td className="px-4 py-3 uppercase text-foreground" colSpan={5}>Grand Total Valuation</td>
                       <td className="px-4 py-3 text-right text-foreground">{grandQty}</td>
                       <td className="px-4 py-3 text-right">-</td>
                       <td className="px-4 py-3 text-right text-primary font-black">{fmt(grandValuation)}</td>
