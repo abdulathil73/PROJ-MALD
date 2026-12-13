@@ -724,6 +724,7 @@ function PurchaseSpoilagePage({
                 <div className="relative">
                   <input
                     type="text"
+                    data-first-field
                     placeholder={`Search ${productsInGodown.length} products in Godown ${godown}...`}
                     value={productSearch}
                     onChange={e => {

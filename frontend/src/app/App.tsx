@@ -699,8 +699,13 @@ export default function App() {
     handleGoBack,
   ]);
 
+  // Company whose data is on screen. The full-page "Loading…" screen only shows on first load or a company
+  // switch; refreshes after a save update in the background so the open form (and its cursor) stays put.
+  const loadedCompanyRef = useRef<string | null>(null);
+
   const loadData = async () => {
-    setLoading(true);
+    const companyAtStart = activeCompanyId;
+    if (loadedCompanyRef.current !== companyAtStart) setLoading(true);
     try {
       // 1. Fetch live database state from server API
       let serverProds: Product[] | null = null;
@@ -995,12 +1000,16 @@ export default function App() {
     } catch (e) {
       console.error(e);
     } finally {
+      loadedCompanyRef.current = companyAtStart;
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (appState !== "main") return;
+    if (appState !== "main") {
+      loadedCompanyRef.current = null;
+      return;
+    }
     loadData();
   }, [activeCompanyId, appState]);
 

@@ -473,6 +473,7 @@ function VouchersPage({
               </label>
               <select
                 ref={debitAccountInputRef}
+                data-first-field
                 value={formDebit}
                 onChange={e => {
                   const val = e.target.value;
