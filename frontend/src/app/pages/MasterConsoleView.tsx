@@ -3013,7 +3013,7 @@ export default function MasterConsoleView({
 
                     <div className="grid grid-cols-2 gap-2">
                       <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Emp ID *</label><input type="text" required value={userForm.employeeId} onChange={e => setUserForm(prev => ({ ...prev, employeeId: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs tabular-nums font-bold" /></div>
-                      <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Full Name *</label><input type="text" required value={userForm.employeeName} onChange={e => setUserForm(prev => ({ ...prev, employeeName: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
+                      <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Full Name *</label><input type="text" required data-first-field value={userForm.employeeName} onChange={e => setUserForm(prev => ({ ...prev, employeeName: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
                     </div>
                     <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Assigned Role</label><select value={userForm.role} onChange={e => setUserForm(prev => ({ ...prev, role: e.target.value }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-primary">{availableRoles.map(r => <option key={r} value={r}>{r}</option>)}</select></div>
                   </>
@@ -4774,6 +4774,7 @@ export default function MasterConsoleView({
                   type="text"
                   required
                   placeholder="Full Name"
+                  data-first-field
                   value={userForm.employeeName}
                   onChange={e => setUserForm(prev => ({ ...prev, employeeName: e.target.value }))}
                   className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all font-semibold"
@@ -5124,6 +5125,7 @@ export default function MasterConsoleView({
             <div className="flex justify-end gap-2 pt-2 border-t border-border/30">
               <button
                 type="submit"
+                data-entry-save
                 onClick={(e) => handleActionSubmit(e)}
                 className="px-6 py-2 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow hover:scale-[1.01] active:scale-95 duration-200 cursor-pointer flex items-center gap-1.5"
               >
@@ -5368,6 +5370,7 @@ export default function MasterConsoleView({
                           type="text"
                           required
                           placeholder="Full Name"
+                          data-first-field
                           value={userForm.employeeName}
                           onChange={e => setUserForm(prev => ({ ...prev, employeeName: e.target.value }))}
                           className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all font-semibold"
@@ -5967,6 +5970,7 @@ export default function MasterConsoleView({
                     <div className="flex justify-end gap-2 pt-2 border-t border-border/30 mt-3">
                       <button
                         type="submit"
+                        data-entry-save
                         onClick={(e) => handleActionSubmit(e)}
                         className={`px-6 py-2 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow-sm cursor-pointer flex items-center gap-1.5 ${
                           selectedId ? "bg-amber-600 hover:bg-amber-700" : "bg-primary hover:bg-primary/90"
