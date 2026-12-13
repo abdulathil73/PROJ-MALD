@@ -44,8 +44,24 @@ export function isWhatsAppConfigured(): boolean {
   return Boolean(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID);
 }
 
+/**
+ * Viber has two routes:
+ *  - "infobip": Viber Business Messages through Infobip, an official Viber partner. Sends to the
+ *    customer's PHONE NUMBER; the customer does not have to subscribe to anything. (Recommended)
+ *  - "bot": the Viber Bot API. Only reaches customers who subscribed to the company bot (customer field viberId).
+ * VIBER_PROVIDER picks one; if it is not set, Infobip is used when its keys are present, otherwise the bot.
+ */
+export function getViberProvider(): "infobip" | "bot" | null {
+  const want = (process.env.VIBER_PROVIDER || "").trim().toLowerCase();
+  const infobipReady = Boolean(process.env.INFOBIP_BASE_URL && process.env.INFOBIP_API_KEY && process.env.VIBER_SENDER);
+  const botReady = Boolean(process.env.VIBER_AUTH_TOKEN);
+  if (want === "infobip") return infobipReady ? "infobip" : null;
+  if (want === "bot") return botReady ? "bot" : null;
+  return infobipReady ? "infobip" : botReady ? "bot" : null;
+}
+
 export function isViberConfigured(): boolean {
-  return Boolean(process.env.VIBER_AUTH_TOKEN);
+  return getViberProvider() !== null;
 }
 
 /**
@@ -96,12 +112,45 @@ export async function sendWhatsApp(phone: unknown, customerName: string, text: s
   }
 }
 
-/**
- * Viber Bot API. Viber cannot message a bare phone number: the customer must have subscribed to
- * the company's Viber bot, and we send to their Viber user id (customer field `viberId`).
- */
-export async function sendViber(viberId: unknown, text: string): Promise<ChannelResult> {
-  if (!isViberConfigured()) return { ok: false, detail: "Viber not configured (VIBER_AUTH_TOKEN)." };
+/** Viber Business Messages via Infobip: POST {INFOBIP_BASE_URL}/viber/2/messages, sent to the phone number. */
+async function sendViberInfobip(phone: unknown, text: string): Promise<ChannelResult> {
+  const to = normalizePhone(phone);
+  if (!to) return { ok: false, detail: `No valid phone number on file (${String(phone ?? "").trim() || "empty"}).` };
+  const base = String(process.env.INFOBIP_BASE_URL).trim().replace(/\/+$/, "");
+  const url = `${/^https?:\/\//i.test(base) ? base : `https://${base}`}/viber/2/messages`;
+  try {
+    const { status, json } = await postJson(
+      url,
+      { Authorization: `App ${String(process.env.INFOBIP_API_KEY).trim()}`, Accept: "application/json" },
+      {
+        messages: [
+          {
+            sender: String(process.env.VIBER_SENDER).trim(),
+            destinations: [{ to }],
+            content: { type: "TEXT", text: text.slice(0, 1000) },
+          },
+        ],
+      }
+    );
+    const msg = json?.messages?.[0];
+    const group = String(msg?.status?.groupName || "").toUpperCase();
+    if (status >= 200 && status < 300 && msg && group !== "REJECTED") {
+      return { ok: true, detail: `Viber sent to +${to} (${msg.status?.name || group || "accepted"})` };
+    }
+    const reason =
+      msg?.status?.description ||
+      json?.description ||
+      json?.violations?.[0]?.violation ||
+      json?.requestError?.serviceException?.text ||
+      `HTTP ${status}`;
+    return { ok: false, detail: `Viber (Infobip) refused: ${reason}` };
+  } catch (err: any) {
+    return { ok: false, detail: `Viber request failed: ${err?.name === "AbortError" ? "timed out" : err?.message}` };
+  }
+}
+
+/** Viber Bot API: only reaches customers who subscribed to the company bot (customer field viberId). */
+async function sendViberBot(viberId: unknown, text: string): Promise<ChannelResult> {
   const receiver = String(viberId ?? "").trim();
   if (!receiver) return { ok: false, detail: "No Viber ID on file for this customer (customer field viberId)." };
   try {
@@ -121,4 +170,13 @@ export async function sendViber(viberId: unknown, text: string): Promise<Channel
   } catch (err: any) {
     return { ok: false, detail: `Viber request failed: ${err?.name === "AbortError" ? "timed out" : err?.message}` };
   }
+}
+
+/** Send a Viber reminder through whichever route is configured. */
+export async function sendViber(customer: { phone?: unknown; viberId?: unknown }, text: string): Promise<ChannelResult> {
+  const provider = getViberProvider();
+  if (!provider) {
+    return { ok: false, detail: "Viber not configured (set INFOBIP_BASE_URL, INFOBIP_API_KEY and VIBER_SENDER)." };
+  }
+  return provider === "infobip" ? sendViberInfobip(customer?.phone, text) : sendViberBot(customer?.viberId, text);
 }

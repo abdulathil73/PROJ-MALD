@@ -28,7 +28,7 @@ const KIND_LABEL: Record<Kind, string> = { monthly: "Monthly", before_due: "Befo
 const CHANNEL_META: Record<Channel, { label: string; hint: string; icon: typeof Mail }> = {
   email: { label: "Email", hint: "Set GMAIL_USER and GMAIL_APP_PASSWORD", icon: Mail },
   whatsapp: { label: "Direct Chat", hint: "Configure messaging token and phone number ID", icon: MessageCircle },
-  viber: { label: "Viber", hint: "Set VIBER_AUTH_TOKEN", icon: Send },
+  viber: { label: "Viber", hint: "Set INFOBIP_BASE_URL, INFOBIP_API_KEY and VIBER_SENDER", icon: Send },
 };
 const STATUS_STYLE: Record<LogRow["status"], string> = {
   sent: "bg-emerald-500/10 text-emerald-600 border-emerald-500/30",

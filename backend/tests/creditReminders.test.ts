@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 // Make sure no real mail/chat credentials leak into the tests (dotenv never overrides set vars).
-for (const k of ["GMAIL_USER", "GMAIL_APP_PASSWORD", "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "VIBER_AUTH_TOKEN",
+for (const k of ["INFOBIP_BASE_URL", "INFOBIP_API_KEY", "VIBER_SENDER", "VIBER_PROVIDER", "GMAIL_USER", "GMAIL_APP_PASSWORD", "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "VIBER_AUTH_TOKEN",
   "CREDIT_REMIND_BEFORE_DAYS", "CREDIT_REMIND_OVERDUE_DAYS", "CREDIT_AUTO_REMINDERS", "BANK_ACCOUNT_NO"]) {
   process.env[k] = "";
 }
@@ -33,7 +33,7 @@ test("channels report not-configured instead of sending when credentials are mis
   const wa = await channels.sendWhatsApp("7771234", "ABC", "hi");
   assert.equal(wa.ok, false);
   assert.match(wa.detail, /not configured/i);
-  const vb = await channels.sendViber("abc", "hi");
+  const vb = await channels.sendViber({ phone: "7771234", viberId: "abc" }, "hi");
   assert.equal(vb.ok, false);
   assert.match(vb.detail, /not configured/i);
 });
@@ -102,4 +102,49 @@ test("email html uses the right heading and escapes customer names per kind", ()
   assert.doesNotMatch(before, /<Traders>/);
   assert.match(mailer.buildCreditEmailHTML({ ...base, isMonthly: true }), /Monthly Credit Statement/);
   assert.match(mailer.buildCreditEmailHTML({ ...base, isMonthly: false }), /Overdue Payment Recovery/);
+});
+
+test("Viber via Infobip: posts to /viber/2/messages by phone number and reads the reply", async () => {
+  process.env.INFOBIP_BASE_URL = "abc123.api.infobip.com";
+  process.env.INFOBIP_API_KEY = "KEY1";
+  process.env.VIBER_SENDER = "RJGroup";
+  const realFetch = globalThis.fetch;
+  const calls: any[] = [];
+  let reply: { status: number; body: any } = {
+    status: 200,
+    body: { bulkId: "b1", messages: [{ messageId: "m1", status: { groupId: 1, groupName: "PENDING", name: "PENDING_ACCEPTED" }, destination: "9607771234" }] },
+  };
+  globalThis.fetch = (async (url: any, init: any) => {
+    calls.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify(reply.body), { status: reply.status });
+  }) as any;
+  try {
+    assert.equal(channels.getViberProvider(), "infobip");
+    let r = await channels.sendViber({ phone: "777 1234", viberId: "" }, "Payment reminder");
+    assert.equal(r.ok, true, r.detail);
+    assert.equal(calls[0].url, "https://abc123.api.infobip.com/viber/2/messages");
+    assert.equal(calls[0].headers.Authorization, "App KEY1");
+    assert.deepEqual(calls[0].body, {
+      messages: [{ sender: "RJGroup", destinations: [{ to: "9607771234" }], content: { type: "TEXT", text: "Payment reminder" } }],
+    });
+
+    r = await channels.sendViber({ phone: "N/A" }, "x");
+    assert.equal(r.ok, false);
+    assert.match(r.detail, /^No valid phone/);
+
+    reply = { status: 401, body: { errorCode: "E401", description: "Invalid login details" } };
+    r = await channels.sendViber({ phone: "7771234" }, "x");
+    assert.equal(r.ok, false);
+    assert.match(r.detail, /Invalid login details/);
+
+    reply = { status: 200, body: { messages: [{ messageId: "m2", status: { groupName: "REJECTED", description: "Destination not registered" } }] } };
+    r = await channels.sendViber({ phone: "7771234" }, "x");
+    assert.equal(r.ok, false);
+    assert.match(r.detail, /Destination not registered/);
+  } finally {
+    globalThis.fetch = realFetch;
+    process.env.INFOBIP_BASE_URL = "";
+    process.env.INFOBIP_API_KEY = "";
+    process.env.VIBER_SENDER = "";
+  }
 });

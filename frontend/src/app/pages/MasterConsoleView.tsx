@@ -6,6 +6,8 @@ import { isRemovedProduct } from "../utils/storageBootstrap";
 import { PRECONFIGURED_COMPANIES } from "../utils/appUtils";
 import { MasterFormUploadModal } from "../components/MasterFormUploadModal";
 import { downloadBlankDigitalFormHtml, type MasterFormType } from "../utils/masterFormUtils";
+import { ACCESS_MODES, computeAccessWindow, formatAccessDate, getAccessState, toDateInput, type AccessMode } from "../utils/userAccess";
+import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
 
@@ -95,6 +97,11 @@ export interface UserItem {
   password?: string;
   allowedFeatures?: string[];
   featurePermissions?: Record<string, FeaturePermissionLevel>;
+  /** Time-limited access: how long this user may sign in. */
+  accessMode?: AccessMode;
+  accessStart?: string;
+  accessEnd?: string;
+  accountStatus?: "active" | "deactivated";
 }
 
 export interface FeaturePermissionLevel {
@@ -232,6 +239,9 @@ export default function MasterConsoleView({
   onUpdateSupplier?: (id: string, s: Partial<Supplier>) => Promise<boolean>;
   onUpdateProduct?: (id: string, p: Partial<Product>) => Promise<boolean>;
 }) {
+  // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
+  const __draftScope = "master";
+  useDraftRestoredNotice(__draftScope, "master form");
   const handleFormKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
     if (e.key === "Enter") {
       const target = e.target as HTMLElement;
@@ -590,12 +600,12 @@ export default function MasterConsoleView({
   const [isAddingRole, setIsAddingRole] = useState(false);
 
   // CRUD Form states
-  const [groupForm, setGroupForm] = useState<Omit<GroupItem, "id">>({ code: "", name: "", type: "Asset", description: "" });
-  const [ledgerForm, setLedgerForm] = useState<Omit<LedgerItem, "id">>({ code: "", name: "", group: "Current Assets", openingBalance: 0, description: "" });
-  const [categoryForm, setCategoryForm] = useState<Omit<CategoryItem, "id">>({ name: "", hsnCode: "", gstRate: 12, description: "" });
-  const [unitForm, setUnitForm] = useState<Omit<UnitItem, "id">>({ shortName: "", fullName: "", decimalPlaces: 2 });
-  const [packingForm, setPackingForm] = useState<Omit<PackingItem, "id">>({ name: "", capacityKg: 50, capacityUnit: "kg", material: "", notes: "" });
-  const [godownForm, setGodownForm] = useState<Omit<GodownMasterItem, "id">>({
+  const [groupForm, setGroupForm] = useDraftState<Omit<GroupItem, "id">>(`${__draftScope}.groupForm`, { code: "", name: "", type: "Asset", description: "" }, { paused: Boolean(selectedId) });
+  const [ledgerForm, setLedgerForm] = useDraftState<Omit<LedgerItem, "id">>(`${__draftScope}.ledgerForm`, { code: "", name: "", group: "Current Assets", openingBalance: 0, description: "" }, { paused: Boolean(selectedId) });
+  const [categoryForm, setCategoryForm] = useDraftState<Omit<CategoryItem, "id">>(`${__draftScope}.categoryForm`, { name: "", hsnCode: "", gstRate: 12, description: "" }, { paused: Boolean(selectedId) });
+  const [unitForm, setUnitForm] = useDraftState<Omit<UnitItem, "id">>(`${__draftScope}.unitForm`, { shortName: "", fullName: "", decimalPlaces: 2 }, { paused: Boolean(selectedId) });
+  const [packingForm, setPackingForm] = useDraftState<Omit<PackingItem, "id">>(`${__draftScope}.packingForm`, { name: "", capacityKg: 50, capacityUnit: "kg", material: "", notes: "" }, { paused: Boolean(selectedId) });
+  const [godownForm, setGodownForm] = useDraftState<Omit<GodownMasterItem, "id">>(`${__draftScope}.godownForm`, {
     code: "",
     name: "",
     location: "",
@@ -604,8 +614,8 @@ export default function MasterConsoleView({
     managerName: "",
     status: "Active",
     notes: ""
-  });
-  const [userForm, setUserForm] = useState<Omit<UserItem, "id">>({
+  }, { paused: Boolean(selectedId) });
+  const [userForm, setUserForm] = useDraftState<Omit<UserItem, "id">>(`${__draftScope}.userForm`, {
     employeeId: "",
     employeeName: "",
     passportNumber: "",
@@ -635,9 +645,114 @@ export default function MasterConsoleView({
     username: "",
     password: "",
     allowedFeatures: [],
-    featurePermissions: {}
-  });
+    featurePermissions: {},
+    accessMode: "lifetime",
+    accessStart: "",
+    accessEnd: ""
+  }, { paused: Boolean(selectedId), omit: ["password"] });
   const [openPermissionCategories, setOpenPermissionCategories] = useState<string[]>([]);
+
+  /** Problem with the chosen access period, or "" when it is fine. */
+  const accessProblem = (): string => {
+    const mode = userForm.accessMode || "lifetime";
+    if (mode !== "custom") return "";
+    if (!userForm.accessStart || !userForm.accessEnd) return "Choose both the From and To dates for the custom access range.";
+    if (Date.parse(userForm.accessEnd) <= Date.parse(userForm.accessStart)) return "The access 'To' date must be after the 'From' date.";
+    if (Date.parse(userForm.accessEnd) <= Date.now()) return "The access 'To' date is in the past, so this user could not sign in.";
+    return "";
+  };
+  /** Access fields to save. A user with a valid (or lifetime) period is (re)activated. */
+  const accessFieldsForSave = () => {
+    const mode = userForm.accessMode || "lifetime";
+    const accessEnd = mode === "lifetime" ? "" : userForm.accessEnd || "";
+    const expired = accessEnd !== "" && Date.parse(accessEnd) <= Date.now();
+    return {
+      accessMode: mode,
+      accessStart: userForm.accessStart || new Date().toISOString(),
+      accessEnd,
+      accountStatus: (expired ? "deactivated" : "active") as "active" | "deactivated",
+      accessOk: accessProblem() === "",
+    };
+  };
+  /** Pick a preset (counted from now) or switch to a custom range. */
+  const chooseAccessMode = (mode: AccessMode) => {
+    setUserForm((prev) => {
+      if (mode === "custom") {
+        const from = toDateInput(prev.accessStart) || toDateInput(new Date().toISOString());
+        const to = toDateInput(prev.accessEnd);
+        return { ...prev, accessMode: mode, ...computeAccessWindow("custom", from, to || undefined) };
+      }
+      return { ...prev, accessMode: mode, ...computeAccessWindow(mode) };
+    });
+  };
+  /** "Access Validity" card shared by both employee forms. */
+  const renderAccessValidityCard = () => {
+                      const mode = userForm.accessMode || "lifetime";
+                      const st = getAccessState(userForm);
+                      const problem = accessProblem();
+                      return (
+                        <div className="border border-border/80 bg-card/80 rounded-lg p-3.5 space-y-2.5 mt-4 text-left shadow-sm">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-bold text-foreground">Access Validity</div>
+                              <p className="text-[10px] text-muted-foreground mt-0.5">
+                                How long this user can sign in. When the period ends the account is deactivated automatically and the user is signed out.
+                              </p>
+                            </div>
+                            {selectedId && userForm.accountStatus === "deactivated" && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-500/10 text-red-600 border border-red-500/30">
+                                Deactivated — choose a new period and save to reactivate
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {ACCESS_MODES.map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => chooseAccessMode(m.id)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                                  mode === m.id ? "bg-primary text-primary-foreground border-primary" : "bg-secondary/40 text-foreground border-border hover:bg-secondary"
+                                }`}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
+                          </div>
+                          {mode === "custom" && (
+                            <div className="flex flex-wrap items-end gap-3">
+                              <div className="space-y-0.5">
+                                <label className="block text-[9px] font-bold text-muted-foreground uppercase">From</label>
+                                <input
+                                  type="date"
+                                  value={toDateInput(userForm.accessStart)}
+                                  onChange={(e) => setUserForm((prev) => ({ ...prev, ...computeAccessWindow("custom", e.target.value, toDateInput(prev.accessEnd) || undefined) }))}
+                                  className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold"
+                                />
+                              </div>
+                              <div className="space-y-0.5">
+                                <label className="block text-[9px] font-bold text-muted-foreground uppercase">To (end of day)</label>
+                                <input
+                                  type="date"
+                                  value={toDateInput(userForm.accessEnd)}
+                                  min={toDateInput(userForm.accessStart) || undefined}
+                                  onChange={(e) => setUserForm((prev) => ({ ...prev, ...computeAccessWindow("custom", toDateInput(prev.accessStart) || undefined, e.target.value) }))}
+                                  className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold"
+                                />
+                              </div>
+                            </div>
+                          )}
+                          <div className={`text-[11px] font-semibold ${problem ? "text-red-600" : "text-muted-foreground"}`}>
+                            {problem
+                              ? problem
+                              : mode === "lifetime"
+                              ? "Lifetime access — this account does not expire."
+                              : `Access from ${formatAccessDate(userForm.accessStart)} until ${formatAccessDate(userForm.accessEnd)} (${st.label}).`}
+                          </div>
+                        </div>
+                      );
+  };
+
   const [permissionModalFeature, setPermissionModalFeature] = useState<FeaturePermissionOption | null>(null);
 
   const getFeaturePermission = (featId: string): FeaturePermissionLevel => {
@@ -684,20 +799,20 @@ export default function MasterConsoleView({
   };
 
   // Custom customer add states
-  const [customerForm, setCustomerForm] = useState<Omit<Customer, "id">>({ name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: 0, creditLimitAmount: 0 });
+  const [customerForm, setCustomerForm] = useDraftState<Omit<Customer, "id">>(`${__draftScope}.customerForm`, { name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: 0, creditLimitAmount: 0 }, { paused: Boolean(selectedId) });
   const [addressLine1, setAddressLine1] = useState("");
   const [addressLine2, setAddressLine2] = useState("");
   const [addressLine3, setAddressLine3] = useState("");
   const [addressLine4, setAddressLine4] = useState("");
 
   // Custom supplier add states
-  const [supplierForm, setSupplierForm] = useState<Omit<Supplier, "id">>({ name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: 0, creditLimitAmount: 0 });
+  const [supplierForm, setSupplierForm] = useDraftState<Omit<Supplier, "id">>(`${__draftScope}.supplierForm`, { name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: 0, creditLimitAmount: 0 }, { paused: Boolean(selectedId) });
   const [supAddressLine1, setSupAddressLine1] = useState("");
   const [supAddressLine2, setSupAddressLine2] = useState("");
   const [supAddressLine3, setSupAddressLine3] = useState("");
   const [supAddressLine4, setSupAddressLine4] = useState("");
   // Custom item add states
-  const [itemForm, setItemForm] = useState<{
+  const [itemForm, setItemForm] = useDraftState<{
     name: string;
     category: string;
     unit: string;
@@ -713,7 +828,7 @@ export default function MasterConsoleView({
     price2: string | number;
     packing3: string;
     price3: string | number;
-  }>({
+  }>(`${__draftScope}.itemForm`, {
     name: "",
     category: "",
     unit: "kg",
@@ -728,7 +843,7 @@ export default function MasterConsoleView({
     price2: "",
     packing3: "",
     price3: ""
-  });
+  }, { paused: Boolean(selectedId) });
   const [isCreatingNewPacking, setIsCreatingNewPacking] = useState(false);
   const [isPackingDropdownOpen, setIsPackingDropdownOpen] = useState(false);
   const [newPackingName, setNewPackingName] = useState("");
@@ -956,7 +1071,12 @@ export default function MasterConsoleView({
           responsibility: found.responsibility || "",
           username: found.username || "",
           password: found.password || "",
-          allowedFeatures: found.allowedFeatures || []
+          allowedFeatures: found.allowedFeatures || [],
+          featurePermissions: found.featurePermissions || {},
+          accessMode: found.accessMode || (found.accessEnd ? "custom" : "lifetime"),
+          accessStart: found.accessStart || "",
+          accessEnd: found.accessEnd || "",
+          accountStatus: found.accountStatus || "active"
         });
       }
     }
@@ -1051,8 +1171,11 @@ export default function MasterConsoleView({
           password: autoPassword,
           role: userForm.role || "Staff",
           totalSalary: (userForm.basicSalary || 0) + (userForm.allowances || 0) + (userForm.overtime || 0),
-          allowedFeatures: Array.isArray(userForm.allowedFeatures) ? userForm.allowedFeatures : []
+          allowedFeatures: Array.isArray(userForm.allowedFeatures) ? userForm.allowedFeatures : [],
+          ...accessFieldsForSave()
         };
+        if (!newUserPayload.accessOk) { toast.error(newUserPayload.accessOk === false ? accessProblem() : "Check the access period."); return; }
+        delete newUserPayload.accessOk;
 
         if (onAddUser) {
           const saved = await onAddUser(newUserPayload);
@@ -1076,7 +1199,7 @@ export default function MasterConsoleView({
           workPermitIssue: "", workPermitExpiry: "", visaNumber: "", visaIssue: "", visaExpiry: "", insuranceNumber: "",
           insuranceIssue: "", insuranceExpiry: "", healthMedicalNumber: "", healthMedicalIssue: "", healthMedicalExpiry: "",
           dateOfBirth: "", dateOfJoin: "", dateOfRejoin: "", basicSalary: 0, allowances: 0, overtime: 0, totalSalary: 0,
-          role: "Staff", responsibility: "", username: "", password: "", allowedFeatures: []
+          role: "Staff", responsibility: "", username: "", password: "", allowedFeatures: [], accessMode: "lifetime", accessStart: "", accessEnd: ""
         });
         setOpenPermissionCategories([]);
         setSelectedId("");
@@ -1089,7 +1212,10 @@ export default function MasterConsoleView({
           username: userForm.username ? userForm.username.trim().toLowerCase() : undefined,
           password: userForm.password ? userForm.password.trim() : undefined,
           totalSalary: (userForm.basicSalary || 0) + (userForm.allowances || 0) + (userForm.overtime || 0),
+          ...accessFieldsForSave()
         };
+        if (!patchPayload.accessOk) { toast.error(accessProblem()); return; }
+        delete patchPayload.accessOk;
         if (onUpdateUser) {
           const ok = await onUpdateUser(selectedId, patchPayload);
           if (!ok) return;
@@ -1102,7 +1228,8 @@ export default function MasterConsoleView({
             username: userForm.username ? userForm.username.trim().toLowerCase() : (x as any).username,
             password: userForm.password ? userForm.password.trim() : (x.password || "123"),
             totalSalary: (userForm.basicSalary || 0) + (userForm.allowances || 0) + (userForm.overtime || 0),
-            allowedFeatures: Array.isArray(userForm.allowedFeatures) ? userForm.allowedFeatures : (x.allowedFeatures || [])
+            allowedFeatures: Array.isArray(userForm.allowedFeatures) ? userForm.allowedFeatures : (x.allowedFeatures || []),
+            accessMode: patchPayload.accessMode, accessStart: patchPayload.accessStart, accessEnd: patchPayload.accessEnd, accountStatus: patchPayload.accountStatus
           } : x);
           localStorage.setItem("master_users", JSON.stringify(nextList));
           return nextList;
@@ -1491,7 +1618,7 @@ export default function MasterConsoleView({
           workPermitIssue: "", workPermitExpiry: "", visaNumber: "", visaIssue: "", visaExpiry: "", insuranceNumber: "",
           insuranceIssue: "", insuranceExpiry: "", healthMedicalNumber: "", healthMedicalIssue: "", healthMedicalExpiry: "",
           dateOfBirth: "", dateOfJoin: "", dateOfRejoin: "", basicSalary: 0, allowances: 0, overtime: 0, totalSalary: 0,
-          role: "Staff", responsibility: "", username: "", password: "", allowedFeatures: []
+          role: "Staff", responsibility: "", username: "", password: "", allowedFeatures: [], accessMode: "lifetime", accessStart: "", accessEnd: ""
         });
       } else {
         toast.success("Record updated successfully.");
@@ -2805,7 +2932,7 @@ export default function MasterConsoleView({
                         workPermitNumber: "", workPermitIssue: "", workPermitExpiry: "", visaNumber: "", visaIssue: "", visaExpiry: "",
                         insuranceNumber: "", insuranceIssue: "", insuranceExpiry: "", healthMedicalNumber: "", healthMedicalIssue: "",
                         healthMedicalExpiry: "", dateOfBirth: "", dateOfJoin: "", dateOfRejoin: "", basicSalary: 0, allowances: 0,
-                        overtime: 0, totalSalary: 0, role: "Staff", responsibility: "", username: "", password: "", allowedFeatures: []
+                        overtime: 0, totalSalary: 0, role: "Staff", responsibility: "", username: "", password: "", allowedFeatures: [], accessMode: "lifetime", accessStart: "", accessEnd: ""
                       });
                     }
                   }}
@@ -4991,6 +5118,8 @@ export default function MasterConsoleView({
 
             </div>
 
+            {renderAccessValidityCard()}
+
             {/* Action Buttons */}
             <div className="flex justify-end gap-2 pt-2 border-t border-border/30">
               <button
@@ -5582,6 +5711,9 @@ export default function MasterConsoleView({
                       </div>
 
                     </div>
+
+                    {/* ── Access Validity: how long this user may sign in ── */}
+                    {renderAccessValidityCard()}
 
                     {/* ── Feature Responsibilities & Side Navigation Permissions Checkbox Grid ── */}
                     <div className="border border-border/80 bg-card/80 rounded-lg p-3.5 space-y-3 mt-4 text-left shadow-sm">
@@ -8000,13 +8132,14 @@ export default function MasterConsoleView({
                   <th className="py-2.5 px-3">Responsibilities Scope</th>
                   <th className="py-2.5 px-3 text-right">Total Salary</th>
                   <th className="py-2.5 px-3 text-center">Visa Expiry</th>
+                  <th className="py-2.5 px-3 text-center">Access</th>
                   <th className="py-2.5 px-3 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40 text-foreground">
                 {users.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-4 text-center text-muted-foreground">Staff directory is empty for this branch. Use the form above to add an employee account.</td>
+                    <td colSpan={8} className="py-4 text-center text-muted-foreground">Staff directory is empty for this branch. Use the form above to add an employee account.</td>
                   </tr>
                 ) : (
                   users.map(u => {
@@ -8019,8 +8152,18 @@ export default function MasterConsoleView({
                         <td className="py-2.5 px-3 text-right font-bold text-primary font-mono">MVR {u.totalSalary ? u.totalSalary.toLocaleString("en-US") : "0"}</td>
                         <td className="py-2.5 px-3 text-center text-muted-foreground font-mono">{u.visaExpiry || "N/A"}</td>
                         <td className="py-2.5 px-3 text-center">
+                          {(() => {
+                            const a = getAccessState(u);
+                            const tone =
+                              a.state === "active" ? "bg-emerald-500/10 text-emerald-700 border-emerald-500/30"
+                              : a.state === "scheduled" ? "bg-blue-500/10 text-blue-700 border-blue-500/30"
+                              : "bg-red-500/10 text-red-600 border-red-500/30";
+                            return <span className={`px-2 py-0.5 rounded border text-[10px] font-bold whitespace-nowrap ${tone}`} title={u.accessEnd ? `Access ends ${formatAccessDate(u.accessEnd)}` : "Lifetime access"}>{a.label}</span>;
+                          })()}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
                           <div className="flex items-center justify-center gap-1">
-                            <button type="button" onClick={() => { setActiveSubTab("creation"); setActiveAction("edit"); setSelectedId(u.id); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Employee"><Edit size={14} /></button>
+                            <button type="button" onClick={() => { setActiveAction("edit"); setSelectedId(u.id); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Employee"><Edit size={14} /></button>
                             <button type="button" onClick={() => { setActiveAction("display"); setSelectedId(u.id); }} className="p-1 hover:bg-blue-500/10 text-blue-600 rounded transition-all" title="Display Employee"><Eye size={14} /></button>
                             <button type="button" onClick={() => { setActiveAction("delete"); setSelectedId(u.id); }} className="p-1 hover:bg-red-500/10 text-red-600 rounded transition-all" title="Delete Employee"><Trash2 size={14} /></button>
                           </div>

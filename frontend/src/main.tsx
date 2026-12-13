@@ -2,6 +2,7 @@ import React, { Component } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./app/App.tsx";
 import "./styles/index.css";
+import { installStickyKeyColumns } from "./app/utils/stickyKeyColumn";
 
 // Automatically route all backend /api/* requests through the active company's dedicated route
 // (/api/company/<companyId>/...) and attach X-Company-Id so each of the 4 companies uses its own isolated DB.
@@ -104,6 +105,7 @@ class GlobalErrorBoundary extends Component<{ children: React.ReactNode }, { has
 
 const rootElement = document.getElementById("root");
 if (rootElement) {
+  installStickyKeyColumns();
   createRoot(rootElement).render(
     <GlobalErrorBoundary>
       <App />

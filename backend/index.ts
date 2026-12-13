@@ -4,6 +4,7 @@ import cors from "cors";
 import { Database, pool, normalizeCompanyId, runWithCompany } from "./db/index.js";
 import { ensureKnowledgeBaseSynced } from "./services/ai.service.js";
 import { startCreditRecoveryCron } from "./services/creditRecoveryMailer.js";
+import { startUserAccessSweep } from "./services/userAccess.service.js";
 import healthRoutes from "./routes/health.routes.js";
 import productsRoutes from "./routes/products.routes.js";
 import customersRoutes from "./routes/customers.routes.js";
@@ -87,6 +88,7 @@ const startServer = () => {
 Database.init()
   .then(() => {
     console.log("[DB] PostgreSQL connected and schema verified.");
+    startUserAccessSweep();
     ensureKnowledgeBaseSynced()
       .then((kb) =>
         console.log(

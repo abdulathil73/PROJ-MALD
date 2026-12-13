@@ -5,6 +5,7 @@ import type { Godown, Product, Voucher } from "../types";
 import {
   getCompanyGodowns
 } from "../utils/appUtils";
+import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
 // ─── Stock Transfer Voucher Page ───────────────────────────────────────────
 function StockTransferPage({ products, onAddEntry, onRefresh }: {
@@ -12,13 +13,16 @@ function StockTransferPage({ products, onAddEntry, onRefresh }: {
   onAddEntry: (e: any) => Promise<any>;
   onRefresh: () => Promise<void>;
 }) {
+  // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
+  const __draftScope = "stock-transfer";
+  useDraftRestoredNotice(__draftScope, "transfer");
   const companyGodowns = useMemo(() => getCompanyGodowns(), []);
-  const [productId, setProductId] = useState("");
-  const [srcGodown, setSrcGodown] = useState<Godown>(() => companyGodowns[0] || "");
-  const [destGodown, setDestGodown] = useState<Godown>(() => companyGodowns[1] || companyGodowns[0] || "");
-  const [quantity, setQuantity] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
-  const [note, setNote] = useState("");
+  const [productId, setProductId] = useDraftState(`${__draftScope}.productId`, "");
+  const [srcGodown, setSrcGodown] = useDraftState<Godown>(`${__draftScope}.srcGodown`, () => companyGodowns[0] || "");
+  const [destGodown, setDestGodown] = useDraftState<Godown>(`${__draftScope}.destGodown`, () => companyGodowns[1] || companyGodowns[0] || "");
+  const [quantity, setQuantity] = useDraftState(`${__draftScope}.quantity`, "");
+  const [date, setDate] = useDraftState(`${__draftScope}.date`, new Date().toISOString().split("T")[0]);
+  const [note, setNote] = useDraftState(`${__draftScope}.note`, "");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {

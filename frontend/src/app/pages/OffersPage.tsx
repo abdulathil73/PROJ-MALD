@@ -5,6 +5,7 @@ import { formatPackedStock } from "../packingUtils";
 import {
   getCompanyGodowns, computeProductGodownBatches
 } from "../utils/appUtils";
+import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
 // ─── Offers & Promotional Schemes Page ──────────────────────────────────────
 function OffersPage({
@@ -18,6 +19,9 @@ function OffersPage({
   activeCompanyId?: string;
   onRefresh?: () => void;
 }) {
+  // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
+  const __draftScope = "offers.create";
+  useDraftRestoredNotice(__draftScope, "offer form");
   const companyGodowns = useMemo(() => {
     return getCompanyGodowns(activeCompanyId || localStorage.getItem("active_company_id") || "fb_evening");
   }, [activeCompanyId]);
@@ -100,12 +104,12 @@ function OffersPage({
   }, [customOffers, dynamicClearanceOffers]);
 
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
-  const [newCode, setNewCode] = useState<string>("");
-  const [newTitle, setNewTitle] = useState<string>("");
-  const [newType, setNewType] = useState<string>("Percentage Discount");
-  const [newDiscount, setNewDiscount] = useState<string>("");
-  const [newCategory, setNewCategory] = useState<string>("Spices");
-  const [newValidTill, setNewValidTill] = useState<string>("2026-12-31");
+  const [newCode, setNewCode] = useDraftState<string>(`${__draftScope}.newCode`, "");
+  const [newTitle, setNewTitle] = useDraftState<string>(`${__draftScope}.newTitle`, "");
+  const [newType, setNewType] = useDraftState<string>(`${__draftScope}.newType`, "Percentage Discount");
+  const [newDiscount, setNewDiscount] = useDraftState<string>(`${__draftScope}.newDiscount`, "");
+  const [newCategory, setNewCategory] = useDraftState<string>(`${__draftScope}.newCategory`, "Spices");
+  const [newValidTill, setNewValidTill] = useDraftState<string>(`${__draftScope}.newValidTill`, "2026-12-31");
 
   const handleCreateOffer = async (e: React.FormEvent) => {
     e.preventDefault();

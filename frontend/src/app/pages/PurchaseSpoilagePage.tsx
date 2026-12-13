@@ -9,6 +9,7 @@ import {
 import {
   DDMMYYYYDateInput
 } from "../components/SharedWidgets";
+import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
 interface CartSpoilageItem {
   id: string;
@@ -39,6 +40,9 @@ function PurchaseSpoilagePage({
   viewMode?: "new" | "history";
   setViewMode?: React.Dispatch<React.SetStateAction<"new" | "history">>;
 }) {
+  // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
+  const __draftScope = "spoilage";
+  useDraftRestoredNotice(__draftScope, "spoilage entry");
   const safeProducts = products || [];
   const safeSpoilages = spoilages || [];
 
@@ -74,13 +78,13 @@ function PurchaseSpoilagePage({
 
   // Form Meta Header
   const [spoilageNo, setSpoilageNo] = useState(() => `SPL-${Date.now().toString().slice(-6)}`);
-  const [date, setDate] = useState<string>("");
-  const [reason, setReason] = useState("Moisture Damage & Rot");
-  const [loggedBy, setLoggedBy] = useState("Warehouse Inspector");
-  const [notes, setNotes] = useState("");
+  const [date, setDate] = useDraftState<string>(`${__draftScope}.date`, "");
+  const [reason, setReason] = useDraftState(`${__draftScope}.reason`, "Moisture Damage & Rot");
+  const [loggedBy, setLoggedBy] = useDraftState(`${__draftScope}.loggedBy`, "Warehouse Inspector");
+  const [notes, setNotes] = useDraftState(`${__draftScope}.notes`, "");
 
   // Cart Items State for Multi-Product Entry
-  const [cartItems, setCartItems] = useState<CartSpoilageItem[]>([]);
+  const [cartItems, setCartItems] = useDraftState<CartSpoilageItem[]>(`${__draftScope}.cartItems`, []);
 
   // Item Input Line State
   const [productId, setProductId] = useState("");

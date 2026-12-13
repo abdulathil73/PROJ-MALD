@@ -200,6 +200,8 @@ export interface StockEntry {
   purchasePerson?: string;
   
   deliveryStatus?: "delivered" | "not_delivered" | "";
+  /** Logistics shipment step (see utils/logisticsStages.ts); stored in the entry's extra JSON. */
+  logisticsStage?: string;
   godownDeliveryStatus?: Record<string, "delivered" | "not_delivered" | "">;
   productDeliveryStatus?: Record<string, "delivered" | "not_delivered" | "">;
   items?: InvoiceItem[];

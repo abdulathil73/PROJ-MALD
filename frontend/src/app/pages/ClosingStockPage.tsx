@@ -207,12 +207,18 @@ function ClosingStockPage({
     });
   }, [products, entries, selectedDate, selectedGodown, closingRecords, physicalInputs, activeCompanyId]);
 
+  // Categories are compared and shown in CAPS, so "Spices", "SPICES" and " spices " are the same category.
+  const catKey = (c: string | undefined) => String(c || "").trim().toUpperCase();
+
   const filteredItems = useMemo(() => {
-    return reconciliationItems.filter(item => {
-      const matchCat = selectedCategory === "all" || item.category === selectedCategory;
-      const matchSearch = !searchQuery || item.productName.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchCat && matchSearch;
-    });
+    return reconciliationItems
+      .filter(item => {
+        const matchCat = selectedCategory === "all" || catKey(item.category) === selectedCategory;
+        const matchSearch = !searchQuery || item.productName.toLowerCase().includes(searchQuery.toLowerCase());
+        return matchCat && matchSearch;
+      })
+      // Product items in alphabetical order (A→Z, numbers in natural order, case ignored).
+      .sort((a, b) => String(a.productName || "").localeCompare(String(b.productName || ""), undefined, { numeric: true, sensitivity: "base" }));
   }, [reconciliationItems, selectedCategory, searchQuery]);
 
   const summaryMetrics = useMemo(() => {
@@ -305,7 +311,15 @@ function ClosingStockPage({
     toast.success(`Closing stock saved for ${selectedDate}. Opening stock for ${nextDateStr} is now locked.`);
   };
 
-  const masterCategories = getAvailableMasterCategories(products);
+  // Category filter options: every category in the Category catalog (plus any category a product uses),
+  // shown in CAPS, without duplicates, in alphabetical order.
+  const masterCategories = useMemo(
+    () =>
+      Array.from(new Set(getAvailableMasterCategories(products).map(catKey).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })
+      ),
+    [products]
+  );
 
   return (
     <div className="space-y-4">
@@ -520,7 +534,7 @@ function ClosingStockPage({
                         <tr key={item.productId} className="hover:bg-secondary/40 transition-colors">
                           <td className="px-3.5 py-2.5 font-medium text-foreground">
                             <div>{item.productName}</div>
-                            <span className="text-[11px] text-muted-foreground font-normal">{item.category} ({item.unit})</span>
+                            <span className="text-[11px] text-muted-foreground font-normal">{catKey(item.category)} ({item.unit})</span>
                           </td>
 
                           <td className="px-3.5 py-2.5 text-right tabular-nums text-foreground">

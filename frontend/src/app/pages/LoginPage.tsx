@@ -21,6 +21,18 @@ function LoginPage({ onLogin, embedded = false }: { onLogin: (user: any) => void
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
+  // Explain why the user was signed out (e.g. their access period ended).
+  const [signoutReason, setSignoutReason] = useState<string>("");
+  useEffect(() => {
+    try {
+      const reason = sessionStorage.getItem("signout_reason");
+      if (reason) {
+        sessionStorage.removeItem("signout_reason");
+        setSignoutReason(reason);
+      }
+    } catch {}
+  }, []);
+
   useEffect(() => {
     if (typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches) {
       usernameRef.current?.focus();
@@ -34,16 +46,35 @@ function LoginPage({ onLogin, embedded = false }: { onLogin: (user: any) => void
       return;
     }
     
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      if (username.toLowerCase() === "admin" && password === "admin") {
+    if (username.toLowerCase() === "admin" && password === "admin") {
+      setLoading(true);
+      setTimeout(() => {
+        setLoading(false);
         toast.success("Merchant identity authorized. Loading manifest terminal…");
         onLogin(DEFAULT_ADMIN_USER);
-      } else {
-        toast.error("Access Denied: Invalid credentials.");
-      }
-    }, 450);
+      }, 450);
+      return;
+    }
+
+    // Staff accounts are checked on the server, including their access period.
+    setLoading(true);
+    fetch("/api/users/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: username.trim(), password }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.user) {
+          if (data.companyId) localStorage.setItem("active_company_id", data.companyId);
+          toast.success(`Welcome, ${data.user.employeeName || data.user.username}.`);
+          onLogin(data.user);
+        } else {
+          toast.error(data?.error || "Access Denied: Invalid credentials.", { duration: 8000 });
+        }
+      })
+      .catch(() => toast.error("Cannot reach the server. Please try again."))
+      .finally(() => setLoading(false));
   };
 
   const handleKeyDown = (e: React.KeyboardEvent, nextRef?: React.RefObject<HTMLInputElement>) => {
@@ -66,6 +97,12 @@ function LoginPage({ onLogin, embedded = false }: { onLogin: (user: any) => void
         <h2 className="text-xl font-bold font-serif text-emerald-900 tracking-wider">Merchant Portal Login</h2>
         <p className="text-[10px] font-mono text-emerald-700/80 mt-1 uppercase tracking-widest">Nuts, Spices & Produce Ledger</p>
       </div>
+
+      {signoutReason && (
+        <div role="alert" className="w-full rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-semibold text-red-700">
+          {signoutReason}
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-4 w-full">
         <div className="space-y-1.5">
