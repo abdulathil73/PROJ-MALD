@@ -123,6 +123,135 @@ export function isSellingPriceBlockedBelowCost(params: {
   return true;
 }
 
+export interface ItemPackingSlotInput {
+  slot: 1 | 2 | 3;
+  packingType?: string;
+  sellingPrice?: string | number;
+}
+
+export function isPackingSlotComplete(opt: ItemPackingSlotInput | undefined): boolean {
+  if (!opt) return false;
+  const hasType = Boolean(String(opt.packingType ?? "").trim());
+  const priceStr = String(opt.sellingPrice ?? "").trim();
+  const priceNum = parseFloat(priceStr);
+  const hasPrice = priceStr !== "" && !isNaN(priceNum) && priceNum > 0;
+  return hasType && hasPrice;
+}
+
+/**
+ * Validates the 3 packing boxes during Master Inventory Item creation:
+ * - Minimum 1 packing option must have BOTH Packing Type and Selling Price (> 0).
+ * - Packing options 2 and 3 are optional, but if partially started, both fields must be filled.
+ */
+export function validateItemPackingOptions(options: ItemPackingSlotInput[]): {
+  hasCompleteBox: boolean;
+  completeSlots: Array<1 | 2 | 3>;
+  incompleteSlots: Array<1 | 2 | 3>;
+  error?: string;
+} {
+  const completeSlots: Array<1 | 2 | 3> = [];
+  const incompleteSlots: Array<1 | 2 | 3> = [];
+
+  for (const opt of options) {
+    const hasType = Boolean(String(opt.packingType ?? "").trim());
+    const priceStr = String(opt.sellingPrice ?? "").trim();
+    const priceNum = parseFloat(priceStr);
+    const hasValidPrice = priceStr !== "" && !isNaN(priceNum) && priceNum > 0;
+    const hasAnyPriceText = priceStr !== "";
+
+    if (hasType && hasValidPrice) {
+      completeSlots.push(opt.slot);
+    } else if (hasType || hasAnyPriceText) {
+      incompleteSlots.push(opt.slot);
+    }
+  }
+
+  if (completeSlots.length === 0) {
+    return {
+      hasCompleteBox: false,
+      completeSlots,
+      incompleteSlots,
+      error: "Please fill at least one Packing Option (both Packing Type and Selling Price) before creating the item.",
+    };
+  }
+
+  if (incompleteSlots.length > 0) {
+    const labels = incompleteSlots.map((s) => `Packing Option ${s}`).join(", ");
+    return {
+      hasCompleteBox: true,
+      completeSlots,
+      incompleteSlots,
+      error: `Please enter both Packing Type and Selling Price for ${labels} (or leave it empty).`,
+    };
+  }
+
+  return {
+    hasCompleteBox: true,
+    completeSlots,
+    incompleteSlots,
+  };
+}
+
+/**
+ * Resolves where pressing Enter should move focus among the 3 packing boxes and the Create button:
+ * - Stay on empty mandatory box until at least 1 box has both Packing Type and Selling Price.
+ * - Once at least 1 box is complete, pressing Enter on optional empty boxes skips smoothly
+ *   all the way to the Create Record submit button so pressing Enter there creates the item.
+ */
+export function resolvePackingEnterTarget(params: {
+  currentSlot: 1 | 2 | 3;
+  currentField: "type" | "price";
+  options: ItemPackingSlotInput[];
+}): {
+  action: "stay" | "focus_field" | "focus_submit";
+  targetSlot?: 1 | 2 | 3;
+  targetField?: "type" | "price";
+} {
+  const { currentSlot, currentField, options } = params;
+  const hasAnyComplete = options.some((o) => isPackingSlotComplete(o));
+  const cur = options.find((o) => o.slot === currentSlot);
+  const curHasType = Boolean(String(cur?.packingType ?? "").trim());
+  const curPriceStr = String(cur?.sellingPrice ?? "").trim();
+  const curPriceNum = parseFloat(curPriceStr);
+  const curHasPrice = curPriceStr !== "" && !isNaN(curPriceNum) && curPriceNum > 0;
+
+  if (currentField === "type") {
+    if (curHasType) {
+      return { action: "focus_field", targetSlot: currentSlot, targetField: "price" };
+    }
+    if (!hasAnyComplete) {
+      return { action: "stay" };
+    }
+    if (currentSlot < 3) {
+      return { action: "focus_field", targetSlot: (currentSlot + 1) as 1 | 2 | 3, targetField: "type" };
+    }
+    return { action: "focus_submit" };
+  }
+
+  // currentField === "price"
+  if (curHasPrice) {
+    if (!curHasType) {
+      return { action: "focus_field", targetSlot: currentSlot, targetField: "type" };
+    }
+    if (currentSlot < 3) {
+      return { action: "focus_field", targetSlot: (currentSlot + 1) as 1 | 2 | 3, targetField: "type" };
+    }
+    return { action: "focus_submit" };
+  }
+
+  // Empty/invalid price field
+  if (curHasType) {
+    return { action: "stay" };
+  }
+  if (hasAnyComplete) {
+    if (currentSlot < 3) {
+      return { action: "focus_field", targetSlot: (currentSlot + 1) as 1 | 2 | 3, targetField: "type" };
+    }
+    return { action: "focus_submit" };
+  }
+  return { action: "stay" };
+}
+
 export function formatPackedStock(baseStock: number, packingTypeStr?: string, productUnit?: string, withPrefix: boolean = true): string {
   const mult = getPackingMultiplier(packingTypeStr, productUnit);
   let result = "";

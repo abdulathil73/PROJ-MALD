@@ -1,7 +1,14 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { SlidersHorizontal, AlertTriangle, Eye, Edit, Trash2, Plus, PlusCircle, Tag, Lock, User, Globe, ShieldCheck, Heart, DollarSign, Calendar, FileText, Download, Upload, Search, X } from "lucide-react";
 import { toast } from "sonner";
-import { getPackingMultiplier, getProductRecordedBuyPrice, isKgFractionalPacking, isSellingPriceBlockedBelowCost } from "../packingUtils";
+import {
+  getPackingMultiplier,
+  getProductRecordedBuyPrice,
+  isKgFractionalPacking,
+  isSellingPriceBlockedBelowCost,
+  resolvePackingEnterTarget,
+  validateItemPackingOptions,
+} from "../packingUtils";
 import { isRemovedProduct } from "../utils/storageBootstrap";
 import { PRECONFIGURED_COMPANIES, formatDDMMYYYY } from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "../components/SharedWidgets";
@@ -254,11 +261,54 @@ export default function MasterConsoleView({
       if (tagName === "textarea") return;
       if (tagName === "button" || target.getAttribute("type") === "submit") return;
 
-      // In Inventory Items > Create & Edit: stay steady when the current field is empty;
-      // advance to the next column on Enter only when text/value is present.
+      // In Inventory Items > Create & Edit:
+      // - Top fields stay steady if empty, advance on Enter when filled.
+      // - Packing boxes (1..3): minimum 1 box (both Packing Type & Selling Price) is mandatory;
+      //   once >= 1 box is complete, pressing Enter steps through optional empty boxes all the way to the Create button.
       const isInventoryItemCreateOrEdit =
         effectiveSubPage === "master-inventory-items" && (activeAction === "create" || activeAction === "edit");
+      const form = e.currentTarget;
+
       if (isInventoryItemCreateOrEdit) {
+        const packSlotAttr = target.getAttribute("data-pack-slot");
+        const packFieldAttr = target.getAttribute("data-pack-field") as "type" | "price" | null;
+        if (packSlotAttr && (packFieldAttr === "type" || packFieldAttr === "price")) {
+          e.preventDefault();
+          const currentSlot = Number(packSlotAttr) as 1 | 2 | 3;
+          const resolution = resolvePackingEnterTarget({
+            currentSlot,
+            currentField: packFieldAttr,
+            options: [
+              { slot: 1, packingType: itemForm.packing1, sellingPrice: itemForm.price1 },
+              { slot: 2, packingType: itemForm.packing2, sellingPrice: itemForm.price2 },
+              { slot: 3, packingType: itemForm.packing3, sellingPrice: itemForm.price3 },
+            ],
+          });
+
+          if (resolution.action === "stay") return;
+
+          if (resolution.action === "focus_field" && resolution.targetSlot && resolution.targetField) {
+            const nextPackInput = form.querySelector<HTMLElement>(
+              `[data-pack-slot="${resolution.targetSlot}"][data-pack-field="${resolution.targetField}"]`
+            );
+            if (nextPackInput) {
+              nextPackInput.focus();
+              if (nextPackInput instanceof HTMLInputElement && typeof nextPackInput.select === "function") {
+                nextPackInput.select();
+              }
+            }
+            return;
+          }
+
+          if (resolution.action === "focus_submit") {
+            const submitBtn = form.querySelector<HTMLButtonElement>("button[type='submit']:not([disabled])");
+            if (submitBtn) {
+              submitBtn.focus();
+            }
+            return;
+          }
+        }
+
         const currentValue =
           target instanceof HTMLInputElement || target instanceof HTMLSelectElement
             ? String(target.value ?? "").trim()
@@ -269,7 +319,6 @@ export default function MasterConsoleView({
         }
       }
 
-      const form = e.currentTarget;
       const inputFields = Array.from(
         form.querySelectorAll<HTMLElement>(
           "input:not([type='hidden']):not([disabled]), select:not([disabled])"
@@ -291,6 +340,8 @@ export default function MasterConsoleView({
         }
       } else if (isInventoryItemCreateOrEdit) {
         e.preventDefault();
+        const submitBtn = form.querySelector<HTMLButtonElement>("button[type='submit']:not([disabled])");
+        if (submitBtn) submitBtn.focus();
       }
     }
   };
@@ -1319,6 +1370,16 @@ export default function MasterConsoleView({
             `Duplicate item: "${existingDup.name}" already exists in the database and cannot be entered again.`,
             { id: "duplicate-inventory-item" }
           );
+          return;
+        }
+
+        const packingCheck = validateItemPackingOptions([
+          { slot: 1, packingType: itemForm.packing1, sellingPrice: itemForm.price1 },
+          { slot: 2, packingType: itemForm.packing2, sellingPrice: itemForm.price2 },
+          { slot: 3, packingType: itemForm.packing3, sellingPrice: itemForm.price3 },
+        ]);
+        if (packingCheck.error) {
+          toast.error(packingCheck.error, { id: "missing-packing-option-error" });
           return;
         }
 
@@ -7403,7 +7464,7 @@ export default function MasterConsoleView({
                           3 Packing Types & 3 Individual Selling Prices
                         </span>
                         <span className="text-[10px] tabular-nums font-bold text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/25">
-                          3 Packing Types • 3 Selling Prices
+                          Min. 1 Box Required • Pack 2 &amp; 3 Optional
                         </span>
                       </div>
 
@@ -7415,9 +7476,11 @@ export default function MasterConsoleView({
                             <span className="text-[9px] tabular-nums text-muted-foreground font-bold">Pack 1</span>
                           </div>
                           <div>
-                            <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Packing Type 1</label>
+                            <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Packing Type 1 *</label>
                             <input
                               type="text"
+                              data-pack-slot="1"
+                              data-pack-field="type"
                               placeholder="e.g. 50kg Sack"
                               value={itemForm.packing1 || ""}
                               onChange={e => setItemForm(prev => ({ ...prev, packing1: e.target.value }))}
@@ -7425,10 +7488,12 @@ export default function MasterConsoleView({
                             />
                           </div>
                           <div>
-                            <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Selling Price 1 (MVR)</label>
+                            <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Selling Price 1 (MVR) *</label>
                             <input
                               type="number"
                               step="any"
+                              data-pack-slot="1"
+                              data-pack-field="price"
                               placeholder="Selling price for Pack 1"
                               value={itemForm.price1 ?? ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
@@ -7461,9 +7526,11 @@ export default function MasterConsoleView({
                             <span className="text-[9px] tabular-nums text-muted-foreground font-bold">Pack 2</span>
                           </div>
                           <div>
-                            <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Packing Type 2</label>
+                            <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Packing Type 2 (Optional)</label>
                             <input
                               type="text"
+                              data-pack-slot="2"
+                              data-pack-field="type"
                               placeholder="e.g. 25kg Bag"
                               value={itemForm.packing2 || ""}
                               onChange={e => setItemForm(prev => ({ ...prev, packing2: e.target.value }))}
@@ -7475,6 +7542,8 @@ export default function MasterConsoleView({
                             <input
                               type="number"
                               step="any"
+                              data-pack-slot="2"
+                              data-pack-field="price"
                               placeholder="Selling price for Pack 2"
                               value={itemForm.price2 ?? ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
@@ -7507,9 +7576,11 @@ export default function MasterConsoleView({
                             <span className="text-[9px] tabular-nums text-muted-foreground font-bold">Pack 3</span>
                           </div>
                           <div>
-                            <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Packing Type 3</label>
+                            <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Packing Type 3 (Optional)</label>
                             <input
                               type="text"
+                              data-pack-slot="3"
+                              data-pack-field="type"
                               placeholder="e.g. 10kg Carton"
                               value={itemForm.packing3 || ""}
                               onChange={e => setItemForm(prev => ({ ...prev, packing3: e.target.value }))}
@@ -7521,6 +7592,8 @@ export default function MasterConsoleView({
                             <input
                               type="number"
                               step="any"
+                              data-pack-slot="3"
+                              data-pack-field="price"
                               placeholder="Selling price for Pack 3"
                               value={itemForm.price3 ?? ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}
@@ -7816,7 +7889,7 @@ export default function MasterConsoleView({
                       type="submit"
                       disabled={Boolean(duplicateCatalogProduct)}
                       title={duplicateCatalogProduct ? "Duplicate item already exists in database" : "Save Changes"}
-                      className="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                      className="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-amber-500"
                     >
                       Save Changes
                     </button>
@@ -7825,7 +7898,7 @@ export default function MasterConsoleView({
                       type="submit"
                       disabled={Boolean(duplicateCatalogProduct)}
                       title={duplicateCatalogProduct ? "Duplicate item already exists in database" : "Create Record"}
-                      className="px-4 py-1.5 bg-primary hover:bg-primary/95 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                      className="px-4 py-1.5 bg-primary hover:bg-primary/95 text-white rounded-lg text-xs tabular-nums font-bold transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary"
                     >
                       Create Record
                     </button>
