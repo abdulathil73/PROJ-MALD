@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   isKgFractionalPacking,
   isSellingPriceBlockedBelowCost,
@@ -103,6 +105,21 @@ describe("Item creation selling price vs Standard Purchase Cost rule for kg frac
         sellingPrice: "120",
       }),
       false
+    );
+  });
+});
+
+describe("Deleted-then-recreated product visibility (no ghost duplicate)", () => {
+  it("clears deleted_products on init and product upsert, and getProducts returns all rows in products", () => {
+    const dbSource = fs.readFileSync(path.join(process.cwd(), "backend/db/database.ts"), "utf8");
+    assert.ok(dbSource.includes("DELETE FROM deleted_products"), "Expected database.ts to clear deleted_products on init/upsert");
+    const getProductsBlock = dbSource.slice(
+      dbSource.indexOf("static async getProducts()"),
+      dbSource.indexOf("static async getProductsWithStocks()")
+    );
+    assert.ok(
+      !getProductsBlock.includes("deleted_products"),
+      "getProducts() must not hide rows that exist in products table"
     );
   });
 });

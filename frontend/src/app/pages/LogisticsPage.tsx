@@ -118,7 +118,6 @@ function LogisticsPage({
   }, [activeCompanyId]);
 
   const [historySearch, setHistorySearch] = useState("");
-  const [historyPaymentFilter, setHistoryPaymentFilter] = useState("all");
   const [historyStatusFilter, setHistoryStatusFilter] = useState<"all" | "upcoming" | "delivered" | "overdue">("all");
 
   useEffect(() => {
@@ -158,10 +157,6 @@ function LogisticsPage({
 
   const logisticsHistoryEntries = useMemo(() => {
     return allLogisticsEntries.filter(e => {
-      if (historyPaymentFilter !== "all" && e.paymentType !== historyPaymentFilter) {
-        return false;
-      }
-
       const isDelivered = e.deliveryStatus === "delivered";
       const etaIso = getEntryExpectedDate(e);
       const isOverdue = !isDelivered && !!etaIso && etaIso < todayIso;
@@ -193,7 +188,7 @@ function LogisticsPage({
 
       return true;
     });
-  }, [allLogisticsEntries, historyPaymentFilter, historyStatusFilter, historySearch, products, todayIso]);
+  }, [allLogisticsEntries, historyStatusFilter, historySearch, products, todayIso]);
 
   const historyMetrics = useMemo(() => {
     const totalCount = allLogisticsEntries.length;
@@ -203,9 +198,14 @@ function LogisticsPage({
       const eta = getEntryExpectedDate(e);
       return !!eta && eta < todayIso;
     }).length;
-    const totalValue = logisticsHistoryEntries.reduce((sum, e) => sum + getStockEntryGrandTotal(e), 0);
+    const totalQty = logisticsHistoryEntries.reduce((sum, e) => {
+      if (e.items && e.items.length > 0) {
+        return sum + e.items.reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+      }
+      return sum + (Number(e.quantity) || 0);
+    }, 0);
     const supplierCount = new Set(allLogisticsEntries.map(e => e.partner).filter(Boolean)).size;
-    return { totalCount, upcomingCount, overdueCount, totalValue, supplierCount };
+    return { totalCount, upcomingCount, overdueCount, totalQty, supplierCount };
   }, [allLogisticsEntries, logisticsHistoryEntries, todayIso]);
 
   const [editingEntryId, setEditingEntryId] = useDraftState<string | null>(`${__draftScope}.editingEntryId`, null);
@@ -854,14 +854,9 @@ function LogisticsPage({
       quantityInputRef.current?.focus();
       return;
     }
-    if (!rate || Number(rate) <= 0) {
-      toast.error("Please enter a valid buy rate.");
-      rateInputRef.current?.focus();
-      return;
-    }
 
     const qtyVal = Number(quantity);
-    const rateVal = Number(rate);
+    const rateVal = Math.max(0, Number(rate) || Number(activeProduct?.buyPrice) || 0);
     const gstVal = gstPercent;
     const subTotalVal = qtyVal * rateVal;
     const taxVal = subTotalVal * (gstVal / 100);
@@ -929,7 +924,8 @@ function LogisticsPage({
   const invoiceTotals = useMemo(() => {
     const subTotal = cartItems.reduce((sum, item) => sum + item.subTotal, 0);
     const grandTotal = cartItems.reduce((sum, item) => sum + item.grandTotal, 0);
-    return { subTotal, grandTotal, tax: grandTotal - subTotal };
+    const totalQty = cartItems.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+    return { subTotal, grandTotal, tax: grandTotal - subTotal, totalQty };
   }, [cartItems]);
 
   const handleSaveSupplier = async (suppData: Omit<Supplier, "id">): Promise<boolean> => {
@@ -1025,12 +1021,12 @@ function LogisticsPage({
       onUpdateEntry(editingEntryId, {
         date,
         expectedDeliveryDate: primaryEta,
-        dueDate: paymentType === "credit" ? dueDate || undefined : undefined,
+        dueDate: undefined,
         partner: partnerName,
         salesPerson: purchasePerson.trim() || undefined,
         purchasePerson: purchasePerson.trim() || undefined,
         note: note || `Upcoming Purchase Delivery (ETA: ${formatDDMMYYYY(primaryEta)})`,
-        paymentType,
+        paymentType: "cash",
         partnerAddress: activeSupplier ? activeSupplier.address : "N/A",
         partnerPhone: activeSupplier ? activeSupplier.phone : "N/A",
         partnerGST: activeSupplier ? activeSupplier.gstNo : "URP",
@@ -1057,18 +1053,18 @@ function LogisticsPage({
       type: "in" as const,
       date,
       expectedDeliveryDate: primaryEta,
-      dueDate: paymentType === "credit" ? dueDate || undefined : undefined,
+      dueDate: undefined,
       partner: partnerName,
       salesPerson: purchasePerson.trim() || undefined,
       purchasePerson: purchasePerson.trim() || undefined,
       note: note || `Upcoming Purchase Delivery (ETA: ${formatDDMMYYYY(primaryEta)})`,
-      paymentType,
+      paymentType: "cash" as const,
       partnerAddress: activeSupplier ? activeSupplier.address : "N/A",
       partnerPhone: activeSupplier ? activeSupplier.phone : "N/A",
       partnerGST: activeSupplier ? activeSupplier.gstNo : "URP",
       items: normalizedItems,
       subType: "logistics",
-      payments: [{ method: paymentType, amount: invoiceTotals.grandTotal }],
+      payments: [{ method: "cash" as const, amount: invoiceTotals.grandTotal }],
       poNo: poNoStr,
       supplierInvoiceNo: cleanSuppInv || undefined,
       currency: purchaseCurrency,
@@ -1198,10 +1194,10 @@ function LogisticsPage({
 
           <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
             <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">
-              Tracked Purchase Value
+              Total Tracked Quantity
             </span>
             <span className="text-2xl font-bold font-mono text-primary">
-              Rf {historyMetrics.totalValue.toLocaleString("en-US", { maximumFractionDigits: 2 })}
+              {historyMetrics.totalQty.toLocaleString("en-US", { maximumFractionDigits: 2 })} Units
             </span>
           </div>
 
@@ -1251,24 +1247,6 @@ function LogisticsPage({
                 </button>
               ))}
             </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Payment:</span>
-              {(["all", "cash", "credit"] as const).map(mode => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setHistoryPaymentFilter(mode)}
-                  className={`px-2.5 py-1 rounded-md text-[10px] tabular-nums font-bold capitalize border transition-all cursor-pointer ${
-                    historyPaymentFilter === mode
-                      ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                      : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
-                  }`}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
           </div>
         </div>
 
@@ -1283,8 +1261,6 @@ function LogisticsPage({
                   <th className="px-4 py-3 font-semibold">ETA</th>
                   <th className="px-4 py-3 font-semibold">Supplier Account</th>
                   <th className="px-4 py-3 font-semibold text-left">Items / Products</th>
-                  <th className="px-4 py-3 font-semibold text-right">Grand Total (MVR / USD)</th>
-                  <th className="px-4 py-3 font-semibold text-center">Payment</th>
                   <th className="px-4 py-3 font-semibold text-center">Delivery Status</th>
                   <th className="px-4 py-3 font-semibold text-center">Actions</th>
                 </tr>
@@ -1292,13 +1268,12 @@ function LogisticsPage({
               <tbody className="divide-y divide-border/60">
                 {logisticsHistoryEntries.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground tabular-nums text-xs">
+                    <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground tabular-nums text-xs">
                       Zero shipment entries match the current filter. Select "+ New Logistics Purchase" above to schedule an incoming delivery.
                     </td>
                   </tr>
                 ) : (
                   logisticsHistoryEntries.map(e => {
-                    const amt = getStockEntryGrandTotal(e);
                     const itemsCount = e.items?.length || (e.quantity ? 1 : 0);
                     const etaIso = getEntryExpectedDate(e);
                     const isDelivered = e.deliveryStatus === "delivered";
@@ -1369,27 +1344,6 @@ function LogisticsPage({
                           <div className="text-[10px] text-muted-foreground font-sans">
                             ({itemsCount} {itemsCount === 1 ? "item" : "items"})
                           </div>
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono font-bold text-primary">
-                          {e.currency === "USD"
-                            ? `$${amt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                            : `Rf ${amt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-                          {e.currency === "USD" && (
-                            <div className="text-[10px] text-muted-foreground font-normal">
-                              (≈ Rf {(amt * (e.currencyRate || 15.42)).toLocaleString("en-US", { maximumFractionDigits: 2 })})
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold uppercase ${
-                              e.paymentType === "credit"
-                                ? "bg-amber-500/10 text-amber-600 border border-amber-500/30"
-                                : "bg-primary/10 text-primary border border-primary/25"
-                            }`}
-                          >
-                            {e.paymentType || "Cash"}
-                          </span>
                         </td>
                         <td
                           className="px-4 py-3 text-center"
@@ -1791,8 +1745,7 @@ function LogisticsPage({
                     if (e.key === "Enter") {
                       e.preventDefault();
                       setTimeout(() => {
-                        if (dueDateInputRef.current && paymentType === "credit") dueDateInputRef.current.focus();
-                        else if (purchasePersonInputRef.current) purchasePersonInputRef.current.focus();
+                        if (purchasePersonInputRef.current) purchasePersonInputRef.current.focus();
                         else productSearchRef.current?.focus();
                       }, 50);
                     }
@@ -1800,28 +1753,6 @@ function LogisticsPage({
                   className="w-full h-9 px-2.5 border-2 border-cyan-500/50 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold flex items-center focus:ring-2 focus:ring-cyan-500"
                 />
               </div>
-
-              {/* Credit Due Date (Conditional for Credit Payment) */}
-              {paymentType === "credit" && (
-                <div className="w-[calc(50%-0.35rem)] sm:w-36">
-                  <span className="block text-[10px] tabular-nums text-rose-600 dark:text-rose-400 font-bold mb-1">
-                    CREDIT DUE DATE
-                  </span>
-                  <DDMMYYYYDateInput
-                    inputRef={dueDateInputRef}
-                    value={dueDate}
-                    onChange={setDueDate}
-                    onKeyDown={e => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        if (purchasePersonInputRef.current) purchasePersonInputRef.current.focus();
-                        else productSearchRef.current?.focus();
-                      }
-                    }}
-                    className="w-full h-9 px-2.5 border border-rose-500/40 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold flex items-center"
-                  />
-                </div>
-              )}
 
               {/* Purchaser Staff */}
               <div className="w-full sm:w-48 relative">
@@ -1897,38 +1828,6 @@ function LogisticsPage({
                   )}
                 </div>
               </div>
-
-              {/* Payment Mode Selector */}
-              <div className="w-full sm:w-44">
-                <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">
-                  PAYMENT MODE
-                </span>
-                <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentType("cash")}
-                    className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
-                      paymentType === "cash"
-                        ? "bg-rose-600 text-white border-rose-500 font-bold shadow"
-                        : "bg-card text-muted-foreground border-border hover:bg-secondary"
-                    }`}
-                  >
-                    CASH
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentType("credit")}
-                    className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border cursor-pointer ${
-                      paymentType === "credit"
-                        ? "bg-rose-600 text-white border-rose-500 font-bold shadow"
-                        : "bg-card text-muted-foreground border-border hover:bg-secondary"
-                    }`}
-                  >
-                    CREDIT
-                  </button>
-                </div>
-              </div>
-
             </div>
 
             {/* Lower Row: Supplier Invoice #, Remarks & Delivery Status */}
@@ -2048,9 +1947,6 @@ function LogisticsPage({
                             GST {prod.gstPercent ?? 0}%
                           </span>
                         </div>
-                        <span className="tabular-nums text-[10px] text-primary bg-primary/10 px-1.5 py-0.5 rounded border border-primary/25 flex-shrink-0 font-bold">
-                          Buy: MVR {prod.buyPrice || 0}
-                        </span>
                       </button>
                     ))}
                   </div>
@@ -2079,7 +1975,7 @@ function LogisticsPage({
             </div>
 
             {/* Quantity */}
-            <div className="w-20 xl:w-24 shrink-0">
+            <div className="w-24 xl:w-28 shrink-0">
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">
                 Qty {activeProduct?.unit ? `(${activeProduct.unit})` : ""}
               </label>
@@ -2092,52 +1988,12 @@ function LogisticsPage({
                 onKeyDown={e => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    rateInputRef.current?.focus();
-                  }
-                }}
-                placeholder="Qty..."
-                className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
-              />
-            </div>
-
-            {/* Buy Rate */}
-            <div className="w-24 xl:w-28 shrink-0">
-              <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">
-                Buy Rate
-              </label>
-              <input
-                ref={rateInputRef}
-                type="number"
-                step="0.01"
-                value={rate}
-                onChange={e => setRate(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
                     if (itemExpiryDateInputRef.current) itemExpiryDateInputRef.current.focus();
                     else handleAddItem();
                   }
                 }}
-                placeholder={activeProduct ? `MVR ${activeProduct.buyPrice}` : "Rate"}
+                placeholder="Qty..."
                 className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
-              />
-            </div>
-
-            {/* Total Rate */}
-            <div className="w-28 xl:w-32 shrink-0">
-              <label className="block text-[10px] tabular-nums text-primary mb-0.5 uppercase font-bold truncate">
-                Total Rate ({purchaseCurrency})
-              </label>
-              <input
-                type="text"
-                readOnly
-                tabIndex={-1}
-                value={((Number(quantity) || 0) * (Number(rate) || 0)).toLocaleString("en-US", {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
-                placeholder="0.00"
-                className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold text-right cursor-default shadow-inner"
               />
             </div>
 
@@ -2199,16 +2055,14 @@ function LogisticsPage({
                     <th className="px-4 py-2 text-center">ETA</th>
                     <th className="px-4 py-2 text-center">Expiry Date</th>
                     <th className="px-4 py-2 text-right">Quantity</th>
-                    <th className="px-4 py-2 text-right">Rate</th>
                     <th className="px-4 py-2 text-center">GST %</th>
-                    <th className="px-4 py-2 text-right">Total ({purchaseCurrency})</th>
                     <th className="px-4 py-2 text-center w-16">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
                   {cartItems.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground italic bg-secondary/5">
+                      <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground italic bg-secondary/5">
                         No items in logistics purchase ledger. Use the input row above to add upcoming purchase items.
                       </td>
                     </tr>
@@ -2270,20 +2124,6 @@ function LogisticsPage({
                               </span>
                             </div>
                           </td>
-                          <td className="px-2 py-1.5 text-right">
-                            <input
-                              type="number"
-                              step="any"
-                              min="0"
-                              value={item.pricePerUnit}
-                              onChange={e =>
-                                handleUpdateCartItem(idx, {
-                                  pricePerUnit: Math.max(0, parseFloat(e.target.value) || 0),
-                                })
-                              }
-                              className="w-20 px-1.5 py-0.5 text-right tabular-nums bg-transparent border border-transparent hover:border-border rounded text-xs"
-                            />
-                          </td>
                           <td className="px-2 py-1.5 text-center">
                             <select
                               value={
@@ -2301,9 +2141,6 @@ function LogisticsPage({
                               <option value="18">18% GST</option>
                               <option value="28">28% GST</option>
                             </select>
-                          </td>
-                          <td className="px-2 py-1.5 text-right font-mono font-bold text-foreground">
-                            {item.grandTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                           </td>
                           <td className="px-2 py-1.5 text-center">
                             <button
@@ -2334,33 +2171,13 @@ function LogisticsPage({
                 </span>
                 <span className="text-base font-bold font-mono text-foreground">{cartItems.length} Line Items</span>
               </div>
-              <div>
-                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">SUB TOTAL</span>
-                <span className="text-base font-bold font-mono text-foreground">{fmt(invoiceTotals.subTotal)}</span>
-              </div>
-              <div>
-                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">TAX GST</span>
-                <span className="text-base font-bold font-mono text-muted-foreground">{fmt(invoiceTotals.tax)}</span>
-              </div>
-              <div className="w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 sm:border-l border-border sm:pl-5">
-                <span className="text-[10px] tabular-nums text-rose-600 dark:text-rose-400 uppercase font-extrabold block">
-                  NET GRAND TOTAL ({purchaseCurrency})
+              <div className="sm:border-l border-border sm:pl-5">
+                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">
+                  TOTAL QUANTITY
                 </span>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-2xl font-extrabold font-mono text-rose-600 dark:text-rose-400 tracking-tight">
-                    {fmt(invoiceTotals.grandTotal)}
-                  </span>
-                  {purchaseCurrency === "USD" && (
-                    <span className="text-xs tabular-nums font-bold text-muted-foreground">
-                      (≈ MVR{" "}
-                      {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-US", {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                      )
-                    </span>
-                  )}
-                </div>
+                <span className="text-base font-bold font-mono text-foreground">
+                  {invoiceTotals.totalQty.toLocaleString("en-US", { maximumFractionDigits: 2 })} Units
+                </span>
               </div>
             </div>
 

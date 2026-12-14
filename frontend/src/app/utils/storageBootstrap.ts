@@ -33,6 +33,37 @@ export const isRemovedProduct = (p: any): boolean => {
   return false;
 };
 
+/**
+ * Remove product id(s) and name(s) from the browser's deleted_products_blacklist
+ * whenever a product is newly created or confirmed active in PostgreSQL.
+ */
+export const unblacklistProducts = (items: Array<{ id?: string; name?: string } | null | undefined>): void => {
+  if (typeof window === "undefined" || !Array.isArray(items) || items.length === 0) return;
+  try {
+    const blRaw = localStorage.getItem("deleted_products_blacklist");
+    if (!blRaw) return;
+    const blacklist: string[] = JSON.parse(blRaw);
+    if (!Array.isArray(blacklist) || blacklist.length === 0) return;
+
+    const toRestore = new Set<string>();
+    for (const item of items) {
+      if (!item) continue;
+      if (item.id) toRestore.add(String(item.id).toLowerCase().trim());
+      if (item.name) toRestore.add(String(item.name).toLowerCase().trim());
+    }
+    if (toRestore.size === 0) return;
+
+    const next = blacklist.filter((entry) => !toRestore.has(String(entry || "").toLowerCase().trim()));
+    if (next.length !== blacklist.length) {
+      localStorage.setItem("deleted_products_blacklist", JSON.stringify(next));
+    }
+  } catch (e) {}
+};
+
+export const unblacklistProduct = (id?: string, name?: string): void => {
+  unblacklistProducts([{ id, name }]);
+};
+
 // One-time full purge of all stale/legacy localStorage business data caches so deleted records never resurrect.
 // PostgreSQL is the sole authoritative database; do NOT re-seed hardcoded categories, godowns, or demo users.
 if (typeof window !== "undefined") {

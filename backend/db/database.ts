@@ -178,6 +178,17 @@ export class Database {
       ALL_COMPANY_IDS.map((companyId) =>
         runWithCompany(companyId, async () => {
           await ensureSchema();
+          // Heal any previously deleted-then-recreated products stuck in deleted_products
+          await pool
+            .query(
+              `DELETE FROM deleted_products
+               WHERE LOWER(TRIM(identifier)) IN (
+                 SELECT LOWER(TRIM(id)) FROM products
+                 UNION
+                 SELECT LOWER(TRIM(name)) FROM products
+               )`
+            )
+            .catch(() => {});
         })
       )
     );
@@ -243,6 +254,14 @@ export class Database {
           JSON.stringify(pickExtra(merged, PRODUCT_KNOWN_KEYS)),
         ]
       );
+      await client
+        .query(
+          `DELETE FROM deleted_products
+           WHERE LOWER(TRIM(identifier)) = LOWER(TRIM($1))
+              OR LOWER(TRIM(identifier)) = LOWER(TRIM($2))`,
+          [existing.id, merged.name || ""]
+        )
+        .catch(() => {});
       return merged;
     }
 
@@ -296,6 +315,16 @@ export class Database {
       ]
     );
 
+    // Ensure re-created products are removed from deleted_products so they are never hidden
+    await client
+      .query(
+        `DELETE FROM deleted_products
+         WHERE LOWER(TRIM(identifier)) = LOWER(TRIM($1))
+            OR LOWER(TRIM(identifier)) = LOWER(TRIM($2))`,
+        [newProduct.id, newProduct.name || ""]
+      )
+      .catch(() => {});
+
     // Keep dedicated categories & units tables automatically synced when products are created
     const catName = String(newProduct.category || "").trim();
     if (catName && catName.toLowerCase() !== "other") {
@@ -327,14 +356,8 @@ export class Database {
 
   // PRODUCTS
   static async getProducts(): Promise<Product[]> {
-    const [prodRes, delRes] = await Promise.all([
-      pool.query(`SELECT * FROM products ORDER BY seq_order ASC`),
-      pool.query(`SELECT identifier FROM deleted_products`),
-    ]);
-    const delSet = new Set(delRes.rows.map((r) => String(r.identifier).toLowerCase().trim()));
-    return prodRes.rows
-      .map(rowToProduct)
-      .filter((p) => p && p.name && !delSet.has(p.id.toLowerCase().trim()) && !delSet.has(p.name.toLowerCase().trim()));
+    const prodRes = await pool.query(`SELECT * FROM products ORDER BY seq_order ASC`);
+    return prodRes.rows.map(rowToProduct).filter((p) => p && p.name);
   }
 
   static async getProductsWithStocks(): Promise<(Product & { stock: number; godownStocks: Record<string, number> })[]> {

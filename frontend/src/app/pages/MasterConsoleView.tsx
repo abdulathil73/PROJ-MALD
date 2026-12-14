@@ -892,7 +892,7 @@ export default function MasterConsoleView({
   }, [categories, itemForm.category]);
 
   const activeInventoryProducts = useMemo(
-    () => products.filter(p => p && p.name && !isRemovedProduct(p)),
+    () => products.filter(p => p && p.name),
     [products]
   );
 
@@ -8002,7 +8002,7 @@ export default function MasterConsoleView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40 text-foreground">
-                {products.filter(p => p && p.name && !isRemovedProduct(p)).slice().sort((a, b) => (a.godownStocks ? Object.values(a.godownStocks).reduce((s, v) => s + v, 0) : 0) - (b.godownStocks ? Object.values(b.godownStocks).reduce((s, v) => s + v, 0) : 0)).map(p => (
+                {products.filter(p => p && p.name).slice().sort((a, b) => (a.godownStocks ? Object.values(a.godownStocks).reduce((s, v) => s + v, 0) : 0) - (b.godownStocks ? Object.values(b.godownStocks).reduce((s, v) => s + v, 0) : 0)).map(p => (
                   <tr key={p.id} className="hover:bg-secondary/20">
                     <td className="py-2 font-bold">{p.name}</td>
                     <td className="py-2 text-primary">{p.category}</td>

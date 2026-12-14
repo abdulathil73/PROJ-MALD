@@ -4,7 +4,7 @@ import {
 } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import type { Godown, Product, Customer, Supplier, InvoiceItem, StockEntry, Voucher, SpoilageRecord } from "./types";
-import { isRemovedProduct } from "./utils/storageBootstrap";
+import { isRemovedProduct, unblacklistProduct, unblacklistProducts } from "./utils/storageBootstrap";
 import { getPackingMultiplier } from "./packingUtils";
 import {
   PRECONFIGURED_COMPANIES, ALL_COMPANIES_OBJECT, getCompanyGodowns, getStockEntrySubTotal, getStockEntryGrandTotal, isFinancialEntry, CATEGORIES, formatDDMMYYYY, NAV_ITEMS
@@ -733,7 +733,12 @@ export default function App() {
             fetch("/api/master/all", { headers }).catch(() => null),
           ]);
 
-          if (pRes && pRes.ok) { const raw = await pRes.json(); serverProds = Array.isArray(raw) ? raw.filter((p: any) => !isRemovedProduct(p)) : []; }
+          if (pRes && pRes.ok) {
+            const raw = await pRes.json();
+            const list = Array.isArray(raw) ? raw.filter((p: any) => p && p.name) : [];
+            unblacklistProducts(list);
+            serverProds = list;
+          }
           if (eRes && eRes.ok) { const raw = await eRes.json(); serverEntries = Array.isArray(raw) ? raw : []; }
           if (vRes && vRes.ok) { const raw = await vRes.json(); serverVouchers = Array.isArray(raw) ? raw : []; }
           if (cRes && cRes.ok) { const raw = await cRes.json(); serverCust = Array.isArray(raw) ? raw : []; }
@@ -852,8 +857,9 @@ export default function App() {
             const spList: SpoilageRecord[] = spRes && spRes.ok ? await spRes.json().catch(() => []) : [];
             const uList: any[] = uRes && uRes.ok ? await uRes.json().catch(() => []) : [];
 
-            (Array.isArray(pList) ? pList : []).forEach((p) => {
-              if (!p || !p.name || isRemovedProduct(p)) return;
+            const validPList = (Array.isArray(pList) ? pList : []).filter((p) => p && p.name);
+            unblacklistProducts(validPList);
+            validPList.forEach((p) => {
               if (!prodMap.has(p.id)) {
                 prodMap.set(p.id, { ...p, godownStocks: { ...(p.godownStocks || {}) } });
               } else {
@@ -916,7 +922,7 @@ export default function App() {
               return saved ? JSON.parse(saved) : [];
             })();
       const finalProds = (rawProds || [])
-        .filter(p => p && p.name && !isRemovedProduct(p))
+        .filter(p => p && p.name && (serverProds !== null || !isRemovedProduct(p)))
         .map(p => normalizeProductGodowns(p));
       setProducts(finalProds);
       localStorage.setItem(keyProd, JSON.stringify(finalProds));
@@ -1686,6 +1692,7 @@ export default function App() {
       stock: prod.stock !== undefined ? prod.stock : 0,
       godownStocks: prod.godownStocks || activeCompany.godowns.reduce((acc, g) => ({ ...acc, [g]: 0 }), {})
     };
+    unblacklistProduct(newProduct.id, cleanName);
     const updated = [newProduct, ...products.filter(p => p.id !== newProduct.id)];
     setProducts(updated);
 
@@ -1707,6 +1714,7 @@ export default function App() {
         return false;
       }
       const savedProd = await res.json().catch(() => newProduct);
+      unblacklistProduct(savedProd.id, savedProd.name);
       const synced = [savedProd, ...prevProducts.filter(p => p.id !== savedProd.id && p.id !== newProduct.id)];
       setProducts(synced);
       localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(synced));
