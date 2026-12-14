@@ -1,0 +1,84 @@
+import React, { useId } from "react";
+
+/**
+ * Rubber-stamp badge for an invoice's payment status.
+ * Paid → green "PAID" with "THANK YOU" around the ring; not paid → red "NOT PAID" with "PAYMENT DUE".
+ */
+export default function PaymentStamp({ paid, size = 56, title }: { paid: boolean; size?: number; title?: string }) {
+  const uid = useId().replace(/:/g, "");
+  const color = paid ? "#16a34a" : "#dc2626";
+  const ringText = paid ? "THANK YOU" : "PAYMENT DUE";
+  const label = paid ? "Paid" : "Not paid";
+
+  // Serrated outer edge: a 36-point star with shallow teeth.
+  const teeth = 36;
+  const outerR = 49;
+  const innerR = 45.5;
+  const points = Array.from({ length: teeth * 2 }, (_, i) => {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = (Math.PI * i) / teeth - Math.PI / 2;
+    return `${(50 + r * Math.cos(a)).toFixed(2)},${(50 + r * Math.sin(a)).toFixed(2)}`;
+  });
+  // Band = toothed edge minus a centre circle (even-odd), so the middle stays transparent in light and dark themes.
+  const bandPath = `M ${points.join(" L ")} Z M 91 50 A 41 41 0 1 0 9 50 A 41 41 0 1 0 91 50 Z`;
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      role="img"
+      aria-label={title || label}
+      className="inline-block align-middle select-none"
+      style={{ transform: "rotate(-8deg)" }}
+    >
+      <title>{title || label}</title>
+      <defs>
+        {/* Worn-ink texture: speckled holes like a real rubber stamp. */}
+        <filter id={`grain-${uid}`} x="0" y="0" width="100%" height="100%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed={paid ? 3 : 7} result="noise" />
+          <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -9 6.2" in="noise" />
+        </filter>
+        <mask id={`ink-${uid}`}>
+          <rect width="100" height="100" fill="white" />
+          <rect width="100" height="100" fill="black" filter={`url(#grain-${uid})`} opacity="0.55" />
+        </mask>
+        <path id={`top-${uid}`} d="M 20 50 A 30 30 0 0 1 80 50" />
+        <path id={`bot-${uid}`} d="M 14.5 50 A 35.5 35.5 0 0 0 85.5 50" />
+      </defs>
+
+      <g mask={`url(#ink-${uid})`} fill={color} stroke={color}>
+        {/* Serrated badge with a cut-out centre, leaving a thick toothed band */}
+        <path d={bandPath} fillRule="evenodd" stroke="none" />
+        {/* Inner double ring */}
+        <circle cx="50" cy="50" r="38" fill="none" strokeWidth="2" />
+        <circle cx="50" cy="50" r="24" fill="none" strokeWidth="1.4" strokeDasharray="44 8" />
+
+        {/* Ring text, top and bottom */}
+        <text fontSize="8.5" fontWeight="800" letterSpacing="1" stroke="none" fontFamily="Arial, Helvetica, sans-serif">
+          <textPath href={`#top-${uid}`} startOffset="50%" textAnchor="middle">{ringText}</textPath>
+        </text>
+        <text fontSize="8.5" fontWeight="800" letterSpacing="1" stroke="none" fontFamily="Arial, Helvetica, sans-serif">
+          <textPath href={`#bot-${uid}`} startOffset="50%" textAnchor="middle">{ringText}</textPath>
+        </text>
+        {/* Dots beside the ring text */}
+        {[200, 215, 325, 340].map(deg => {
+          const a = (deg * Math.PI) / 180;
+          return <circle key={deg} cx={50 + 31 * Math.cos(a)} cy={50 + 31 * Math.sin(a)} r="1.3" stroke="none" />;
+        })}
+
+        {/* Centre word */}
+        {paid ? (
+          <text x="50" y="57" fontSize="23" fontWeight="900" textAnchor="middle" stroke="none" fontFamily="Arial Black, Arial, Helvetica, sans-serif" transform="rotate(-14 50 50)">
+            PAID
+          </text>
+        ) : (
+          <g transform="rotate(-14 50 50)" stroke="none" fontFamily="Arial Black, Arial, Helvetica, sans-serif" fontWeight="900" textAnchor="middle">
+            <text x="50" y="47" fontSize="12">NOT</text>
+            <text x="50" y="62" fontSize="17">PAID</text>
+          </g>
+        )}
+      </g>
+    </svg>
+  );
+}
