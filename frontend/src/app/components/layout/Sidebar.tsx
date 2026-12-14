@@ -157,6 +157,7 @@ export default function Sidebar({
           if (item.id === "currency-convert" && !isFeaturePermitted("currency-convert")) return null;
           if (item.id === "expiry" && !isFeaturePermitted("expiry")) return null;
           if (item.id === "offers" && !isFeaturePermitted("offers")) return null;
+          if (item.id === "brs" && !isFeaturePermitted("brs")) return null;
           if (item.id === "credit-recovery" && !isFeaturePermitted("credit-recovery")) return null;
           if (item.id === "perishables" && !isFeaturePermitted("inventory")) return null;
           if (item.id === "ai" && !isFeaturePermitted("dashboard")) return null;
@@ -762,6 +763,17 @@ export default function Sidebar({
                           setSidebarOpen(false);
                         }}
                       />
+                      {isFeaturePermitted("brs") && (
+                        <SubNavItem
+                          label="BRS (Bank Recon)"
+                          shortcut="Alt+Shift+B"
+                          active={page === "brs"}
+                          onClick={() => {
+                            setPage("brs");
+                            setSidebarOpen(false);
+                          }}
+                        />
+                      )}
                       <SubNavItem
                         label="Attendance Ledger"
                         shortcut="Ctrl+A"

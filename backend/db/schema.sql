@@ -562,3 +562,33 @@ CREATE TABLE IF NOT EXISTS credit_reminder_log (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS credit_reminder_log_sent_uq ON credit_reminder_log (dedupe_key) WHERE status = 'sent';
 CREATE INDEX IF NOT EXISTS credit_reminder_log_created_idx ON credit_reminder_log (created_at DESC);
+
+-- Bank Reconciliation Statements (BRS) history snapshots
+CREATE TABLE IF NOT EXISTS brs_reconciliations (
+  id TEXT PRIMARY KEY,
+  seq_order BIGSERIAL,
+  title TEXT NOT NULL DEFAULT '',
+  bank_account TEXT NOT NULL DEFAULT 'All Bank Accounts',
+  currency TEXT NOT NULL DEFAULT 'MVR',
+  period_from TEXT NOT NULL DEFAULT '',
+  period_to TEXT NOT NULL DEFAULT '',
+  file_name TEXT NOT NULL DEFAULT '',
+  opening_balance DOUBLE PRECISION,
+  closing_balance DOUBLE PRECISION,
+  bank_total_in DOUBLE PRECISION NOT NULL DEFAULT 0,
+  bank_total_out DOUBLE PRECISION NOT NULL DEFAULT 0,
+  book_total_in DOUBLE PRECISION NOT NULL DEFAULT 0,
+  book_total_out DOUBLE PRECISION NOT NULL DEFAULT 0,
+  net_difference DOUBLE PRECISION NOT NULL DEFAULT 0,
+  matched_count INTEGER NOT NULL DEFAULT 0,
+  mismatch_count INTEGER NOT NULL DEFAULT 0,
+  missing_in_books_count INTEGER NOT NULL DEFAULT 0,
+  missing_in_bank_count INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'mismatch',
+  statement_rows JSONB NOT NULL DEFAULT '[]'::jsonb,
+  reconciliation_result JSONB NOT NULL DEFAULT '{}'::jsonb,
+  notes TEXT NOT NULL DEFAULT '',
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_brs_created_at ON brs_reconciliations(created_at DESC);

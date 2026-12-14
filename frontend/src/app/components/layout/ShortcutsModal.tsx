@@ -79,6 +79,7 @@ export default function ShortcutsModal({ isOpen, onClose, setPage }: ShortcutsMo
     { key: "Alt + 8", desc: "Outstanding analysis", page: "reports-outstanding" },
     { key: "Alt + 9", desc: "Closing stock report", page: "reports-closing-stock" },
     { key: "Alt + 0", desc: "Day book register", page: "reports-day-book" },
+    { key: "Alt + Shift + B", desc: "Bank Reconciliation Statement (BRS)", page: "brs" },
   ];
 
   const masterKeys = [

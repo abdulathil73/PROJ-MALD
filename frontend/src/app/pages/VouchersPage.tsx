@@ -88,6 +88,7 @@ function VouchersPage({
       rec &&
       (rec.source === "sales-credit-pay" ||
         rec.source === "purchase-credit-pay" ||
+        rec.source === "brs-missing" ||
         rec.voucherNo ||
         rec.debitAccount ||
         rec.creditAccount ||

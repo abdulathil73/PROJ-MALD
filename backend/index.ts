@@ -22,6 +22,7 @@ import masterFormRoutes from "./routes/masterForm.routes.js";
 import creditRecoveryRoutes from "./routes/creditRecovery.routes.js";
 import uploadsRoutes from "./routes/uploads.routes.js";
 import voiceBillingRoutes from "./routes/voiceBilling.routes.js";
+import brsRoutes from "./routes/brs.routes.js";
 import { attachVoiceBillingWebSocket } from "./ws/voiceBillingSocket.js";
 
 const app = express();
@@ -67,6 +68,7 @@ app.use("/api/ai", aiRoutes);
 app.use("/api/credit-recovery", creditRecoveryRoutes);
 app.use("/api/uploads", uploadsRoutes);
 app.use("/api/voice-billing", voiceBillingRoutes);
+app.use("/api/brs", brsRoutes);
 
 // Start scheduled background jobs
 startCreditRecoveryCron();

@@ -46,6 +46,7 @@ const loadExpiryPage = () => import("./pages/ExpiryPage");
 const loadOffersPage = () => import("./pages/OffersPage");
 const loadCreditRecoveryPage = () => import("./pages/CreditRecoveryPage");
 const loadVouchersPage = () => import("./pages/VouchersPage");
+const loadBrsPage = () => import("./pages/BrsPage");
 
 const MasterConsoleView = lazy(loadMasterConsoleView);
 const DashboardPage = lazy(loadDashboardPage);
@@ -69,6 +70,7 @@ const ExpiryPage = lazy(loadExpiryPage);
 const OffersPage = lazy(loadOffersPage);
 const CreditRecoveryPage = lazy(loadCreditRecoveryPage);
 const VouchersPage = lazy(loadVouchersPage);
+const BrsPage = lazy(loadBrsPage);
 const InvoiceModal = lazy(() => import("./components/InvoiceModal"));
 const ShortcutsModal = lazy(() => import("./components/layout/ShortcutsModal"));
 
@@ -86,6 +88,7 @@ function preloadWorkspaceChunk(pageId: string) {
   else if (pageId.startsWith("expiry") || pageId === "perishables") void loadExpiryPage();
   else if (pageId === "offers") void loadOffersPage();
   else if (pageId === "credit-recovery") void loadCreditRecoveryPage();
+  else if (pageId === "brs") void loadBrsPage();
   else if (pageId.startsWith("vouchers")) void loadVouchersPage();
   else if (pageId === "attendance" || pageId === "payroll-attendance") void loadAttendancePage();
   else if (pageId === "salary-sheet" || pageId === "payroll-salary-sheet") void loadSalarySheetPage();
@@ -1409,6 +1412,7 @@ export default function App() {
           return;
         }
         if (isKey("z")) { e.preventDefault(); setPage("ai"); toast.info("[Alt + Shift + Z] AI Assistant"); return; }
+      if (isKey("b")) { e.preventDefault(); setPage("brs"); toast.info("[Alt + Shift + B] Bank Reconciliation (BRS)"); return; }
         if (isKey("i")) { e.preventDefault(); setPage("closing-stock-entry"); toast.info("[Alt + Shift + I] Physical Stock Entry"); return; }
         if (isKey("t")) { e.preventDefault(); setPage("sales-transfer"); toast.info("[Alt + Shift + T] Stock Transfer"); return; }
         if (isKey("l")) { e.preventDefault(); setPage("logistics"); toast.info("[Alt + Shift + L] Logistics"); return; }
@@ -3091,6 +3095,9 @@ export default function App() {
     } else if (featKey === "vouchers" || featKey.startsWith("vouchers-")) {
       const keys = ["vouchers", "vouchers-receipt", "vouchers-payment", "vouchers-journal", "vouchers-contra", "vouchers-usd-contra"];
       matchedKey = keys.find(k => (featurePerms && featurePerms[k]) || allowed.includes(k)) || null;
+    } else if (featKey === "brs") {
+      const keys = ["brs", "reports-ledger", "reports-daybook", "vouchers-contra", "vouchers"];
+      matchedKey = keys.find(k => (featurePerms && featurePerms[k]) || allowed.includes(k)) || null;
     } else if (featKey.startsWith("payroll") || featKey.includes("attendance") || featKey.includes("salary")) {
       const keys = ["payroll", "payroll-attendance", "payroll-salary-sheet", "master-users"];
       matchedKey = keys.find(k => (featurePerms && featurePerms[k]) || allowed.includes(k)) || null;
@@ -3393,6 +3400,16 @@ export default function App() {
             />
           );
         case "pl": return <PLPage products={products} entries={entries} analytics={analytics} />;
+        case "brs":
+          return (
+            <BrsPage
+              entries={entries}
+              vouchers={vouchers}
+              activeCompanyId={activeCompanyId}
+              setPage={setPage}
+              setActiveEditRecord={setActiveEditRecord}
+            />
+          );
         case "credit-recovery":
           return (
             <CreditRecoveryPage

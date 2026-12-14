@@ -165,6 +165,7 @@ export const ALL_WEBSITE_FEATURES: FeaturePermissionOption[] = [
   { id: "reports-trial", name: "Trial Balance", category: "FINANCIAL REPORTS", icon: "", description: "Debit & Credit ledger balances verification" },
   { id: "reports-ledger", name: "Ledger Books & Statements", category: "FINANCIAL REPORTS", icon: "", description: "Detailed customer/supplier ledger accounts" },
   { id: "reports-daybook", name: "Daybook & Cash Flow", category: "FINANCIAL REPORTS", icon: "", description: "Daily transactional cash/bank activity" },
+  { id: "brs", name: "BRS (Bank Reconciliation Statement)", category: "FINANCIAL REPORTS", icon: "", description: "Upload bank statements, compare against ERP reports, and audit tally & discrepancies" },
   { id: "reports-sales-person", name: "Sales Person Performance Report", category: "FINANCIAL REPORTS", icon: "", description: "Sales representative invoice totals, payments & revenue breakdown" },
   { id: "reports-purchase-person", name: "Purchase Person Procurement Report", category: "FINANCIAL REPORTS", icon: "", description: "Purchasing officer GRN bills count, supplier payments & order totals" },
   { id: "reports-under-cost", name: "Under-Cost Sales Report", category: "FINANCIAL REPORTS", icon: "", description: "Log of products sold below actual buying price (selling rate < buying rate)" },

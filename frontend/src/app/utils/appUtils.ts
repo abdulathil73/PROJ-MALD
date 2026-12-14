@@ -1,5 +1,5 @@
 import {
-  TrendingUp, TrendingDown, Warehouse, AlertTriangle, Search, Check, LayoutDashboard, BoxIcon, BarChart2, Bot, X, Coins, Calculator, Tag, Clock, ShieldAlert, Receipt, Boxes, Truck
+  TrendingUp, TrendingDown, Warehouse, AlertTriangle, Search, Check, LayoutDashboard, BoxIcon, BarChart2, Bot, X, Coins, Calculator, Tag, Clock, ShieldAlert, Receipt, Boxes, Truck, Scale
 } from "lucide-react";
 import type { Godown, Category, CompanyBranch, Product, InvoiceItem, StockEntry, GodownBatchOption, ProductSuggestionItem } from "../types";
 import type { UserItem } from "../pages/MasterConsoleView";
@@ -1476,6 +1476,7 @@ export const NAV_ITEMS = [
   { id: "expiry", label: "Expiry Tracker", shortcut: "Alt+E", icon: Clock },
   { id: "offers", label: "Offers & Discounts", shortcut: "Alt+H", icon: Tag },
   { id: "vouchers", label: "Accounts Vouchers", shortcut: "F4-F7", icon: Receipt },
+  { id: "brs", label: "BRS (Bank Recon)", shortcut: "Alt+Shift+B", icon: Scale },
   { id: "credit-recovery", label: "Credit Recovery", shortcut: "Alt+R", icon: ShieldAlert },
   { id: "perishables", label: "Perishable Spoilage", shortcut: "Alt+M", icon: AlertTriangle },
   { id: "reports", label: "Financial Reports", shortcut: "Alt+F", icon: BarChart2 },

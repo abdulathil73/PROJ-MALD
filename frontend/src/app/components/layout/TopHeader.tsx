@@ -51,6 +51,7 @@ function getPageTitle(page: string): string {
     case "expiry-sale": return "Expiry Tracker";
     case "perishables": return "Perishable Spoilage";
     case "offers": return "Offers & Discounts";
+    case "brs": return "Bank Reconciliation (BRS)";
     case "credit-recovery": return "Credit Recovery";
     case "vouchers-receipt": return "Receipt Voucher";
     case "vouchers-payment": return "Payment Voucher";
