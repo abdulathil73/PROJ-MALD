@@ -88,6 +88,41 @@ export function getProductRecordedBuyPrice(prod: any | null | undefined, packing
   return isNaN(calculated) || calculated <= 0 ? (baseBuy || 0) : calculated;
 }
 
+/**
+ * Returns true when an item's unit is in kg and the packing type mentions a
+ * fractional sub-1kg quantity containing `0.` (e.g. "0.5", "0.6", "0.5kg", "0.25 kg Bag").
+ * Excludes >= 1 values like "10.5kg" and non-kg units.
+ */
+export function isKgFractionalPacking(unit?: string, packingType?: string): boolean {
+  const normalizedUnit = String(unit || "").trim().toLowerCase();
+  if (!["kg", "kgs", "kilo", "kilos", "kilogram", "kilograms"].includes(normalizedUnit)) {
+    return false;
+  }
+  const packing = String(packingType || "").trim();
+  if (!packing) return false;
+  return /(?:^|[^\d])0\.\d*[1-9]\d*/.test(packing);
+}
+
+/**
+ * Returns true when a packing selling price during item creation must be blocked
+ * for being lower than the item's Standard Purchase Cost.
+ * Allowed ONLY if unit is kg AND the packing type has a fractional `0.` (e.g. 0.5, 0.6).
+ */
+export function isSellingPriceBlockedBelowCost(params: {
+  unit?: string;
+  packingType?: string;
+  purchaseCost: number;
+  sellingPrice: string | number;
+}): boolean {
+  const str = String(params.sellingPrice ?? "").trim();
+  if (!str) return false;
+  const sellNum = parseFloat(str);
+  const cost = Number(params.purchaseCost) || 0;
+  if (isNaN(sellNum) || sellNum >= cost) return false;
+  if (isKgFractionalPacking(params.unit, params.packingType)) return false;
+  return true;
+}
+
 export function formatPackedStock(baseStock: number, packingTypeStr?: string, productUnit?: string, withPrefix: boolean = true): string {
   const mult = getPackingMultiplier(packingTypeStr, productUnit);
   let result = "";

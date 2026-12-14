@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { SlidersHorizontal, AlertTriangle, Eye, Edit, Trash2, Plus, PlusCircle, Tag, Lock, User, Globe, ShieldCheck, Heart, DollarSign, Calendar, FileText, Download, Upload, Search, X } from "lucide-react";
 import { toast } from "sonner";
-import { getPackingMultiplier, getProductRecordedBuyPrice } from "../packingUtils";
+import { getPackingMultiplier, getProductRecordedBuyPrice, isKgFractionalPacking, isSellingPriceBlockedBelowCost } from "../packingUtils";
 import { isRemovedProduct } from "../utils/storageBootstrap";
 import { PRECONFIGURED_COMPANIES, formatDDMMYYYY } from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "../components/SharedWidgets";
@@ -912,29 +912,45 @@ export default function MasterConsoleView({
       return { price1: false, price2: false, price3: false, invalidLabels: [] as string[] };
     }
     const purchaseCost = Number(itemForm.buyPrice) || 0;
-    const isLower = (raw: string | number) => {
-      const str = String(raw ?? "").trim();
-      if (!str) return false;
-      const num = parseFloat(str);
-      return !isNaN(num) && num < purchaseCost;
-    };
-    const price1 = isLower(itemForm.price1);
-    const price2 = isLower(itemForm.price2);
-    const price3 = isLower(itemForm.price3);
+    const isBlocked = (raw: string | number, packingType?: string) =>
+      isSellingPriceBlockedBelowCost({
+        unit: itemForm.unit,
+        packingType,
+        purchaseCost,
+        sellingPrice: raw,
+      });
+    const price1 = isBlocked(itemForm.price1, itemForm.packing1);
+    const price2 = isBlocked(itemForm.price2, itemForm.packing2);
+    const price3 = isBlocked(itemForm.price3, itemForm.packing3);
     const invalidLabels: string[] = [];
     if (price1) invalidLabels.push("Packing Option 1");
     if (price2) invalidLabels.push("Packing Option 2");
     if (price3) invalidLabels.push("Packing Option 3");
     return { price1, price2, price3, invalidLabels };
-  }, [effectiveSubPage, activeAction, itemForm.buyPrice, itemForm.price1, itemForm.price2, itemForm.price3]);
+  }, [
+    effectiveSubPage,
+    activeAction,
+    itemForm.unit,
+    itemForm.buyPrice,
+    itemForm.packing1,
+    itemForm.packing2,
+    itemForm.packing3,
+    itemForm.price1,
+    itemForm.price2,
+    itemForm.price3,
+  ]);
 
-  const notifyIfSellingPriceLower = (rawPrice: string | number, optionLabel: string) => {
+  const notifyIfSellingPriceLower = (rawPrice: string | number, optionLabel: string, packingType?: string) => {
     if (effectiveSubPage !== "master-inventory-items" || activeAction !== "create") return;
-    const str = String(rawPrice ?? "").trim();
-    if (!str) return;
-    const num = parseFloat(str);
     const purchaseCost = Number(itemForm.buyPrice) || 0;
-    if (!isNaN(num) && num < purchaseCost) {
+    if (
+      isSellingPriceBlockedBelowCost({
+        unit: itemForm.unit,
+        packingType,
+        purchaseCost,
+        sellingPrice: rawPrice,
+      })
+    ) {
       toast.error(
         `Selling price is lower than Standard Purchase Cost (MVR ${purchaseCost}) in ${optionLabel}.`,
         { id: "low-selling-price-error" }
@@ -1308,15 +1324,17 @@ export default function MasterConsoleView({
 
         const purchaseCost = Number(itemForm.buyPrice) || 0;
         const lowSellingPriceOptions = [
-          { label: "Packing Option 1", raw: itemForm.price1 },
-          { label: "Packing Option 2", raw: itemForm.price2 },
-          { label: "Packing Option 3", raw: itemForm.price3 },
-        ].filter(opt => {
-          const str = String(opt.raw ?? "").trim();
-          if (!str) return false;
-          const num = parseFloat(str);
-          return !isNaN(num) && num < purchaseCost;
-        });
+          { label: "Packing Option 1", raw: itemForm.price1, packingType: itemForm.packing1 },
+          { label: "Packing Option 2", raw: itemForm.price2, packingType: itemForm.packing2 },
+          { label: "Packing Option 3", raw: itemForm.price3, packingType: itemForm.packing3 },
+        ].filter(opt =>
+          isSellingPriceBlockedBelowCost({
+            unit: itemForm.unit,
+            packingType: opt.packingType,
+            purchaseCost,
+            sellingPrice: opt.raw,
+          })
+        );
 
         if (lowSellingPriceOptions.length > 0) {
           toast.error(
@@ -7413,18 +7431,25 @@ export default function MasterConsoleView({
                               placeholder="Selling price for Pack 1"
                               value={itemForm.price1 ?? ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
-                              onBlur={() => notifyIfSellingPriceLower(itemForm.price1, "Packing Option 1")}
+                              onBlur={() => notifyIfSellingPriceLower(itemForm.price1, "Packing Option 1", itemForm.packing1)}
                               className={`w-full px-2.5 py-1.5 border rounded-lg bg-input-background text-xs tabular-nums font-bold focus:outline-none focus:ring-2 ${
                                 lowerPackingSellingPrices.price1
                                   ? "border-red-500 text-red-600 focus:ring-red-500/30"
                                   : "border-border text-primary focus:ring-ring"
                               }`}
                             />
-                            {lowerPackingSellingPrices.price1 && (
+                            {lowerPackingSellingPrices.price1 ? (
                               <p className="mt-1 text-[10px] font-semibold text-red-600 leading-snug">
                                 Selling price is lower than Standard Purchase Cost (MVR {Number(itemForm.buyPrice) || 0}).
                               </p>
-                            )}
+                            ) : activeAction === "create" &&
+                              String(itemForm.price1 ?? "").trim() !== "" &&
+                              parseFloat(String(itemForm.price1)) < (Number(itemForm.buyPrice) || 0) &&
+                              isKgFractionalPacking(itemForm.unit, itemForm.packing1) ? (
+                              <p className="mt-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 leading-snug">
+                                Allowed for fractional kg packing ({itemForm.packing1}).
+                              </p>
+                            ) : null}
                           </div>
                         </div>
 
@@ -7452,18 +7477,25 @@ export default function MasterConsoleView({
                               placeholder="Selling price for Pack 2"
                               value={itemForm.price2 ?? ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
-                              onBlur={() => notifyIfSellingPriceLower(itemForm.price2, "Packing Option 2")}
+                              onBlur={() => notifyIfSellingPriceLower(itemForm.price2, "Packing Option 2", itemForm.packing2)}
                               className={`w-full px-2.5 py-1.5 border rounded-lg bg-input-background text-xs tabular-nums font-bold focus:outline-none focus:ring-2 ${
                                 lowerPackingSellingPrices.price2
                                   ? "border-red-500 text-red-600 focus:ring-red-500/30"
                                   : "border-border text-primary focus:ring-ring"
                               }`}
                             />
-                            {lowerPackingSellingPrices.price2 && (
+                            {lowerPackingSellingPrices.price2 ? (
                               <p className="mt-1 text-[10px] font-semibold text-red-600 leading-snug">
                                 Selling price is lower than Standard Purchase Cost (MVR {Number(itemForm.buyPrice) || 0}).
                               </p>
-                            )}
+                            ) : activeAction === "create" &&
+                              String(itemForm.price2 ?? "").trim() !== "" &&
+                              parseFloat(String(itemForm.price2)) < (Number(itemForm.buyPrice) || 0) &&
+                              isKgFractionalPacking(itemForm.unit, itemForm.packing2) ? (
+                              <p className="mt-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 leading-snug">
+                                Allowed for fractional kg packing ({itemForm.packing2}).
+                              </p>
+                            ) : null}
                           </div>
                         </div>
 
@@ -7491,18 +7523,25 @@ export default function MasterConsoleView({
                               placeholder="Selling price for Pack 3"
                               value={itemForm.price3 ?? ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}
-                              onBlur={() => notifyIfSellingPriceLower(itemForm.price3, "Packing Option 3")}
+                              onBlur={() => notifyIfSellingPriceLower(itemForm.price3, "Packing Option 3", itemForm.packing3)}
                               className={`w-full px-2.5 py-1.5 border rounded-lg bg-input-background text-xs tabular-nums font-bold focus:outline-none focus:ring-2 ${
                                 lowerPackingSellingPrices.price3
                                   ? "border-red-500 text-red-600 focus:ring-red-500/30"
                                   : "border-border text-primary focus:ring-ring"
                               }`}
                             />
-                            {lowerPackingSellingPrices.price3 && (
+                            {lowerPackingSellingPrices.price3 ? (
                               <p className="mt-1 text-[10px] font-semibold text-red-600 leading-snug">
                                 Selling price is lower than Standard Purchase Cost (MVR {Number(itemForm.buyPrice) || 0}).
                               </p>
-                            )}
+                            ) : activeAction === "create" &&
+                              String(itemForm.price3 ?? "").trim() !== "" &&
+                              parseFloat(String(itemForm.price3)) < (Number(itemForm.buyPrice) || 0) &&
+                              isKgFractionalPacking(itemForm.unit, itemForm.packing3) ? (
+                              <p className="mt-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 leading-snug">
+                                Allowed for fractional kg packing ({itemForm.packing3}).
+                              </p>
+                            ) : null}
                           </div>
                         </div>
                       </div>
