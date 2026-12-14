@@ -422,7 +422,7 @@ export function getServerPackingMultiplier(packingTypeStr?: string, productUnit?
     return 1;
   }
   const match = str.match(
-    /(\d+(?:\.\d+)?)\s*(kg|kilo|kilograms?|g|gram|grams?|gm|l|liter|litres?|ltr|ml|pkt|packets?|pack|packs|tin|tins|can|cans|bottle|bottles|jar|jars|box|boxes|bag|bags|pcs|pc|piece|pieces|ctn|carton|cartons|roll|rolls|sack|sacks|drum|drums)?/i
+    /(\d+(?:\.\d+)?|\.\d+)\s*(kg|kilo|kilograms?|g|gram|grams?|gm|l|liter|litres?|ltr|ml|pkt|packets?|pack|packs|tin|tins|can|cans|bottle|bottles|jar|jars|box|boxes|bag|bags|pcs|pc|piece|pieces|ctn|carton|cartons|roll|rolls|sack|sacks|drum|drums)?/i
   );
   if (match) {
     const numVal = parseFloat(match[1]);

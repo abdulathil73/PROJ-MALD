@@ -3,23 +3,39 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  getPackingMultiplier,
   isKgFractionalPacking,
   isSellingPriceBlockedBelowCost,
 } from "../../frontend/src/app/packingUtils.js";
+import { getServerPackingMultiplier } from "../db/mappers.js";
 
 describe("Item creation selling price vs Standard Purchase Cost rule for kg fractional packing", () => {
-  it("allows selling price below buy cost when unit is kg and packing type has 0. (e.g. 0.5, 0.6)", () => {
+  it("allows selling price below buy cost when unit is kg and packing type has 0. or leading . (e.g. 0.5, .5, 0.6, .6)", () => {
     assert.equal(isKgFractionalPacking("kg", "0.5"), true);
+    assert.equal(isKgFractionalPacking("kg", ".5"), true);
+    assert.equal(isKgFractionalPacking("KG", ".6kg"), true);
     assert.equal(isKgFractionalPacking("KG", "0.6kg"), true);
-    assert.equal(isKgFractionalPacking("Kg", "0.25 kg Pouch"), true);
-    assert.equal(isKgFractionalPacking("kilogram", "Pack 0.75kg"), true);
+    assert.equal(isKgFractionalPacking("Kg", ".25 kg Pouch"), true);
+    assert.equal(isKgFractionalPacking("kilogram", "Pack .75kg"), true);
+    assert.equal(getPackingMultiplier(".5", "kg"), 0.5);
+    assert.equal(getPackingMultiplier(".25kg", "kg"), 0.25);
+    assert.equal(getServerPackingMultiplier(".5kg", "kg"), 0.5);
 
     assert.equal(
       isSellingPriceBlockedBelowCost({
         unit: "kg",
-        packingType: "0.5",
+        packingType: ".5",
         purchaseCost: 100,
-        sellingPrice: "60",
+        sellingPrice: ".5",
+      }),
+      false
+    );
+    assert.equal(
+      isSellingPriceBlockedBelowCost({
+        unit: "kg",
+        packingType: ".6kg",
+        purchaseCost: 100,
+        sellingPrice: "70",
       }),
       false
     );
@@ -34,12 +50,14 @@ describe("Item creation selling price vs Standard Purchase Cost rule for kg frac
     );
   });
 
-  it("blocks selling price below buy cost when packing does NOT have fractional 0. (including 1kg, 10.5kg, empty)", () => {
+  it("blocks selling price below buy cost when packing does NOT have fractional 0. / .x (including 1kg, 1.5kg, 10.5kg, .0, empty)", () => {
     assert.equal(isKgFractionalPacking("kg", "1kg"), false);
+    assert.equal(isKgFractionalPacking("kg", "1.5kg"), false);
     assert.equal(isKgFractionalPacking("kg", "10.5kg"), false);
     assert.equal(isKgFractionalPacking("kg", "20.5 kg Sack"), false);
     assert.equal(isKgFractionalPacking("kg", "50kg Sack"), false);
     assert.equal(isKgFractionalPacking("kg", "0.0kg"), false);
+    assert.equal(isKgFractionalPacking("kg", ".0kg"), false);
     assert.equal(isKgFractionalPacking("kg", ""), false);
 
     assert.equal(

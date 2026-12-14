@@ -7371,6 +7371,7 @@ export default function MasterConsoleView({
                         <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Standard Purchase Cost (MVR)</label>
                         <input
                           type="number"
+                          step="any"
                           required
                           value={itemForm.buyPrice || ""}
                           onChange={e => setItemForm(prev => ({ ...prev, buyPrice: parseFloat(e.target.value) || 0 }))}
@@ -7427,7 +7428,7 @@ export default function MasterConsoleView({
                             <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Selling Price 1 (MVR)</label>
                             <input
                               type="number"
-                              step="0.01"
+                              step="any"
                               placeholder="Selling price for Pack 1"
                               value={itemForm.price1 ?? ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price1: e.target.value }))}
@@ -7473,7 +7474,7 @@ export default function MasterConsoleView({
                             <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Selling Price 2 (MVR)</label>
                             <input
                               type="number"
-                              step="0.01"
+                              step="any"
                               placeholder="Selling price for Pack 2"
                               value={itemForm.price2 ?? ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price2: e.target.value }))}
@@ -7519,7 +7520,7 @@ export default function MasterConsoleView({
                             <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Selling Price 3 (MVR)</label>
                             <input
                               type="number"
-                              step="0.01"
+                              step="any"
                               placeholder="Selling price for Pack 3"
                               value={itemForm.price3 ?? ""}
                               onChange={e => setItemForm(prev => ({ ...prev, price3: e.target.value }))}

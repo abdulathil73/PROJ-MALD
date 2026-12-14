@@ -12,8 +12,8 @@ export function getPackingMultiplier(packingTypeStr?: string, productUnit?: stri
   if (str.toLowerCase() === "standard" || str.toLowerCase() === "default") return 1;
 
   // 1. Try parsing numeric prefix/embedded with unit:
-  // e.g. "10KG BAG", "25KG BAG", "10 KG", "500 G", "500GM", "0.5 KG", "5 L CAN", "750 ML", "10 PKT", "24 TIN", "12 CAN", "50 PCS", "25 BAG", "10 BOX"
-  const match = str.match(/(\d+(?:\.\d+)?)\s*(kg|kilo|kilograms?|g|gram|grams?|gm|l|liter|litres?|ltr|ml|pkt|packets?|pack|packs|tin|tins|can|cans|bottle|bottles|jar|jars|box|boxes|bag|bags|pcs|pc|piece|pieces|ctn|carton|cartons|roll|rolls|sack|sacks|drum|drums)?/i);
+  // e.g. "10KG BAG", "25KG BAG", "10 KG", "500 G", "500GM", "0.5 KG", ".5 KG", "5 L CAN", "750 ML", "10 PKT", "24 TIN", "12 CAN", "50 PCS", "25 BAG", "10 BOX"
+  const match = str.match(/(\d+(?:\.\d+)?|\.\d+)\s*(kg|kilo|kilograms?|g|gram|grams?|gm|l|liter|litres?|ltr|ml|pkt|packets?|pack|packs|tin|tins|can|cans|bottle|bottles|jar|jars|box|boxes|bag|bags|pcs|pc|piece|pieces|ctn|carton|cartons|roll|rolls|sack|sacks|drum|drums)?/i);
 
   if (match) {
     const numVal = parseFloat(match[1]);
@@ -90,8 +90,8 @@ export function getProductRecordedBuyPrice(prod: any | null | undefined, packing
 
 /**
  * Returns true when an item's unit is in kg and the packing type mentions a
- * fractional sub-1kg quantity containing `0.` (e.g. "0.5", "0.6", "0.5kg", "0.25 kg Bag").
- * Excludes >= 1 values like "10.5kg" and non-kg units.
+ * fractional sub-1kg quantity containing `0.` or leading `.` (e.g. "0.5", ".5", "0.6", ".6", ".5kg", "0.25 kg Bag").
+ * Excludes >= 1 values like "1.5kg" / "10.5kg" and non-kg units.
  */
 export function isKgFractionalPacking(unit?: string, packingType?: string): boolean {
   const normalizedUnit = String(unit || "").trim().toLowerCase();
@@ -100,7 +100,7 @@ export function isKgFractionalPacking(unit?: string, packingType?: string): bool
   }
   const packing = String(packingType || "").trim();
   if (!packing) return false;
-  return /(?:^|[^\d])0\.\d*[1-9]\d*/.test(packing);
+  return /(?:^|[^\d])0?\.\d*[1-9]\d*/.test(packing);
 }
 
 /**
