@@ -32,12 +32,35 @@ export interface ExpiryBadgeStatus {
   daysRemaining: number | null;
 }
 
+export interface ClosingStockItemLike {
+  productId: string;
+  expiryDate?: string;
+  batchExpiries?: string[];
+  godownBreakdown?: Record<string, number>;
+}
+
+export interface ClosingStockRecordLike {
+  date: string;
+  companyId?: string;
+  godownId?: string;
+  items?: ClosingStockItemLike[];
+}
+
 const LEGACY_SINGLE_LETTER_GODOWNS = new Set("ABCDEFGHIJKLMNOPQR".split(""));
 
 export function normalizePhysicalGodownCode(raw?: string | null): string {
   const s = String(raw ?? "").trim();
   if (!s) return "";
   return s.replace(/^Godown\s+/i, "").trim().toUpperCase();
+}
+
+export function formatGodownOptionLabel(g: { code: string; name: string }): string {
+  const code = normalizePhysicalGodownCode(g.code);
+  const name = String(g.name || "").trim();
+  if (!name || name.toUpperCase() === code || name.toUpperCase() === `GODOWN ${code}`) {
+    return `Godown ${code}`;
+  }
+  return `${name} (${code})`;
 }
 
 export function normalizeExpiryToISO(raw?: string | null): string {
@@ -65,20 +88,23 @@ export function formatISOToDDMMYYYY(iso?: string | null): string {
 
 /**
  * Collects ALL godowns across server master records, company godown lists,
- * products' godownStocks, and stock entries without dropping valid godowns.
+ * preconfigured company defaults, products' godownStocks, stock entries, and
+ * saved closing stock snapshots without dropping valid godowns.
  */
 export function collectAllPhysicalStockGodowns(params: {
   serverGodowns?: Array<{ id?: string; code?: string; name?: string; location?: string }>;
   companyGodownCodes?: string[];
+  defaultGodownCodes?: string[];
   products?: Product[];
   entries?: StockEntry[];
+  closingRecords?: ClosingStockRecordLike[];
   resolveDisplayName?: (code: string) => string;
 }): PhysicalGodownInfo[] {
   const map = new Map<string, PhysicalGodownInfo>();
 
   const addGodown = (rawCode?: string | null, rawName?: string | null, location?: string) => {
     const code = normalizePhysicalGodownCode(rawCode);
-    if (!code) return;
+    if (!code || code === "ALL") return;
     if (LEGACY_SINGLE_LETTER_GODOWNS.has(code)) return;
 
     const existing = map.get(code);
@@ -118,7 +144,12 @@ export function collectAllPhysicalStockGodowns(params: {
     addGodown(code);
   });
 
-  // 3. Godown keys present on products
+  // 3. Preconfigured company baseline godowns (never lost even if server/localStorage has only a partial subset)
+  (params.defaultGodownCodes || []).forEach((code) => {
+    addGodown(code);
+  });
+
+  // 4. Godown keys present on products
   (params.products || []).forEach((p) => {
     if (!p?.godownStocks || typeof p.godownStocks !== "object") return;
     Object.keys(p.godownStocks).forEach((gKey) => {
@@ -126,7 +157,7 @@ export function collectAllPhysicalStockGodowns(params: {
     });
   });
 
-  // 4. Godown keys present in entries
+  // 5. Godown keys present in entries
   (params.entries || []).forEach((e) => {
     if (!e) return;
     if (Array.isArray(e.items) && e.items.length > 0) {
@@ -135,6 +166,21 @@ export function collectAllPhysicalStockGodowns(params: {
       });
     } else if (e.godown) {
       addGodown(e.godown);
+    }
+  });
+
+  // 6. Godown keys present in saved closing stock records
+  (params.closingRecords || []).forEach((rec) => {
+    if (!rec) return;
+    if (rec.godownId && rec.godownId.toLowerCase() !== "all") {
+      addGodown(rec.godownId);
+    }
+    if (Array.isArray(rec.items)) {
+      rec.items.forEach((it) => {
+        if (it?.godownBreakdown && typeof it.godownBreakdown === "object") {
+          Object.keys(it.godownBreakdown).forEach((gKey) => addGodown(gKey));
+        }
+      });
     }
   });
 
@@ -218,6 +264,111 @@ export function computeGodownOverviewMetrics(
 }
 
 /**
+ * Resolves saved expiry dates from posted closing stock snapshots for a given
+ * product, date, and godown scope:
+ * - Same-date lookup prefers exact godown match; when viewing "all", aggregates
+ *   godown-specific expiries (earliest first); when viewing a single godown,
+ *   falls back to an "all" snapshot saved on that same date.
+ * - Prior-date carry-forward looks at the most recent closing snapshot strictly
+ *   before `selectedDate` (so skipping a day/weekend never drops expiry dates).
+ */
+export function resolveClosingSavedExpiries(params: {
+  closingRecords?: ClosingStockRecordLike[];
+  productId: string;
+  selectedDate: string;
+  selectedGodown: string;
+  activeCompanyId?: string;
+}): {
+  savedExpiryDate: string;
+  prevSavedExpiryDate: string;
+  savedCrossGodownExpiries: string[];
+} {
+  const records = (params.closingRecords || []).filter((r) => {
+    if (!r || !r.date || !Array.isArray(r.items)) return false;
+    if (
+      params.activeCompanyId &&
+      params.activeCompanyId !== "all" &&
+      r.companyId &&
+      r.companyId !== "all" &&
+      r.companyId !== params.activeCompanyId
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  const targetGodown =
+    !params.selectedGodown || params.selectedGodown === "all"
+      ? "all"
+      : normalizePhysicalGodownCode(params.selectedGodown);
+
+  const normRecGodown = (g?: string) =>
+    !g || g.toLowerCase() === "all" ? "all" : normalizePhysicalGodownCode(g);
+
+  const findExpiryInRecordsForDate = (
+    dateRecords: ClosingStockRecordLike[]
+  ): { primary: string; allDates: string[] } => {
+    const exactMatchDates: string[] = [];
+    const allGodownRecordDates: string[] = [];
+    const specificGodownDates: string[] = [];
+
+    dateRecords.forEach((r) => {
+      const it = r.items?.find((i) => i && i.productId === params.productId);
+      if (!it) return;
+      const iso = normalizeExpiryToISO(it.expiryDate);
+      if (!iso) return;
+      const rg = normRecGodown(r.godownId);
+      if (rg === targetGodown) {
+        exactMatchDates.push(iso);
+      }
+      if (rg === "all") {
+        allGodownRecordDates.push(iso);
+      } else {
+        specificGodownDates.push(iso);
+      }
+    });
+
+    const combined = Array.from(
+      new Set([...exactMatchDates, ...allGodownRecordDates, ...specificGodownDates])
+    ).sort();
+
+    if (exactMatchDates.length > 0) {
+      return { primary: exactMatchDates.sort()[0], allDates: combined };
+    }
+    if (targetGodown === "all" && specificGodownDates.length > 0) {
+      return { primary: specificGodownDates.sort()[0], allDates: combined };
+    }
+    if (targetGodown !== "all" && allGodownRecordDates.length > 0) {
+      return { primary: allGodownRecordDates.sort()[0], allDates: combined };
+    }
+    return { primary: "", allDates: combined };
+  };
+
+  const sameDayRecords = records.filter((r) => r.date === params.selectedDate);
+  const sameDay = findExpiryInRecordsForDate(sameDayRecords);
+
+  // Carry-forward from the most recent prior date strictly before selectedDate
+  const priorDates = Array.from(
+    new Set(records.filter((r) => r.date < params.selectedDate).map((r) => r.date))
+  ).sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+
+  let prevSavedExpiryDate = "";
+  for (const priorDate of priorDates) {
+    const priorRes = findExpiryInRecordsForDate(records.filter((r) => r.date === priorDate));
+    if (priorRes.primary) {
+      prevSavedExpiryDate = priorRes.primary;
+      break;
+    }
+  }
+
+  return {
+    savedExpiryDate: sameDay.primary,
+    prevSavedExpiryDate,
+    savedCrossGodownExpiries: sameDay.allDates,
+  };
+}
+
+/**
  * Resolves the real recorded batch expiry dates (earliest-first) for a product
  * and optional godown from inward stock entries, plus manual/saved overrides.
  */
@@ -229,6 +380,7 @@ export function resolveProductExpiryInfo(params: {
   hasManualOverride?: boolean;
   savedExpiryDate?: string;
   prevSavedExpiryDate?: string;
+  extraBatchExpiries?: string[];
 }): ResolvedExpiryInfo {
   const targetGodown =
     params.selectedGodown && params.selectedGodown !== "all"
@@ -263,9 +415,14 @@ export function resolveProductExpiryInfo(params: {
     }
   });
 
-  const batchExpiries = Array.from(
+  const mergedBatchSet = new Set<string>(
     godownSpecificSet.size > 0 ? godownSpecificSet : anyGodownSet
-  ).sort();
+  );
+  (params.extraBatchExpiries || []).forEach((d) => {
+    const iso = normalizeExpiryToISO(d);
+    if (iso) mergedBatchSet.add(iso);
+  });
+  const batchExpiries = Array.from(mergedBatchSet).sort();
 
   if (params.hasManualOverride) {
     return {

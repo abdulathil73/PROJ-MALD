@@ -105,6 +105,27 @@ export const COMPANY_OPTIONS: CompanyBranch[] = [
   ...PRECONFIGURED_COMPANIES
 ];
 
+export function getPreconfiguredCompanyGodowns(companyId?: string): string[] {
+  const cId = companyId || (typeof localStorage !== "undefined" ? localStorage.getItem("active_company_id") : null) || "city_sales";
+  const legacyCodes = new Set("ABCDEFGHIJKLMNOPQR".split(""));
+  if (cId === "all") {
+    const all = new Set<string>();
+    PRECONFIGURED_COMPANIES.forEach((comp) => {
+      (comp.godowns || []).forEach((g) => {
+        const cleaned = String(g || "").trim();
+        if (cleaned && !legacyCodes.has(cleaned.toUpperCase())) all.add(cleaned);
+      });
+    });
+    return Array.from(all);
+  }
+  const matched = PRECONFIGURED_COMPANIES.find((c) => c.id === cId);
+  if (matched && matched.godowns && matched.godowns.length > 0) {
+    const filtered = matched.godowns.filter((g) => !legacyCodes.has(g.toUpperCase()));
+    if (filtered.length > 0) return filtered;
+  }
+  return cId === "city_sales" ? ["CGD", "CGP", "CGU", "CSD", "CSU"] : ["1", "2", "3", "4"];
+}
+
 export function getCompanyGodowns(companyId?: string): string[] {
   const cId = companyId || localStorage.getItem("active_company_id") || "city_sales";
   try {
