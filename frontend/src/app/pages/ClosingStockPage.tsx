@@ -10,15 +10,18 @@ import {
   getAvailableMasterCategories,
   getCompanyGodowns,
   getGodownDisplayName,
+  getPreconfiguredCompanyGodowns,
 } from "../utils/appUtils";
 import {
   collectAllPhysicalStockGodowns,
   computeGodownOverviewMetrics,
+  formatGodownOptionLabel,
   formatISOToDDMMYYYY,
   getExpiryBadgeStatus,
   getProductGodownBreakdown,
   getProductStockForGodown,
   normalizePhysicalGodownCode,
+  resolveClosingSavedExpiries,
   resolveProductExpiryInfo,
   type PhysicalGodownInfo,
 } from "../utils/physicalStockUtils";
@@ -121,10 +124,13 @@ function ClosingStockPage({
           if (Array.isArray(rows)) {
             setServerGodowns(rows);
             if (rows.length > 0) {
-              const codes = rows.map((g: any) => String(g.code || "").trim().toUpperCase()).filter(Boolean);
+              const serverCodes = rows.map((g: any) => String(g.code || "").trim().toUpperCase()).filter(Boolean);
+              const mergedCodes = Array.from(
+                new Set([...serverCodes, ...getPreconfiguredCompanyGodowns(activeCompanyId).map((c) => c.toUpperCase())])
+              );
               localStorage.setItem(`company_${activeCompanyId}_master_godowns`, JSON.stringify(rows));
-              if (codes.length > 0) {
-                localStorage.setItem(`company_${activeCompanyId}_godowns_list`, JSON.stringify(codes));
+              if (mergedCodes.length > 0) {
+                localStorage.setItem(`company_${activeCompanyId}_godowns_list`, JSON.stringify(mergedCodes));
               }
             }
             return;
@@ -164,6 +170,7 @@ function ClosingStockPage({
           const rows = await res.json().catch(() => []);
           if (Array.isArray(rows)) {
             setClosingRecords(rows);
+            localStorage.setItem(`company_${activeCompanyId}_daily_closing_stocks`, JSON.stringify(rows));
             localStorage.setItem("daily_closing_stocks", JSON.stringify(rows));
             return;
           }
@@ -179,14 +186,17 @@ function ClosingStockPage({
   // Authoritative list of ALL godowns for the active company (or combined companies)
   const allGodowns: PhysicalGodownInfo[] = useMemo(() => {
     const companyCodes = getCompanyGodowns(activeCompanyId);
+    const defaultCodes = getPreconfiguredCompanyGodowns(activeCompanyId);
     return collectAllPhysicalStockGodowns({
       serverGodowns,
       companyGodownCodes: companyCodes,
+      defaultGodownCodes: defaultCodes,
       products,
       entries,
+      closingRecords,
       resolveDisplayName: (code) => getGodownDisplayName(activeCompanyId === "all" ? undefined : activeCompanyId, code),
     });
-  }, [serverGodowns, activeCompanyId, products, entries, godownsTick]);
+  }, [serverGodowns, activeCompanyId, products, entries, closingRecords, godownsTick]);
 
   // Reset selected godown to "all" if switching company removes that godown code
   useEffect(() => {
@@ -225,7 +235,7 @@ function ClosingStockPage({
     const norm = normalizePhysicalGodownCode(godownCode);
     const hit = allGodowns.find((g) => g.code === norm);
     if (!hit) return `Godown ${norm}`;
-    return hit.name.toUpperCase() === hit.code.toUpperCase() ? `Godown ${hit.code}` : `${hit.name} (${hit.code})`;
+    return formatGodownOptionLabel(hit);
   };
 
   const matchesRecordGodown = (recordGodownId: string | undefined, targetGodown: string): boolean => {
@@ -347,6 +357,14 @@ function ClosingStockPage({
         physical = savedItem.physicalClosing;
       }
 
+      const savedExpiryLookup = resolveClosingSavedExpiries({
+        closingRecords,
+        productId: pId,
+        selectedDate,
+        selectedGodown,
+        activeCompanyId,
+      });
+
       const hasManualExpiry = Object.prototype.hasOwnProperty.call(expiryInputs, inputKey);
       const expiryInfo = resolveProductExpiryInfo({
         productId: pId,
@@ -354,8 +372,9 @@ function ClosingStockPage({
         entries,
         manualExpiryDate: expiryInputs[inputKey],
         hasManualOverride: hasManualExpiry,
-        savedExpiryDate: savedItem?.expiryDate,
-        prevSavedExpiryDate: prevItem?.expiryDate,
+        savedExpiryDate: savedExpiryLookup.savedExpiryDate || savedItem?.expiryDate,
+        prevSavedExpiryDate: savedExpiryLookup.prevSavedExpiryDate || prevItem?.expiryDate,
+        extraBatchExpiries: savedExpiryLookup.savedCrossGodownExpiries,
       });
 
       const godownBreakdownList = getProductGodownBreakdown(prod, allGodowns);
@@ -491,24 +510,32 @@ function ClosingStockPage({
       return;
     }
     const recordId = `closing-${selectedDate}-${selectedGodown}-${Date.now()}`;
-    const itemsToSave: DailyClosingStockItem[] = reconciliationItems.map((item) => ({
-      productId: item.productId,
-      productName: item.productName,
-      category: item.category,
-      unit: item.unit,
-      openingStock: item.openingStock,
-      stockIn: item.stockIn,
-      stockOut: item.stockOut,
-      expectedClosing: item.expectedClosing,
-      physicalClosing: item.physicalClosing,
-      consumption: item.consumption,
-      consumptionVal: item.consumptionVal,
-      variance: item.variance,
-      pricePerUnit: item.pricePerUnit,
-      expiryDate: item.expiryDate || undefined,
-      batchExpiries: item.batchExpiries.length > 0 ? item.batchExpiries : undefined,
-      godownBreakdown: item.godownBreakdown,
-    }));
+    const normalizedSelectedGodown =
+      selectedGodown && selectedGodown !== "all" ? normalizePhysicalGodownCode(selectedGodown) : "";
+    const itemsToSave: DailyClosingStockItem[] = reconciliationItems.map((item) => {
+      const updatedBreakdown = { ...item.godownBreakdown };
+      if (normalizedSelectedGodown) {
+        updatedBreakdown[normalizedSelectedGodown] = item.physicalClosing;
+      }
+      return {
+        productId: item.productId,
+        productName: item.productName,
+        category: item.category,
+        unit: item.unit,
+        openingStock: item.openingStock,
+        stockIn: item.stockIn,
+        stockOut: item.stockOut,
+        expectedClosing: item.expectedClosing,
+        physicalClosing: item.physicalClosing,
+        consumption: item.consumption,
+        consumptionVal: item.consumptionVal,
+        variance: item.variance,
+        pricePerUnit: item.pricePerUnit,
+        expiryDate: item.expiryDate || undefined,
+        batchExpiries: item.batchExpiries.length > 0 ? item.batchExpiries : undefined,
+        godownBreakdown: updatedBreakdown,
+      };
+    });
 
     const newRecord: DailyClosingStockRecord = {
       id: recordId,
@@ -539,6 +566,7 @@ function ClosingStockPage({
         ),
       ];
       setClosingRecords(updatedRecords);
+      localStorage.setItem(`company_${activeCompanyId}_daily_closing_stocks`, JSON.stringify(updatedRecords));
       localStorage.setItem("daily_closing_stocks", JSON.stringify(updatedRecords));
     } catch (err: any) {
       toast.error(`Failed to save closing stock: ${err?.message || "Network error"}`);
@@ -788,9 +816,7 @@ function ClosingStockPage({
                   <option value="all">All godowns ({allGodowns.length})</option>
                   {allGodowns.map((g) => (
                     <option key={g.code} value={g.code}>
-                      {g.name.toUpperCase() === g.code.toUpperCase()
-                        ? `Godown ${g.code}`
-                        : `${g.name} (${g.code})`}
+                      {formatGodownOptionLabel(g)}
                     </option>
                   ))}
                 </select>
@@ -1040,11 +1066,12 @@ function ClosingStockPage({
                           <td className="px-3 py-2.5 text-center">
                             <input
                               type="number"
+                              min={0}
                               step="any"
                               disabled={activeCompanyId === "all"}
                               value={item.physicalClosing}
                               onChange={(e) => {
-                                const val = parseFloat(e.target.value) || 0;
+                                const val = Math.max(0, parseFloat(e.target.value) || 0);
                                 setPhysicalInputs((prev) => ({ ...prev, [inputKey]: val }));
                               }}
                               className={`w-24 px-2 py-1 bg-input-background border border-border rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${

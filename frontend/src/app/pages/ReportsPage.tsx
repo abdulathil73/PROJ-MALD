@@ -8,14 +8,16 @@ import type { Godown, Category, Product, Customer, Supplier, StockEntry, Voucher
 import { getPackingMultiplier } from "../packingUtils";
 import SearchableSelect from "../components/SearchableSelect";
 import {
-  PRECONFIGURED_COMPANIES, getCompanyGodowns, getGodownDisplayName, isFinancialEntry, normalizeToISODate, fmt, formatDDMMYYYY
+  PRECONFIGURED_COMPANIES, getCompanyGodowns, getGodownDisplayName, getPreconfiguredCompanyGodowns, isFinancialEntry, normalizeToISODate, fmt, formatDDMMYYYY
 } from "../utils/appUtils";
 import {
   collectAllPhysicalStockGodowns,
   formatISOToDDMMYYYY,
   getExpiryBadgeStatus,
   getProductGodownBreakdown,
+  resolveClosingSavedExpiries,
   resolveProductExpiryInfo,
+  type ClosingStockRecordLike,
 } from "../utils/physicalStockUtils";
 import {
   DDMMYYYYDateInput, StatCard
@@ -324,6 +326,47 @@ function ReportsPage({
   const [undercostGodown, setUndercostGodown] = useState<string>("all");
   const [undercostLossFilter, setUndercostLossFilter] = useState<"all" | "high" | "critical">("all");
   const [employeesList, setEmployeesList] = useState<{ id: string; employeeName?: string; username: string; role: string }[]>([]);
+  const [reportServerGodowns, setReportServerGodowns] = useState<Array<{ id?: string; code?: string; name?: string; location?: string }>>([]);
+  const [reportClosingRecords, setReportClosingRecords] = useState<ClosingStockRecordLike[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadReportGodownsAndClosing = async () => {
+      const targetCompanies =
+        !activeCompanyId || activeCompanyId === "all"
+          ? ["city_sales", "fb_evening", "fb_fihara", "annlee"]
+          : [activeCompanyId];
+
+      const fetchedGodowns: Array<{ id?: string; code?: string; name?: string; location?: string }> = [];
+      const fetchedClosing: ClosingStockRecordLike[] = [];
+
+      await Promise.all(
+        targetCompanies.map(async (cId) => {
+          const [gRes, cRes] = await Promise.all([
+            fetch("/api/master/godowns", { headers: { "X-Company-Id": cId } }).catch(() => null),
+            fetch("/api/features/closing-stocks", { headers: { "X-Company-Id": cId } }).catch(() => null),
+          ]);
+          if (gRes && gRes.ok) {
+            const gRows = await gRes.json().catch(() => []);
+            if (Array.isArray(gRows)) fetchedGodowns.push(...gRows);
+          }
+          if (cRes && cRes.ok) {
+            const cRows = await cRes.json().catch(() => []);
+            if (Array.isArray(cRows)) fetchedClosing.push(...cRows);
+          }
+        })
+      );
+
+      if (!cancelled) {
+        setReportServerGodowns(fetchedGodowns);
+        setReportClosingRecords(fetchedClosing);
+      }
+    };
+    void loadReportGodownsAndClosing();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCompanyId]);
   const [expandedPlSections, setExpandedPlSections] = useState<Record<string, boolean>>({
     "1": true,
     "2": true,
@@ -4301,42 +4344,52 @@ function ReportsPage({
 
       {/* VIEW: CLOSING STOCK REPORT */}
       {activeReportTab === ("closing-stock" as any) && (() => {
+        let localClosingFallback: ClosingStockRecordLike[] = [];
+        if (reportClosingRecords.length === 0) {
+          try {
+            const rawDaily =
+              (activeCompanyId && activeCompanyId !== "all"
+                ? localStorage.getItem(`company_${activeCompanyId}_daily_closing_stocks`)
+                : null) || localStorage.getItem("daily_closing_stocks");
+            if (rawDaily) {
+              const parsed = JSON.parse(rawDaily);
+              if (Array.isArray(parsed)) localClosingFallback = parsed;
+            }
+          } catch {}
+        }
+        const effectiveClosingRecords =
+          reportClosingRecords.length > 0 ? reportClosingRecords : localClosingFallback;
+
         const reportGodowns = collectAllPhysicalStockGodowns({
+          serverGodowns: reportServerGodowns,
           companyGodownCodes: getCompanyGodowns(activeCompanyId),
+          defaultGodownCodes: getPreconfiguredCompanyGodowns(activeCompanyId),
           products,
           entries,
+          closingRecords: effectiveClosingRecords,
           resolveDisplayName: (code) =>
             getGodownDisplayName(activeCompanyId === "all" ? undefined : activeCompanyId, code),
         });
-
-        let latestSavedClosingItems: Record<string, { expiryDate?: string }> = {};
-        try {
-          const rawDaily = localStorage.getItem("daily_closing_stocks");
-          if (rawDaily) {
-            const parsed = JSON.parse(rawDaily);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              const latest = parsed[0];
-              if (latest && Array.isArray(latest.items)) {
-                latest.items.forEach((it: any) => {
-                  if (it?.productId && it.expiryDate) {
-                    latestSavedClosingItems[it.productId] = { expiryDate: it.expiryDate };
-                  }
-                });
-              }
-            }
-          }
-        } catch {}
 
         const stockRows = (products || []).map(p => {
           const qty = Number(p?.stock || 0);
           const cost = Number(p?.buyPrice || 0);
           const value = qty * cost;
           const godownsBreakdown = getProductGodownBreakdown(p, reportGodowns);
+          const savedExp = resolveClosingSavedExpiries({
+            closingRecords: effectiveClosingRecords,
+            productId: p.id,
+            selectedDate: todayStr,
+            selectedGodown: "all",
+            activeCompanyId,
+          });
           const expInfo = resolveProductExpiryInfo({
             productId: p.id,
             selectedGodown: "all",
             entries,
-            savedExpiryDate: latestSavedClosingItems[p.id]?.expiryDate,
+            savedExpiryDate: savedExp.savedExpiryDate,
+            prevSavedExpiryDate: savedExp.prevSavedExpiryDate,
+            extraBatchExpiries: savedExp.savedCrossGodownExpiries,
           });
           const expStatus = getExpiryBadgeStatus(expInfo.expiryDate);
           return { ...p, qty, cost, value, godownsBreakdown, expiryDate: expInfo.expiryDate, expStatus };

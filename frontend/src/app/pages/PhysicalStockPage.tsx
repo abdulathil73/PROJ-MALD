@@ -7,10 +7,12 @@ import type { Godown, Product, StockEntry } from "../types";
 import {
   getCompanyGodowns,
   getGodownDisplayName,
+  getPreconfiguredCompanyGodowns,
 } from "../utils/appUtils";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import {
   collectAllPhysicalStockGodowns,
+  formatGodownOptionLabel,
   formatISOToDDMMYYYY,
   getExpiryBadgeStatus,
   getProductGodownBreakdown,
@@ -35,14 +37,31 @@ function PhysicalStockPage({
   const [serverGodowns, setServerGodowns] = useState<Array<{ id?: string; code?: string; name?: string }>>([]);
 
   useEffect(() => {
-    if (!activeCompanyId || activeCompanyId === "all") return;
     let cancelled = false;
-    fetch("/api/master/godowns", { headers: { "X-Company-Id": activeCompanyId } })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((rows) => {
-        if (!cancelled && Array.isArray(rows)) setServerGodowns(rows);
-      })
-      .catch(() => {});
+    const loadGodowns = async () => {
+      if (!activeCompanyId || activeCompanyId === "all") {
+        const companyIds = ["city_sales", "fb_evening", "fb_fihara", "annlee"];
+        const allRows: Array<{ id?: string; code?: string; name?: string }> = [];
+        await Promise.all(
+          companyIds.map(async (cId) => {
+            const r = await fetch("/api/master/godowns", { headers: { "X-Company-Id": cId } }).catch(() => null);
+            if (r && r.ok) {
+              const rows = await r.json().catch(() => []);
+              if (Array.isArray(rows)) allRows.push(...rows);
+            }
+          })
+        );
+        if (!cancelled) setServerGodowns(allRows);
+        return;
+      }
+      fetch("/api/master/godowns", { headers: { "X-Company-Id": activeCompanyId } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((rows) => {
+          if (!cancelled && Array.isArray(rows)) setServerGodowns(rows);
+        })
+        .catch(() => {});
+    };
+    void loadGodowns();
     return () => {
       cancelled = true;
     };
@@ -53,6 +72,7 @@ function PhysicalStockPage({
       collectAllPhysicalStockGodowns({
         serverGodowns,
         companyGodownCodes: getCompanyGodowns(activeCompanyId),
+        defaultGodownCodes: getPreconfiguredCompanyGodowns(activeCompanyId),
         products,
         entries,
         resolveDisplayName: (code) => getGodownDisplayName(activeCompanyId === "all" ? undefined : activeCompanyId, code),
@@ -210,7 +230,7 @@ function PhysicalStockPage({
                         : "bg-secondary/60 text-muted-foreground border-border hover:bg-secondary"
                     }`}
                   >
-                    {g.name.toUpperCase() === g.code.toUpperCase() ? `Godown ${g.code}` : `${g.name} (${g.code})`}: {g.qty}{" "}
+                    {formatGodownOptionLabel(g)}: {g.qty}{" "}
                     {selectedProduct.unit}
                   </button>
                 ))}
@@ -230,7 +250,7 @@ function PhysicalStockPage({
               >
                 {allGodowns.map((g) => (
                   <option key={g.code} value={g.code}>
-                    {g.name.toUpperCase() === g.code.toUpperCase() ? `Godown ${g.code}` : `${g.name} (${g.code})`}
+                    {formatGodownOptionLabel(g)}
                   </option>
                 ))}
               </select>

@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import {
   collectAllPhysicalStockGodowns,
   computeGodownOverviewMetrics,
+  formatGodownOptionLabel,
   formatISOToDDMMYYYY,
   getExpiryBadgeStatus,
   getProductGodownBreakdown,
   getProductStockForGodown,
   normalizeExpiryToISO,
   normalizePhysicalGodownCode,
+  resolveClosingSavedExpiries,
   resolveProductExpiryInfo,
 } from "../../frontend/src/app/utils/physicalStockUtils.ts";
 import type { Product, StockEntry } from "../../frontend/src/app/types.ts";
@@ -216,4 +218,88 @@ test("getExpiryBadgeStatus and date helpers format and classify expiry statuses 
   assert.equal(getExpiryBadgeStatus("2026-12-25", "2026-12-13").status, "soon");
   assert.equal(getExpiryBadgeStatus("2026-12-25", "2026-12-13").daysRemaining, 12);
   assert.equal(getExpiryBadgeStatus("2027-03-01", "2026-12-13").status, "ok");
+});
+
+test("collectAllPhysicalStockGodowns preserves all preconfigured godowns even when server/localStorage has only a partial subset", () => {
+  const godowns = collectAllPhysicalStockGodowns({
+    serverGodowns: [{ id: "gdn_custom", code: "CGX", name: "Cold Annex" }],
+    companyGodownCodes: ["CGX"],
+    defaultGodownCodes: ["CGD", "CGP", "CGU", "CSD", "CSU"],
+    closingRecords: [
+      {
+        date: "2026-12-13",
+        godownId: "EXTRA-2",
+        items: [{ productId: "p1", godownBreakdown: { CGD: 10, "EXTRA-3": 4 } }],
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    godowns.map((g) => g.code),
+    ["CGX", "CGD", "CGP", "CGU", "CSD", "CSU", "EXTRA-2", "EXTRA-3"]
+  );
+  assert.equal(formatGodownOptionLabel({ code: "1", name: "Godown 1" }), "Godown 1");
+  assert.equal(formatGodownOptionLabel({ code: "CGD", name: "CGD" }), "Godown CGD");
+  assert.equal(formatGodownOptionLabel({ code: "CGX", name: "Cold Annex" }), "Cold Annex (CGX)");
+});
+
+test("resolveClosingSavedExpiries bridges godown-specific and all-godown snapshots and carries forward across skipped days", () => {
+  const records = [
+    {
+      date: "2026-12-14",
+      companyId: "city_sales",
+      godownId: "CGD",
+      items: [{ productId: "p1", expiryDate: "2027-03-15" }],
+    },
+    {
+      date: "2026-12-14",
+      companyId: "city_sales",
+      godownId: "CGP",
+      items: [{ productId: "p1", expiryDate: "2027-01-20" }],
+    },
+    {
+      date: "2026-12-10",
+      companyId: "city_sales",
+      godownId: "all",
+      items: [{ productId: "p2", expiryDate: "2027-08-01" }],
+    },
+    {
+      date: "2026-12-14",
+      companyId: "fb_evening",
+      godownId: "1",
+      items: [{ productId: "p2", expiryDate: "2026-12-18" }],
+    },
+  ];
+
+  // Viewing "all" on 2026-12-14 aggregates CGD & CGP and picks earliest expiry (2027-01-20)
+  const allView = resolveClosingSavedExpiries({
+    closingRecords: records,
+    productId: "p1",
+    selectedDate: "2026-12-14",
+    selectedGodown: "all",
+    activeCompanyId: "city_sales",
+  });
+  assert.equal(allView.savedExpiryDate, "2027-01-20");
+  assert.deepEqual(allView.savedCrossGodownExpiries, ["2027-01-20", "2027-03-15"]);
+
+  // Viewing CGD specifically picks CGD's saved expiry (2027-03-15)
+  const cgdView = resolveClosingSavedExpiries({
+    closingRecords: records,
+    productId: "p1",
+    selectedDate: "2026-12-14",
+    selectedGodown: "CGD",
+    activeCompanyId: "city_sales",
+  });
+  assert.equal(cgdView.savedExpiryDate, "2027-03-15");
+
+  // Viewing p2 on 2026-12-14 carries forward from 2026-12-10 across skipped days & ignores other company
+  const p2Carry = resolveClosingSavedExpiries({
+    closingRecords: records,
+    productId: "p2",
+    selectedDate: "2026-12-14",
+    selectedGodown: "CGD",
+    activeCompanyId: "city_sales",
+  });
+  assert.equal(p2Carry.savedExpiryDate, "");
+  assert.equal(p2Carry.prevSavedExpiryDate, "2027-08-01");
 });

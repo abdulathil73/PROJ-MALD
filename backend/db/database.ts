@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { ALL_COMPANY_IDS, ensureSchema, initCompanyPools, pool, runWithCompany, withTransaction } from "./pg.js";
+import { ALL_COMPANY_IDS, ensureSchema, getActiveCompanyId, initCompanyPools, pool, runWithCompany, withTransaction } from "./pg.js";
 import { findDuplicateSupplierInvoice } from "../services/invoiceReader/invoiceValidator.service.js";
 import {
   ALL_GODOWNS,
@@ -962,7 +962,15 @@ export class Database {
   }
 
   static async getGodowns(): Promise<string[]> {
-    const [entryG, itemG, spoilG, prodG] = await Promise.all([
+    const COMPANY_DEFAULT_GODOWNS: Record<string, string[]> = {
+      city_sales: ["CGD", "CGP", "CGU", "CSD", "CSU"],
+      fb_evening: ["1", "2", "3", "4"],
+      fb_fihara: ["1", "2", "3"],
+      annlee: ["1", "2", "3", "4"],
+    };
+
+    const [masterG, entryG, itemG, spoilG, prodG] = await Promise.all([
+      pool.query(`SELECT code AS godown FROM godowns WHERE code <> '' ORDER BY seq_order ASC`).catch(() => ({ rows: [] })),
       pool.query(`SELECT DISTINCT godown FROM stock_entries WHERE godown <> ''`),
       pool.query(`SELECT DISTINCT godown FROM invoice_items WHERE godown <> ''`),
       pool.query(`SELECT DISTINCT godown FROM spoilages WHERE godown <> ''`),
@@ -970,16 +978,15 @@ export class Database {
     ]);
 
     const set = new Set<string>();
-    for (const res of [entryG, itemG, spoilG, prodG]) {
+    for (const res of [masterG, entryG, itemG, spoilG, prodG]) {
       for (const r of res.rows) {
         if (r.godown) set.add(r.godown);
       }
     }
 
-    if (set.size === 0) {
-      set.add("CGP GODOWN");
-      set.add("Spices Warehouse");
-      set.add("Cold Storage Warehouse");
+    const activeCompany = getActiveCompanyId();
+    for (const g of COMPANY_DEFAULT_GODOWNS[activeCompany] || COMPANY_DEFAULT_GODOWNS.city_sales) {
+      set.add(g);
     }
 
     return Array.from(set);
