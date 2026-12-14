@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
+import PaymentStamp from "../components/PaymentStamp";
 import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItemsTable";
 import { Package, SlidersHorizontal, ChevronDown, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CircleCheck, Receipt, History, PackageCheck, Activity, CreditCard, FileCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -1665,13 +1666,16 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   {transactionType === "billing" && (
                     <th className="px-4 py-3 font-semibold text-center">Credit Pay</th>
                   )}
+                  {transactionType === "billing" && (
+                    <th className="px-4 py-3 font-semibold text-center">Payment</th>
+                  )}
                   <th className="px-4 py-3 font-semibold text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
                 {purchaseHistoryEntries.length === 0 ? (
                   <tr>
-                    <td colSpan={transactionType === "grn" ? 6 : transactionType === "billing" ? 8 : 7} className="px-4 py-8 text-center text-muted-foreground tabular-nums text-xs">
+                    <td colSpan={transactionType === "grn" ? 6 : transactionType === "billing" ? 9 : 7} className="px-4 py-8 text-center text-muted-foreground tabular-nums text-xs">
                       No purchase history records found. Click "+ New Purchase Bill" below to generate one.
                     </td>
                   </tr>
@@ -1939,6 +1943,23 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                             })()}
                           </td>
                         )}
+                        {transactionType === "billing" && (
+                          <td className="px-2 py-1.5 text-center">
+                            {(() => {
+                              // Paid = cash / card / transfer bill, or a credit bill whose balance is settled.
+                              const hasCredit = (e.paymentType || "").toLowerCase() === "credit";
+                              const dueAmt = hasCredit ? Math.max(0, amt - Number((e as any).paidAmount || 0)) : 0;
+                              const isPaidBill = !hasCredit || Boolean((e as any).isPaid) || (amt > 0 && dueAmt <= 0.01);
+                              return (
+                                <PaymentStamp
+                                  paid={isPaidBill}
+                                  size={52}
+                                  title={isPaidBill ? "Paid" : `Not paid — MVR ${dueAmt.toFixed(2)} due`}
+                                />
+                              );
+                            })()}
+                          </td>
+                        )}
                         <td className="px-4 py-3 text-center">
                           <div className="flex items-center justify-center gap-1.5">
                             {!isReadOnlyAll && transactionType === "purchase_order" && (
@@ -2042,7 +2063,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
                         return (
                           <tr key={`${e.id}_expanded`} className="border-b border-rose-500/20 font-mono">
-                            <td colSpan={7} className="p-0">
+                            <td colSpan={transactionType === "billing" ? 9 : 7} className="p-0">
                               <div>
                                 <DeliveryItemsTable
                                   entry={e}
