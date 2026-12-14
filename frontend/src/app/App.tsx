@@ -24,6 +24,8 @@ import TopHeader from "./components/layout/TopHeader";
 import IntroSplashScreen from "./pages/IntroSplashScreen";
 import { formatAccessDate, isOwnerAccount } from "./utils/userAccess";
 import LoginPage from "./pages/LoginPage";
+import AuthBackdrop from "./components/auth/AuthBackdrop";
+import { runViewTransition } from "./utils/motion";
 
 // Route-level code splitting for all heavy workspace modules & on-demand modals
 const loadMasterConsoleView = () => import("./pages/MasterConsoleView");
@@ -3471,28 +3473,35 @@ export default function App() {
     );
   }
 
-  if (appState === "intro") {
+  if (appState === "intro" || appState === "login") {
     return (
-      <div className="w-full min-h-[100dvh] flex flex-col bg-[#FAF8F5] overflow-y-auto">
+      <div className="relative w-full min-h-[100dvh] flex flex-col bg-[#FAF8F5] overflow-x-hidden overflow-y-auto legacy-auth-scope">
+        <AuthBackdrop />
         <Toaster position="top-right" richColors />
-        <IntroSplashScreen onFinish={() => setAppState("login")} />
-      </div>
-    );
-  }
-
-  if (appState === "login") {
-    return (
-      <div className="w-full min-h-[100dvh] flex flex-col bg-[#FAF8F5] overflow-y-auto">
-        <Toaster position="top-right" richColors />
-        <LoginPage onLogin={(user) => {
-          setCurrentUser(user);
-          localStorage.setItem("active_user_session", JSON.stringify(user));
-          if (user?.companyId) setActiveCompanyId(user.companyId);
-          pageRef.current = "dashboard";
-          setPageState("dashboard");
-          initializeWorkspaceHistory("dashboard");
-          setAppState("main");
-        }} />
+        {appState === "intro" ? (
+          <IntroSplashScreen
+            onFinish={() => {
+              void runViewTransition(() => setAppState("login"), "intro-to-login");
+            }}
+          />
+        ) : (
+          <LoginPage
+            onReplayIntro={() => {
+              void runViewTransition(() => setAppState("intro"), "intro-to-login");
+            }}
+            onLogin={(user) => {
+              void runViewTransition(() => {
+                setCurrentUser(user);
+                localStorage.setItem("active_user_session", JSON.stringify(user));
+                if (user?.companyId) setActiveCompanyId(user.companyId);
+                pageRef.current = "dashboard";
+                setPageState("dashboard");
+                initializeWorkspaceHistory("dashboard");
+                setAppState("main");
+              }, "login-to-app");
+            }}
+          />
+        )}
       </div>
     );
   }

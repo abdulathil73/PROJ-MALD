@@ -35,6 +35,9 @@ export default defineConfig({
           if (id.includes('/lucide-react/')) {
             return 'vendor-icons';
           }
+          if (id.includes('/gsap/') || id.includes('/@gsap/')) {
+            return 'vendor-motion';
+          }
           if (id.includes('/pdfjs-dist/')) {
             return 'vendor-pdfjs';
           }

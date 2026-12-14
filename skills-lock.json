@@ -1,5 +1,13 @@
 {
   "skills": {
+    "60fps-animation": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "b2c748bea2da263df64257cab6a5cb9104cc29fb54417f8f9b359f7d1c4024cc",
+      "installMode": "copy",
+      "skillPath": "skills/60fps-animation/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
     "accessibility": {
       "commit": "afa8da942115f2961fdbfa80807ea0b232ff6c00",
       "computedHash": "c668809f5df57feb87cc06f1bc37fb340d1d92e26bacb6edbeab9258d22e76a5",
@@ -16,12 +24,44 @@
       "source": "wshobson/agents",
       "sourceType": "github"
     },
+    "accessible-animation": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "b00d0816c801fb1eba4907257ea9dbf3fdbf93b05f1d73ed4c9a0d22b0fd5f5d",
+      "installMode": "copy",
+      "skillPath": "skills/accessible-animation/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "animaxxing": {
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "computedHash": "1eea598b1e18d1fe593bcebb1f5038cb96b750e771c9362dfacc6929fa5d5b86",
+      "installMode": "copy",
+      "skillPath": "skills/animaxxing/SKILL.md",
+      "source": "johnpolacek/animaxxing-skills",
+      "sourceType": "github"
+    },
+    "animaxxing-webgl": {
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "computedHash": "c51bfeaa55ff0f5c90fb083e765b01211173542780db11452b4f5c780b1f9ec1",
+      "installMode": "copy",
+      "skillPath": "skills/animaxxing-webgl/SKILL.md",
+      "source": "johnpolacek/animaxxing-skills",
+      "sourceType": "github"
+    },
     "antislopui": {
       "commit": "d12026c34452d797a63e5261cda5280ed56279b2",
       "computedHash": "5d5d5146ccd1b142710a4b2965990eccda91ab260db8d4f6d4c6ddfd2a24108e",
       "installMode": "copy",
       "skillPath": "plugins/antislopui/skills/antislopui/SKILL.md",
       "source": "Adefebrian/AntislopUI",
+      "sourceType": "github"
+    },
+    "ascii-animation": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "bd7abd4277202202b552dd051193b97348a69f71f93fa1dc9daadc39419d156a",
+      "installMode": "copy",
+      "skillPath": "skills/ascii-animation/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
       "sourceType": "github"
     },
     "avoid-ai-design": {
@@ -56,12 +96,172 @@
       "source": "anthropics/skills",
       "sourceType": "github"
     },
+    "glassmorphism": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "cfffd9c1296ce1c3801fbfa47e623d2ab577e23ebb8c48fb83fa262cd50cc2a7",
+      "installMode": "copy",
+      "skillPath": "skills/glassmorphism/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "gsap-astro": {
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "computedHash": "72185b8f5128c81880c17547da1be38e90459af03dd6b4bd8ebd300c756518f6",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-astro/SKILL.md",
+      "source": "johnpolacek/animaxxing-skills",
+      "sourceType": "github"
+    },
+    "gsap-core": {
+      "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+      "computedHash": "dfc8ba849fa8b81c8cc60964ee2a5fa8db4b2a2611801cf549a5b267b8284fa5",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-core/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
+    },
+    "gsap-frameworks": {
+      "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+      "computedHash": "25f2f1f85c3d7a6431623c50e894af58213cc96d4e6660564be80ca011b883f6",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-frameworks/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
+    },
+    "gsap-nextjs": {
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "computedHash": "e5e57ccd09e52b0ba75b552b0aaa42f204cb6d2b39df8e6fd8b486ff669ee7fc",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-nextjs/SKILL.md",
+      "source": "johnpolacek/animaxxing-skills",
+      "sourceType": "github"
+    },
+    "gsap-nuxt": {
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "computedHash": "1e0565cf8b0090a0436a7d327033814981f91ee8c2311e878ac43eb0cfb1e997",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-nuxt/SKILL.md",
+      "source": "johnpolacek/animaxxing-skills",
+      "sourceType": "github"
+    },
+    "gsap-performance": {
+      "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+      "computedHash": "4dd4382cad329927a248fbe55c426901f2bf4f5c598db6ef5ec38c19861b829f",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-performance/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
+    },
+    "gsap-plugins": {
+      "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+      "computedHash": "328b52a98e9704c0349ba2cee23a6a92376c06b6b1fd3e60e5c20395b55e25e8",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-plugins/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
+    },
+    "gsap-react": {
+      "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+      "computedHash": "35fd08f2cbfc945f1a8cdd39e232882a19e27781a4043ee1bc71f65432f03389",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-react/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
+    },
+    "gsap-react-router": {
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "computedHash": "dc33520ad90b376f53579882164752948caea563839fa16d1295085cf59411f2",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-react-router/SKILL.md",
+      "source": "johnpolacek/animaxxing-skills",
+      "sourceType": "github"
+    },
+    "gsap-scrolltrigger": {
+      "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+      "computedHash": "c29c5a0fb1506a7f577fe68282eafc6df14b8d2b8ecd24f1f05836f5a0957b67",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-scrolltrigger/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
+    },
+    "gsap-sveltekit": {
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "computedHash": "2fd80c26079f9e50a9ea1ab71ad9d85ef26efa3f09b654b350157bc99083bed5",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-sveltekit/SKILL.md",
+      "source": "johnpolacek/animaxxing-skills",
+      "sourceType": "github"
+    },
+    "gsap-tanstack-router": {
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "computedHash": "9766fab5b3361892d32861018bfc8cc789ca131c2ae9b9d8e36b6c4b42dbccd5",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-tanstack-router/SKILL.md",
+      "source": "johnpolacek/animaxxing-skills",
+      "sourceType": "github"
+    },
+    "gsap-timeline": {
+      "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+      "computedHash": "622140f48b7aa6bcf2f4d4c050b8fa20effa533688a1650854f5ffc1be169a0b",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-timeline/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
+    },
+    "gsap-utils": {
+      "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+      "computedHash": "d05b56284eea0118d481b8c673aff27cae66199282995bfe78315785f561002d",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-utils/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
+    },
+    "gsap-vanilla": {
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "computedHash": "8d6995667ea923988153eddf9b42bf8e9690ef85604b864b28ba15dda40544b3",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-vanilla/SKILL.md",
+      "source": "johnpolacek/animaxxing-skills",
+      "sourceType": "github"
+    },
+    "gsap-web": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "f68f4364b482b270223eff5db3c453664633f45f580b048933dc273ae830b5bd",
+      "installMode": "copy",
+      "skillPath": "skills/gsap-web/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
     "interaction-design": {
       "commit": "e66c24f24d475dff3d34cc3042038b4003ced44e",
       "computedHash": "584caf0ce8817a4b93ec9d253d3d36e67d2ea3d137764653652caba89002c47d",
       "installMode": "copy",
       "skillPath": "plugins/ui-design/skills/interaction-design/SKILL.md",
       "source": "wshobson/agents",
+      "sourceType": "github"
+    },
+    "lottie-animation": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "ccf7de4ceaf2d30fa982c44b0d9da633bfec039f479861aa03adee1e6dc769ec",
+      "installMode": "copy",
+      "skillPath": "skills/lottie-animation/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "micro-interaction": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "27d1607ac0ede93be80da54368d90ea518ea0f17e68b2598b39ef2cd67e67603",
+      "installMode": "copy",
+      "skillPath": "skills/micro-interaction/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "page-transition-animation": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "60b8d2e30406bcdb258792608aab0c669fe68fab49e89df87dc17ecb361ab003",
+      "installMode": "copy",
+      "skillPath": "skills/page-transition-animation/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
       "sourceType": "github"
     },
     "performance": {
@@ -96,6 +296,22 @@
       "source": "addyosmani/web-quality-skills",
       "sourceType": "github"
     },
+    "style-animaxxing": {
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "computedHash": "13dc5f38e3ee4cd3d05179465f18db4b9168ab391f2a5c94a5c902b14ea3a6f9",
+      "installMode": "copy",
+      "skillPath": "skills/style-animaxxing/SKILL.md",
+      "source": "johnpolacek/animaxxing-skills",
+      "sourceType": "github"
+    },
+    "svg-animation": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "9736fbea4d7625967c451269bdd3e73ed42ef055bdef165e1d4de6a9fc4d2f94",
+      "installMode": "copy",
+      "skillPath": "skills/svg-animation/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
     "tailwind-design-system": {
       "commit": "e66c24f24d475dff3d34cc3042038b4003ced44e",
       "computedHash": "c807f0c9619e8c389879f55846c2e395956f1073ab6d01a93fbb30b340015ab1",
@@ -117,6 +333,14 @@
       "computedHash": "7991ed4fbecdac23f47c1a40c243e00a212a9e7f3604db93959b3ae11dffe299",
       "installMode": "copy",
       "skillPath": "skills/react-best-practices/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "vercel-react-view-transitions": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "9fd42b262389ec3bf42be149437823e98263c308323e44cebf33a2fe28c4eeb4",
+      "installMode": "copy",
+      "skillPath": "skills/react-view-transitions/SKILL.md",
       "source": "vercel-labs/agent-skills",
       "sourceType": "github"
     },
