@@ -3475,9 +3475,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                           </td>
                           <td className="px-3 py-1.5 text-center font-mono">
                             <DDMMYYYYDateInput
+                              allowClear
+                              wrapperClassName="w-32"
                               value={item.expiryDate || ""}
                               onChange={val => handleUpdateCartItem(idx, { expiryDate: val })}
-                              className="w-24 px-1.5 py-0.5 text-center tabular-nums text-xs border border-border rounded bg-secondary/40"
+                              className="w-full px-1.5 py-0.5 text-center tabular-nums text-xs border border-border rounded bg-secondary/40"
                             />
                           </td>
                           <td className="px-4 py-1.5 text-right font-bold text-primary text-sm">MVR {item.grandTotal.toFixed(2)}</td>

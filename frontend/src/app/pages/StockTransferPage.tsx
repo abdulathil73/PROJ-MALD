@@ -5,6 +5,7 @@ import type { Godown, Product, Voucher } from "../types";
 import {
   getCompanyGodowns
 } from "../utils/appUtils";
+import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
 // ─── Stock Transfer Voucher Page ───────────────────────────────────────────
@@ -179,11 +180,11 @@ function StockTransferPage({ products, onAddEntry, onRefresh }: {
 
             <div>
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">Transfer Date</label>
-              <input
-                type="date"
+              <DDMMYYYYDateInput
                 required
                 value={date}
-                onChange={e => setDate(e.target.value)}
+                onChange={setDate}
+                ariaLabel="Transfer Date"
                 className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none"
               />
             </div>

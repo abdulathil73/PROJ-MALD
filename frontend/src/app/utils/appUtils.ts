@@ -997,7 +997,7 @@ export function formatDDMMYYYY(dateInput?: string | Date | null): string {
   if (!dateInput) return "";
   if (typeof dateInput === "string") {
     const trimmed = dateInput.trim();
-    const isoMatch = trimmed.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+    const isoMatch = trimmed.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:T00:00:00(?:\.000)?Z?)?$/);
     if (isoMatch) {
       const [_, yyyy, mm, dd] = isoMatch;
       return `${dd.padStart(2, "0")}/${mm.padStart(2, "0")}/${yyyy}`;
@@ -1034,6 +1034,24 @@ export function formatDDMMYYYY(dateInput?: string | Date | null): string {
   return String(dateInput || "");
 }
 
+export function formatDateTimeDDMMYYYY(dateInput?: string | Date | null): string {
+  if (!dateInput) return "";
+  try {
+    const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+    if (d && !isNaN(d.getTime())) {
+      const day = String(d.getDate()).padStart(2, "0");
+      const month = String(d.getMonth() + 1).padStart(2, "0");
+      const year = d.getFullYear();
+      const hours = String(d.getHours()).padStart(2, "0");
+      const mins = String(d.getMinutes()).padStart(2, "0");
+      return `${day}/${month}/${year} ${hours}:${mins}`;
+    }
+  } catch {
+    // fallback
+  }
+  return formatDDMMYYYY(dateInput);
+}
+
 export function addDaysToDate(dateStr: string, days: number): string {
   if (!dateStr || isNaN(days)) return dateStr;
   const parts = dateStr.split("-").map(p => parseInt(p, 10));
@@ -1053,22 +1071,33 @@ export function parseCustomDateString(text?: string | null, fallbackIso: string 
   const trimmed = text.trim();
   if (!trimmed) return fallbackIso;
 
-  const baseDate = fallbackIso && /^\d{4}-\d{2}-\d{2}$/.test(fallbackIso) ? new Date(fallbackIso) : new Date();
-  const defaultYear = (!isNaN(baseDate.getTime()) ? baseDate.getFullYear() : new Date().getFullYear()) || new Date().getFullYear();
+  const isValidYMD = (yStr: string, mStr: string, dStr: string): string | null => {
+    const y = parseInt(yStr, 10);
+    const m = parseInt(mStr, 10);
+    const d = parseInt(dStr, 10);
+    if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return null;
+    if (y < 1900 || y > 2200 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+    const probe = new Date(y, m - 1, d);
+    if (probe.getFullYear() !== y || probe.getMonth() !== m - 1 || probe.getDate() !== d) return null;
+    return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  };
+
+  const baseDate = fallbackIso && /^\d{4}-\d{2}-\d{2}$/.test(fallbackIso) ? new Date(`${fallbackIso}T00:00:00`) : new Date();
+  const defaultYear = String((!isNaN(baseDate.getTime()) ? baseDate.getFullYear() : new Date().getFullYear()) || new Date().getFullYear());
   const defaultMonth = (!isNaN(baseDate.getTime()) ? String(baseDate.getMonth() + 1).padStart(2, "0") : String(new Date().getMonth() + 1).padStart(2, "0"));
 
   // 1. ISO format: YYYY-MM-DD or YYYY/MM/DD
   const isoMatch = trimmed.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
   if (isoMatch) {
-    const [_, yyyy, mm, dd] = isoMatch;
-    return `${yyyy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
+    const valid = isValidYMD(isoMatch[1], isoMatch[2], isoMatch[3]);
+    if (valid) return valid;
   }
 
   // 2. Full DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY
   const ddmmyyyyMatch = trimmed.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
   if (ddmmyyyyMatch) {
-    const [_, dd, mm, yyyy] = ddmmyyyyMatch;
-    return `${yyyy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
+    const valid = isValidYMD(ddmmyyyyMatch[3], ddmmyyyyMatch[2], ddmmyyyyMatch[1]);
+    if (valid) return valid;
   }
 
   // 3. DD/MM/YY or DD-MM-YY or DD.MM.YY (2-digit year)
@@ -1076,14 +1105,15 @@ export function parseCustomDateString(text?: string | null, fallbackIso: string 
   if (ddmmyyMatch) {
     const [_, dd, mm, yy] = ddmmyyMatch;
     const fullYear = parseInt(yy, 10) > 50 ? `19${yy}` : `20${yy}`;
-    return `${fullYear}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
+    const valid = isValidYMD(fullYear, mm, dd);
+    if (valid) return valid;
   }
 
   // 4. DD/MM or DD-MM or DD.MM (without year -> takes defaultYear)
   const ddmmMatch = trimmed.match(/^(\d{1,2})[-/.](\d{1,2})$/);
   if (ddmmMatch) {
-    const [_, dd, mm] = ddmmMatch;
-    return `${defaultYear}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
+    const valid = isValidYMD(defaultYear, ddmmMatch[2], ddmmMatch[1]);
+    if (valid) return valid;
   }
 
   // 5. Raw digits without delimiters:
@@ -1091,10 +1121,8 @@ export function parseCustomDateString(text?: string | null, fallbackIso: string 
   
   // 5a. 8 digits: DDMMYYYY
   if (digitsOnly.length === 8) {
-    const dd = digitsOnly.slice(0, 2);
-    const mm = digitsOnly.slice(2, 4);
-    const yyyy = digitsOnly.slice(4, 8);
-    return `${yyyy}-${mm}-${dd}`;
+    const valid = isValidYMD(digitsOnly.slice(4, 8), digitsOnly.slice(2, 4), digitsOnly.slice(0, 2));
+    if (valid) return valid;
   }
 
   // 5b. 6 digits: DDMMYY
@@ -1103,20 +1131,20 @@ export function parseCustomDateString(text?: string | null, fallbackIso: string 
     const mm = digitsOnly.slice(2, 4);
     const yy = digitsOnly.slice(4, 6);
     const fullYear = parseInt(yy, 10) > 50 ? `19${yy}` : `20${yy}`;
-    return `${fullYear}-${mm}-${dd}`;
+    const valid = isValidYMD(fullYear, mm, dd);
+    if (valid) return valid;
   }
 
   // 5c. 4 digits: DDMM (takes defaultYear)
   if (digitsOnly.length === 4) {
-    const dd = digitsOnly.slice(0, 2);
-    const mm = digitsOnly.slice(2, 4);
-    return `${defaultYear}-${mm}-${dd}`;
+    const valid = isValidYMD(defaultYear, digitsOnly.slice(2, 4), digitsOnly.slice(0, 2));
+    if (valid) return valid;
   }
 
   // 5d. 1 or 2 digits: DD (takes defaultMonth and defaultYear)
   if (digitsOnly.length === 1 || digitsOnly.length === 2) {
-    const dd = digitsOnly.padStart(2, "0");
-    return `${defaultYear}-${defaultMonth}-${dd}`;
+    const valid = isValidYMD(defaultYear, defaultMonth, digitsOnly);
+    if (valid) return valid;
   }
 
   // Fallback: try parsing with native Date
@@ -1130,7 +1158,7 @@ export function parseCustomDateString(text?: string | null, fallbackIso: string 
     }
   } catch {}
 
-  return fallbackIso || trimmed;
+  return fallbackIso;
 }
 
 export const DEFAULT_INITIAL_STOCK_ENTRIES: StockEntry[] = [];

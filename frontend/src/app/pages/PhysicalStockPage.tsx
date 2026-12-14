@@ -9,6 +9,7 @@ import {
   getGodownDisplayName,
   getPreconfiguredCompanyGodowns,
 } from "../utils/appUtils";
+import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import {
   collectAllPhysicalStockGodowns,
@@ -281,21 +282,22 @@ function PhysicalStockPage({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-medium text-muted-foreground mb-1.5">Verification date</label>
-              <input
-                type="date"
+              <DDMMYYYYDateInput
                 required
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={setDate}
+                ariaLabel="Verification date"
                 className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
               />
             </div>
 
             <div>
               <label className="block text-xs font-medium text-muted-foreground mb-1.5">Expiry Date</label>
-              <input
-                type="date"
+              <DDMMYYYYDateInput
+                allowClear
                 value={expiryDate}
-                onChange={(e) => setExpiryDate(e.target.value)}
+                onChange={setExpiryDate}
+                ariaLabel="Expiry Date"
                 className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
               />
               {expiryDate && (

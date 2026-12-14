@@ -1784,6 +1784,7 @@ function LogisticsPage({
                 </div>
                 <DDMMYYYYDateInput
                   inputRef={expectedDeliveryInputRef}
+                  allowClear
                   value={expectedDeliveryDate}
                   onChange={handleHeaderExpectedDeliveryChange}
                   onKeyDown={e => {
@@ -2064,6 +2065,7 @@ function LogisticsPage({
               </label>
               <DDMMYYYYDateInput
                 inputRef={itemExpectedDeliveryRef}
+                allowClear
                 value={itemExpectedDeliveryDate}
                 onChange={setItemExpectedDeliveryDate}
                 onKeyDown={e => {
@@ -2151,12 +2153,13 @@ function LogisticsPage({
             </div>
 
             {/* Expiry */}
-            <div className="w-28 xl:w-32 shrink-0">
+            <div className="w-32 xl:w-36 shrink-0">
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">
                 Expiry
               </label>
               <DDMMYYYYDateInput
                 inputRef={itemExpiryDateInputRef}
+                allowClear
                 value={itemExpiryDate}
                 onChange={setItemExpiryDate}
                 onKeyDown={e => {
@@ -2232,16 +2235,20 @@ function LogisticsPage({
                           </td>
                           <td className="px-2 py-1.5 text-center">
                             <DDMMYYYYDateInput
+                              allowClear
+                              wrapperClassName="w-36"
                               value={item.expectedDeliveryDate || expectedDeliveryDate || ""}
                               onChange={val => handleUpdateCartItem(idx, { expectedDeliveryDate: val })}
-                              className="w-32 px-1.5 py-0.5 text-center tabular-nums font-bold text-xs border border-cyan-500/30 hover:border-cyan-500 rounded bg-cyan-500/5"
+                              className="w-full px-1.5 py-0.5 text-center tabular-nums font-bold text-xs border border-cyan-500/30 hover:border-cyan-500 rounded bg-cyan-500/5"
                             />
                           </td>
                           <td className="px-2 py-1.5 text-center">
                             <DDMMYYYYDateInput
+                              allowClear
+                              wrapperClassName="w-32"
                               value={item.expiryDate || ""}
                               onChange={val => handleUpdateCartItem(idx, { expiryDate: val })}
-                              className="w-28 px-1.5 py-0.5 text-center tabular-nums text-xs border border-transparent hover:border-border rounded bg-transparent"
+                              className="w-full px-1.5 py-0.5 text-center tabular-nums text-xs border border-transparent hover:border-border rounded bg-transparent"
                             />
                           </td>
                           <td className="px-2 py-1.5 text-right">

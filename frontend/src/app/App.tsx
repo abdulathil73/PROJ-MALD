@@ -1229,7 +1229,7 @@ export default function App() {
       // F2 -> Focus Date Input
       if ((e.key === "F2" || codeStr === "F2") && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
-        const dateInput = document.querySelector<HTMLInputElement>('input[placeholder*="DD"], input[type="date"], input[name="date"], .ddmmyyyy-date-input');
+        const dateInput = document.querySelector<HTMLInputElement>('.ddmmyyyy-date-input, input[placeholder*="dd/mm/yyyy" i], input[placeholder*="DD"], input[name="date"]');
         if (dateInput) {
           dateInput.focus();
           dateInput.select?.();

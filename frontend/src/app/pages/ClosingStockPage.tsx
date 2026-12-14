@@ -7,11 +7,13 @@ import type { Product, StockEntry } from "../types";
 import {
   isFinancialEntry,
   fmt,
+  formatDateTimeDDMMYYYY,
   getAvailableMasterCategories,
   getCompanyGodowns,
   getGodownDisplayName,
   getPreconfiguredCompanyGodowns,
 } from "../utils/appUtils";
+import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 import {
   collectAllPhysicalStockGodowns,
   computeGodownOverviewMetrics,
@@ -578,7 +580,7 @@ function ClosingStockPage({
     const nextDateStr = `${nextDate.getFullYear()}-${String(nextDate.getMonth() + 1).padStart(2, "0")}-${String(nextDate.getDate()).padStart(2, "0")}`;
 
     toast.success(
-      `Closing stock (with expiry dates & ${getGodownLabel(selectedGodown)}) saved for ${selectedDate}. Opening stock for ${nextDateStr} is now locked.`
+      `Closing stock (with expiry dates & ${getGodownLabel(selectedGodown)}) saved for ${formatISOToDDMMYYYY(selectedDate) || selectedDate}. Opening stock for ${formatISOToDDMMYYYY(nextDateStr) || nextDateStr} is now locked.`
     );
   };
 
@@ -796,11 +798,12 @@ function ClosingStockPage({
                 <label className="block text-xs font-medium text-muted-foreground mb-1">
                   Reconciliation date
                 </label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
                   value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
-                  className="px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs tabular-nums font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  onChange={setSelectedDate}
+                  wrapperClassName="w-40"
+                  ariaLabel="Reconciliation date"
+                  className="w-full px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs tabular-nums font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
 
@@ -994,16 +997,16 @@ function ClosingStockPage({
                           {/* Expiry Date Input + Status Badge */}
                           <td className="px-3 py-2.5">
                             <div className="space-y-1">
-                              <input
-                                type="date"
+                              <DDMMYYYYDateInput
                                 disabled={activeCompanyId === "all"}
+                                allowClear
                                 value={item.expiryDate || ""}
-                                aria-label={`Expiry date for ${item.productName}`}
-                                onChange={(e) => {
-                                  const val = e.target.value;
+                                wrapperClassName="w-36"
+                                ariaLabel={`Expiry date for ${item.productName}`}
+                                onChange={(val) => {
                                   setExpiryInputs((prev) => ({ ...prev, [inputKey]: val }));
                                 }}
-                                className={`w-36 px-2 py-1 bg-input-background border rounded-md text-xs tabular-nums font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
+                                className={`w-full px-2 py-1 bg-input-background border rounded-md text-xs tabular-nums font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
                                   item.expiryStatus.status === "expired"
                                     ? "border-destructive/60"
                                     : item.expiryStatus.status === "soon"
@@ -1214,7 +1217,7 @@ function ClosingStockPage({
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-xs text-muted-foreground tabular-nums">
-                          Posted: {new Date(rec.postedAt).toLocaleString()}
+                          Posted: {formatDateTimeDDMMYYYY(rec.postedAt)}
                         </span>
                         <button
                           type="button"

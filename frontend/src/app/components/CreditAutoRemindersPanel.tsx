@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BellRing, Mail, MessageCircle, Send, RefreshCw, Eye } from "lucide-react";
 import { toast } from "sonner";
+import { formatDateTimeDDMMYYYY } from "../utils/appUtils";
 
 type Kind = "monthly" | "before_due" | "overdue";
 type Channel = "email" | "whatsapp" | "viber";
@@ -217,7 +218,7 @@ export default function CreditAutoRemindersPanel() {
                 )}
                 {log.slice(0, 50).map((r) => (
                   <tr key={r.id} className="border-t border-border">
-                    <td className="px-2.5 py-1.5 whitespace-nowrap">{new Date(r.created_at).toLocaleString()}</td>
+                    <td className="px-2.5 py-1.5 whitespace-nowrap">{formatDateTimeDDMMYYYY(r.created_at)}</td>
                     <td className="px-2.5 py-1.5">{r.customer_name}</td>
                     <td className="px-2.5 py-1.5">{KIND_LABEL[r.kind]}</td>
                     <td className="px-2.5 py-1.5 capitalize">{r.channel}</td>

@@ -82,7 +82,7 @@ export function SpoilageReportView({
       doc.setFontSize(10);
       doc.text(`Total Incidents: ${filtered.length}`, 14, 34);
       doc.text(`Total Financial Loss: MVR ${totalFinancialLoss.toLocaleString("en-US")}`, 14, 40);
-      doc.text(`Date Generated: ${new Date().toLocaleDateString()}`, 140, 34);
+      doc.text(`Date Generated: ${formatDDMMYYYY(new Date())}`, 140, 34);
 
       let y = 50;
       doc.setFillColor(241, 245, 249);
@@ -108,7 +108,7 @@ export function SpoilageReportView({
           doc.rect(14, y - 1, 182, 6, "F");
         }
         doc.text(row.spoilageNo, 18, y + 3.5);
-        doc.text(row.date, 50, y + 3.5);
+        doc.text(formatDDMMYYYY(row.date), 50, y + 3.5);
         doc.text(row.productName.slice(0, 20), 80, y + 3.5);
         doc.text(`Gdn ${row.godown}`, 125, y + 3.5);
         doc.text(`${row.quantity} ${row.unit}`, 150, y + 3.5);
@@ -173,18 +173,22 @@ export function SpoilageReportView({
           ))}
         </select>
 
-        <input
-          type="date"
+        <DDMMYYYYDateInput
+          allowClear
+          wrapperClassName="w-36"
           value={startDate}
-          onChange={e => setStartDate(e.target.value)}
-          className="px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs"
+          onChange={setStartDate}
+          ariaLabel="Spoilage report start date"
+          className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs"
         />
         <span className="text-muted-foreground text-xs">to</span>
-        <input
-          type="date"
+        <DDMMYYYYDateInput
+          allowClear
+          wrapperClassName="w-36"
           value={endDate}
-          onChange={e => setEndDate(e.target.value)}
-          className="px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs"
+          onChange={setEndDate}
+          ariaLabel="Spoilage report end date"
+          className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs"
         />
       </div>
 
@@ -215,7 +219,7 @@ export function SpoilageReportView({
               filtered.map((s, i) => (
                 <tr key={i} className="hover:bg-secondary/20">
                   <td className="p-3 font-bold text-red-600">{s.spoilageNo}</td>
-                  <td className="p-3 text-muted-foreground">{s.date}</td>
+                  <td className="p-3 text-muted-foreground">{formatDDMMYYYY(s.date)}</td>
                   <td className="p-3 font-semibold text-foreground">{s.productName}</td>
                   <td className="p-3 font-bold text-foreground">Godown {s.godown}</td>
                   <td className="p-3 text-right font-bold text-foreground">{s.quantity} {s.unit}</td>
@@ -6165,7 +6169,7 @@ function ReportsPage({
             const taxable = e.subTotal || (e.grandTotal ? e.grandTotal / 1.18 : 0);
             const taxAmt = e.gst || Math.max(0, (e.grandTotal || 0) - taxable);
             const gstNum = e.partnerGST || (e as any).gstNo || "N/A";
-            csvContent += `"Outward Sales","${invNo}","${e.date}","${e.partner}","${gstNum}",${taxable.toFixed(2)},${taxAmt.toFixed(2)},${(e.grandTotal || 0).toFixed(2)}\n`;
+            csvContent += `"Outward Sales","${invNo}","${formatDDMMYYYY(e.date)}","${e.partner}","${gstNum}",${taxable.toFixed(2)},${taxAmt.toFixed(2)},${(e.grandTotal || 0).toFixed(2)}\n`;
           });
 
           purchaseEntries.forEach(e => {
@@ -6173,7 +6177,7 @@ function ReportsPage({
             const taxable = e.subTotal || (e.grandTotal ? e.grandTotal / 1.18 : 0);
             const taxAmt = e.gst || Math.max(0, (e.grandTotal || 0) - taxable);
             const gstNum = e.partnerGST || (e as any).gstNo || "N/A";
-            csvContent += `"Inward Purchase","${grnNo}","${e.date}","${e.partner}","${gstNum}",${taxable.toFixed(2)},${taxAmt.toFixed(2)},${(e.grandTotal || 0).toFixed(2)}\n`;
+            csvContent += `"Inward Purchase","${grnNo}","${formatDDMMYYYY(e.date)}","${e.partner}","${gstNum}",${taxable.toFixed(2)},${taxAmt.toFixed(2)},${(e.grandTotal || 0).toFixed(2)}\n`;
           });
 
           const encodedUri = encodeURI(csvContent);

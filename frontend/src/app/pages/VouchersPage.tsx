@@ -5,6 +5,7 @@ import type { VoucherType, Customer, Supplier, StockEntry, Voucher } from "../ty
 import {
   DDMMYYYYDateInput
 } from "../components/SharedWidgets";
+import { formatDDMMYYYY } from "../utils/appUtils";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { getEntryCreditPaidAmount } from "../utils/splitPaymentUtils";
 
@@ -766,7 +767,7 @@ function VouchersPage({
               ) : (
                 filteredVouchers.map((v, i) => (
                   <tr key={v.id || i} className="hover:bg-secondary/30 transition-colors">
-                    <td className="px-3.5 py-2 whitespace-nowrap font-mono">{v.date}</td>
+                    <td className="px-3.5 py-2 whitespace-nowrap font-mono">{formatDDMMYYYY(v.date)}</td>
                     <td className="px-3.5 py-2 font-mono font-bold text-primary whitespace-nowrap">{v.voucherNo}</td>
                     <td className="px-3.5 py-2 whitespace-nowrap">
                       <span className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold uppercase ${

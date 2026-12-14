@@ -3,8 +3,9 @@ import { Plus, X, Tag, Gift, Boxes } from "lucide-react";
 import { toast } from "sonner";
 import { formatPackedStock } from "../packingUtils";
 import {
-  getCompanyGodowns, computeProductGodownBatches
+  getCompanyGodowns, computeProductGodownBatches, formatDDMMYYYY
 } from "../utils/appUtils";
+import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
 // ─── Offers & Promotional Schemes Page ──────────────────────────────────────
@@ -219,7 +220,7 @@ function OffersPage({
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Valid Through:</span>
-                <span className="font-bold text-amber-600">{o.validTill}</span>
+                <span className="font-bold text-amber-600">{formatDDMMYYYY(o.validTill) || o.validTill}</span>
               </div>
             </div>
 
@@ -310,10 +311,11 @@ function OffersPage({
 
               <div>
                 <label className="block text-[10px] text-muted-foreground uppercase font-bold mb-1">Valid Till Date</label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
+                  allowClear
                   value={newValidTill}
-                  onChange={e => setNewValidTill(e.target.value)}
+                  onChange={setNewValidTill}
+                  ariaLabel="Valid Till Date"
                   className="w-full px-3 py-2 border border-border rounded-lg bg-input-background focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>

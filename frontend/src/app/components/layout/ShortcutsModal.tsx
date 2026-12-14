@@ -28,7 +28,7 @@ export default function ShortcutsModal({ isOpen, onClose, setPage }: ShortcutsMo
 
   const functionKeys = [
     { key: "F1", desc: "Shortcuts reference modal", action: () => setIsShortcutsModalOpen(false) },
-    { key: "F2", desc: "Focus billing date input", action: () => { setIsShortcutsModalOpen(false); document.querySelector<HTMLInputElement>('input[placeholder*="DD"], input[type="date"]')?.focus(); } },
+    { key: "F2", desc: "Focus billing date input", action: () => { setIsShortcutsModalOpen(false); document.querySelector<HTMLInputElement>('.ddmmyyyy-date-input, input[placeholder*="dd/mm/yyyy" i], input[placeholder*="DD"]')?.focus(); } },
     { key: "F3", desc: "Sales quotation", action: () => { setPage("sales-quotation"); setIsShortcutsModalOpen(false); } },
     { key: "F4", desc: "Contra voucher console", action: () => { setPage("vouchers-contra"); setIsShortcutsModalOpen(false); } },
     { key: "F5", desc: "Payment voucher console", action: () => { setPage("vouchers-payment"); setIsShortcutsModalOpen(false); } },

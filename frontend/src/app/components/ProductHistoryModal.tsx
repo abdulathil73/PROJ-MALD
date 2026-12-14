@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Package, X, Filter, History } from "lucide-react";
 import type { Godown, Product, Customer, Supplier, StockEntry } from "../types";
 import {
-  fmt
+  fmt, formatDDMMYYYY
 } from "../utils/appUtils";
 
 // ─── 360 Product Audit & History Modal ──────────────────────────────────────
@@ -214,7 +214,7 @@ function ProductHistoryModal({
                 <tbody className="divide-y divide-border/60">
                   {unifiedMovements.map((item, idx) => (
                     <tr key={idx} className="hover:bg-secondary/20 transition-colors">
-                      <td className="p-2.5 text-muted-foreground">{item.date}</td>
+                      <td className="p-2.5 text-muted-foreground">{formatDDMMYYYY(item.date)}</td>
                       <td className="p-2.5 font-bold text-foreground">{item.invoiceNo}</td>
                       <td className={`p-2.5 font-bold ${item.type === "in" ? "text-blue-600 dark:text-blue-400" : "text-primary"}`}>
                         {item.partner}

@@ -12,16 +12,28 @@ export function DDMMYYYYDateInput({
   value,
   onChange,
   className,
-  placeholder = "DD/MM/YYYY",
+  wrapperClassName,
+  placeholder = "dd/mm/yyyy",
   inputRef,
-  onKeyDown
+  onKeyDown,
+  disabled = false,
+  required = false,
+  allowClear = false,
+  min,
+  ariaLabel,
 }: {
   value: string;
   onChange: (val: string) => void;
   className?: string;
+  wrapperClassName?: string;
   placeholder?: string;
   inputRef?: any;
   onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  disabled?: boolean;
+  required?: boolean;
+  allowClear?: boolean;
+  min?: string;
+  ariaLabel?: string;
 }) {
   const [localText, setLocalText] = useState(() => formatDDMMYYYY(value));
   const isEditingRef = useRef(false);
@@ -36,6 +48,11 @@ export function DDMMYYYYDateInput({
   const commitDate = (textToParse: string) => {
     const trimmed = (textToParse || "").trim();
     if (!trimmed) {
+      if (allowClear) {
+        if (value) onChange("");
+        setLocalText("");
+        return;
+      }
       if (value) {
         onChange(value);
         setLocalText(formatDDMMYYYY(value));
@@ -79,6 +96,7 @@ export function DDMMYYYYDateInput({
   };
 
   const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    if (disabled) return;
     isEditingRef.current = true;
     const target = e.target;
     target.select();
@@ -90,6 +108,7 @@ export function DDMMYYYYDateInput({
   };
 
   const handleClick = (e: React.MouseEvent<HTMLInputElement>) => {
+    if (disabled) return;
     e.currentTarget.select();
   };
 
@@ -99,14 +118,19 @@ export function DDMMYYYYDateInput({
   };
 
   const handleHiddenDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (disabled) return;
     if (e.target.value) {
       const formatted = formatDDMMYYYY(e.target.value);
       setLocalText(formatted);
       onChange(e.target.value);
+    } else if (allowClear) {
+      setLocalText("");
+      onChange("");
     }
   };
 
   const triggerPicker = () => {
+    if (disabled) return;
     if (hiddenDateInputRef.current) {
       if (typeof hiddenDateInputRef.current.showPicker === "function") {
         hiddenDateInputRef.current.showPicker();
@@ -118,10 +142,14 @@ export function DDMMYYYYDateInput({
   };
 
   return (
-    <div className="relative inline-block w-full">
+    <div className={`relative inline-block ${wrapperClassName || "w-full"}`}>
       <input
         ref={inputRef}
         type="text"
+        inputMode="numeric"
+        disabled={disabled}
+        required={required}
+        aria-label={ariaLabel}
         value={localText}
         onChange={handleTextChange}
         onFocus={handleFocus}
@@ -129,19 +157,25 @@ export function DDMMYYYYDateInput({
         onBlur={handleBlur}
         onKeyDown={handleInternalKeyDown}
         placeholder={placeholder}
-        className={`${className || ""} pr-8 font-mono text-[13px] tabular-nums`}
+        className={`ddmmyyyy-date-input ${className || ""} pr-8 font-mono text-[13px] tabular-nums`}
       />
       <button
         type="button"
+        disabled={disabled}
         onClick={triggerPicker}
-        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 rounded cursor-pointer z-10"
-        title="Open calendar picker"
+        className={`absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground p-0.5 rounded z-10 ${
+          disabled ? "opacity-40 cursor-not-allowed" : "hover:text-foreground cursor-pointer"
+        }`}
+        title="Open calendar picker (dd/mm/yyyy)"
+        aria-label={ariaLabel ? `Pick ${ariaLabel}` : "Open calendar picker"}
       >
         <Calendar size={14} />
       </button>
       <input
         ref={hiddenDateInputRef}
         type="date"
+        disabled={disabled}
+        min={min}
         value={value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : ""}
         onChange={handleHiddenDateChange}
         className="sr-only absolute pointer-events-none opacity-0 w-0 h-0"

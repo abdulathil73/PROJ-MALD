@@ -3,6 +3,7 @@ import { AlertCircle, AlertTriangle, CircleCheck, FileText, Image as ImageIcon, 
 import { toast } from "sonner";
 import type { Godown, Product, Customer, Supplier, InvoiceItem, StockEntry } from "../types";
 import { getCompanyGodowns, getGodownDisplayName } from "../utils/appUtils";
+import { DDMMYYYYDateInput } from "./SharedWidgets";
 import { preparePdfPageImagesIfScanned } from "../utils/pdfClientHelper";
 
 interface ExtractedInvoiceHeader {
@@ -900,10 +901,11 @@ function AIPdfInvoiceModal({
 
                   <div className="space-y-1">
                     <label className="text-[10px] uppercase text-muted-foreground font-bold">Invoice Date</label>
-                    <input
-                      type="date"
+                    <DDMMYYYYDateInput
+                      allowClear
                       value={header.invoiceDate || ""}
-                      onChange={(e) => updateHeaderField("invoiceDate", e.target.value || null)}
+                      onChange={(val) => updateHeaderField("invoiceDate", val || null)}
+                      ariaLabel="Invoice Date"
                       className="w-full p-2 rounded-lg bg-background border border-border text-xs font-bold"
                     />
                   </div>
@@ -980,10 +982,11 @@ function AIPdfInvoiceModal({
                   {paymentType === "credit" && (
                     <div className="space-y-1">
                       <label className="text-[10px] uppercase text-muted-foreground font-bold">Credit Due Date</label>
-                      <input
-                        type="date"
+                      <DDMMYYYYDateInput
+                        allowClear
                         value={dueDate}
-                        onChange={(e) => setDueDate(e.target.value)}
+                        onChange={setDueDate}
+                        ariaLabel="Credit Due Date"
                         className="w-full p-2 rounded-lg bg-background border border-border text-xs"
                       />
                     </div>

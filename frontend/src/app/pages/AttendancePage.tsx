@@ -3,8 +3,9 @@ import { Search, CheckCheck, Calendar, User, Download, Filter, CircleCheck } fro
 import { toast } from "sonner";
 import type { UserItem } from "./MasterConsoleView";
 import {
-  DEFAULT_EMPLOYEES
+  DEFAULT_EMPLOYEES, formatDDMMYYYY
 } from "../utils/appUtils";
+import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 
 // ─── Attendance Page ────────────────────────────────────────────────────────
 function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: string }) {
@@ -143,7 +144,7 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
     });
     parsedAttendance[date] = dayRecord;
     localStorage.setItem(`company_${activeCompanyId}_payroll_attendance`, JSON.stringify(parsedAttendance));
-    toast.success(`Attendance Ledger for ${new Date(date).toLocaleDateString("en-GB", { dateStyle: "long" })} saved to PostgreSQL!`);
+    toast.success(`Attendance Ledger for ${formatDDMMYYYY(date)} saved to PostgreSQL!`);
   };
 
   const handleExportCsv = () => {
@@ -161,7 +162,7 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    toast.success(`Attendance Ledger exported for ${date}!`);
+    toast.success(`Attendance Ledger exported for ${formatDDMMYYYY(date)}!`);
   };
 
   const stats = useMemo(() => {
@@ -227,11 +228,12 @@ function AttendancePage({ activeCompanyId = "fb_evening" }: { activeCompanyId?: 
           >
             Yesterday
           </button>
-          <input
-            type="date"
+          <DDMMYYYYDateInput
             value={date}
-            onChange={e => setDate(e.target.value)}
-            className="px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
+            onChange={setDate}
+            wrapperClassName="w-36"
+            ariaLabel="Attendance Date"
+            className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
           />
         </div>
       </div>

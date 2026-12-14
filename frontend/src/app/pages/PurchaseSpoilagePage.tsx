@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import type { Godown, Product, Voucher, SpoilageRecord } from "../types";
 import { getProductRecordedBuyPrice } from "../packingUtils";
 import {
-  PRECONFIGURED_COMPANIES, getCompanyGodowns, fmt
+  PRECONFIGURED_COMPANIES, getCompanyGodowns, fmt, formatDDMMYYYY
 } from "../utils/appUtils";
 import {
   DDMMYYYYDateInput
@@ -371,7 +371,7 @@ function PurchaseSpoilagePage({
       doc.setFont("helvetica", "normal");
       doc.setFontSize(10);
       doc.text(`Voucher Ref: ${v.spoilageNo}`, 14, 34);
-      doc.text(`Incident Date: ${v.date}`, 14, 40);
+      doc.text(`Incident Date: ${formatDDMMYYYY(v.date)}`, 14, 40);
       doc.text(`Primary Reason: ${v.reason}`, 14, 46);
       doc.text(`Inspector: ${v.loggedBy || "Warehouse Inspector"}`, 140, 34);
       doc.text(`Total Cost Loss: MVR ${(v.totalLoss || 0).toLocaleString("en-US")}`, 140, 40);
@@ -532,7 +532,7 @@ function PurchaseSpoilagePage({
                 <DDMMYYYYDateInput
                   value={date}
                   inputRef={dateRef}
-                  placeholder="DD/MM/YYYY"
+                  placeholder="dd/mm/yyyy"
                   onChange={(val: string) => setDate(val)}
                   onKeyDown={e => {
                     if (e.key === "Enter") {
@@ -1087,7 +1087,7 @@ function PurchaseSpoilagePage({
                   filteredHistory.slice().reverse().map((s, idx) => (
                     <tr key={s.id || idx} className="hover:bg-secondary/20 transition-colors">
                       <td className="p-3 font-bold text-red-600">{s.spoilageNo}</td>
-                      <td className="p-3 text-muted-foreground">{s.date}</td>
+                      <td className="p-3 text-muted-foreground">{formatDDMMYYYY(s.date)}</td>
                       <td className="p-3 font-semibold text-foreground">
                         {s.productName}
                         {s.items && s.items.length > 0 && (
@@ -1153,7 +1153,7 @@ function PurchaseSpoilagePage({
               </div>
               <div>
                 <span className="text-[10px] text-muted-foreground uppercase font-bold block">Incident Date</span>
-                <span className="font-bold text-foreground">{selectedVoucher.date}</span>
+                <span className="font-bold text-foreground">{formatDDMMYYYY(selectedVoucher.date)}</span>
               </div>
               <div>
                 <span className="text-[10px] text-muted-foreground uppercase font-bold block">Primary Cause</span>

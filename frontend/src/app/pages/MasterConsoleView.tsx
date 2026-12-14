@@ -3,7 +3,8 @@ import { SlidersHorizontal, AlertTriangle, Eye, Edit, Trash2, Plus, PlusCircle, 
 import { toast } from "sonner";
 import { getPackingMultiplier, getProductRecordedBuyPrice } from "../packingUtils";
 import { isRemovedProduct } from "../utils/storageBootstrap";
-import { PRECONFIGURED_COMPANIES } from "../utils/appUtils";
+import { PRECONFIGURED_COMPANIES, formatDDMMYYYY } from "../utils/appUtils";
+import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 import { MasterFormUploadModal } from "../components/MasterFormUploadModal";
 import { downloadBlankDigitalFormHtml, type MasterFormType } from "../utils/masterFormUtils";
 import { ACCESS_MODES, computeAccessWindow, formatAccessDate, getAccessState, toDateInput, type AccessMode } from "../utils/userAccess";
@@ -723,21 +724,25 @@ export default function MasterConsoleView({
                             <div className="flex flex-wrap items-end gap-3">
                               <div className="space-y-0.5">
                                 <label className="block text-[9px] font-bold text-muted-foreground uppercase">From</label>
-                                <input
-                                  type="date"
+                                <DDMMYYYYDateInput
+                                  allowClear
+                                  wrapperClassName="w-36"
                                   value={toDateInput(userForm.accessStart)}
-                                  onChange={(e) => setUserForm((prev) => ({ ...prev, ...computeAccessWindow("custom", e.target.value, toDateInput(prev.accessEnd) || undefined) }))}
-                                  className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold"
+                                  onChange={(val) => setUserForm((prev) => ({ ...prev, ...computeAccessWindow("custom", val, toDateInput(prev.accessEnd) || undefined) }))}
+                                  ariaLabel="Access start date"
+                                  className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold"
                                 />
                               </div>
                               <div className="space-y-0.5">
                                 <label className="block text-[9px] font-bold text-muted-foreground uppercase">To (end of day)</label>
-                                <input
-                                  type="date"
+                                <DDMMYYYYDateInput
+                                  allowClear
+                                  wrapperClassName="w-36"
                                   value={toDateInput(userForm.accessEnd)}
                                   min={toDateInput(userForm.accessStart) || undefined}
-                                  onChange={(e) => setUserForm((prev) => ({ ...prev, ...computeAccessWindow("custom", toDateInput(prev.accessStart) || undefined, e.target.value) }))}
-                                  className="px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold"
+                                  onChange={(val) => setUserForm((prev) => ({ ...prev, ...computeAccessWindow("custom", toDateInput(prev.accessStart) || undefined, val) }))}
+                                  ariaLabel="Access end date"
+                                  className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold"
                                 />
                               </div>
                             </div>
@@ -2982,7 +2987,7 @@ export default function MasterConsoleView({
                           <div><span className="text-muted-foreground">SALARY:</span> <span className="font-bold">MVR {u.totalSalary || u.basicSalary || 0}</span></div>
                           <div><span className="text-muted-foreground">PASSPORT:</span> <span className="font-semibold">{u.passportNumber || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">VISA:</span> <span className="font-semibold">{u.visaNumber || "N/A"}</span></div>
-                          <div><span className="text-muted-foreground">JOIN DATE:</span> <span className="font-semibold">{u.dateOfJoin || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">JOIN DATE:</span> <span className="font-semibold">{formatDDMMYYYY(u.dateOfJoin) || "N/A"}</span></div>
                         </div>
                       </div>
                     ) : (
@@ -4783,10 +4788,11 @@ export default function MasterConsoleView({
 
               <div className="pl-2 space-y-0.5">
                 <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Date of Birth</label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
+                  allowClear
                   value={userForm.dateOfBirth}
-                  onChange={e => setUserForm(prev => ({ ...prev, dateOfBirth: e.target.value }))}
+                  onChange={val => setUserForm(prev => ({ ...prev, dateOfBirth: val }))}
+                  ariaLabel="Date of Birth"
                   className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all"
                 />
               </div>
@@ -4881,20 +4887,22 @@ export default function MasterConsoleView({
               {/* Row 2: Timeline & Compensation */}
               <div className="pl-2 space-y-0.5">
                 <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Date of Join</label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
+                  allowClear
                   value={userForm.dateOfJoin}
-                  onChange={e => setUserForm(prev => ({ ...prev, dateOfJoin: e.target.value }))}
+                  onChange={val => setUserForm(prev => ({ ...prev, dateOfJoin: val }))}
+                  ariaLabel="Date of Join"
                   className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                 />
               </div>
 
               <div className="pl-2 space-y-0.5">
                 <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Date of Rejoin</label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
+                  allowClear
                   value={userForm.dateOfRejoin}
-                  onChange={e => setUserForm(prev => ({ ...prev, dateOfRejoin: e.target.value }))}
+                  onChange={val => setUserForm(prev => ({ ...prev, dateOfRejoin: val }))}
+                  ariaLabel="Date of Rejoin"
                   className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                 />
               </div>
@@ -4962,20 +4970,22 @@ export default function MasterConsoleView({
 
               <div className="pl-2 space-y-0.5">
                 <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Passport Issue</label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
+                  allowClear
                   value={userForm.passportIssue}
-                  onChange={e => setUserForm(prev => ({ ...prev, passportIssue: e.target.value }))}
+                  onChange={val => setUserForm(prev => ({ ...prev, passportIssue: val }))}
+                  ariaLabel="Passport Issue"
                   className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                 />
               </div>
 
               <div className="pl-2 space-y-0.5">
                 <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Passport Expiry</label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
+                  allowClear
                   value={userForm.passportExpiry}
-                  onChange={e => setUserForm(prev => ({ ...prev, passportExpiry: e.target.value }))}
+                  onChange={val => setUserForm(prev => ({ ...prev, passportExpiry: val }))}
+                  ariaLabel="Passport Expiry"
                   className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all font-semibold"
                 />
               </div>
@@ -4993,20 +5003,22 @@ export default function MasterConsoleView({
 
               <div className="pl-2 space-y-0.5">
                 <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Work Permit Issue</label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
+                  allowClear
                   value={userForm.workPermitIssue}
-                  onChange={e => setUserForm(prev => ({ ...prev, workPermitIssue: e.target.value }))}
+                  onChange={val => setUserForm(prev => ({ ...prev, workPermitIssue: val }))}
+                  ariaLabel="Work Permit Issue"
                   className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                 />
               </div>
 
               <div className="pl-2 space-y-0.5">
                 <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Work Permit Expiry</label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
+                  allowClear
                   value={userForm.workPermitExpiry}
-                  onChange={e => setUserForm(prev => ({ ...prev, workPermitExpiry: e.target.value }))}
+                  onChange={val => setUserForm(prev => ({ ...prev, workPermitExpiry: val }))}
+                  ariaLabel="Work Permit Expiry"
                   className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all font-semibold"
                 />
               </div>
@@ -5025,20 +5037,22 @@ export default function MasterConsoleView({
 
               <div className="pl-2 space-y-0.5">
                 <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Visa Issue</label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
+                  allowClear
                   value={userForm.visaIssue}
-                  onChange={e => setUserForm(prev => ({ ...prev, visaIssue: e.target.value }))}
+                  onChange={val => setUserForm(prev => ({ ...prev, visaIssue: val }))}
+                  ariaLabel="Visa Issue"
                   className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all"
                 />
               </div>
 
               <div className="pl-2 space-y-0.5">
                 <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Visa Expiry</label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
+                  allowClear
                   value={userForm.visaExpiry}
-                  onChange={e => setUserForm(prev => ({ ...prev, visaExpiry: e.target.value }))}
+                  onChange={val => setUserForm(prev => ({ ...prev, visaExpiry: val }))}
+                  ariaLabel="Visa Expiry"
                   className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all font-semibold"
                 />
               </div>
@@ -5056,20 +5070,22 @@ export default function MasterConsoleView({
 
               <div className="pl-2 space-y-0.5">
                 <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Insurance Issue</label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
+                  allowClear
                   value={userForm.insuranceIssue}
-                  onChange={e => setUserForm(prev => ({ ...prev, insuranceIssue: e.target.value }))}
+                  onChange={val => setUserForm(prev => ({ ...prev, insuranceIssue: val }))}
+                  ariaLabel="Insurance Issue"
                   className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all"
                 />
               </div>
 
               <div className="pl-2 space-y-0.5">
                 <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Insurance Expiry</label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
+                  allowClear
                   value={userForm.insuranceExpiry}
-                  onChange={e => setUserForm(prev => ({ ...prev, insuranceExpiry: e.target.value }))}
+                  onChange={val => setUserForm(prev => ({ ...prev, insuranceExpiry: val }))}
+                  ariaLabel="Insurance Expiry"
                   className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all font-semibold"
                 />
               </div>
@@ -5088,20 +5104,22 @@ export default function MasterConsoleView({
 
               <div className="pl-2 space-y-0.5">
                 <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Health Card Issue</label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
+                  allowClear
                   value={userForm.healthMedicalIssue}
-                  onChange={e => setUserForm(prev => ({ ...prev, healthMedicalIssue: e.target.value }))}
+                  onChange={val => setUserForm(prev => ({ ...prev, healthMedicalIssue: val }))}
+                  ariaLabel="Health Card Issue"
                   className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-rose-500 transition-all"
                 />
               </div>
 
               <div className="pl-2 space-y-0.5">
                 <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Health Card Expiry</label>
-                <input
-                  type="date"
+                <DDMMYYYYDateInput
+                  allowClear
                   value={userForm.healthMedicalExpiry}
-                  onChange={e => setUserForm(prev => ({ ...prev, healthMedicalExpiry: e.target.value }))}
+                  onChange={val => setUserForm(prev => ({ ...prev, healthMedicalExpiry: val }))}
+                  ariaLabel="Health Card Expiry"
                   className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-rose-500 transition-all font-semibold"
                 />
               </div>
@@ -5205,9 +5223,9 @@ export default function MasterConsoleView({
                           <div className="space-y-1 bg-secondary/10 p-2.5 rounded-lg">
                             <div className="font-bold text-primary mb-1 text-[9px] tabular-nums border-b border-border/40">General Info</div>
                             <div><span className="text-muted-foreground">NAME:</span> <span className="font-bold text-foreground">{item.employeeName}</span></div>
-                            <div><span className="text-muted-foreground">DATE OF BIRTH:</span> <span className="text-foreground">{item.dateOfBirth || "N/A"}</span></div>
-                            <div><span className="text-muted-foreground">DATE OF JOIN:</span> <span className="text-foreground">{item.dateOfJoin || "N/A"}</span></div>
-                            <div><span className="text-muted-foreground">DATE OF REJOIN:</span> <span className="text-foreground">{item.dateOfRejoin || "N/A"}</span></div>
+                            <div><span className="text-muted-foreground">DATE OF BIRTH:</span> <span className="text-foreground">{formatDDMMYYYY(item.dateOfBirth) || "N/A"}</span></div>
+                            <div><span className="text-muted-foreground">DATE OF JOIN:</span> <span className="text-foreground">{formatDDMMYYYY(item.dateOfJoin) || "N/A"}</span></div>
+                            <div><span className="text-muted-foreground">DATE OF REJOIN:</span> <span className="text-foreground">{formatDDMMYYYY(item.dateOfRejoin) || "N/A"}</span></div>
                           </div>
 
                           {/* Credentials */}
@@ -5225,20 +5243,20 @@ export default function MasterConsoleView({
                               <div>
                                 <div className="text-muted-foreground font-bold uppercase text-[9px]">Passport Details</div>
                                 <div>No: <span className="font-mono font-bold text-foreground">{item.passportNumber || "N/A"}</span></div>
-                                <div>Issue: <span className="text-foreground">{item.passportIssue || "N/A"}</span></div>
-                                <div>Expiry: <span className="text-red-400 font-bold">{item.passportExpiry || "N/A"}</span></div>
+                                <div>Issue: <span className="text-foreground">{formatDDMMYYYY(item.passportIssue) || "N/A"}</span></div>
+                                <div>Expiry: <span className="text-red-400 font-bold">{formatDDMMYYYY(item.passportExpiry) || "N/A"}</span></div>
                               </div>
                               <div>
                                 <div className="text-muted-foreground font-bold uppercase text-[9px]">Work Permit Details</div>
                                 <div>No: <span className="font-mono font-bold text-foreground">{item.workPermitNumber || "N/A"}</span></div>
-                                <div>Issue: <span className="text-foreground">{item.workPermitIssue || "N/A"}</span></div>
-                                <div>Expiry: <span className="text-red-400 font-bold">{item.workPermitExpiry || "N/A"}</span></div>
+                                <div>Issue: <span className="text-foreground">{formatDDMMYYYY(item.workPermitIssue) || "N/A"}</span></div>
+                                <div>Expiry: <span className="text-red-400 font-bold">{formatDDMMYYYY(item.workPermitExpiry) || "N/A"}</span></div>
                               </div>
                               <div>
                                 <div className="text-muted-foreground font-bold uppercase text-[9px]">Visa Details</div>
                                 <div>No: <span className="font-mono font-bold text-foreground">{item.visaNumber || "N/A"}</span></div>
-                                <div>Issue: <span className="text-foreground">{item.visaIssue || "N/A"}</span></div>
-                                <div>Expiry: <span className="text-red-400 font-bold">{item.visaExpiry || "N/A"}</span></div>
+                                <div>Issue: <span className="text-foreground">{formatDDMMYYYY(item.visaIssue) || "N/A"}</span></div>
+                                <div>Expiry: <span className="text-red-400 font-bold">{formatDDMMYYYY(item.visaExpiry) || "N/A"}</span></div>
                               </div>
                             </div>
                           </div>
@@ -5250,14 +5268,14 @@ export default function MasterConsoleView({
                               <div>
                                 <div className="text-muted-foreground font-bold uppercase text-[9px]">Insurance Details</div>
                                 <div>No: <span className="font-mono font-bold text-foreground">{item.insuranceNumber || "N/A"}</span></div>
-                                <div>Issue: <span className="text-foreground">{item.insuranceIssue || "N/A"}</span></div>
-                                <div>Expiry: <span className="text-red-400 font-bold">{item.insuranceExpiry || "N/A"}</span></div>
+                                <div>Issue: <span className="text-foreground">{formatDDMMYYYY(item.insuranceIssue) || "N/A"}</span></div>
+                                <div>Expiry: <span className="text-red-400 font-bold">{formatDDMMYYYY(item.insuranceExpiry) || "N/A"}</span></div>
                               </div>
                               <div>
                                 <div className="text-muted-foreground font-bold uppercase text-[9px]">Health Medical Details</div>
                                 <div>No: <span className="font-mono font-bold text-foreground">{item.healthMedicalNumber || "N/A"}</span></div>
-                                <div>Issue: <span className="text-foreground">{item.healthMedicalIssue || "N/A"}</span></div>
-                                <div>Expiry: <span className="text-red-400 font-bold">{item.healthMedicalExpiry || "N/A"}</span></div>
+                                <div>Issue: <span className="text-foreground">{formatDDMMYYYY(item.healthMedicalIssue) || "N/A"}</span></div>
+                                <div>Expiry: <span className="text-red-400 font-bold">{formatDDMMYYYY(item.healthMedicalExpiry) || "N/A"}</span></div>
                               </div>
                             </div>
                           </div>
@@ -5379,10 +5397,11 @@ export default function MasterConsoleView({
 
                       <div className="pl-2 space-y-0.5">
                         <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Date of Birth</label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={userForm.dateOfBirth}
-                          onChange={e => setUserForm(prev => ({ ...prev, dateOfBirth: e.target.value }))}
+                          onChange={val => setUserForm(prev => ({ ...prev, dateOfBirth: val }))}
+                          ariaLabel="Date of Birth"
                           className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all"
                         />
                       </div>
@@ -5477,20 +5496,22 @@ export default function MasterConsoleView({
                       {/* Row 2: Timeline & Compensation */}
                       <div className="pl-2 space-y-0.5">
                         <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Date of Join</label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={userForm.dateOfJoin}
-                          onChange={e => setUserForm(prev => ({ ...prev, dateOfJoin: e.target.value }))}
+                          onChange={val => setUserForm(prev => ({ ...prev, dateOfJoin: val }))}
+                          ariaLabel="Date of Join"
                           className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                         />
                       </div>
 
                       <div className="pl-2 space-y-0.5">
                         <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Date of Rejoin</label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={userForm.dateOfRejoin}
-                          onChange={e => setUserForm(prev => ({ ...prev, dateOfRejoin: e.target.value }))}
+                          onChange={val => setUserForm(prev => ({ ...prev, dateOfRejoin: val }))}
+                          ariaLabel="Date of Rejoin"
                           className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                         />
                       </div>
@@ -5558,20 +5579,22 @@ export default function MasterConsoleView({
 
                       <div className="pl-2 space-y-0.5">
                         <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Passport Issue</label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={userForm.passportIssue}
-                          onChange={e => setUserForm(prev => ({ ...prev, passportIssue: e.target.value }))}
+                          onChange={val => setUserForm(prev => ({ ...prev, passportIssue: val }))}
+                          ariaLabel="Passport Issue"
                           className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                         />
                       </div>
 
                       <div className="pl-2 space-y-0.5">
                         <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Passport Expiry</label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={userForm.passportExpiry}
-                          onChange={e => setUserForm(prev => ({ ...prev, passportExpiry: e.target.value }))}
+                          onChange={val => setUserForm(prev => ({ ...prev, passportExpiry: val }))}
+                          ariaLabel="Passport Expiry"
                           className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all font-semibold"
                         />
                       </div>
@@ -5589,20 +5612,22 @@ export default function MasterConsoleView({
 
                       <div className="pl-2 space-y-0.5">
                         <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Work Permit Issue</label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={userForm.workPermitIssue}
-                          onChange={e => setUserForm(prev => ({ ...prev, workPermitIssue: e.target.value }))}
+                          onChange={val => setUserForm(prev => ({ ...prev, workPermitIssue: val }))}
+                          ariaLabel="Work Permit Issue"
                           className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                         />
                       </div>
 
                       <div className="pl-2 space-y-0.5">
                         <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Work Permit Expiry</label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={userForm.workPermitExpiry}
-                          onChange={e => setUserForm(prev => ({ ...prev, workPermitExpiry: e.target.value }))}
+                          onChange={val => setUserForm(prev => ({ ...prev, workPermitExpiry: val }))}
+                          ariaLabel="Work Permit Expiry"
                           className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary/30 transition-all font-semibold"
                         />
                       </div>
@@ -5621,20 +5646,22 @@ export default function MasterConsoleView({
 
                       <div className="pl-2 space-y-0.5">
                         <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Visa Issue</label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={userForm.visaIssue}
-                          onChange={e => setUserForm(prev => ({ ...prev, visaIssue: e.target.value }))}
+                          onChange={val => setUserForm(prev => ({ ...prev, visaIssue: val }))}
+                          ariaLabel="Visa Issue"
                           className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all"
                         />
                       </div>
 
                       <div className="pl-2 space-y-0.5">
                         <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Visa Expiry</label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={userForm.visaExpiry}
-                          onChange={e => setUserForm(prev => ({ ...prev, visaExpiry: e.target.value }))}
+                          onChange={val => setUserForm(prev => ({ ...prev, visaExpiry: val }))}
+                          ariaLabel="Visa Expiry"
                           className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all font-semibold"
                         />
                       </div>
@@ -5652,20 +5679,22 @@ export default function MasterConsoleView({
 
                       <div className="pl-2 space-y-0.5">
                         <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Insurance Issue</label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={userForm.insuranceIssue}
-                          onChange={e => setUserForm(prev => ({ ...prev, insuranceIssue: e.target.value }))}
+                          onChange={val => setUserForm(prev => ({ ...prev, insuranceIssue: val }))}
+                          ariaLabel="Insurance Issue"
                           className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all"
                         />
                       </div>
 
                       <div className="pl-2 space-y-0.5">
                         <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Insurance Expiry</label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={userForm.insuranceExpiry}
-                          onChange={e => setUserForm(prev => ({ ...prev, insuranceExpiry: e.target.value }))}
+                          onChange={val => setUserForm(prev => ({ ...prev, insuranceExpiry: val }))}
+                          ariaLabel="Insurance Expiry"
                           className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all font-semibold"
                         />
                       </div>
@@ -5684,20 +5713,22 @@ export default function MasterConsoleView({
 
                       <div className="pl-2 space-y-0.5">
                         <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Health Card Issue</label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={userForm.healthMedicalIssue}
-                          onChange={e => setUserForm(prev => ({ ...prev, healthMedicalIssue: e.target.value }))}
+                          onChange={val => setUserForm(prev => ({ ...prev, healthMedicalIssue: val }))}
+                          ariaLabel="Health Card Issue"
                           className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-rose-500 transition-all"
                         />
                       </div>
 
                       <div className="pl-2 space-y-0.5">
                         <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Health Card Expiry</label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={userForm.healthMedicalExpiry}
-                          onChange={e => setUserForm(prev => ({ ...prev, healthMedicalExpiry: e.target.value }))}
+                          onChange={val => setUserForm(prev => ({ ...prev, healthMedicalExpiry: val }))}
+                          ariaLabel="Health Card Expiry"
                           className="w-full px-2 py-0.5 border border-border rounded bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-rose-500 transition-all font-semibold"
                         />
                       </div>
@@ -6565,8 +6596,8 @@ export default function MasterConsoleView({
                           <div><span className="text-muted-foreground">RESPONSIBILITIES SCOPE:</span> <span className="text-foreground font-semibold">{item.responsibility || "General Responsibilities"}</span></div>
                           <div><span className="text-muted-foreground">BASIC SALARY:</span> <span className="text-foreground font-mono">MVR {(item.basicSalary || 0).toLocaleString("en-US")}</span></div>
                           <div><span className="text-muted-foreground">GROSS SALARY:</span> <span className="text-primary font-bold font-mono">MVR {(item.totalSalary || 0).toLocaleString("en-US")}</span></div>
-                          <div><span className="text-muted-foreground">VISA EXPIRY:</span> <span className="text-foreground font-mono">{item.visaExpiry || "N/A"}</span></div>
-                          <div><span className="text-muted-foreground">PASSPORT EXPIRY:</span> <span className="text-foreground font-mono">{item.passportExpiry || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">VISA EXPIRY:</span> <span className="text-foreground font-mono">{formatDDMMYYYY(item.visaExpiry) || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">PASSPORT EXPIRY:</span> <span className="text-foreground font-mono">{formatDDMMYYYY(item.passportExpiry) || "N/A"}</span></div>
 
                         </>
                       ) : null;
@@ -8154,7 +8185,7 @@ export default function MasterConsoleView({
                         <td className="py-2.5 px-3 text-muted-foreground"><span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-bold text-[10px]">{u.role}</span></td>
                         <td className="py-2.5 px-3 text-foreground text-[11px] truncate max-w-[180px]">{u.responsibility || "General Responsibilities"}</td>
                         <td className="py-2.5 px-3 text-right font-bold text-primary font-mono">MVR {u.totalSalary ? u.totalSalary.toLocaleString("en-US") : "0"}</td>
-                        <td className="py-2.5 px-3 text-center text-muted-foreground font-mono">{u.visaExpiry || "N/A"}</td>
+                        <td className="py-2.5 px-3 text-center text-muted-foreground font-mono">{formatDDMMYYYY(u.visaExpiry) || "N/A"}</td>
                         <td className="py-2.5 px-3 text-center">
                           {(() => {
                             const a = getAccessState(u);

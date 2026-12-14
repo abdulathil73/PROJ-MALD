@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { Upload, FileText, X, CircleCheck, AlertTriangle, Loader2, SlidersHorizontal, Download, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import type { CompanyBranch } from "../types";
+import { DDMMYYYYDateInput } from "./SharedWidgets";
 import {
   type MasterFormType,
   downloadBlankMasterFormPdf,
@@ -634,10 +635,11 @@ export function MasterFormUploadModal({
                     <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Date of Birth
                     </label>
-                    <input
-                      type="date"
+                    <DDMMYYYYDateInput
+                      allowClear
                       value={formData.dateOfBirth || ""}
-                      onChange={(e) => updateField("dateOfBirth", e.target.value)}
+                      onChange={(val) => updateField("dateOfBirth", val)}
+                      ariaLabel="Date of Birth"
                       className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
                     />
                   </div>
@@ -645,10 +647,11 @@ export function MasterFormUploadModal({
                     <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Date of Join
                     </label>
-                    <input
-                      type="date"
+                    <DDMMYYYYDateInput
+                      allowClear
                       value={formData.dateOfJoin || ""}
-                      onChange={(e) => updateField("dateOfJoin", e.target.value)}
+                      onChange={(val) => updateField("dateOfJoin", val)}
+                      ariaLabel="Date of Join"
                       className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
                     />
                   </div>
@@ -656,10 +659,11 @@ export function MasterFormUploadModal({
                     <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Date of Rejoin
                     </label>
-                    <input
-                      type="date"
+                    <DDMMYYYYDateInput
+                      allowClear
                       value={formData.dateOfRejoin || ""}
-                      onChange={(e) => updateField("dateOfRejoin", e.target.value)}
+                      onChange={(val) => updateField("dateOfRejoin", val)}
+                      ariaLabel="Date of Rejoin"
                       className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
                     />
                   </div>
@@ -688,10 +692,11 @@ export function MasterFormUploadModal({
                         <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                           {label} Issue
                         </label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={formData[issKey] || ""}
-                          onChange={(e) => updateField(issKey, e.target.value)}
+                          onChange={(val) => updateField(issKey, val)}
+                          ariaLabel={`${label} Issue`}
                           className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-border text-xs tabular-nums text-foreground"
                         />
                       </div>
@@ -699,10 +704,11 @@ export function MasterFormUploadModal({
                         <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                           {label} Expiry
                         </label>
-                        <input
-                          type="date"
+                        <DDMMYYYYDateInput
+                          allowClear
                           value={formData[expKey] || ""}
-                          onChange={(e) => updateField(expKey, e.target.value)}
+                          onChange={(val) => updateField(expKey, val)}
+                          ariaLabel={`${label} Expiry`}
                           className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-border text-xs tabular-nums text-foreground"
                         />
                       </div>

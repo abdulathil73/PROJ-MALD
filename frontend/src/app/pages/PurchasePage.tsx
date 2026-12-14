@@ -2923,10 +2923,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             )}
 
             {/* Expiry */}
-            <div className="w-24 xl:w-28 shrink-0">
+            <div className="w-32 xl:w-36 shrink-0">
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">Expiry</label>
               <DDMMYYYYDateInput
                 inputRef={itemExpiryDateInputRef}
+                allowClear
                 value={itemExpiryDate}
                 onChange={setItemExpiryDate}
                 onKeyDown={e => {
@@ -3010,9 +3011,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           </td>
                           <td className="px-2 py-1.5 text-center">
                             <DDMMYYYYDateInput
+                              allowClear
+                              wrapperClassName="w-32"
                               value={item.expiryDate || ""}
                               onChange={val => handleUpdateCartItem(idx, { expiryDate: val })}
-                              className="w-28 px-1.5 py-0.5 text-center tabular-nums text-xs border border-transparent hover:border-border rounded bg-transparent"
+                              className="w-full px-1.5 py-0.5 text-center tabular-nums text-xs border border-transparent hover:border-border rounded bg-transparent"
                             />
                           </td>
                           <td className="px-2 py-1.5 text-right">

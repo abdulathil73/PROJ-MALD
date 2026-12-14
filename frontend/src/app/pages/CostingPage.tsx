@@ -3,7 +3,7 @@ import { Package, Warehouse, ArrowDownToLine, ArrowUpFromLine, SlidersHorizontal
 import { toast } from "sonner";
 import type { Category, Product, Supplier, StockEntry } from "../types";
 import {
-  setupPdfWorker, PRECONFIGURED_COMPANIES, getBaseProductName
+  setupPdfWorker, PRECONFIGURED_COMPANIES, getBaseProductName, formatDDMMYYYY
 } from "../utils/appUtils";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
@@ -390,7 +390,7 @@ function CostingPage({
       doc.text(`Supplier / Vendor: ${supplierName || "N/A"}`, 14, 34);
       doc.text(`Bill Ref / Note: ${billNotes || "Manual Entry"}`, 14, 40);
       doc.text(`Exchange Rate: 1 ${selectedCurrency} = ${activeRate} MVR`, 130, 34);
-      doc.text(`Date: ${new Date().toLocaleDateString()}`, 130, 40);
+      doc.text(`Date: ${formatDDMMYYYY(new Date())}`, 130, 40);
 
       let y = 52;
       doc.setFillColor(241, 245, 249);
