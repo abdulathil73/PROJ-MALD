@@ -45,52 +45,39 @@ const ROLE_LABELS: Record<ExecutiveRole, { title: string; badge: string }> = {
 const QUICK_PROMPTS_BY_ROLE: Record<ExecutiveRole, string[]> = {
   CEO: [
     "Summarize stock & valuation across all godowns",
-    "Financial P&L, vouchers & spoilage losses",
+    "Financial P&L, vouchers & BRS summary",
     "Customer details & overdue credit balances",
-    "Supplier shipments & purchase totals",
-    "Employees & warehouse staff activity",
+    "Employees, attendance & payroll summary",
+    "Check duplicate records in database",
     "Expiring perishables & storage guidelines",
   ],
   MD: [
     "Summarize stock & valuation across all godowns",
     "Expiring perishables & storage guidelines",
-    "Cooking Oil & Hot Chilli stock across godowns",
     "Customer details & overdue credit balances",
-    "Supplier shipments & purchase totals",
-    "Employees & warehouse staff activity",
+    "Supplier shipments & import costing",
+    "Employees, attendance & payroll summary",
+    "Check duplicate records in database",
   ],
 };
-
-function getTimeOfDaySalutation(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 17) return "Good afternoon";
-  return "Good evening";
-}
 
 function formatNowTime(): string {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 function buildRoleGreeting(role: ExecutiveRole): ChatMessage {
-  const salutation = getTimeOfDaySalutation();
-  const text =
-    role === "CEO"
-      ? `${salutation}, Chief Executive Officer. Welcome to your dedicated AI Executive desk.\n\nI am at your service for live company-wide stock valuations, godown positions, financial P&L summaries, customer credit exposure, supplier shipments, and operational guidelines. How may I assist you today?`
-      : `${salutation}, Managing Director. Welcome to your dedicated AI Executive desk.\n\nI am ready to brief you on live godown inventory, perishable shelf-life alerts, customer receivables, inbound supplier shipments, warehouse staff activity, and storage procedures. What would you like to review first?`;
-
   return {
     id: `greeting-${role}-${Date.now()}`,
     role: "ai",
     callerRole: role,
-    text,
+    text: "Hello sir, I'm your AI Executive. How may I assist you?",
     timestamp: formatNowTime(),
   };
 }
 
 /**
- * Removes `<DIRECTIVE>` blocks, internal source tags, markdown hashes, and EVERY `*` asterisk
- * character so AI Executive output and history previews remain 100% free of stars.
+ * Removes `<DIRECTIVE>` blocks, internal source tags, markdown hashes, every `*` asterisk,
+ * "Good day" openings, and CEO/MD role-title mentions from displayed AI answers & history previews.
  */
 function sanitizeStarFreeText(raw: string): string {
   if (!raw) return "";
@@ -104,6 +91,23 @@ function sanitizeStarFreeText(raw: string): string {
     .replace(/\*([^*]+)\*/g, "$1")
     .replace(/\*/g, "")
     .replace(/`([^`]+)`/g, "$1")
+    .replace(
+      /^\s*good\s+day\b[,!.\-—:\s]*(?:(?:sir|madam|chief\s+executive\s+officer|managing\s+director|ceo|md)\b[,!.\-—:\s]*)*/gim,
+      ""
+    )
+    .replace(/\bgood\s+day\b[,!.\-—:\s]*/gi, "")
+    .replace(/\(\s*(?:CEO|MD|Chief\s+Executive\s+Officer|Managing\s+Director)(?:\s+View|\s+Role|\s+Desk|\s+Briefing)?\s*\)/gi, "")
+    .replace(/\bunder\s+the\s+(?:CEO|MD|Chief\s+Executive\s+Officer|Managing\s+Director)\s+role\s+policy\b/gi, "under your current access policy")
+    .replace(/\bfor\s+(?:the\s+)?(?:CEO|MD|Chief\s+Executive\s+Officer|Managing\s+Director)\b/gi, "for you")
+    .replace(/\bas\s+(?:the\s+)?(?:CEO|MD|Chief\s+Executive\s+Officer|Managing\s+Director)\b[,:\s]*/gi, "")
+    .replace(/(?:,\s*|\s+)(?:Chief\s+Executive\s+Officer|Managing\s+Director)\b/gi, "")
+    .replace(/\b(?:Chief\s+Executive\s+Officer|Managing\s+Director)\b[,!.\-—:\s]*/gi, "")
+    .replace(/,\s*\b(?:CEO|MD)\b(?=[.!?,;:\-\s—]|$)/g, "")
+    .replace(/\b(?:CEO|MD)\b(?:\s*(?:briefing|desk|view|role))?[,!:\-—]?\s*/g, "")
+    .replace(/([A-Za-z0-9])\s+([.,!?;:])/g, "$1$2")
+    .replace(/,\s*([.!?])/g, "$1")
+    .replace(/^\s*[,.\-—:]+\s*/gm, "")
+    .replace(/[ \t]{2,}/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -263,14 +267,25 @@ function ExecutiveFormattedMessage({ text }: { text: string }) {
     }
 
     const cleanLine = sanitizeStarFreeText(trimmed);
+    if (!cleanLine) {
+      idx++;
+      continue;
+    }
     const nextTrimmed = idx + 1 < rawLines.length ? rawLines[idx + 1].trim() : "";
+    const looksLikeDuplicateHeader = /^duplicate\s+records?\s+identified\s+in\s+database/i.test(cleanLine);
     const looksLikeSectionLead =
       cleanLine.endsWith(":") &&
       cleanLine.length <= 68 &&
       !/^(note|tip|warning|summary):/i.test(cleanLine) &&
       /^(?:[•\*\-]|\d+\.)\s+/.test(nextTrimmed);
 
-    if (looksLikeSectionLead) {
+    if (looksLikeDuplicateHeader) {
+      elements.push(
+        <p key={`dup-${idx}`} className="font-bold text-amber-700 dark:text-amber-400 pt-1.5 text-sm">
+          {cleanLine}
+        </p>
+      );
+    } else if (looksLikeSectionLead) {
       elements.push(
         <p key={`lead-${idx}`} className="font-semibold text-foreground pt-1 text-sm">
           {cleanLine}
@@ -634,7 +649,7 @@ function AIHistoryPanel({
                       {formatHistoryTime(h.createdAt)}
                     </span>
                   </div>
-                  <p className="font-semibold text-foreground leading-snug">{sanitizeStarFreeText(h.question)}</p>
+                  <p className="font-semibold text-foreground leading-snug">{h.question}</p>
                   <p
                     className={`mt-1 text-[11px] text-muted-foreground leading-relaxed whitespace-pre-line ${
                       expanded ? "" : "line-clamp-3"
@@ -937,7 +952,7 @@ function AIPage({
             id: aiMsgId,
             role: "ai",
             callerRole: requestRole,
-            text: `My apologies, ${requestRole}—I could not complete that briefing right now (${e.message}). Please try again in a moment.`,
+            text: `My apologies—I could not complete that request right now (${e.message}). Please try again in a moment.`,
             timestamp: formatNowTime(),
           },
         ],
@@ -1044,7 +1059,7 @@ function AIPage({
           <div ref={chatScrollRef} className="flex-1 overflow-y-auto p-5 space-y-4 max-h-[430px]">
             {messages.map((m) => {
               const directiveMatch = m.text.match(/<DIRECTIVE>([\s\S]*?)<\/DIRECTIVE>/);
-              const cleanProse = sanitizeStarFreeText(m.text);
+              const userText = m.text.replace(/<DIRECTIVE>[\s\S]*?<\/DIRECTIVE>/g, "").trim();
 
               let directive: any = null;
               try {
@@ -1089,7 +1104,7 @@ function AIPage({
                         <div className="space-y-2">
                           <div className="flex items-center justify-between gap-3 pb-1 border-b border-border/50 text-[10px] text-muted-foreground">
                             <span className="font-semibold text-primary">
-                              AI Executive • Prepared for {m.callerRole}
+                              AI Executive
                             </span>
                             <div className="flex items-center gap-2">
                               <span className="tabular-nums">{m.timestamp}</span>
@@ -1113,7 +1128,7 @@ function AIPage({
                           <ExecutiveFormattedMessage text={m.text} />
                         </div>
                       ) : (
-                        cleanProse
+                        userText
                       )}
                     </div>
                   </div>
@@ -1160,7 +1175,7 @@ function AIPage({
                 </div>
                 <div className="px-4 py-3 rounded-lg text-sm bg-secondary/35 text-muted-foreground border border-border flex items-center gap-2">
                   <RefreshCw size={13} className="animate-spin text-primary" />
-                  <span>Preparing your {callerRole} briefing from live company records...</span>
+                  <span>Thinking....</span>
                 </div>
               </div>
             )}

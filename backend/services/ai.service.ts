@@ -72,6 +72,14 @@ export async function queryAIStream(
   options?: AIQueryOptions
 ): Promise<void> {
   let streamedAnyChunk = false;
+  let streamLineBuffer = "";
+
+  const flushStreamLine = (line: string, appendNewline: boolean) => {
+    const cleaned = sanitizeExecutiveProse(line);
+    if (!cleaned) return;
+    streamedAnyChunk = true;
+    onChunk(appendNewline ? `${cleaned}\n` : cleaned);
+  };
 
   const result = await runGovernedAgenticRag({
     question: userQuestion,
@@ -80,12 +88,23 @@ export async function queryAIStream(
     history: options?.history,
     onTextDelta: (delta) => {
       if (!delta) return;
-      const cleanedDelta = delta.replace(/\*/g, "");
-      if (!cleanedDelta) return;
-      streamedAnyChunk = true;
-      onChunk(cleanedDelta);
+      streamLineBuffer += delta;
+      const parts = streamLineBuffer.split("\n");
+      streamLineBuffer = parts.pop() || "";
+      for (const completedLine of parts) {
+        if (!completedLine.trim()) {
+          if (streamedAnyChunk) onChunk("\n");
+        } else {
+          flushStreamLine(completedLine, true);
+        }
+      }
     },
   });
+
+  if (streamLineBuffer.trim()) {
+    flushStreamLine(streamLineBuffer, false);
+    streamLineBuffer = "";
+  }
 
   if (!streamedAnyChunk) {
     const fullText = result.responseText || "";
