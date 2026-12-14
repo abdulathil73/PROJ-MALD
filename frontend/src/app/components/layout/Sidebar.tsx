@@ -180,7 +180,7 @@ export default function Sidebar({
             return null;
           if (
             item.id === "vouchers" &&
-            !hasAnyFeature("vouchers-receipt", "vouchers-payment", "vouchers-journal", "vouchers-contra")
+            !hasAnyFeature("vouchers-receipt", "vouchers-payment", "vouchers-journal", "vouchers-contra", "vouchers-usd-contra")
           )
             return null;
           if (
@@ -595,6 +595,17 @@ export default function Sidebar({
                           }}
                         />
                       )}
+                      {(isFeaturePermitted("vouchers-usd-contra") || isFeaturePermitted("vouchers-contra")) && (
+                        <SubNavItem
+                          label="USD Contra Voucher"
+                          shortcut="Ctrl+6"
+                          active={page === "vouchers-usd-contra"}
+                          onClick={() => {
+                            setPage("vouchers-usd-contra");
+                            setSidebarOpen(false);
+                          }}
+                        />
+                      )}
                       {isFeaturePermitted("vouchers-journal") && (
                         <SubNavItem
                           label="Journal Voucher"
@@ -610,7 +621,8 @@ export default function Sidebar({
                         "vouchers-receipt",
                         "vouchers-payment",
                         "vouchers-journal",
-                        "vouchers-contra"
+                        "vouchers-contra",
+                        "vouchers-usd-contra"
                       ) && (
                         <SubNavItem
                           label="Voucher Register"

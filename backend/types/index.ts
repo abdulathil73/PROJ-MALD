@@ -86,7 +86,7 @@ export interface StockEntry {
   cancelledAt?: string;
 }
 
-export type VoucherType = "payment" | "receipt" | "contra" | "journal";
+export type VoucherType = "payment" | "receipt" | "contra" | "usd_contra" | "journal";
 
 export interface Voucher {
   id: string;
@@ -99,6 +99,9 @@ export interface Voucher {
   mode: "cash" | "bank" | "online" | "cheque" | "journal";
   referenceNo?: string;
   narration: string;
+  currency?: "MVR" | "USD" | string;
+  usdAmount?: number;
+  exchangeRate?: number;
 }
 
 export interface SpoilageRecord {

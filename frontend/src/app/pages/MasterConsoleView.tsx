@@ -156,6 +156,7 @@ export const ALL_WEBSITE_FEATURES: FeaturePermissionOption[] = [
   { id: "vouchers-payment", name: "Payment Vouchers", category: "VOUCHERS & CASH", icon: "", description: "Log supplier & expense payments" },
   { id: "vouchers-journal", name: "Journal Vouchers", category: "VOUCHERS & CASH", icon: "", description: "Post adjustment & transfer journals" },
   { id: "vouchers-contra", name: "Contra Vouchers", category: "VOUCHERS & CASH", icon: "", description: "Bank deposit & cash withdrawal vouchers" },
+  { id: "vouchers-usd-contra", name: "USD Contra Vouchers", category: "VOUCHERS & CASH", icon: "", description: "USD bank/cash internal transfers & FX contra vouchers" },
   { id: "credit-recovery", name: "Credit Recovery & Reminders", category: "VOUCHERS & CASH", icon: "", description: "Debtors ledger & 1-click messaging/email reminders" },
 
   // ── FINANCIAL REPORTS ──────────────────

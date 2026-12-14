@@ -56,6 +56,7 @@ function getPageTitle(page: string): string {
     case "vouchers-payment": return "Payment Voucher";
     case "vouchers-journal": return "Journal Voucher";
     case "vouchers-contra": return "Contra Voucher";
+    case "vouchers-usd-contra": return "USD Contra Voucher";
     case "vouchers":
     case "vouchers-all": return "Accounts Vouchers";
     case "payroll-attendance":

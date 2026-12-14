@@ -1620,6 +1620,7 @@ export default function App() {
         if (digit === "3") { e.preventDefault(); setPage("vouchers-contra"); toast.info("[Ctrl + 3] Contra Voucher"); return; }
         if (digit === "4") { e.preventDefault(); setPage("vouchers-journal"); toast.info("[Ctrl + 4] Journal Voucher"); return; }
         if (digit === "5") { e.preventDefault(); setPage("vouchers-all"); toast.info("[Ctrl + 5] Voucher Register"); return; }
+        if (digit === "6") { e.preventDefault(); setPage("vouchers-usd-contra"); toast.info("[Ctrl + 6] USD Contra Voucher"); return; }
 
         if (isKey("g")) { e.preventDefault(); setPage("master-accounts-groups"); toast.info("[Ctrl + G] Account Groups"); return; }
         if (isKey("l")) {
@@ -3088,7 +3089,7 @@ export default function App() {
       const keys = ["expiry", "perishables", "expiry-sale", "inventory-items"];
       matchedKey = keys.find(k => (featurePerms && featurePerms[k]) || allowed.includes(k)) || null;
     } else if (featKey === "vouchers" || featKey.startsWith("vouchers-")) {
-      const keys = ["vouchers", "vouchers-receipt", "vouchers-payment", "vouchers-journal", "vouchers-contra"];
+      const keys = ["vouchers", "vouchers-receipt", "vouchers-payment", "vouchers-journal", "vouchers-contra", "vouchers-usd-contra"];
       matchedKey = keys.find(k => (featurePerms && featurePerms[k]) || allowed.includes(k)) || null;
     } else if (featKey.startsWith("payroll") || featKey.includes("attendance") || featKey.includes("salary")) {
       const keys = ["payroll", "payroll-attendance", "payroll-salary-sheet", "master-users"];

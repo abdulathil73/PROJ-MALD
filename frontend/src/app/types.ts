@@ -7,7 +7,7 @@ export interface ErrorBoundaryState {
 
 export type Godown = string;
 export type Category = string;
-export type VoucherType = "payment" | "receipt" | "contra" | "journal";
+export type VoucherType = "payment" | "receipt" | "contra" | "usd_contra" | "journal";
 
 export interface CompanyBranch {
   id: string;
@@ -220,6 +220,10 @@ export interface Voucher {
   amount: number;
   mode: "cash" | "bank" | "online" | "cheque" | "journal";
   referenceNo?: string;
+  narration?: string;
+  currency?: "MVR" | "USD" | string;
+  usdAmount?: number;
+  exchangeRate?: number;
 }
 
 

@@ -594,13 +594,16 @@ function ReportsPage({
             txs.push({ date: v.date, ref: v.voucherNo || v.id, type: `Income - ${v.creditAccount}`, dr: 0, cr: amt, balance: 0 });
           }
         }
-      } else if (v.type === "contra") {
-        if (selectedLedger === "HDFC Bank A/C") {
-          if (debitAccLower.includes("bank")) txs.push({ date: v.date, ref: v.voucherNo || v.id, type: "Contra Deposit", dr: amt, cr: 0, balance: 0 });
-          else txs.push({ date: v.date, ref: v.voucherNo || v.id, type: "Contra Withdrawal", dr: 0, cr: amt, balance: 0 });
-        } else if (selectedLedger === "Petty Cash Account") {
-          if (debitAccLower.includes("cash")) txs.push({ date: v.date, ref: v.voucherNo || v.id, type: "Contra Deposit", dr: amt, cr: 0, balance: 0 });
-          else txs.push({ date: v.date, ref: v.voucherNo || v.id, type: "Contra Withdrawal", dr: 0, cr: amt, balance: 0 });
+      } else if (v.type === "contra" || v.type === "usd_contra") {
+        const isUsd = v.type === "usd_contra";
+        const depLabel = isUsd ? "USD Contra Deposit" : "Contra Deposit";
+        const wdrLabel = isUsd ? "USD Contra Withdrawal" : "Contra Withdrawal";
+        if (selectedLedger === "HDFC Bank A/C" || selectedLedger.toLowerCase().includes("bank")) {
+          if (debitAccLower.includes("bank")) txs.push({ date: v.date, ref: v.voucherNo || v.id, type: depLabel, dr: amt, cr: 0, balance: 0 });
+          else txs.push({ date: v.date, ref: v.voucherNo || v.id, type: wdrLabel, dr: 0, cr: amt, balance: 0 });
+        } else if (selectedLedger === "Petty Cash Account" || selectedLedger.toLowerCase().includes("cash")) {
+          if (debitAccLower.includes("cash")) txs.push({ date: v.date, ref: v.voucherNo || v.id, type: depLabel, dr: amt, cr: 0, balance: 0 });
+          else txs.push({ date: v.date, ref: v.voucherNo || v.id, type: wdrLabel, dr: 0, cr: amt, balance: 0 });
         }
       } else if (v.type === "journal") {
         if (debitAccLower === selectedLedger.toLowerCase() || 
@@ -898,7 +901,7 @@ function ReportsPage({
           } else {
             otherIncomeCr += amount;
           }
-        } else if (v.type === "contra") {
+        } else if (v.type === "contra" || v.type === "usd_contra") {
           if (debitAccLower.includes("bank")) bankDr += amount;
           else cashDr += amount;
 
@@ -4531,6 +4534,9 @@ function ReportsPage({
             dbTxs.push({ date: v.date, type: "Receipt Voucher", ref: v.voucherNo || v.id, particulars: desc, dr: 0, cr: amount });
           } else if (v.type === "contra") {
             dbTxs.push({ date: v.date, type: "Contra Voucher", ref: v.voucherNo || v.id, particulars: desc, dr: amount, cr: amount });
+          } else if (v.type === "usd_contra") {
+            const usdTag = v.usdAmount ? ` [$${Number(v.usdAmount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD @ ${v.exchangeRate || 15.42}]` : "";
+            dbTxs.push({ date: v.date, type: "USD Contra Voucher", ref: v.voucherNo || v.id, particulars: `${desc}${usdTag}`, dr: amount, cr: amount });
           } else if (v.type === "journal") {
             dbTxs.push({ date: v.date, type: "Journal Voucher", ref: v.voucherNo || v.id, particulars: desc, dr: amount, cr: amount });
           }

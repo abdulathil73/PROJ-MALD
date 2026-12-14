@@ -14,8 +14,38 @@ router.get("/", async (_req, res) => {
 
 router.post("/", async (req, res) => {
   try {
-    const { type, date, debitAccount, creditAccount, amount, mode, referenceNo, narration } = req.body;
-    if (!type || !debitAccount || !creditAccount || !amount || amount <= 0) {
+    const {
+      type,
+      date,
+      debitAccount,
+      creditAccount,
+      amount,
+      mode,
+      referenceNo,
+      narration,
+      currency,
+      usdAmount,
+      exchangeRate,
+    } = req.body;
+
+    const isUsdContra = type === "usd_contra";
+    const parsedRate = Number(exchangeRate) > 0 ? Number(exchangeRate) : 15.42;
+    const parsedUsd = Number(usdAmount) > 0 ? Number(usdAmount) : 0;
+    const parsedMvr = Number(amount) > 0 ? Number(amount) : 0;
+
+    const resolvedMvrAmount = isUsdContra
+      ? parsedMvr > 0
+        ? parseFloat(parsedMvr.toFixed(2))
+        : parseFloat((parsedUsd * parsedRate).toFixed(2))
+      : parsedMvr;
+
+    const resolvedUsdAmount = isUsdContra
+      ? parsedUsd > 0
+        ? parseFloat(parsedUsd.toFixed(2))
+        : parseFloat((resolvedMvrAmount / parsedRate).toFixed(2))
+      : undefined;
+
+    if (!type || !debitAccount || !creditAccount || !resolvedMvrAmount || resolvedMvrAmount <= 0) {
       return res.status(400).json({ error: "Missing required voucher fields (Type, Debit Account, Credit Account, Amount)." });
     }
 
@@ -24,15 +54,26 @@ router.post("/", async (req, res) => {
       date: date || new Date().toISOString().split("T")[0],
       debitAccount,
       creditAccount,
-      amount: Number(amount),
-      mode: mode || "cash",
+      amount: resolvedMvrAmount,
+      mode: mode || (isUsdContra ? "bank" : "cash"),
       referenceNo: referenceNo || "",
-      narration: narration || `Voucher ${type} entry`,
+      narration:
+        narration ||
+        (isUsdContra
+          ? `USD Contra voucher ($${(resolvedUsdAmount || 0).toFixed(2)} USD @ ${parsedRate} MVR)`
+          : `Voucher ${type} entry`),
+      ...(isUsdContra
+        ? {
+            currency: currency || "USD",
+            usdAmount: resolvedUsdAmount,
+            exchangeRate: parsedRate,
+          }
+        : {}),
     });
 
     // If referenceNo matches an invoice/bill, deduct amount from invoice remaining balance in a single targeted query
-    if (referenceNo && String(referenceNo).trim()) {
-      await Database.applyPaymentToEntryByRef(String(referenceNo).trim(), Number(amount));
+    if (referenceNo && String(referenceNo).trim() && !isUsdContra) {
+      await Database.applyPaymentToEntryByRef(String(referenceNo).trim(), resolvedMvrAmount);
     }
 
     res.status(201).json(newVoucher);

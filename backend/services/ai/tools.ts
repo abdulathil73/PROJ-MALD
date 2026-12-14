@@ -399,12 +399,12 @@ export function buildGovernedErpTools(params: {
     wrapTool({
       name: "query_financials_and_vouchers",
       description:
-        "Query company financial performance: total sales revenue, purchase cost, gross profit, spoilage losses, payment modes (cash vs credit), and accounting vouchers (payment, receipt, contra, journal).",
+        "Query company financial performance: total sales revenue, purchase cost, gross profit, spoilage losses, payment modes (cash vs credit), and accounting vouchers (payment, receipt, contra, usd_contra, journal).",
       schema: z.object({
         dateFrom: z.string().optional().describe("Optional start date in YYYY-MM-DD format."),
         dateTo: z.string().optional().describe("Optional end date in YYYY-MM-DD format."),
         voucherType: z
-          .enum(["payment", "receipt", "contra", "journal"])
+          .enum(["payment", "receipt", "contra", "usd_contra", "journal"])
           .optional()
           .describe("Optional filter for accounting voucher type."),
       }),

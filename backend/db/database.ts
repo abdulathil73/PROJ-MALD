@@ -1006,13 +1006,14 @@ export class Database {
         payment: "PAY",
         receipt: "REC",
         contra: "CNT",
+        usd_contra: "UCN",
         journal: "JRN",
       };
 
       const dateStr = (voucherData.date || new Date().toISOString().split("T")[0]).replace(/-/g, "").slice(2, 8);
       const { rows } = await client.query(`SELECT COUNT(*)::int AS cnt FROM vouchers WHERE type = $1`, [voucherData.type]);
       const count = rows[0].cnt + 1;
-      const generatedNo = `${prefixMap[voucherData.type]}-${dateStr}-${String(count).padStart(4, "0")}`;
+      const generatedNo = `${prefixMap[voucherData.type] || "VCH"}-${dateStr}-${String(count).padStart(4, "0")}`;
 
       const newVoucher: Voucher = {
         id: "v_" + Math.random().toString(36).substring(2, 9),

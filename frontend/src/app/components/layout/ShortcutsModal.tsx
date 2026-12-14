@@ -85,6 +85,7 @@ export default function ShortcutsModal({ isOpen, onClose, setPage }: ShortcutsMo
     { key: "Ctrl + 1", desc: "Payment voucher console", page: "vouchers-payment" },
     { key: "Ctrl + 2", desc: "Receipt voucher console", page: "vouchers-receipt" },
     { key: "Ctrl + 3", desc: "Contra voucher console", page: "vouchers-contra" },
+    { key: "Ctrl + 6", desc: "USD Contra voucher console", page: "vouchers-usd-contra" },
     { key: "Ctrl + 4", desc: "Journal voucher console", page: "vouchers-journal" },
     { key: "Ctrl + 5", desc: "All vouchers register", page: "vouchers-all" },
     { key: "Ctrl + G", desc: "Groups master", page: "master-accounts-groups" },

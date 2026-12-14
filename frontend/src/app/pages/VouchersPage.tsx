@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { Warehouse, Search, Lock, FileText, CircleCheck, Receipt } from "lucide-react";
+import { Warehouse, Search, Lock, FileText, CircleCheck, Receipt, DollarSign } from "lucide-react";
 import { toast } from "sonner";
 import type { VoucherType, Customer, Supplier, StockEntry, Voucher } from "../types";
 import {
@@ -8,6 +8,25 @@ import {
 import { formatDDMMYYYY } from "../utils/appUtils";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { getEntryCreditPaidAmount } from "../utils/splitPaymentUtils";
+import {
+  computeUsdContraAmounts,
+  DEFAULT_USD_CONTRA_RATE,
+  formatVoucherTypeLabel,
+  getVoucherUsdDisplayInfo,
+  USD_CONTRA_ACCOUNTS,
+} from "../utils/voucherUtils";
+
+function voucherTypeToPage(type: VoucherType): string {
+  return type === "usd_contra" ? "vouchers-usd-contra" : `vouchers-${type}`;
+}
+
+function pageToVoucherType(page: string): VoucherType {
+  if (page === "vouchers-receipt") return "receipt";
+  if (page === "vouchers-contra") return "contra";
+  if (page === "vouchers-usd-contra") return "usd_contra";
+  if (page === "vouchers-journal") return "journal";
+  return "payment";
+}
 
 // ─── Voucher Management Cockpit ──────────────────────────────────────────────
 
@@ -38,7 +57,7 @@ function VouchersPage({
 }) {
   // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
   const __draftScope = "vouchers";
-  useDraftRestoredNotice(__draftScope, "voucher", ["formAmount", "formNarration", "formRefNo"]);
+  useDraftRestoredNotice(__draftScope, "voucher", ["formAmount", "formUsdAmount", "formNarration", "formRefNo"]);
   const skippedRestoreResetRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const debitAccountInputRef = useRef<any>(null);
@@ -46,20 +65,23 @@ function VouchersPage({
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   // Form State
-  const [formType, setFormType] = useDraftState<VoucherType>(`${__draftScope}.formType`, () => {
-    if (currentPage === "vouchers-receipt") return "receipt";
-    if (currentPage === "vouchers-contra") return "contra";
-    if (currentPage === "vouchers-journal") return "journal";
-    return "payment";
-  });
+  const [formType, setFormType] = useDraftState<VoucherType>(`${__draftScope}.formType`, () => pageToVoucherType(currentPage));
   const [formDate, setFormDate] = useDraftState(`${__draftScope}.formDate`, new Date().toISOString().split("T")[0]);
   const [formDebit, setFormDebit] = useDraftState(`${__draftScope}.formDebit`, "");
   const [formCredit, setFormCredit] = useDraftState(`${__draftScope}.formCredit`, "");
   const [formAmount, setFormAmount] = useDraftState(`${__draftScope}.formAmount`, "");
+  const [formUsdAmount, setFormUsdAmount] = useDraftState(`${__draftScope}.formUsdAmount`, "");
+  const [formExchangeRate, setFormExchangeRate] = useDraftState(`${__draftScope}.formExchangeRate`, String(DEFAULT_USD_CONTRA_RATE));
   const [formMode, setFormMode] = useDraftState<Voucher["mode"]>(`${__draftScope}.formMode`, "bank");
   const [formRefNo, setFormRefNo] = useDraftState(`${__draftScope}.formRefNo`, "");
   const [formNarration, setFormNarration] = useDraftState(`${__draftScope}.formNarration`, "");
   const [linkedEntryId, setLinkedEntryId] = useDraftState<string | null>(`${__draftScope}.linkedEntryId`, null);
+
+  const isUsdContraMode = formType === "usd_contra";
+  const usdContraCalc = useMemo(
+    () => computeUsdContraAmounts({ usdAmount: formUsdAmount, exchangeRate: formExchangeRate }),
+    [formUsdAmount, formExchangeRate]
+  );
 
   const isVoucherPrefillRecord = (rec: any) =>
     Boolean(
@@ -135,10 +157,15 @@ function VouchersPage({
     ];
   }, []);
 
+  // List of USD + MVR Bank and Petty Cash accounts for USD Contra transfers & FX conversions
+  const usdBankAndCashAccounts = useMemo(() => {
+    return Array.from(new Set([...USD_CONTRA_ACCOUNTS, ...bankAndCashAccounts]));
+  }, [bankAndCashAccounts]);
+
   // Helper check for Bank or Cash accounts
   const isBankOrCashAccount = (accName: string) => {
     const lower = accName.toLowerCase();
-    return lower.includes("bank") || lower.includes("cash") || lower.includes("hdfc") || lower.includes("sbi") || lower.includes("petty");
+    return lower.includes("bank") || lower.includes("cash") || lower.includes("hdfc") || lower.includes("sbi") || lower.includes("bml") || lower.includes("mib") || lower.includes("petty");
   };
 
   // List of all Non-Bank and Non-Petty Cash ledgers
@@ -165,13 +192,14 @@ function VouchersPage({
     if (formType === "payment") base = nonBankCashAccounts; // Payment: Debit = EXCEPT Bank & Petty Cash
     else if (formType === "receipt") base = bankAndCashAccounts; // Receipt: Debit = ONLY Bank & Petty Cash
     else if (formType === "contra") base = bankAndCashAccounts;  // Contra: Debit = ONLY Bank & Petty Cash
+    else if (formType === "usd_contra") base = usdBankAndCashAccounts; // USD Contra: USD & MVR Bank/Cash accounts
     else if (formType === "journal") base = nonBankCashAccounts;// Journal: Debit = EXCEPT Bank & Petty Cash
     else base = nonBankCashAccounts;
     if (formDebit && !base.includes(formDebit)) {
       return [formDebit, ...base];
     }
     return base;
-  }, [formType, formDebit, nonBankCashAccounts, bankAndCashAccounts]);
+  }, [formType, formDebit, nonBankCashAccounts, bankAndCashAccounts, usdBankAndCashAccounts]);
 
   // Allowed Credit Account Options based on Voucher Type rules
   const creditAccountOptions = useMemo(() => {
@@ -179,18 +207,20 @@ function VouchersPage({
     if (formType === "payment") base = bankAndCashAccounts; // Payment: Credit = ONLY Bank & Petty Cash
     else if (formType === "receipt") base = nonBankCashAccounts;// Receipt: Credit = EXCEPT Bank & Petty Cash
     else if (formType === "contra") base = bankAndCashAccounts;  // Contra: Credit = ONLY Bank & Petty Cash
+    else if (formType === "usd_contra") base = usdBankAndCashAccounts; // USD Contra: USD & MVR Bank/Cash accounts
     else if (formType === "journal") base = nonBankCashAccounts;// Journal: Credit = EXCEPT Bank & Petty Cash
     else base = bankAndCashAccounts;
     if (formCredit && !base.includes(formCredit)) {
       return [formCredit, ...base];
     }
     return base;
-  }, [formType, formCredit, nonBankCashAccounts, bankAndCashAccounts]);
+  }, [formType, formCredit, nonBankCashAccounts, bankAndCashAccounts, usdBankAndCashAccounts]);
 
   const selectVoucherType = (type: VoucherType) => {
     setFormType(type);
     setFormDate(new Date().toISOString().split("T")[0]);
     setFormAmount("");
+    setFormUsdAmount("");
     setFormRefNo("");
     setFormNarration("");
     setLinkedEntryId(null);
@@ -207,6 +237,10 @@ function VouchersPage({
       setFormDebit(bankAndCashAccounts[0] || "HDFC Bank A/C 50200088991122");
       setFormCredit(bankAndCashAccounts[2] || "Petty Cash Account");
       setFormMode("cash");
+    } else if (type === "usd_contra") {
+      setFormDebit(USD_CONTRA_ACCOUNTS[0]);
+      setFormCredit(USD_CONTRA_ACCOUNTS[2]);
+      setFormMode("bank");
     } else {
       setFormDebit(nonBankCashAccounts[0] || "Warehouse Rent Expense");
       setFormCredit(nonBankCashAccounts[1] || "Office Maintenance");
@@ -221,15 +255,12 @@ function VouchersPage({
     // preserve the transferred fields instead of resetting the form to empty defaults.
     if (isVoucherPrefillRecord(activeEditRecord)) return;
 
-    let targetType: VoucherType = "payment";
-    if (currentPage === "vouchers-receipt") targetType = "receipt";
-    else if (currentPage === "vouchers-contra") targetType = "contra";
-    else if (currentPage === "vouchers-journal") targetType = "journal";
+    const targetType: VoucherType = pageToVoucherType(currentPage);
 
     // State preserver: coming back to a half-filled voucher of the same type keeps what was typed.
     if (!skippedRestoreResetRef.current) {
       skippedRestoreResetRef.current = true;
-      if (formType === targetType && (formAmount || formNarration || formRefNo)) return;
+      if (formType === targetType && (formAmount || formUsdAmount || formNarration || formRefNo)) return;
     }
 
     if (currentPage !== "vouchers-all") {
@@ -246,6 +277,12 @@ function VouchersPage({
     if (activeEditRecord.creditAccount) setFormCredit(activeEditRecord.creditAccount);
     if (activeEditRecord.amount !== undefined && activeEditRecord.amount !== null && activeEditRecord.amount !== "") {
       setFormAmount(String(activeEditRecord.amount));
+    }
+    if (activeEditRecord.usdAmount !== undefined && activeEditRecord.usdAmount !== null && activeEditRecord.usdAmount !== "") {
+      setFormUsdAmount(String(activeEditRecord.usdAmount));
+    }
+    if (activeEditRecord.exchangeRate !== undefined && activeEditRecord.exchangeRate !== null && activeEditRecord.exchangeRate !== "") {
+      setFormExchangeRate(String(activeEditRecord.exchangeRate));
     }
     if (activeEditRecord.mode) setFormMode(activeEditRecord.mode);
     if (activeEditRecord.referenceNo || activeEditRecord.voucherNo) {
@@ -274,10 +311,27 @@ function VouchersPage({
       toast.error("Please enter a valid Credit Account.");
       return;
     }
-    if (!formAmount || Number(formAmount) <= 0) {
+    if ((formType === "contra" || formType === "usd_contra") && formDebit.trim().toLowerCase() === formCredit.trim().toLowerCase()) {
+      toast.error("Debit and Credit accounts must be different for a Contra transfer.");
+      return;
+    }
+
+    const effectiveMvrAmount = isUsdContraMode ? usdContraCalc.mvrAmount : Number(formAmount);
+    if (isUsdContraMode) {
+      if (!usdContraCalc.usdAmount || usdContraCalc.usdAmount <= 0) {
+        toast.error("Please enter a valid USD Contra amount.");
+        return;
+      }
+      if (!usdContraCalc.exchangeRate || usdContraCalc.exchangeRate <= 0) {
+        toast.error("Please enter a valid USD to MVR exchange rate.");
+        return;
+      }
+    } else if (!formAmount || effectiveMvrAmount <= 0) {
       toast.error("Please enter a valid voucher amount.");
       return;
     }
+
+    const typeLabel = formatVoucherTypeLabel(formType).toUpperCase();
 
     try {
       setSubmitting(true);
@@ -289,10 +343,21 @@ function VouchersPage({
           date: formDate,
           debitAccount: formDebit.trim(),
           creditAccount: formCredit.trim(),
-          amount: Number(formAmount),
+          amount: effectiveMvrAmount,
           mode: formMode,
           referenceNo: formRefNo.trim(),
-          narration: formNarration.trim() || `${formType.toUpperCase()} voucher entry`,
+          narration:
+            formNarration.trim() ||
+            (isUsdContraMode
+              ? `USD Contra transfer ($${usdContraCalc.usdAmount.toFixed(2)} USD @ ${usdContraCalc.exchangeRate} MVR)`
+              : `${typeLabel} voucher entry`),
+          ...(isUsdContraMode
+            ? {
+                currency: "USD",
+                usdAmount: usdContraCalc.usdAmount,
+                exchangeRate: usdContraCalc.exchangeRate,
+              }
+            : {}),
         }),
       });
 
@@ -304,8 +369,8 @@ function VouchersPage({
       const created: Voucher = await res.json();
 
       // If referenceNo matches an invoice/bill, deduct amount from invoice remaining balance
-      if (matchedInvoice) {
-        const vAmount = Number(formAmount);
+      if (matchedInvoice && !isUsdContraMode) {
+        const vAmount = effectiveMvrAmount;
         const prevPaid = getEntryCreditPaidAmount(matchedInvoice);
         const newPaid = prevPaid + vAmount;
         const invTotal = matchedInvoice.grandTotal || (matchedInvoice.subTotal || 0) || ((matchedInvoice.quantity || 0) * (matchedInvoice.pricePerUnit || 0));
@@ -334,13 +399,18 @@ function VouchersPage({
 
         const invTypeStr = matchedInvoice.type === "out" ? "Receivable" : "Payable";
         toast.success(
-          `✓ ${formType.toUpperCase()} Voucher ${created.voucherNo} posted! Deducted MVR ${vAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} from ${invTypeStr} #${matchedInvoice.invoiceNo || matchedInvoice.id.slice(0, 8)}. Remaining: MVR ${newRemaining.toLocaleString("en-US", { minimumFractionDigits: 2 })}${isFullyPaid ? " (Fully Settled )" : ""}`
+          `✓ ${typeLabel} Voucher ${created.voucherNo} posted! Deducted MVR ${vAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} from ${invTypeStr} #${matchedInvoice.invoiceNo || matchedInvoice.id.slice(0, 8)}. Remaining: MVR ${newRemaining.toLocaleString("en-US", { minimumFractionDigits: 2 })}${isFullyPaid ? " (Fully Settled )" : ""}`
+        );
+      } else if (isUsdContraMode) {
+        toast.success(
+          `USD Contra Voucher ${created.voucherNo} posted: $${usdContraCalc.usdAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} USD (MVR ${usdContraCalc.mvrAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} @ ${usdContraCalc.exchangeRate}).`
         );
       } else {
-        toast.success(`${formType.toUpperCase()} Voucher ${created.voucherNo} successfully created & posted!`);
+        toast.success(`${typeLabel} Voucher ${created.voucherNo} successfully created & posted!`);
       }
 
       setFormAmount("");
+      setFormUsdAmount("");
       setFormRefNo("");
       setFormNarration("");
       setLinkedEntryId(null);
@@ -358,6 +428,7 @@ function VouchersPage({
       if (currentPage === "vouchers-receipt") matchesType = v.type === "receipt";
       else if (currentPage === "vouchers-payment") matchesType = v.type === "payment";
       else if (currentPage === "vouchers-contra") matchesType = v.type === "contra";
+      else if (currentPage === "vouchers-usd-contra") matchesType = v.type === "usd_contra";
       else if (currentPage === "vouchers-journal") matchesType = v.type === "journal";
       else if (registerFilter !== "all") matchesType = v.type === registerFilter;
 
@@ -385,16 +456,17 @@ function VouchersPage({
               <Receipt className="text-primary" size={24} /> Accounting Voucher Entry Console
             </h1>
             <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
-              Directly fill and post Payment, Receipt, Contra, and Journal Vouchers to General Ledger
+              Directly fill and post Payment, Receipt, Contra, USD Contra, and Journal Vouchers to General Ledger
             </p>
           </div>
 
           <div className="flex bg-secondary/50 p-1 rounded-lg gap-1 text-xs tabular-nums font-semibold flex-wrap">
             {[
-              { type: "payment", label: "Payment", keyBadge: "F5 / Ctrl+1", color: "bg-red-700 text-white font-semibold", icon: "" },
-              { type: "receipt", label: "Receipt", keyBadge: "F6 / Ctrl+2", color: "bg-primary text-primary-foreground font-semibold", icon: "" },
-              { type: "contra", label: "Contra", keyBadge: "F4 / Ctrl+3", color: "bg-sky-700 text-white font-semibold", icon: "" },
-              { type: "journal", label: "Journal", keyBadge: "F7 / Ctrl+4", color: "bg-slate-700 text-white font-semibold", icon: "" },
+              { type: "payment", label: "Payment", keyBadge: "F5 / Ctrl+1", color: "bg-red-700 text-white font-semibold" },
+              { type: "receipt", label: "Receipt", keyBadge: "F6 / Ctrl+2", color: "bg-primary text-primary-foreground font-semibold" },
+              { type: "contra", label: "Contra", keyBadge: "F4 / Ctrl+3", color: "bg-sky-700 text-white font-semibold" },
+              { type: "usd_contra", label: "USD Contra", keyBadge: "Ctrl+6", color: "bg-emerald-700 text-white font-semibold" },
+              { type: "journal", label: "Journal", keyBadge: "F7 / Ctrl+4", color: "bg-slate-700 text-white font-semibold" },
             ].map(item => {
               const active = formType === item.type && currentPage !== "vouchers-all";
               const activeColor = active ? item.color : "text-muted-foreground hover:text-foreground";
@@ -403,8 +475,8 @@ function VouchersPage({
                 <button
                   key={item.type}
                   type="button"
-                  onClick={() => { selectVoucherType(item.type as VoucherType); setPage(`vouchers-${item.type}`); }}
-                  className={`px-3 py-1.5 rounded-md transition-colors capitalize flex items-center gap-1.5 cursor-pointer ${activeColor}`}
+                  onClick={() => { selectVoucherType(item.type as VoucherType); setPage(voucherTypeToPage(item.type as VoucherType)); }}
+                  className={`px-3 py-1.5 rounded-md transition-colors flex items-center gap-1.5 cursor-pointer ${activeColor}`}
                 >
                   <span>{item.label}</span>
                   <span className={`text-[10px] px-1.5 py-0.5 rounded tabular-nums font-medium ${active ? "bg-black/20 text-white" : "bg-card border border-border text-muted-foreground"}`}>
@@ -443,12 +515,17 @@ function VouchersPage({
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">Voucher Type</label>
               <select
                 value={formType}
-                onChange={e => { selectVoucherType(e.target.value as VoucherType); setPage(`vouchers-${e.target.value}`); }}
+                onChange={e => {
+                  const nextType = e.target.value as VoucherType;
+                  selectVoucherType(nextType);
+                  setPage(voucherTypeToPage(nextType));
+                }}
                 className="w-full px-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 <option value="payment">PAYMENT VOUCHER (DISBURSAL) [F5 / CTRL+1]</option>
                 <option value="receipt">RECEIPT VOUCHER (COLLECTION) [F6 / CTRL+2]</option>
                 <option value="contra">CONTRA VOUCHER (INTERNAL TRANSFER) [F4 / CTRL+3]</option>
+                <option value="usd_contra">USD CONTRA VOUCHER (USD BANK / CASH TRANSFER) [CTRL+6]</option>
                 <option value="journal">JOURNAL VOUCHER (ADJUSTMENT) [F7 / CTRL+4]</option>
               </select>
             </div>
@@ -461,6 +538,22 @@ function VouchersPage({
                 className="w-full px-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
               />
             </div>
+
+            {isUsdContraMode && (
+              <div>
+                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">Transfer Mode</label>
+                <select
+                  value={formMode}
+                  onChange={e => setFormMode(e.target.value as Voucher["mode"])}
+                  className="w-full px-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value="bank">USD Bank Transfer</option>
+                  <option value="cash">USD Cash Deposit / Withdrawal</option>
+                  <option value="online">Online / SWIFT FX Transfer</option>
+                  <option value="cheque">USD Cheque</option>
+                </select>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-secondary/15 p-4 rounded-lg border border-border/70">
@@ -469,7 +562,11 @@ function VouchersPage({
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold flex items-center justify-between">
                 <span>Debit Account (Dr)</span>
                 <span className="text-primary tabular-nums text-[9px] font-bold bg-primary/10 px-1.5 py-0.5 rounded">
-                  {formType === "payment" || formType === "journal" ? "• Ledgers Except Bank/Cash" : "• Only Bank & Petty Cash"}
+                  {formType === "payment" || formType === "journal"
+                    ? "• Ledgers Except Bank/Cash"
+                    : isUsdContraMode
+                    ? "• USD & MVR Bank / Cash"
+                    : "• Only Bank & Petty Cash"}
                 </span>
               </label>
               <select
@@ -497,7 +594,11 @@ function VouchersPage({
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold flex items-center justify-between">
                 <span>Credit Account (Cr)</span>
                 <span className="text-primary tabular-nums text-[9px] font-bold bg-primary/10 px-1.5 py-0.5 rounded">
-                  {formType === "payment" || formType === "contra" ? "• Only Bank & Petty Cash" : "• Ledgers Except Bank/Cash"}
+                  {formType === "payment" || formType === "contra"
+                    ? "• Only Bank & Petty Cash"
+                    : isUsdContraMode
+                    ? "• USD & MVR Bank / Cash"
+                    : "• Ledgers Except Bank/Cash"}
                 </span>
               </label>
               <select
@@ -519,7 +620,59 @@ function VouchersPage({
             </div>
           </div>
 
+          {isUsdContraMode ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-lg bg-emerald-500/5 border border-emerald-500/25">
+              <div>
+                <label className="block text-[10px] tabular-nums text-emerald-700 dark:text-emerald-400 mb-1 font-bold flex items-center gap-1">
+                  <DollarSign size={12} /> Voucher Amount (USD) <span className="text-red-500">*</span>
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-2.5 text-emerald-700 dark:text-emerald-400 tabular-nums font-bold text-xs">$</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={formUsdAmount}
+                    onChange={e => setFormUsdAmount(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full pl-8 pr-12 py-2 border border-emerald-500/35 rounded-lg bg-card text-foreground text-sm font-mono font-extrabold focus:outline-none focus:ring-2 focus:ring-emerald-500/30 shadow-sm"
+                  />
+                  <span className="absolute right-3 top-2.5 text-[10px] font-mono font-bold text-muted-foreground">USD</span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
+                  Exchange Rate (1 USD → MVR)
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-2.5 text-[10px] font-mono font-bold text-muted-foreground">1 USD =</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={formExchangeRate}
+                    onChange={e => setFormExchangeRate(e.target.value)}
+                    placeholder="15.42"
+                    className="w-full pl-16 pr-12 py-2 border border-border rounded-lg bg-card text-foreground text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-ring shadow-sm"
+                  />
+                  <span className="absolute right-3 top-2.5 text-[10px] font-mono font-bold text-primary">MVR</span>
+                </div>
+              </div>
+
+              <div className="flex flex-col justify-between p-2.5 rounded-lg bg-card border border-border">
+                <span className="text-[10px] tabular-nums text-muted-foreground font-bold uppercase">
+                  Converted Ledger Value (MVR)
+                </span>
+                <div className="text-base font-mono font-extrabold text-primary tabular-nums mt-0.5">
+                  MVR {usdContraCalc.mvrAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {!isUsdContraMode && (
             <div>
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                 Voucher Amount (MVR) <span className="text-red-500">*</span>
@@ -537,11 +690,12 @@ function VouchersPage({
                 />
               </div>
             </div>
+            )}
 
-            <div>
+            <div className={isUsdContraMode ? "md:col-span-2" : ""}>
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold flex items-center justify-between">
-                <span>Cheque / UTR / Reference No</span>
-                {outstandingInvoices.length > 0 && (
+                <span>{isUsdContraMode ? "SWIFT / Bank Slip / Reference No" : "Cheque / UTR / Reference No"}</span>
+                {!isUsdContraMode && outstandingInvoices.length > 0 && (
                   <span className="text-[9px] text-primary tabular-nums font-bold">
                     ({outstandingInvoices.length} Outstanding Invoices Available)
                   </span>
@@ -590,7 +744,7 @@ function VouchersPage({
               </datalist>
 
               {/* Matched Invoice Live Deduction Preview Card */}
-              {matchedInvoice && (() => {
+              {!isUsdContraMode && matchedInvoice && (() => {
                 const isSales = matchedInvoice.type === "out";
                 const invTotal = matchedInvoice.grandTotal || (matchedInvoice.subTotal || 0) || ((matchedInvoice.quantity || 0) * (matchedInvoice.pricePerUnit || 0));
                 const prevPaid = getEntryCreditPaidAmount(matchedInvoice);
@@ -673,6 +827,7 @@ function VouchersPage({
               type="button"
               onClick={() => {
                 setFormAmount("");
+                setFormUsdAmount("");
                 setFormRefNo("");
                 setFormNarration("");
                 setLinkedEntryId(null);
@@ -688,7 +843,7 @@ function VouchersPage({
               disabled={submitting}
               className="w-full sm:w-auto px-6 py-2.5 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white rounded-lg tabular-nums text-xs font-bold flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all"
             >
-              <CircleCheck size={16} /> {submitting ? "POSTING VOUCHER..." : `POST ${formType.toUpperCase()} VOUCHER ENTRY [CTRL + ENTER]`}
+              <CircleCheck size={16} /> {submitting ? "POSTING VOUCHER..." : `POST ${formatVoucherTypeLabel(formType).toUpperCase()} VOUCHER ENTRY [CTRL + ENTER]`}
             </button>
           </div>
         </form>
@@ -722,24 +877,27 @@ function VouchersPage({
         </div>
 
         <div className="flex gap-1.5 text-[11px] font-bold flex-wrap">
-          {["all", "payment", "receipt", "contra", "journal"].map(t => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => {
-                setRegisterFilter(t);
-                if (t !== "all") setPage(`vouchers-${t}`);
-                else setPage("vouchers-all");
-              }}
-              className={`px-3 py-1 rounded-lg transition-all capitalize border ${
-                (currentPage === "vouchers-all" && t === "all") || (currentPage === `vouchers-${t}`) || (registerFilter === t)
-                  ? "bg-primary text-primary-foreground border-primary font-bold shadow-sm"
-                  : "bg-secondary/40 text-muted-foreground border-border/60 hover:text-foreground"
-              }`}
-            >
-              {t === "all" ? "All Vouchers (Alt+V)" : `${t}`}
-            </button>
-          ))}
+          {(["all", "payment", "receipt", "contra", "usd_contra", "journal"] as const).map(t => {
+            const targetPage = t === "all" ? "vouchers-all" : voucherTypeToPage(t);
+            const isActive = currentPage === targetPage || (currentPage === "vouchers-all" && registerFilter === t);
+            return (
+              <button
+                key={t}
+                type="button"
+                onClick={() => {
+                  setRegisterFilter(t);
+                  setPage(targetPage);
+                }}
+                className={`px-3 py-1 rounded-lg transition-all border ${
+                  isActive
+                    ? "bg-primary text-primary-foreground border-primary font-bold shadow-sm"
+                    : "bg-secondary/40 text-muted-foreground border-border/60 hover:text-foreground"
+                }`}
+              >
+                {t === "all" ? "All Vouchers (Alt+V)" : formatVoucherTypeLabel(t)}
+              </button>
+            );
+          })}
         </div>
 
         {/* Table of Vouchers */}
@@ -752,7 +910,7 @@ function VouchersPage({
                 <th className="px-3.5 py-2.5">Type</th>
                 <th className="px-3.5 py-2.5">Debit Account (Dr)</th>
                 <th className="px-3.5 py-2.5">Credit Account (Cr)</th>
-                <th className="px-3.5 py-2.5 text-right">Amount (MVR)</th>
+                <th className="px-3.5 py-2.5 text-right">Amount</th>
                 <th className="px-3.5 py-2.5">Mode / Ref</th>
                 <th className="px-3.5 py-2.5">Narration</th>
               </tr>
@@ -765,29 +923,44 @@ function VouchersPage({
                   </td>
                 </tr>
               ) : (
-                filteredVouchers.map((v, i) => (
-                  <tr key={v.id || i} className="hover:bg-secondary/30 transition-colors">
-                    <td className="px-3.5 py-2 whitespace-nowrap font-mono">{formatDDMMYYYY(v.date)}</td>
-                    <td className="px-3.5 py-2 font-mono font-bold text-primary whitespace-nowrap">{v.voucherNo}</td>
-                    <td className="px-3.5 py-2 whitespace-nowrap">
-                      <span className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold uppercase ${
-                        v.type === "payment" ? "bg-red-500/10 text-red-600 border border-red-500/30" :
-                        v.type === "receipt" ? "bg-primary/10 text-primary border border-primary/25" :
-                        v.type === "contra" ? "bg-blue-500/10 text-blue-600 border border-blue-500/30" :
-                        "bg-primary/10 text-primary border border-border"
-                      }`}>
-                        {v.type}
-                      </span>
-                    </td>
-                    <td className="px-3.5 py-2 font-medium">{v.debitAccount}</td>
-                    <td className="px-3.5 py-2 font-medium">{v.creditAccount}</td>
-                    <td className="px-3.5 py-2 text-right font-mono font-bold text-foreground whitespace-nowrap">
-                      MVR {(v.amount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="px-3.5 py-2 tabular-nums text-[11px] text-muted-foreground uppercase">{v.mode} {v.referenceNo ? `(${v.referenceNo})` : ""}</td>
-                    <td className="px-3.5 py-2 text-muted-foreground truncate max-w-xs">{v.narration || "-"}</td>
-                  </tr>
-                ))
+                filteredVouchers.map((v, i) => {
+                  const usdInfo = getVoucherUsdDisplayInfo(v);
+                  return (
+                    <tr key={v.id || i} className="hover:bg-secondary/30 transition-colors">
+                      <td className="px-3.5 py-2 whitespace-nowrap font-mono">{formatDDMMYYYY(v.date)}</td>
+                      <td className="px-3.5 py-2 font-mono font-bold text-primary whitespace-nowrap">{v.voucherNo}</td>
+                      <td className="px-3.5 py-2 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold uppercase ${
+                          v.type === "payment" ? "bg-red-500/10 text-red-600 border border-red-500/30" :
+                          v.type === "receipt" ? "bg-primary/10 text-primary border border-primary/25" :
+                          v.type === "contra" ? "bg-blue-500/10 text-blue-600 border border-blue-500/30" :
+                          v.type === "usd_contra" ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30" :
+                          "bg-primary/10 text-primary border border-border"
+                        }`}>
+                          {formatVoucherTypeLabel(v.type)}
+                        </span>
+                      </td>
+                      <td className="px-3.5 py-2 font-medium">{v.debitAccount}</td>
+                      <td className="px-3.5 py-2 font-medium">{v.creditAccount}</td>
+                      <td className="px-3.5 py-2 text-right font-mono font-bold text-foreground whitespace-nowrap">
+                        {usdInfo.isUsdContra ? (
+                          <div>
+                            <div className="text-emerald-700 dark:text-emerald-400">
+                              ${usdInfo.usdAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                            </div>
+                            <div className="text-[10px] font-normal text-muted-foreground">
+                              MVR {usdInfo.mvrAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} @ {usdInfo.exchangeRate}
+                            </div>
+                          </div>
+                        ) : (
+                          <>MVR {(v.amount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}</>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2 tabular-nums text-[11px] text-muted-foreground uppercase">{v.mode} {v.referenceNo ? `(${v.referenceNo})` : ""}</td>
+                      <td className="px-3.5 py-2 text-muted-foreground truncate max-w-xs">{v.narration || "-"}</td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
