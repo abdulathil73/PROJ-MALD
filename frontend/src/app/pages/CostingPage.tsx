@@ -1,11 +1,12 @@
 import React, { useState, useMemo } from "react";
-import { Package, Warehouse, ArrowDownToLine, ArrowUpFromLine, SlidersHorizontal, ChevronDown, Search, Plus, Menu, RefreshCw, X, PlusCircle, Building, Trash2, Calculator, Eye, FileText, Download, Filter, CircleCheck, Upload } from "lucide-react";
+import { Package, Warehouse, ArrowDownToLine, ArrowUpFromLine, SlidersHorizontal, ChevronDown, Search, Plus, Menu, RefreshCw, X, PlusCircle, Building, Trash2, Calculator, Eye, FileText, Download, Filter, CircleCheck, Upload, Truck } from "lucide-react";
 import { toast } from "sonner";
 import type { Category, Product, Supplier, StockEntry } from "../types";
 import {
   setupPdfWorker, PRECONFIGURED_COMPANIES, getBaseProductName, formatDDMMYYYY
 } from "../utils/appUtils";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
+import { allocateInwardCostToItems, computeInwardCostingSummary } from "../utils/costingUtils";
 
 // ─── Costing Engine Cockpit (Costing Inward & Costing Outward) ──────────────────
 
@@ -53,6 +54,7 @@ function CostingPage({
   // Purchase Bill selection / manual entry
   const [selectedBillId, setSelectedBillId] = useDraftState<string>(`${__draftScope}.selectedBillId`, "");
   const [purchaseBillUsd, setPurchaseBillUsd] = useDraftState<string>(`${__draftScope}.purchaseBillUsd`, "");
+  const [freightChargesUsd, setFreightChargesUsd] = useDraftState<string>(`${__draftScope}.freightChargesUsd`, "");
   const [supplierName, setSupplierName] = useDraftState<string>(`${__draftScope}.supplierName`, "");
   const [billNotes, setBillNotes] = useDraftState<string>(`${__draftScope}.billNotes`, "");
 
@@ -89,32 +91,31 @@ function CostingPage({
   // Products Table State (Supports full Manual Entry & AI extraction)
   const [parsedItems, setParsedItems] = useState<Array<{ id: string; name: string; quantity: number; unitPriceUsd: number; totalUsd: number }>>([]);
 
-  // Subtotal of line items in foreign currency
-  const itemsSubtotalUsd = useMemo(() => {
-    return parsedItems.reduce((acc, i) => acc + (Number(i.totalUsd) || 0), 0);
-  }, [parsedItems]);
+  const usdToMvrRate = exchangeRates.USD || 15.42;
 
-  // Calculated Converted Purchase Bill in MVR
-  const basePurchaseMvr = useMemo(() => {
-    const foreignVal = purchaseBillUsd !== "" ? parseFloat(purchaseBillUsd) || 0 : itemsSubtotalUsd;
-    return foreignVal * activeRate;
-  }, [purchaseBillUsd, itemsSubtotalUsd, activeRate]);
+  // Consolidated Inward Costing Calculations (Base Foreign + Freight USD + Local MVR Overheads)
+  const inwardSummary = useMemo(
+    () =>
+      computeInwardCostingSummary({
+        items: parsedItems,
+        purchaseBillForeign: purchaseBillUsd,
+        activeRate,
+        freightChargesUsd,
+        usdToMvrRate,
+        feeRows,
+      }),
+    [parsedItems, purchaseBillUsd, activeRate, freightChargesUsd, usdToMvrRate, feeRows]
+  );
 
-  // Total Inward Landed Fees in MVR
-  const totalFeesMvr = useMemo(() => {
-    return feeRows.reduce((sum, f) => sum + (Number(f.amountMvr) || 0), 0);
-  }, [feeRows]);
-
-  // Grand Total Landed Cost in MVR
-  const grandLandedCostMvr = useMemo(() => {
-    return basePurchaseMvr + totalFeesMvr;
-  }, [basePurchaseMvr, totalFeesMvr]);
-
-  // Landed Overhead Multiplier / Markup %
-  const landedOverheadPercent = useMemo(() => {
-    if (basePurchaseMvr <= 0) return 0;
-    return (totalFeesMvr / basePurchaseMvr) * 100;
-  }, [totalFeesMvr, basePurchaseMvr]);
+  const itemsSubtotalUsd = inwardSummary.itemsSubtotalForeign;
+  const basePurchaseMvr = inwardSummary.basePurchaseMvr;
+  const freightChargesUsdNum = inwardSummary.freightChargesUsd;
+  const freightChargesMvr = inwardSummary.freightChargesMvr;
+  const totalFeesMvr = inwardSummary.totalFeesMvr;
+  const totalAllocatedOverheadsMvr = inwardSummary.totalAllocatedOverheadsMvr;
+  const grandLandedCostMvr = inwardSummary.grandLandedCostMvr;
+  const landedOverheadPercent = inwardSummary.feesMarkupPercent;
+  const totalLandedMarkupPercent = inwardSummary.totalLandedMarkupPercent;
 
   // Filter Purchase Bills
   const purchaseBills = useMemo(() => {
@@ -403,10 +404,17 @@ function CostingPage({
       y += 8;
       doc.setFont("helvetica", "normal");
       doc.text("Base Purchase Invoice Amount", 18, y + 5);
-      doc.text(`${selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}${(parseFloat(purchaseBillUsd) || itemsSubtotalUsd).toFixed(2)}`, 110, y + 5);
+      doc.text(`${selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}${inwardSummary.baseForeignValue.toFixed(2)}`, 110, y + 5);
       doc.text(`MVR ${basePurchaseMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 190, y + 5, { align: "right" });
 
-      y += 10;
+      y += 7;
+      doc.setFillColor(248, 250, 252);
+      doc.rect(14, y, 182, 7, "F");
+      doc.text("Freight Charges (USD)", 18, y + 5);
+      doc.text(`$${freightChargesUsdNum.toFixed(2)} USD`, 110, y + 5);
+      doc.text(`MVR ${freightChargesMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 190, y + 5, { align: "right" });
+
+      y += 12;
       doc.setFont("helvetica", "bold");
       doc.text("IMPORT FEES & LANDED COST ALLOCATION (MVR)", 14, y);
       y += 4;
@@ -564,14 +572,15 @@ function CostingPage({
       );
     };
 
-    const itemCosts = validItems.map(match => {
-      const itemAmountMvr = (Number(match.totalUsd) || (match.quantity * match.unitPriceUsd)) * activeRate;
-      const itemSharePct = basePurchaseMvr > 0 ? itemAmountMvr / basePurchaseMvr : (1 / Math.max(1, validItems.length));
-      const itemAllocatedFeeMvr = itemSharePct * totalFeesMvr;
-      const landedUnitCostMvr = match.quantity > 0 ? (itemAmountMvr + itemAllocatedFeeMvr) / match.quantity : (match.unitPriceUsd * activeRate);
-      const roundedUnitCost = parseFloat(landedUnitCostMvr.toFixed(2));
-      return { item: match, roundedUnitCost };
-    });
+    const itemCosts = allocateInwardCostToItems({
+      items: validItems,
+      activeRate,
+      basePurchaseMvr,
+      totalAllocatedOverheadsMvr,
+    }).map(({ item, unitLandedCostMvr }) => ({
+      item,
+      roundedUnitCost: parseFloat(unitLandedCostMvr.toFixed(2)),
+    }));
 
     // 1. Master Catalog (custom_products_v2)
     let masterCatalog: any[] = [];
@@ -759,7 +768,13 @@ function CostingPage({
             headers: apiHeaders,
             body: JSON.stringify({
               referenceNo: `COST-${Date.now().toString().slice(-6)}`,
-              currency: "MVR",
+              supplierName,
+              currency: selectedCurrency,
+              exchangeRate: activeRate,
+              totalFreight: freightChargesMvr,
+              freightChargesUsd: freightChargesUsdNum,
+              totalOtherCosts: totalFeesMvr,
+              notes: billNotes,
               items: itemCosts.map(({ item, roundedUnitCost }) => ({
                 name: item.name,
                 quantity: item.quantity || 0,
@@ -842,7 +857,7 @@ function CostingPage({
       </div>
 
       {/* Costing Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="bg-card border border-border p-3.5 rounded-lg flex flex-col justify-between gap-1">
           <span className="text-xs font-medium text-muted-foreground">
             Exchange rate ({selectedCurrency} to MVR)
@@ -858,10 +873,23 @@ function CostingPage({
             Base foreign invoice
           </span>
           <div className="text-lg font-semibold text-foreground font-mono tabular-nums">
-            {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{(parseFloat(purchaseBillUsd) || itemsSubtotalUsd).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{inwardSummary.baseForeignValue.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <span className="text-[11px] text-muted-foreground tabular-nums">
             Converted: MVR {basePurchaseMvr.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+          </span>
+        </div>
+
+        <div className="bg-card border border-blue-500/35 p-3.5 rounded-lg flex flex-col justify-between gap-1">
+          <span className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+            <Truck size={13} className="text-blue-600 dark:text-blue-400 shrink-0" />
+            Freight charges (USD)
+          </span>
+          <div className="text-lg font-semibold text-blue-600 dark:text-blue-400 font-mono tabular-nums">
+            ${freightChargesUsdNum.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </div>
+          <span className="text-[11px] text-muted-foreground tabular-nums">
+            Converted: MVR {freightChargesMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </span>
         </div>
 
@@ -873,7 +901,7 @@ function CostingPage({
             MVR {totalFeesMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <span className="text-[11px] text-amber-700 dark:text-amber-400 tabular-nums font-medium">
-            +{landedOverheadPercent.toFixed(1)}% landed markup
+            +{landedOverheadPercent.toFixed(1)}% MVR fees
           </span>
         </div>
 
@@ -884,8 +912,10 @@ function CostingPage({
           <div className="text-lg font-semibold text-primary font-mono tabular-nums">
             MVR {grandLandedCostMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
-          <span className="text-[11px] text-muted-foreground">
-            Base MVR + all import fees
+          <span className="text-[11px] text-muted-foreground tabular-nums">
+            {totalLandedMarkupPercent > 0
+              ? `Base + USD freight + fees (+${totalLandedMarkupPercent.toFixed(1)}%)`
+              : "Base MVR + USD freight + fees"}
           </span>
         </div>
       </div>
@@ -1290,7 +1320,7 @@ function CostingPage({
                       {parsedItems.map((item, idx) => {
                         const convertedItemMvr = item.totalUsd * activeRate;
                         const itemSharePct = basePurchaseMvr > 0 ? convertedItemMvr / basePurchaseMvr : (1 / Math.max(1, parsedItems.length));
-                        const itemAllocatedFeeMvr = itemSharePct * totalFeesMvr;
+                        const itemAllocatedFeeMvr = itemSharePct * totalAllocatedOverheadsMvr;
                         const itemTotalLandedMvr = convertedItemMvr + itemAllocatedFeeMvr;
                         const itemUnitLandedMvr = item.quantity > 0 ? itemTotalLandedMvr / item.quantity : 0;
 
@@ -1441,7 +1471,7 @@ function CostingPage({
                           MVR {basePurchaseMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
                         <td className="p-3 text-right font-black text-amber-600">
-                          MVR {totalFeesMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          MVR {totalAllocatedOverheadsMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
                         <td className="p-3 text-right font-black text-primary bg-primary/20">
                           MVR {(grandLandedCostMvr / Math.max(1, parsedItems.reduce((acc, i) => acc + i.quantity, 0))).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / unit
@@ -1452,6 +1482,50 @@ function CostingPage({
                   </table>
                 </div>
               )}
+
+              {/* Freight Charges in USD (Directly Below Items Table) */}
+              <div className="p-3.5 bg-blue-500/5 border border-blue-500/25 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <label
+                    htmlFor="costing-freight-charges-usd"
+                    className="text-xs font-bold text-foreground flex items-center gap-1.5"
+                  >
+                    <Truck size={15} className="text-blue-600 dark:text-blue-400" />
+                    <span>Freight Charges (USD)</span>
+                  </label>
+                  <p className="text-[11px] text-muted-foreground tabular-nums">
+                    Ocean / air freight billed in USD (converted at 1 USD = {usdToMvrRate} MVR &amp; allocated into unit landed costs).
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
+                  <div className="relative w-44">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-blue-600 dark:text-blue-400">
+                      $
+                    </span>
+                    <input
+                      id="costing-freight-charges-usd"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={freightChargesUsd}
+                      onChange={e => setFreightChargesUsd(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full pl-7 pr-12 py-2 bg-card border border-blue-500/35 rounded-lg text-right font-mono font-extrabold text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                    />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono font-bold text-muted-foreground">
+                      USD
+                    </span>
+                  </div>
+
+                  <div className="px-3 py-1.5 rounded-lg bg-card border border-border text-right min-w-[140px]">
+                    <span className="block text-[10px] text-muted-foreground font-medium">Converted (MVR)</span>
+                    <span className="text-xs font-mono font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+                      MVR {freightChargesMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </div>
+              </div>
             </div>
 
             {/* INWARD LANDED FEES ENTRY & LEDGER CARD */}
@@ -1914,7 +1988,7 @@ function CostingPage({
                         {parsedItems.map(item => {
                           const amtMvr = (Number(item.totalUsd) || (item.quantity * item.unitPriceUsd)) * activeRate;
                           const itemSharePct = basePurchaseMvr > 0 ? amtMvr / basePurchaseMvr : (1 / Math.max(1, parsedItems.length));
-                          const itemAllocatedFeeMvr = itemSharePct * totalFeesMvr;
+                          const itemAllocatedFeeMvr = itemSharePct * totalAllocatedOverheadsMvr;
                           const landedUnitCostMvr = item.quantity > 0 ? (amtMvr + itemAllocatedFeeMvr) / item.quantity : (item.unitPriceUsd * activeRate);
                           const stdCost = parseFloat(landedUnitCostMvr.toFixed(2));
                           return (
