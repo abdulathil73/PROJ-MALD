@@ -925,12 +925,12 @@ function ClosingStockPage({
                   <tr>
                     <th className="px-3 py-2.5">Product item</th>
                     <th className="px-3 py-2.5 min-w-[200px]">All Godowns Stock</th>
-                    <th className="px-3 py-2.5 min-w-[155px]">Expiry Date</th>
                     <th className="px-3 py-2.5 text-right">Opening (T-1)</th>
                     <th className="px-3 py-2.5 text-right">Purchases (+In)</th>
                     <th className="px-3 py-2.5 text-right">Sales (-Out)</th>
                     <th className="px-3 py-2.5 text-right font-semibold text-foreground">Expected</th>
                     <th className="px-3 py-2.5 text-center">Physical closing</th>
+                    <th className="px-3 py-2.5 min-w-[155px]">Expiry Date</th>
                     <th className="px-3 py-2.5 text-right">Consumption</th>
                     <th className="px-3 py-2.5 text-center">Variance</th>
                     <th className="px-3 py-2.5 text-right font-semibold text-foreground">Closing value</th>
@@ -994,7 +994,48 @@ function ClosingStockPage({
                             </div>
                           </td>
 
-                          {/* Expiry Date Input + Status Badge */}
+                          <td className="px-3 py-2.5 text-right tabular-nums text-foreground">
+                            <div className="font-medium">
+                              {item.openingStock} {item.unit}
+                            </div>
+                            <span className="text-[11px] text-muted-foreground">
+                              {fmt(item.openingStock * item.pricePerUnit)}
+                            </span>
+                          </td>
+
+                          <td className="px-3 py-2.5 text-right tabular-nums text-primary">
+                            <div className="font-medium">+{item.stockIn}</div>
+                            <span className="text-[11px] text-muted-foreground">
+                              +{fmt(item.stockIn * item.pricePerUnit)}
+                            </span>
+                          </td>
+
+                          <td className="px-3 py-2.5 text-right tabular-nums text-destructive font-medium">
+                            -{item.stockOut}
+                          </td>
+
+                          <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-foreground">
+                            {item.expectedClosing} {item.unit}
+                          </td>
+
+                          <td className="px-3 py-2.5 text-center">
+                            <input
+                              type="number"
+                              min={0}
+                              step="any"
+                              disabled={activeCompanyId === "all"}
+                              value={item.physicalClosing}
+                              onChange={(e) => {
+                                const val = Math.max(0, parseFloat(e.target.value) || 0);
+                                setPhysicalInputs((prev) => ({ ...prev, [inputKey]: val }));
+                              }}
+                              className={`w-24 px-2 py-1 bg-input-background border border-border rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
+                                activeCompanyId === "all" ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""
+                              }`}
+                            />
+                          </td>
+
+                          {/* Expiry Date Input + Status Badge (right next to Physical closing) */}
                           <td className="px-3 py-2.5">
                             <div className="space-y-1">
                               <DDMMYYYYDateInput
@@ -1043,47 +1084,6 @@ function ClosingStockPage({
                           </td>
 
                           <td className="px-3 py-2.5 text-right tabular-nums text-foreground">
-                            <div className="font-medium">
-                              {item.openingStock} {item.unit}
-                            </div>
-                            <span className="text-[11px] text-muted-foreground">
-                              {fmt(item.openingStock * item.pricePerUnit)}
-                            </span>
-                          </td>
-
-                          <td className="px-3 py-2.5 text-right tabular-nums text-primary">
-                            <div className="font-medium">+{item.stockIn}</div>
-                            <span className="text-[11px] text-muted-foreground">
-                              +{fmt(item.stockIn * item.pricePerUnit)}
-                            </span>
-                          </td>
-
-                          <td className="px-3 py-2.5 text-right tabular-nums text-destructive font-medium">
-                            -{item.stockOut}
-                          </td>
-
-                          <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-foreground">
-                            {item.expectedClosing} {item.unit}
-                          </td>
-
-                          <td className="px-3 py-2.5 text-center">
-                            <input
-                              type="number"
-                              min={0}
-                              step="any"
-                              disabled={activeCompanyId === "all"}
-                              value={item.physicalClosing}
-                              onChange={(e) => {
-                                const val = Math.max(0, parseFloat(e.target.value) || 0);
-                                setPhysicalInputs((prev) => ({ ...prev, [inputKey]: val }));
-                              }}
-                              className={`w-24 px-2 py-1 bg-input-background border border-border rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
-                                activeCompanyId === "all" ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""
-                              }`}
-                            />
-                          </td>
-
-                          <td className="px-3 py-2.5 text-right tabular-nums text-foreground">
                             <div className="font-semibold">
                               {item.consumption} {item.unit}
                             </div>
@@ -1120,7 +1120,7 @@ function ClosingStockPage({
                 </tbody>
                 <tfoot className="bg-secondary border-t border-border font-semibold text-xs sticky bottom-0 z-10">
                   <tr>
-                    <td className="px-3 py-3 text-foreground" colSpan={3}>
+                    <td className="px-3 py-3 text-foreground" colSpan={2}>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold text-sm">Grand total (Physical closing)</span>
                         <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-primary/10 text-primary border border-primary/25">
@@ -1148,6 +1148,9 @@ function ClosingStockPage({
                     </td>
                     <td className="px-3 py-3 text-center tabular-nums text-foreground">
                       {summaryMetrics.totalPhysicalQty.toLocaleString()}
+                    </td>
+                    <td className="px-3 py-3 text-left text-[11px] font-medium text-muted-foreground tabular-nums">
+                      {filteredItems.filter((i) => Boolean(i.expiryDate)).length} / {filteredItems.length} set
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums text-foreground">
                       <div>{summaryMetrics.totalConsumptionQty.toLocaleString()}</div>
@@ -1261,9 +1264,9 @@ function ClosingStockPage({
                             <tr>
                               <th className="px-2.5 py-2">Product</th>
                               <th className="px-2.5 py-2">Godowns</th>
-                              <th className="px-2.5 py-2">Expiry Date</th>
                               <th className="px-2.5 py-2 text-right">Expected</th>
                               <th className="px-2.5 py-2 text-right">Physical</th>
+                              <th className="px-2.5 py-2">Expiry Date</th>
                               <th className="px-2.5 py-2 text-right">Variance</th>
                             </tr>
                           </thead>
@@ -1296,6 +1299,8 @@ function ClosingStockPage({
                                       <span className="text-muted-foreground">{getGodownLabel(rec.godownId)}</span>
                                     )}
                                   </td>
+                                  <td className="px-2.5 py-1.5 text-right">{it.expectedClosing}</td>
+                                  <td className="px-2.5 py-1.5 text-right font-semibold">{it.physicalClosing}</td>
                                   <td className="px-2.5 py-1.5">
                                     {it.expiryDate ? (
                                       <span
@@ -1313,8 +1318,6 @@ function ClosingStockPage({
                                       <span className="text-muted-foreground">—</span>
                                     )}
                                   </td>
-                                  <td className="px-2.5 py-1.5 text-right">{it.expectedClosing}</td>
-                                  <td className="px-2.5 py-1.5 text-right font-semibold">{it.physicalClosing}</td>
                                   <td className="px-2.5 py-1.5 text-right">{it.variance.toFixed(2)}</td>
                                 </tr>
                               );
