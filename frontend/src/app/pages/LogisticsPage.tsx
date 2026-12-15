@@ -217,67 +217,6 @@ function LogisticsPage({
   const fmt = (val: number) =>
     `${currSymbol}${(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-  const [purchasePerson, setPurchasePerson] = useDraftState(`${__draftScope}.purchasePerson`, "");
-  const [employeesList, setEmployeesList] = useState<{ id: string; employeeName?: string; username: string; role: string }[]>(() => {
-    try {
-      const raw = localStorage.getItem("master_users");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch (err) {}
-    return [
-      { id: "usr-admin", employeeName: "System Administrator / Owner", username: "admin", role: "Admin" },
-      { id: "usr-logistics", employeeName: "Ali Logistics Officer", username: "logistics", role: "Logistics Officer" },
-      { id: "usr-cashier", employeeName: "Ibrahim Cashier", username: "cashier", role: "Cashier" },
-    ];
-  });
-
-  useEffect(() => {
-    const loadUsers = () => {
-      try {
-        const raw = localStorage.getItem("master_users");
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed.length > 0) setEmployeesList(parsed);
-        }
-      } catch (err) {}
-    };
-    loadUsers();
-    window.addEventListener("focus", loadUsers);
-    return () => window.removeEventListener("focus", loadUsers);
-  }, []);
-
-  const availablePurchasePersonsList = useMemo(() => {
-    const items = employeesList
-      .map(u => ({
-        name: (u.employeeName || u.username).trim(),
-        role: u.role || "Staff",
-      }))
-      .filter(u => u.name.length > 0);
-
-    const seen = new Set<string>();
-    const unique: { name: string; role: string }[] = [];
-    items.forEach(it => {
-      if (!seen.has(it.name.toLowerCase())) {
-        seen.add(it.name.toLowerCase());
-        unique.push(it);
-      }
-    });
-    return unique;
-  }, [employeesList]);
-
-  const filteredPurchasePersonsList = useMemo(() => {
-    if (!purchasePerson.trim()) return availablePurchasePersonsList;
-    const q = purchasePerson.trim().toLowerCase();
-    return availablePurchasePersonsList.filter(
-      u => u.name.toLowerCase().includes(q) || u.role.toLowerCase().includes(q)
-    );
-  }, [availablePurchasePersonsList, purchasePerson]);
-
-  const [showPurchasePersonSuggestions, setShowPurchasePersonSuggestions] = useState(false);
-  const [purchasePersonSuggestionIdx, setPurchasePersonSuggestionIdx] = useState(0);
-
   const [date, setDate] = useDraftState(`${__draftScope}.date`, () => new Date().toISOString().split("T")[0]);
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useDraftState(`${__draftScope}.expectedDeliveryDate`, () =>
     addDaysToDate(new Date().toISOString().split("T")[0], 7)
@@ -401,9 +340,6 @@ function LogisticsPage({
     }
     if (po.currencyRate) setUsdToMvrRate(po.currencyRate);
 
-    const personName = po.purchasePerson || po.salesPerson || "";
-    if (personName) setPurchasePerson(personName);
-
     const poRef = po.invoiceNo || `PO-${po.id.slice(0, 6)}`;
     setNote(`Upcoming shipment against Purchase Order #${poRef}`);
     toast.success(`Pulled Purchase Order #${poRef} into Logistics!`);
@@ -453,7 +389,6 @@ function LogisticsPage({
   const dateInputRef = useRef<HTMLInputElement>(null);
   const expectedDeliveryInputRef = useRef<HTMLInputElement>(null);
   const dueDateInputRef = useRef<HTMLInputElement>(null);
-  const purchasePersonInputRef = useRef<HTMLInputElement>(null);
   const noteInputRef = useRef<HTMLInputElement>(null);
   const productSearchRef = useRef<HTMLInputElement>(null);
   const itemExpectedDeliveryRef = useRef<HTMLInputElement>(null);
@@ -473,7 +408,6 @@ function LogisticsPage({
     setRate("");
     setNote("");
     setSupplierInvoiceNo("");
-    setPurchasePerson("");
     setSelectedSupplierId("");
     setSupplierSearch("");
     setSelectedPullPoId("");
@@ -553,9 +487,6 @@ function LogisticsPage({
       setPurchaseCurrency(activeEditRecord.currency === "USD" ? "USD" : "MVR");
     }
     if (activeEditRecord.currencyRate) setUsdToMvrRate(activeEditRecord.currencyRate);
-    if (activeEditRecord.purchasePerson || activeEditRecord.salesPerson) {
-      setPurchasePerson(activeEditRecord.purchasePerson || activeEditRecord.salesPerson);
-    }
     if (activeEditRecord.date) setDate(activeEditRecord.date);
     if (activeEditRecord.supplierInvoiceNo) setSupplierInvoiceNo(activeEditRecord.supplierInvoiceNo);
     if (activeEditRecord.paymentType) {
@@ -1023,8 +954,6 @@ function LogisticsPage({
         expectedDeliveryDate: primaryEta,
         dueDate: undefined,
         partner: partnerName,
-        salesPerson: purchasePerson.trim() || undefined,
-        purchasePerson: purchasePerson.trim() || undefined,
         note: note || `Upcoming Purchase Delivery (ETA: ${formatDDMMYYYY(primaryEta)})`,
         paymentType: "cash",
         partnerAddress: activeSupplier ? activeSupplier.address : "N/A",
@@ -1055,8 +984,6 @@ function LogisticsPage({
       expectedDeliveryDate: primaryEta,
       dueDate: undefined,
       partner: partnerName,
-      salesPerson: purchasePerson.trim() || undefined,
-      purchasePerson: purchasePerson.trim() || undefined,
       note: note || `Upcoming Purchase Delivery (ETA: ${formatDDMMYYYY(primaryEta)})`,
       paymentType: "cash" as const,
       partnerAddress: activeSupplier ? activeSupplier.address : "N/A",
@@ -1127,7 +1054,6 @@ function LogisticsPage({
     if (e.currencyRate) setUsdToMvrRate(e.currencyRate);
     if (e.date) setDate(e.date);
     if (e.supplierInvoiceNo) setSupplierInvoiceNo(e.supplierInvoiceNo);
-    if (e.purchasePerson || e.salesPerson) setPurchasePerson(e.purchasePerson || e.salesPerson || "");
     if (e.paymentType) setPaymentType(e.paymentType === "credit" ? "credit" : "cash");
     setLogisticsStage(getLogisticsStage(e));
     setNote(e.note || "");
@@ -1720,7 +1646,8 @@ function LogisticsPage({
                       e.preventDefault();
                       setTimeout(() => {
                         if (expectedDeliveryInputRef.current) expectedDeliveryInputRef.current.focus();
-                        else if (purchasePersonInputRef.current) purchasePersonInputRef.current.focus();
+                        else if (noteInputRef.current) noteInputRef.current.focus();
+                        else productSearchRef.current?.focus();
                       }, 50);
                     }
                   }}
@@ -1745,88 +1672,13 @@ function LogisticsPage({
                     if (e.key === "Enter") {
                       e.preventDefault();
                       setTimeout(() => {
-                        if (purchasePersonInputRef.current) purchasePersonInputRef.current.focus();
+                        if (noteInputRef.current) noteInputRef.current.focus();
                         else productSearchRef.current?.focus();
                       }, 50);
                     }
                   }}
                   className="w-full h-9 px-2.5 border-2 border-cyan-500/50 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold flex items-center focus:ring-2 focus:ring-cyan-500"
                 />
-              </div>
-
-              {/* Purchaser Staff */}
-              <div className="w-full sm:w-48 relative">
-                <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-1 whitespace-nowrap truncate">
-                  PURCHASER STAFF [ALT + X]
-                </span>
-                <div className="relative">
-                  <input
-                    ref={purchasePersonInputRef}
-                    type="text"
-                    value={purchasePerson}
-                    onChange={e => {
-                      setPurchasePerson(e.target.value);
-                      setShowPurchasePersonSuggestions(true);
-                      setPurchasePersonSuggestionIdx(0);
-                    }}
-                    onFocus={() => setShowPurchasePersonSuggestions(true)}
-                    onBlur={() => setTimeout(() => setShowPurchasePersonSuggestions(false), 200)}
-                    onKeyDown={e => {
-                      if (e.key === "ArrowDown") {
-                        e.preventDefault();
-                        setShowPurchasePersonSuggestions(true);
-                        setPurchasePersonSuggestionIdx(prev =>
-                          Math.min(filteredPurchasePersonsList.length - 1, prev + 1)
-                        );
-                      } else if (e.key === "ArrowUp") {
-                        e.preventDefault();
-                        setPurchasePersonSuggestionIdx(prev => Math.max(0, prev - 1));
-                      } else if (e.key === "Enter") {
-                        e.preventDefault();
-                        if (showPurchasePersonSuggestions && filteredPurchasePersonsList.length > 0) {
-                          const selected =
-                            filteredPurchasePersonsList[purchasePersonSuggestionIdx] || filteredPurchasePersonsList[0];
-                          if (selected) setPurchasePerson(selected.name);
-                          setShowPurchasePersonSuggestions(false);
-                        }
-                        if (noteInputRef.current) noteInputRef.current.focus();
-                        else productSearchRef.current?.focus();
-                      } else if (e.key === "Escape") {
-                        setShowPurchasePersonSuggestions(false);
-                      }
-                    }}
-                    placeholder="Search or select staff..."
-                    className="w-full h-9 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-sm"
-                  />
-                  {showPurchasePersonSuggestions && filteredPurchasePersonsList.length > 0 && (
-                    <div className="absolute left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-popover dark:bg-secondary border border-border rounded-lg shadow-xl z-30 font-sans text-xs divide-y divide-border/50">
-                      {filteredPurchasePersonsList.map((u, idx) => {
-                        const isHighlighted = idx === purchasePersonSuggestionIdx;
-                        return (
-                          <button
-                            key={u.name}
-                            type="button"
-                            onMouseDown={e => e.preventDefault()}
-                            onClick={() => {
-                              setPurchasePerson(u.name);
-                              setShowPurchasePersonSuggestions(false);
-                              if (noteInputRef.current) noteInputRef.current.focus();
-                              else productSearchRef.current?.focus();
-                            }}
-                            className={`w-full text-left px-3 py-2 hover:bg-secondary/60 flex items-center justify-between transition-colors ${
-                              isHighlighted ? "bg-primary/15 font-bold text-primary" : ""
-                            }`}
-                          >
-                            <span className="font-semibold text-foreground truncate">{u.name}</span>
-                            <span className="tabular-nums text-[9px] px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold border border-rose-500/20 shrink-0">
-                              {u.role}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
               </div>
             </div>
 
