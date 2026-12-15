@@ -2,11 +2,8 @@ import type { Voucher, VoucherType } from "../types";
 
 export const DEFAULT_USD_CONTRA_RATE = 15.42;
 
-export const USD_CONTRA_ACCOUNTS: string[] = [
-  "BML USD Bank A/C",
-  "MIB USD Bank A/C",
-  "USD Petty Cash Account",
-];
+// Strictly empty by default: only bank/cash ledgers created in Master Data → Accounts → Ledgers appear.
+export const USD_CONTRA_ACCOUNTS: string[] = [];
 
 export function formatVoucherTypeLabel(type?: VoucherType | string): string {
   switch (type) {

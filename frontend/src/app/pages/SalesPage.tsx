@@ -19,6 +19,7 @@ import {
 import {
   DDMMYYYYDateInput
 } from "../components/SharedWidgets";
+import { getFirstCreatedLedgerName } from "../utils/masterLedgers";
 import CashBillingPaymentPanel from "../components/CashBillingPaymentPanel";
 import {
   EMPTY_SPLIT_PAYMENT_INPUTS,
@@ -2323,7 +2324,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                   entryId: e.id,
                                   type: "receipt" as const,
                                   date: new Date().toISOString().split("T")[0],
-                                  debitAccount: "Petty Cash Account",
+                                  debitAccount: getFirstCreatedLedgerName(activeCompanyId, "cash"),
                                   creditAccount: e.partner || "Walk-in Customer",
                                   amount: Number(remainingAmt.toFixed(2)),
                                   mode: "cash" as const,

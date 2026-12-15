@@ -158,7 +158,7 @@ router.get("/salary-sheets", async (req, res) => {
         overtimeHours: Number(r.overtime_hours || 0),
         deductions: Number(r.deductions || 0),
         netPayable: Number(r.net_payable || 0),
-        creditAccount: r.credit_account || "Petty Cash",
+        creditAccount: r.credit_account || "",
         updatedAt: r.updated_at,
       }))
     );
@@ -171,7 +171,7 @@ router.post("/salary-sheets", async (req, res) => {
   try {
     const month = String(req.body?.month || "").trim();
     const records = Array.isArray(req.body?.records) ? req.body.records : [];
-    const creditAccount = String(req.body?.creditAccount || "Petty Cash");
+    const creditAccount = String(req.body?.creditAccount || "").trim();
     if (!month) return res.status(400).json({ error: "Salary sheet month (YYYY-MM) is required." });
 
     // Deduplicate by employeeId (keep last entry) so PostgreSQL multi-row ON CONFLICT never collides in-batch

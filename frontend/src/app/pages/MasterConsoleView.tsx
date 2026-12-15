@@ -16,6 +16,15 @@ import { MasterFormUploadModal } from "../components/MasterFormUploadModal";
 import { downloadBlankDigitalFormHtml, type MasterFormType } from "../utils/masterFormUtils";
 import { ACCESS_MODES, computeAccessWindow, formatAccessDate, getAccessState, toDateInput, type AccessMode } from "../utils/userAccess";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
+import { notifyMasterLedgersUpdated } from "../utils/masterLedgers";
+import {
+  formatCreditLimitForEdit,
+  parseOptionalCreditAmount,
+  parseOptionalCreditDays,
+  sanitizeCreditAmountInput,
+  sanitizeCreditDaysInput,
+  type CreditLimitFieldValue,
+} from "../utils/creditLimitUtils";
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
 
@@ -422,10 +431,12 @@ export default function MasterConsoleView({
   useEffect(() => {
     if (loadedCompanyRef.current !== activeCompanyId) return;
     setStoredScoped("master_groups", groups);
+    notifyMasterLedgersUpdated(activeCompanyId);
   }, [groups]);
   useEffect(() => {
     if (loadedCompanyRef.current !== activeCompanyId) return;
     setStoredScoped("master_ledgers", ledgers);
+    notifyMasterLedgersUpdated(activeCompanyId);
   }, [ledgers]);
   useEffect(() => {
     if (loadedCompanyRef.current !== activeCompanyId) return;
@@ -655,7 +666,19 @@ export default function MasterConsoleView({
 
   // CRUD Form states
   const [groupForm, setGroupForm] = useDraftState<Omit<GroupItem, "id">>(`${__draftScope}.groupForm`, { code: "", name: "", type: "Asset", description: "" }, { paused: Boolean(selectedId) });
-  const [ledgerForm, setLedgerForm] = useDraftState<Omit<LedgerItem, "id">>(`${__draftScope}.ledgerForm`, { code: "", name: "", group: "Current Assets", openingBalance: 0, description: "" }, { paused: Boolean(selectedId) });
+  const [ledgerForm, setLedgerForm] = useDraftState<Omit<LedgerItem, "id">>(`${__draftScope}.ledgerForm`, { code: "", name: "", group: "", openingBalance: 0, description: "" }, { paused: Boolean(selectedId) });
+
+  // Keep ledgerForm.group synced with actual created Master Groups (never leave a hardcoded uncreated group)
+  useEffect(() => {
+    if (selectedId) return;
+    setLedgerForm(prev => {
+      if (groups.length === 0) {
+        return prev.group ? { ...prev, group: "" } : prev;
+      }
+      const exists = groups.some(g => g.name === prev.group);
+      return exists ? prev : { ...prev, group: groups[0].name };
+    });
+  }, [groups, selectedId]);
   const [categoryForm, setCategoryForm] = useDraftState<Omit<CategoryItem, "id">>(`${__draftScope}.categoryForm`, { name: "", hsnCode: "", gstRate: 12, description: "" }, { paused: Boolean(selectedId) });
   const [unitForm, setUnitForm] = useDraftState<Omit<UnitItem, "id">>(`${__draftScope}.unitForm`, { shortName: "", fullName: "", decimalPlaces: 2 }, { paused: Boolean(selectedId) });
   const [packingForm, setPackingForm] = useDraftState<Omit<PackingItem, "id">>(`${__draftScope}.packingForm`, { name: "", capacityKg: 50, capacityUnit: "kg", material: "", notes: "" }, { paused: Boolean(selectedId) });
@@ -856,15 +879,24 @@ export default function MasterConsoleView({
     });
   };
 
-  // Custom customer add states
-  const [customerForm, setCustomerForm] = useDraftState<Omit<Customer, "id">>(`${__draftScope}.customerForm`, { name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: 0, creditLimitAmount: 0 }, { paused: Boolean(selectedId) });
+  // Custom customer add states (credit limit days & amount start blank and accept 0)
+  type CustomerFormState = Omit<Customer, "id" | "creditLimitDays" | "creditLimitAmount"> & {
+    creditLimitDays?: CreditLimitFieldValue;
+    creditLimitAmount?: CreditLimitFieldValue;
+  };
+  type SupplierFormState = Omit<Supplier, "id" | "creditLimitDays" | "creditLimitAmount"> & {
+    creditLimitDays?: CreditLimitFieldValue;
+    creditLimitAmount?: CreditLimitFieldValue;
+  };
+
+  const [customerForm, setCustomerForm] = useDraftState<CustomerFormState>(`${__draftScope}.customerForm`, { name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: "", creditLimitAmount: "" }, { paused: Boolean(selectedId) });
   const [addressLine1, setAddressLine1] = useState("");
   const [addressLine2, setAddressLine2] = useState("");
   const [addressLine3, setAddressLine3] = useState("");
   const [addressLine4, setAddressLine4] = useState("");
 
-  // Custom supplier add states
-  const [supplierForm, setSupplierForm] = useDraftState<Omit<Supplier, "id">>(`${__draftScope}.supplierForm`, { name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: 0, creditLimitAmount: 0 }, { paused: Boolean(selectedId) });
+  // Custom supplier add states (credit limit days & amount start blank and accept 0)
+  const [supplierForm, setSupplierForm] = useDraftState<SupplierFormState>(`${__draftScope}.supplierForm`, { name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: "", creditLimitAmount: "" }, { paused: Boolean(selectedId) });
   const [supAddressLine1, setSupAddressLine1] = useState("");
   const [supAddressLine2, setSupAddressLine2] = useState("");
   const [supAddressLine3, setSupAddressLine3] = useState("");
@@ -1056,7 +1088,16 @@ export default function MasterConsoleView({
     } else if (effectiveSubPage === "master-accounts-customer") {
       const found = customers.find(x => x.id === selectedId);
       if (found) {
-        setCustomerForm({ name: found.name, email: found.email || "", phone: found.phone || "", address: found.address || "", gstNo: found.gstNo || "", viberId: found.viberId || "", creditLimitDays: found.creditLimitDays || 0, creditLimitAmount: found.creditLimitAmount || 0 });
+        setCustomerForm({
+          name: found.name,
+          email: found.email || "",
+          phone: found.phone || "",
+          address: found.address || "",
+          gstNo: found.gstNo || "",
+          viberId: found.viberId || "",
+          creditLimitDays: formatCreditLimitForEdit(found.creditLimitDays),
+          creditLimitAmount: formatCreditLimitForEdit(found.creditLimitAmount),
+        });
         const parts = (found.address || "").split(",").map(s => s.trim());
         setAddressLine1(parts[0] || "");
         setAddressLine2(parts[1] || "");
@@ -1066,7 +1107,16 @@ export default function MasterConsoleView({
     } else if (effectiveSubPage === "master-accounts-supplier") {
       const found = suppliers.find(x => x.id === selectedId);
       if (found) {
-        setSupplierForm({ name: found.name, email: (found as any).email || "", phone: found.phone || "", address: found.address || "", gstNo: found.gstNo || "", currency: found.currency || "MVR", creditLimitDays: found.creditLimitDays || 0, creditLimitAmount: found.creditLimitAmount || 0 });
+        setSupplierForm({
+          name: found.name,
+          email: (found as any).email || "",
+          phone: found.phone || "",
+          address: found.address || "",
+          gstNo: found.gstNo || "",
+          currency: found.currency || "MVR",
+          creditLimitDays: formatCreditLimitForEdit(found.creditLimitDays),
+          creditLimitAmount: formatCreditLimitForEdit(found.creditLimitAmount),
+        });
         const parts = (found.address || "").split(",").map(s => s.trim());
         setSupAddressLine1(parts[0] || "");
         setSupAddressLine2(parts[1] || "");
@@ -1333,12 +1383,17 @@ export default function MasterConsoleView({
         const saved = await res.json();
         setLedgers(prev => [...prev, saved]);
         toast.success(`Ledger "${saved.name}" saved to PostgreSQL!`);
-        setLedgerForm({ code: "", name: "", group: "Current Assets", openingBalance: 0, description: "" });
+        setLedgerForm({ code: "", name: "", group: groups[0]?.name || "", openingBalance: 0, description: "" });
       } else if (effectiveSubPage === "master-accounts-customer") {
-        const ok = await onAddCustomer(customerForm);
+        const customerPayload: Omit<Customer, "id"> = {
+          ...customerForm,
+          creditLimitDays: parseOptionalCreditDays(customerForm.creditLimitDays),
+          creditLimitAmount: parseOptionalCreditAmount(customerForm.creditLimitAmount),
+        };
+        const ok = await onAddCustomer(customerPayload);
         if (ok) {
           toast.success(`Customer "${customerForm.name}" added to backend!`);
-          setCustomerForm({ name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: 0, creditLimitAmount: 0 });
+          setCustomerForm({ name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: "", creditLimitAmount: "" });
           setAddressLine1("");
           setAddressLine2("");
           setAddressLine3("");
@@ -1346,10 +1401,15 @@ export default function MasterConsoleView({
         }
       } else if (effectiveSubPage === "master-accounts-supplier") {
         if (onAddSupplier) {
-          const ok = await onAddSupplier(supplierForm);
+          const supplierPayload: Omit<Supplier, "id"> = {
+            ...supplierForm,
+            creditLimitDays: parseOptionalCreditDays(supplierForm.creditLimitDays),
+            creditLimitAmount: parseOptionalCreditAmount(supplierForm.creditLimitAmount),
+          };
+          const ok = await onAddSupplier(supplierPayload);
           if (ok) {
             toast.success(`Supplier "${supplierForm.name}" registered in database!`);
-            setSupplierForm({ name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: 0, creditLimitAmount: 0 });
+            setSupplierForm({ name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: "", creditLimitAmount: "" });
             setSupAddressLine1("");
             setSupAddressLine2("");
             setSupAddressLine3("");
@@ -1523,8 +1583,9 @@ export default function MasterConsoleView({
         const nextLedgers = ledgers.map(x => x.id === selectedId ? saved : x);
         setLedgers(nextLedgers);
         setStoredScoped("master_ledgers", nextLedgers);
+        notifyMasterLedgersUpdated(activeCompanyId);
         toast.success(`Ledger "${saved.name}" updated in PostgreSQL.`);
-        setLedgerForm({ code: "", name: "", group: "Current Assets", openingBalance: 0, description: "" });
+        setLedgerForm({ code: "", name: "", group: groups[0]?.name || "", openingBalance: 0, description: "" });
       } else if (effectiveSubPage === "master-inventory-items") {
         const cleanItemName = itemForm.name.trim();
         if (!cleanItemName) {
@@ -1600,10 +1661,15 @@ export default function MasterConsoleView({
       } else if (effectiveSubPage === "master-accounts-customer") {
         if (onUpdateCustomer && selectedId) {
           const combinedAddress = [addressLine1, addressLine2, addressLine3, addressLine4].filter(Boolean).join(", ") || customerForm.address;
-          const ok = await onUpdateCustomer(selectedId, { ...customerForm, address: combinedAddress });
+          const ok = await onUpdateCustomer(selectedId, {
+            ...customerForm,
+            address: combinedAddress,
+            creditLimitDays: parseOptionalCreditDays(customerForm.creditLimitDays),
+            creditLimitAmount: parseOptionalCreditAmount(customerForm.creditLimitAmount),
+          });
           if (ok) {
             toast.success(`Customer "${customerForm.name}" updated!`);
-            setCustomerForm({ name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: 0, creditLimitAmount: 0 });
+            setCustomerForm({ name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: "", creditLimitAmount: "" });
             setAddressLine1("");
             setAddressLine2("");
             setAddressLine3("");
@@ -1613,10 +1679,15 @@ export default function MasterConsoleView({
       } else if (effectiveSubPage === "master-accounts-supplier") {
         if (onUpdateSupplier && selectedId) {
           const combinedAddress = [supAddressLine1, supAddressLine2, supAddressLine3, supAddressLine4].filter(Boolean).join(", ") || supplierForm.address;
-          const ok = await onUpdateSupplier(selectedId, { ...supplierForm, address: combinedAddress });
+          const ok = await onUpdateSupplier(selectedId, {
+            ...supplierForm,
+            address: combinedAddress,
+            creditLimitDays: parseOptionalCreditDays(supplierForm.creditLimitDays),
+            creditLimitAmount: parseOptionalCreditAmount(supplierForm.creditLimitAmount),
+          });
           if (ok) {
             toast.success(`Supplier "${supplierForm.name}" updated!`);
-            setSupplierForm({ name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: 0, creditLimitAmount: 0 });
+            setSupplierForm({ name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: "", creditLimitAmount: "" });
             setSupAddressLine1("");
             setSupAddressLine2("");
             setSupAddressLine3("");
@@ -2792,7 +2863,7 @@ export default function MasterConsoleView({
                     if (opt.id === "create") {
                       setSelectedId("");
                       if (activeSubTab === "groups") setGroupForm({ code: "", name: "", type: "Asset", description: "" });
-                      else setLedgerForm({ code: "", name: "", group: "Current Assets", openingBalance: 0, description: "" });
+                      else setLedgerForm({ code: "", name: "", group: groups[0]?.name || "", openingBalance: 0, description: "" });
                     }
                   }}
                   className={`py-0.5 px-2 rounded text-xs tabular-nums font-bold border ${opt.color} ${activeAction === opt.id ? "ring-2 ring-primary/30 border-primary/25 shadow font-black" : "border-border/60"}`}
@@ -2925,7 +2996,11 @@ export default function MasterConsoleView({
                         <div>
                           <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Under Group</label>
                           <select value={ledgerForm.group} onChange={e => setLedgerForm(prev => ({ ...prev, group: e.target.value }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold">
-                            {groups.map(g => <option key={g.id} value={g.name}>{g.name}</option>)}
+                            {groups.length === 0 ? (
+                              <option value="">-- No groups created yet --</option>
+                            ) : (
+                              groups.map(g => <option key={g.id} value={g.name}>{g.name}</option>)
+                            )}
                           </select>
                         </div>
                       </>
@@ -7021,7 +7096,11 @@ export default function MasterConsoleView({
                         onChange={e => setLedgerForm(prev => ({ ...prev, group: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
                       >
-                        {groups.map(g => <option key={g.id} value={g.name}>{g.name}</option>)}
+                        {groups.length === 0 ? (
+                          <option value="">-- No groups created yet --</option>
+                        ) : (
+                          groups.map(g => <option key={g.id} value={g.name}>{g.name}</option>)
+                        )}
                       </select>
                     </div>
                     <div>
@@ -7104,9 +7183,10 @@ export default function MasterConsoleView({
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Credit Limit (Days)</label>
                       <input
                         type="number"
-                        placeholder="e.g. 30"
+                        min={0}
+                        placeholder="e.g. 0 or 30"
                         value={customerForm.creditLimitDays ?? ""}
-                        onChange={e => setCustomerForm(prev => ({ ...prev, creditLimitDays: e.target.value === "" ? 0 : parseInt(e.target.value, 10) || 0 }))}
+                        onChange={e => setCustomerForm(prev => ({ ...prev, creditLimitDays: sanitizeCreditDaysInput(e.target.value) }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
                       />
                     </div>
@@ -7114,10 +7194,11 @@ export default function MasterConsoleView({
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Credit Limit (Amount)</label>
                       <input
                         type="number"
+                        min={0}
                         step="0.01"
-                        placeholder="e.g. 100000"
+                        placeholder="e.g. 0 or 100000"
                         value={customerForm.creditLimitAmount ?? ""}
-                        onChange={e => setCustomerForm(prev => ({ ...prev, creditLimitAmount: e.target.value === "" ? 0 : parseFloat(e.target.value) || 0 }))}
+                        onChange={e => setCustomerForm(prev => ({ ...prev, creditLimitAmount: sanitizeCreditAmountInput(e.target.value) }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold text-primary"
                       />
                     </div>
@@ -7281,9 +7362,10 @@ export default function MasterConsoleView({
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Credit Limit (Days)</label>
                       <input
                         type="number"
-                        placeholder="e.g. 30"
+                        min={0}
+                        placeholder="e.g. 0 or 30"
                         value={supplierForm.creditLimitDays ?? ""}
-                        onChange={e => setSupplierForm(prev => ({ ...prev, creditLimitDays: e.target.value === "" ? 0 : parseInt(e.target.value, 10) || 0 }))}
+                        onChange={e => setSupplierForm(prev => ({ ...prev, creditLimitDays: sanitizeCreditDaysInput(e.target.value) }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
                       />
                     </div>
@@ -7293,10 +7375,11 @@ export default function MasterConsoleView({
                       </label>
                       <input
                         type="number"
+                        min={0}
                         step="0.01"
-                        placeholder="e.g. 50000"
+                        placeholder="e.g. 0 or 50000"
                         value={supplierForm.creditLimitAmount ?? ""}
-                        onChange={e => setSupplierForm(prev => ({ ...prev, creditLimitAmount: e.target.value === "" ? 0 : parseFloat(e.target.value) || 0 }))}
+                        onChange={e => setSupplierForm(prev => ({ ...prev, creditLimitAmount: sanitizeCreditAmountInput(e.target.value) }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold text-primary"
                       />
                     </div>

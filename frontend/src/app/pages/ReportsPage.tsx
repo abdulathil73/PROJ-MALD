@@ -22,6 +22,12 @@ import {
 import {
   DDMMYYYYDateInput, StatCard
 } from "../components/SharedWidgets";
+import {
+  computeMasterGroupReport,
+  computeMasterLedgerStatement,
+  computeMasterTrialBalance,
+  useMasterLedgers,
+} from "../utils/masterLedgers";
 
 // ─── Cargo Spoilage Audit Report View ────────────────────────────────────────
 
@@ -320,6 +326,15 @@ function ReportsPage({
   // New report local states
   // Starts empty: the user types or picks the ledger to audit (no pre-selected default).
   const [selectedLedger, setSelectedLedger] = useState<string>("");
+  const { ledgers: masterLedgers, groups: masterGroups, loading: masterLedgersLoading } = useMasterLedgers(activeCompanyId);
+
+  // Never retain a ledger selection that does not exist in Master Data → Accounts → Ledgers
+  useEffect(() => {
+    if (masterLedgersLoading) return;
+    if (selectedLedger && !masterLedgers.some(l => l.name.toLowerCase().trim() === selectedLedger.toLowerCase().trim())) {
+      setSelectedLedger("");
+    }
+  }, [masterLedgers, masterLedgersLoading, selectedLedger]);
   const [payableSearch, setPayableSearch] = useState<string>("");
   const [receivableSearch, setReceivableSearch] = useState<string>("");
   const [selectedSalesPerson, setSelectedSalesPerson] = useState<string>("all");
@@ -437,214 +452,38 @@ function ReportsPage({
   }, [employeesList, entries]);
 
   const ledgerDetails = useMemo(() => {
-    const options = [
-      "HDFC Bank A/C",
-      "Petty Cash Account",
-      "Owner's Capital Account",
-      "Sales Account",
-      "Purchase Account",
-      "Operating Expenses & Wages",
-      "Other Income Account",
-      "Sundry Debtors (Customers)",
-      "Sundry Creditors (Suppliers)",
-      ...(customers || []).map(c => `Customer: ${c?.name || ""}`),
-      ...(suppliers || []).map(s => `Supplier: ${s?.name || ""}`),
-    ];
-    // Ledgers created in Master Data → Accounts also appear in the list.
-    try {
-      const cId = localStorage.getItem("active_company_id") || "1";
-      const raw = localStorage.getItem(`company_${cId}_master_ledgers`) || localStorage.getItem("master_ledgers");
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed)) {
-        const seen = new Set(options.map(o => o.toLowerCase().trim()));
-        parsed.forEach((l: any) => {
-          const name = String(l?.name || "").trim();
-          if (name && !seen.has(name.toLowerCase())) { seen.add(name.toLowerCase()); options.push(name); }
-        });
-      }
-    } catch (e) {}
+    // Strictly list ONLY ledgers created in Master Data → Accounts → Ledgers (zero hardcoded defaults)
+    const options = masterLedgers.map(l => l.name);
+    const selLower = selectedLedger.toLowerCase().trim();
+    const matchedLedger = selLower
+      ? masterLedgers.find(l => l.name.toLowerCase().trim() === selLower) || null
+      : null;
 
-    if (!selectedLedger.trim()) {
-      return { options, initialBalance: 0, balanceType: "Dr" as "Dr" | "Cr", finalTxs: [] as { date: string; ref: string; type: string; dr: number; cr: number; balance: number }[] };
+    if (!matchedLedger) {
+      return {
+        options,
+        matchedLedger: null,
+        initialBalance: 0,
+        balanceType: "Dr" as "Dr" | "Cr",
+        finalTxs: [] as { date: string; ref: string; type: string; dr: number; cr: number; balance: number }[],
+      };
     }
 
-    let initialBalance = 0;
-    let balanceType: "Dr" | "Cr" = "Dr";
-
-    try {
-      const activeCompanyId = localStorage.getItem("active_company_id") || "1";
-      const scopedKey = `company_${activeCompanyId}_master_ledgers`;
-      const storedLedgers = localStorage.getItem(scopedKey) || localStorage.getItem("master_ledgers");
-      if (storedLedgers) {
-        const parsed = JSON.parse(storedLedgers);
-        if (Array.isArray(parsed)) {
-          const selLower = selectedLedger.toLowerCase().trim();
-          const foundLedger = parsed.find((l: any) => l && l.name && (
-            l.name.toLowerCase().trim() === selLower ||
-            (selLower.includes("bank") && l.name.toLowerCase().includes("bank")) ||
-            (selLower.includes("cash") && l.name.toLowerCase().includes("cash")) ||
-            (selLower.includes("capital") && l.name.toLowerCase().includes("capital"))
-          ));
-          if (foundLedger && typeof foundLedger.openingBalance === "number") {
-            initialBalance = foundLedger.openingBalance;
-            if (selLower.includes("capital") || selLower.includes("creditor") || selLower.includes("sales") || selLower.includes("income")) {
-              balanceType = "Cr";
-            }
-          }
-        }
-      }
-    } catch (e) {}
-
-    if (selectedLedger === "Owner's Capital Account" || selectedLedger === "Sundry Creditors (Suppliers)" || selectedLedger === "Sales Account" || selectedLedger === "Other Income Account") {
-      balanceType = "Cr";
-    }
-
-    const isCustomer = selectedLedger.startsWith("Customer: ");
-    const isSupplier = selectedLedger.startsWith("Supplier: ");
-    const targetPartner = isCustomer ? selectedLedger.replace("Customer: ", "") : isSupplier ? selectedLedger.replace("Supplier: ", "") : "";
-
-    const txs: { date: string; ref: string; type: string; dr: number; cr: number; balance: number }[] = [];
-
-    const customerNames = new Set((customers || []).map(c => (c?.name || "").toLowerCase().trim()));
-    const supplierNames = new Set((suppliers || []).map(s => (s?.name || "").toLowerCase().trim()));
-
-    (entries || []).forEach(e => {
-      if (!isFinancialEntry(e)) return;
-      const amt = e.grandTotal || 0;
-      const pays = e.payments && e.payments.length > 0 ? e.payments : [{ method: e.paymentType || "cash", amount: amt }];
-      const partnerMatch = (e.partner || "").toLowerCase().trim() === targetPartner.toLowerCase().trim();
-
-      if (e.type === "out") {
-        if (selectedLedger === "Sales Account") {
-          txs.push({ date: e.date, ref: e.invoiceNo || e.id, type: "Sales Invoice", dr: 0, cr: amt, balance: 0 });
-        }
-
-        pays.forEach(p => {
-          const pAmt = p.amount;
-          if (selectedLedger === "Petty Cash Account" && p.method === "cash") {
-            txs.push({ date: e.date, ref: e.invoiceNo || e.id, type: "Sales Cash Settle", dr: pAmt, cr: 0, balance: 0 });
-          } else if (selectedLedger === "HDFC Bank A/C" && (p.method === "card" || p.method === "transfer")) {
-            txs.push({ date: e.date, ref: e.invoiceNo || e.id, type: "Sales Bank Settle", dr: pAmt, cr: 0, balance: 0 });
-          } else if (selectedLedger === "Sundry Debtors (Customers)" && p.method === "credit") {
-            txs.push({ date: e.date, ref: e.invoiceNo || e.id, type: `Sales Credit - ${e.partner}`, dr: pAmt, cr: 0, balance: 0 });
-          } else if (isCustomer && partnerMatch && p.method === "credit") {
-            txs.push({ date: e.date, ref: e.invoiceNo || e.id, type: "Credit Sale Invoice", dr: pAmt, cr: 0, balance: 0 });
-          }
-        });
-      } else if (e.type === "in") {
-        if (selectedLedger === "Purchase Account") {
-          txs.push({ date: e.date, ref: e.invoiceNo || e.id, type: "Purchase Invoice", dr: amt, cr: 0, balance: 0 });
-        }
-
-        pays.forEach(p => {
-          const pAmt = p.amount;
-          if (selectedLedger === "Petty Cash Account" && p.method === "cash") {
-            txs.push({ date: e.date, ref: e.invoiceNo || e.id, type: "Purchase Cash Settle", dr: 0, cr: pAmt, balance: 0 });
-          } else if (selectedLedger === "HDFC Bank A/C" && (p.method === "card" || p.method === "transfer")) {
-            txs.push({ date: e.date, ref: e.invoiceNo || e.id, type: "Purchase Bank Settle", dr: 0, cr: pAmt, balance: 0 });
-          } else if (selectedLedger === "Sundry Creditors (Suppliers)" && p.method === "credit") {
-            txs.push({ date: e.date, ref: e.invoiceNo || e.id, type: `Purchase Credit - ${e.partner}`, dr: 0, cr: pAmt, balance: 0 });
-          } else if (isSupplier && partnerMatch && p.method === "credit") {
-            txs.push({ date: e.date, ref: e.invoiceNo || e.id, type: "Credit Purchase Invoice", dr: 0, cr: pAmt, balance: 0 });
-          }
-        });
-      }
+    const stmt = computeMasterLedgerStatement({
+      ledger: matchedLedger,
+      groups: masterGroups,
+      entries,
+      vouchers,
     });
 
-    (vouchers || []).forEach(v => {
-      const amt = v.amount || 0;
-      const creditAccLower = (v.creditAccount || "").toLowerCase().trim();
-      const debitAccLower = (v.debitAccount || "").toLowerCase().trim();
-
-      if (v.type === "payment") {
-        if (selectedLedger === "Petty Cash Account" && v.mode === "cash") {
-          txs.push({ date: v.date, ref: v.voucherNo || v.id, type: `Payment - ${v.debitAccount}`, dr: 0, cr: amt, balance: 0 });
-        } else if (selectedLedger === "HDFC Bank A/C" && v.mode !== "cash") {
-          txs.push({ date: v.date, ref: v.voucherNo || v.id, type: `Payment - ${v.debitAccount}`, dr: 0, cr: amt, balance: 0 });
-        }
-
-        const isSupp = supplierNames.has(debitAccLower) || debitAccLower.includes("creditor") || debitAccLower.includes("supplier");
-        if (isSupp) {
-          if (selectedLedger === "Sundry Creditors (Suppliers)") {
-            txs.push({ date: v.date, ref: v.voucherNo || v.id, type: `Supplier Payment - ${v.debitAccount}`, dr: amt, cr: 0, balance: 0 });
-          } else if (isSupplier && debitAccLower === targetPartner.toLowerCase().trim()) {
-            txs.push({ date: v.date, ref: v.voucherNo || v.id, type: "Cash/Bank Payment Made", dr: amt, cr: 0, balance: 0 });
-          }
-        } else {
-          if (selectedLedger === "Operating Expenses & Wages") {
-            txs.push({ date: v.date, ref: v.voucherNo || v.id, type: `Expense - ${v.debitAccount}`, dr: amt, cr: 0, balance: 0 });
-          }
-        }
-      } else if (v.type === "receipt") {
-        if (selectedLedger === "Petty Cash Account" && v.mode === "cash") {
-          txs.push({ date: v.date, ref: v.voucherNo || v.id, type: `Receipt - ${v.creditAccount}`, dr: amt, cr: 0, balance: 0 });
-        } else if (selectedLedger === "HDFC Bank A/C" && v.mode !== "cash") {
-          txs.push({ date: v.date, ref: v.voucherNo || v.id, type: `Receipt - ${v.creditAccount}`, dr: amt, cr: 0, balance: 0 });
-        }
-
-        const isCust = customerNames.has(creditAccLower) || creditAccLower.includes("debtor") || creditAccLower.includes("customer");
-        if (isCust) {
-          if (selectedLedger === "Sundry Debtors (Customers)") {
-            txs.push({ date: v.date, ref: v.voucherNo || v.id, type: `Customer Payment - ${v.creditAccount}`, dr: 0, cr: amt, balance: 0 });
-          } else if (isCustomer && creditAccLower === targetPartner.toLowerCase().trim()) {
-            txs.push({ date: v.date, ref: v.voucherNo || v.id, type: "Cash/Bank Receipt Received", dr: 0, cr: amt, balance: 0 });
-          }
-        } else {
-          if (selectedLedger === "Other Income Account") {
-            txs.push({ date: v.date, ref: v.voucherNo || v.id, type: `Income - ${v.creditAccount}`, dr: 0, cr: amt, balance: 0 });
-          }
-        }
-      } else if (v.type === "contra" || v.type === "usd_contra") {
-        const isUsd = v.type === "usd_contra";
-        const depLabel = isUsd ? "USD Contra Deposit" : "Contra Deposit";
-        const wdrLabel = isUsd ? "USD Contra Withdrawal" : "Contra Withdrawal";
-        if (selectedLedger === "HDFC Bank A/C" || selectedLedger.toLowerCase().includes("bank")) {
-          if (debitAccLower.includes("bank")) txs.push({ date: v.date, ref: v.voucherNo || v.id, type: depLabel, dr: amt, cr: 0, balance: 0 });
-          else txs.push({ date: v.date, ref: v.voucherNo || v.id, type: wdrLabel, dr: 0, cr: amt, balance: 0 });
-        } else if (selectedLedger === "Petty Cash Account" || selectedLedger.toLowerCase().includes("cash")) {
-          if (debitAccLower.includes("cash")) txs.push({ date: v.date, ref: v.voucherNo || v.id, type: depLabel, dr: amt, cr: 0, balance: 0 });
-          else txs.push({ date: v.date, ref: v.voucherNo || v.id, type: wdrLabel, dr: 0, cr: amt, balance: 0 });
-        }
-      } else if (v.type === "journal") {
-        if (debitAccLower === selectedLedger.toLowerCase() || 
-            (selectedLedger === "Operating Expenses & Wages" && (debitAccLower.includes("rent") || debitAccLower.includes("expense") || debitAccLower.includes("salary") || debitAccLower.includes("wage"))) ||
-            (selectedLedger === "Sundry Creditors (Suppliers)" && (debitAccLower.includes("creditors") || supplierNames.has(debitAccLower))) ||
-            (selectedLedger === "Sundry Debtors (Customers)" && (debitAccLower.includes("debtors") || customerNames.has(debitAccLower))) ||
-            (selectedLedger === "HDFC Bank A/C" && debitAccLower.includes("bank")) ||
-            (selectedLedger === "Petty Cash Account" && debitAccLower.includes("cash")) ||
-            (isSupplier && debitAccLower === targetPartner.toLowerCase().trim()) ||
-            (isCustomer && debitAccLower === targetPartner.toLowerCase().trim())) {
-          txs.push({ date: v.date, ref: v.voucherNo || v.id, type: `Journal JV (Dr) - ${v.creditAccount}`, dr: amt, cr: 0, balance: 0 });
-        }
-
-        if (creditAccLower === selectedLedger.toLowerCase() ||
-            (selectedLedger === "Owner's Capital Account" && creditAccLower.includes("capital")) ||
-            (selectedLedger === "Sundry Creditors (Suppliers)" && (creditAccLower.includes("creditors") || supplierNames.has(creditAccLower))) ||
-            (selectedLedger === "Sundry Debtors (Customers)" && (creditAccLower.includes("debtors") || customerNames.has(creditAccLower))) ||
-            (selectedLedger === "Other Income Account" && (creditAccLower.includes("income") || creditAccLower.includes("sales"))) ||
-            (selectedLedger === "HDFC Bank A/C" && creditAccLower.includes("bank")) ||
-            (selectedLedger === "Petty Cash Account" && creditAccLower.includes("cash")) ||
-            (isSupplier && creditAccLower === targetPartner.toLowerCase().trim()) ||
-            (isCustomer && creditAccLower === targetPartner.toLowerCase().trim())) {
-          txs.push({ date: v.date, ref: v.voucherNo || v.id, type: `Journal JV (Cr) - ${v.debitAccount}`, dr: 0, cr: amt, balance: 0 });
-        }
-      }
-    });
-
-    txs.sort((a, b) => a.date.localeCompare(b.date));
-
-    let currentBal = initialBalance;
-    const finalTxs = txs.map(t => {
-      if (balanceType === "Dr") {
-        currentBal = currentBal + t.dr - t.cr;
-      } else {
-        currentBal = currentBal + t.cr - t.dr;
-      }
-      return { ...t, balance: currentBal };
-    });
-
-    return { options, initialBalance, balanceType, finalTxs };
-  }, [selectedLedger, entries, vouchers, customers, suppliers]);
+    return {
+      options,
+      matchedLedger,
+      initialBalance: stmt.initialBalance,
+      balanceType: stmt.balanceType,
+      finalTxs: stmt.finalTxs,
+    };
+  }, [selectedLedger, masterLedgers, masterGroups, entries, vouchers]);
 
   const handlePresetChange = (preset: typeof periodPreset) => {
     setPeriodPreset(preset);
@@ -953,24 +792,14 @@ function ReportsPage({
     let initBank = 0;
     let initCapital = 0;
 
-    try {
-      const activeCompanyId = localStorage.getItem("active_company_id") || "1";
-      const scopedKey = `company_${activeCompanyId}_master_ledgers`;
-      const storedLedgers = localStorage.getItem(scopedKey) || localStorage.getItem("master_ledgers");
-      if (storedLedgers) {
-        const parsed = JSON.parse(storedLedgers);
-        if (Array.isArray(parsed)) {
-          parsed.forEach((l: any) => {
-            if (!l) return;
-            const name = (l.name || "").toLowerCase().trim();
-            const bal = Number(l.openingBalance) || 0;
-            if (name.includes("cash") || name.includes("petty")) initCash += bal;
-            else if (name.includes("bank") || name.includes("hdfc") || name.includes("sbi")) initBank += bal;
-            else if (name.includes("capital")) initCapital += bal;
-          });
-        }
-      }
-    } catch (e) {}
+    (masterLedgers || []).forEach((l) => {
+      if (!l) return;
+      const hay = `${l.name || ""} ${l.group || ""}`.toLowerCase();
+      const bal = Number(l.openingBalance) || 0;
+      if (/\b(cash|petty|till)\b/.test(hay)) initCash += bal;
+      else if (/\b(bank|bml|mib|hdfc|sbi|cbm)\b/.test(hay)) initBank += bal;
+      else if (/\bcapital\b/.test(hay)) initCapital += bal;
+    });
 
     const cumulative = runLedgers(undefined, endDate || undefined);
 
@@ -1099,7 +928,7 @@ function ReportsPage({
       customerBalances,
       supplierBalances,
     };
-  }, [entries, vouchers, customers, suppliers, startDate, endDate, periodPreset]);
+  }, [entries, vouchers, customers, suppliers, startDate, endDate, periodPreset, masterLedgers]);
 
   const plCalculated = useMemo(() => {
     // 1. Gross Sales Billing Total (type === "out", excluding quotation) within date range
@@ -1456,29 +1285,27 @@ function ReportsPage({
     };
   }, [products, doubleEntryBalances, plCalculated, customers, suppliers]);
 
-  const trialBalanceRows = useMemo(() => {
-    const rawRows = [
-      { account: "Sales Account", net: -doubleEntryBalances.salesAccount },
-      { account: "Purchase Account", net: doubleEntryBalances.purchaseAccount },
-      { account: "HDFC Bank A/C", net: doubleEntryBalances.hdfcBank },
-      { account: "Petty Cash Account", net: doubleEntryBalances.pettyCash },
-      { account: "Sundry Debtors (Customers)", net: doubleEntryBalances.sundryDebtors },
-      { account: "Sundry Creditors (Suppliers)", net: -doubleEntryBalances.sundryCreditors },
-      { account: "Operating Expenses & Wages", net: doubleEntryBalances.operatingExpenses },
-      { account: "Other Income Account", net: -doubleEntryBalances.otherIncome },
-      { account: "Owner's Capital Account", net: -doubleEntryBalances.ownerCapital },
-    ];
+  const trialBalanceRows = useMemo(
+    () =>
+      computeMasterTrialBalance({
+        ledgers: masterLedgers,
+        groups: masterGroups,
+        entries,
+        vouchers,
+      }),
+    [masterLedgers, masterGroups, entries, vouchers]
+  );
 
-    const rows = rawRows.map(r => ({
-      account: r.account,
-      dr: r.net > 0 ? r.net : 0,
-      cr: r.net < 0 ? Math.abs(r.net) : 0
-    }));
-
-    const totalDr = rows.reduce((s, r) => s + r.dr, 0);
-    const totalCr = rows.reduce((s, r) => s + r.cr, 0);
-    return { rows, totalDr, totalCr, isBalanced: Math.abs(totalDr - totalCr) < 0.1 };
-  }, [doubleEntryBalances]);
+  const masterGroupSections = useMemo(
+    () =>
+      computeMasterGroupReport({
+        ledgers: masterLedgers,
+        groups: masterGroups,
+        entries,
+        vouchers,
+      }),
+    [masterLedgers, masterGroups, entries, vouchers]
+  );
 
   // Export to CSV
   const handleExportCSV = () => {
@@ -2220,6 +2047,10 @@ function ReportsPage({
         });
 
       } else if (activeReportTab === ("ledger" as any)) {
+        if (!selectedLedger.trim() || !ledgerDetails.matchedLedger) {
+          toast.error("Please select a created ledger from Master Data before exporting PDF.");
+          return;
+        }
         drawHeader(`Ledger Account Statement: ${selectedLedger}`);
 
         const totalDr = ledgerDetails.finalTxs.reduce((sum, t) => sum + t.dr, 0);
@@ -2479,307 +2310,53 @@ function ReportsPage({
         });
 
       } else if (activeReportTab === "group") {
-        drawHeader("Group Financial Report & Primary Group Balances");
+        drawHeader("Group Financial Report — Master Account Groups & Ledgers");
+        let y = 32;
 
-        const debtorList = (customers || []).map(c => {
-          const key = (c.name || "").trim();
-          const balance = (doubleEntryBalances?.customerBalances || {})[key] || { sales: 0, receipts: 0 };
-          const outstanding = balance.sales - balance.receipts;
-          return { name: c.name, outstanding };
-        }).filter(c => c.outstanding > 0);
+        if (masterGroupSections.length === 0) {
+          doc.setFontSize(9);
+          doc.setFont("helvetica", "normal");
+          doc.setTextColor(100, 116, 139);
+          doc.text("No accounting groups or ledgers created in Master Data yet.", 14, y + 6);
+        } else {
+          masterGroupSections.forEach((sec, gIdx) => {
+            if (y > pageHeight - 35) { doc.addPage(); y = 14; }
+            doc.setFillColor(15, 23, 42);
+            doc.rect(14, y, pageWidth - 28, 7, "F");
+            doc.setFontSize(8);
+            doc.setFont("helvetica", "bold");
+            doc.setTextColor(255, 255, 255);
+            doc.text(`${gIdx + 1}. ${sec.groupName.toUpperCase()} (${sec.groupType})`, 17, y + 4.5);
+            doc.text(`${fmt(sec.totalBalance)} (${sec.balanceType})`, pageWidth - 17, y + 4.5, { align: "right" });
+            y += 7;
 
-        const creditorList = (suppliers || []).map(s => {
-          const key = (s.name || "").trim();
-          const balance = (doubleEntryBalances?.supplierBalances || {})[key] || { purchases: 0, payments: 0 };
-          const outstanding = balance.purchases - balance.payments;
-          return { name: s.name, outstanding };
-        }).filter(s => s.outstanding > 0);
-
-        let y = 30;
-        const boxW = (pageWidth - 28 - 9) / 4;
-
-        // Mini Card 1: Assets
-        doc.setFillColor(236, 253, 245);
-        doc.roundedRect(14, y, boxW, 18, 2, 2, "F");
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(7);
-        doc.setTextColor(16, 185, 129);
-        doc.text("1. CURRENT ASSETS", 17, y + 5);
-        doc.setFontSize(8.5);
-        doc.text(`${fmt(bsCalculated.currentAssets)} (Dr)`, 17, y + 12);
-
-        // Mini Card 2: Equity
-        doc.setFillColor(239, 246, 255);
-        doc.roundedRect(14 + boxW + 3, y, boxW, 18, 2, 2, "F");
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(7);
-        doc.setTextColor(37, 99, 235);
-        doc.text("2. CAPITAL & EQUITY", 14 + boxW + 6, y + 5);
-        doc.setFontSize(8.5);
-        doc.text(`${fmt(bsCalculated.totalEquity)} (Cr)`, 14 + boxW + 6, y + 12);
-
-        // Mini Card 3: Liabilities
-        doc.setFillColor(254, 242, 242);
-        doc.roundedRect(14 + (boxW + 3) * 2, y, boxW, 18, 2, 2, "F");
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(7);
-        doc.setTextColor(220, 38, 38);
-        doc.text("3. LIABILITIES", 14 + (boxW + 3) * 2 + 3, y + 5);
-        doc.setFontSize(8.5);
-        doc.text(`${fmt(bsCalculated.creditors)} (Cr)`, 14 + (boxW + 3) * 2 + 3, y + 12);
-
-        // Mini Card 4: P&L
-        doc.setFillColor(250, 245, 255);
-        doc.roundedRect(14 + (boxW + 3) * 3, y, boxW, 18, 2, 2, "F");
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(7);
-        doc.setTextColor(147, 51, 234);
-        doc.text("4&5. INC & EXPENSES", 14 + (boxW + 3) * 3 + 3, y + 5);
-        doc.setFontSize(7.5);
-        doc.setTextColor(16, 185, 129);
-        doc.text(`Inc: ${fmt(doubleEntryBalances.salesAccount + doubleEntryBalances.otherIncome)}`, 14 + (boxW + 3) * 3 + 3, y + 10.5);
-        doc.setTextColor(220, 38, 38);
-        doc.text(`Exp: ${fmt(doubleEntryBalances.purchaseAccount + doubleEntryBalances.operatingExpenses)}`, 14 + (boxW + 3) * 3 + 3, y + 15);
-
-        y += 24;
-
-        // Group 1: Current Assets Group
-        const renderGroup1 = () => {
-          if (y > pageHeight - 35) { doc.addPage(); y = 14; }
-          doc.setFillColor(16, 185, 129);
-          doc.rect(14, y, pageWidth - 28, 7, "F");
-          doc.setFontSize(8);
-          doc.setFont("helvetica", "bold");
-          doc.setTextColor(255, 255, 255);
-          doc.text("1. CURRENT ASSETS GROUP", 17, y + 4.5);
-          doc.text(`${fmt(bsCalculated.currentAssets)} (Dr)`, pageWidth - 17, y + 4.5, { align: "right" });
-          y += 7;
-
-          const g1Items = [
-            { name: "Closing Inventory Valuation (Stock)", val: fmt(bsCalculated.stockValuation) },
-            { name: "Petty Cash Account", val: fmt(bsCalculated.cashBalance) },
-            { name: "SBI & HDFC Bank Accounts", val: fmt(bsCalculated.bankBalance) },
-            { name: "Sundry Debtors Account (Receivables)", val: fmt(bsCalculated.debtors) }
-          ];
-
-          g1Items.forEach((item, idx) => {
-            if (y > pageHeight - 25) { doc.addPage(); y = 14; }
-            if (idx % 2 === 0) {
+            if (sec.ledgers.length === 0) {
               doc.setFillColor(248, 250, 252);
               doc.rect(14, y, pageWidth - 28, 6.5, "F");
+              doc.setFontSize(7.5);
+              doc.setFont("helvetica", "italic");
+              doc.setTextColor(100, 116, 139);
+              doc.text("No ledgers created under this group.", 20, y + 4.5);
+              y += 9;
+            } else {
+              sec.ledgers.forEach((l, idx) => {
+                if (y > pageHeight - 25) { doc.addPage(); y = 14; }
+                if (idx % 2 === 0) {
+                  doc.setFillColor(248, 250, 252);
+                  doc.rect(14, y, pageWidth - 28, 6.5, "F");
+                }
+                doc.setFontSize(7.5);
+                doc.setFont("helvetica", "normal");
+                doc.setTextColor(51, 65, 85);
+                doc.text(l.name, 20, y + 4.5);
+                doc.setFont("helvetica", "bold");
+                doc.text(`${fmt(l.closingBalance)} (${l.balanceType})`, pageWidth - 17, y + 4.5, { align: "right" });
+                y += 6.5;
+              });
+              y += 4;
             }
-            doc.setFontSize(7.5);
-            doc.setFont("helvetica", "normal");
-            doc.setTextColor(51, 65, 85);
-            doc.text(item.name, 20, y + 4.5);
-            doc.setFont("helvetica", "bold");
-            doc.text(item.val, pageWidth - 17, y + 4.5, { align: "right" });
-            y += 6.5;
           });
-
-          // Customer Debtors Sub-List
-          if (debtorList.length > 0) {
-            if (y > pageHeight - 25) { doc.addPage(); y = 14; }
-            doc.setFillColor(236, 253, 245);
-            doc.rect(14, y, pageWidth - 28, 6, "F");
-            doc.setFontSize(7);
-            doc.setFont("helvetica", "bold");
-            doc.setTextColor(16, 185, 129);
-            doc.text("  └ DEBTOR CUSTOMER BALANCES BREAKDOWN:", 17, y + 4.2);
-            doc.text(`Total: ${fmt(bsCalculated.debtors)}`, pageWidth - 17, y + 4.2, { align: "right" });
-            y += 6;
-
-            debtorList.forEach((d, idx) => {
-              if (y > pageHeight - 25) { doc.addPage(); y = 14; }
-              if (idx % 2 === 0) {
-                doc.setFillColor(241, 245, 249);
-                doc.rect(14, y, pageWidth - 28, 6, "F");
-              }
-              doc.setFontSize(7);
-              doc.setFont("helvetica", "normal");
-              doc.setTextColor(51, 65, 85);
-              doc.text(`      • ${d.name}`, 22, y + 4);
-              doc.setFont("helvetica", "bold");
-              doc.setTextColor(16, 185, 129);
-              doc.text(fmt(d.outstanding), pageWidth - 17, y + 4, { align: "right" });
-              y += 6;
-            });
-          }
-          y += 4;
-        };
-
-        // Group 2: Capital & Equity Group
-        const renderGroup2 = () => {
-          if (y > pageHeight - 35) { doc.addPage(); y = 14; }
-          doc.setFillColor(37, 99, 235);
-          doc.rect(14, y, pageWidth - 28, 7, "F");
-          doc.setFontSize(8);
-          doc.setFont("helvetica", "bold");
-          doc.setTextColor(255, 255, 255);
-          doc.text("2. CAPITAL & EQUITY GROUP", 17, y + 4.5);
-          doc.text(`${fmt(bsCalculated.totalEquity)} (Cr)`, pageWidth - 17, y + 4.5, { align: "right" });
-          y += 7;
-
-          const g2Items = [
-            { name: "Owner's Opening Capital Account", val: fmt(bsCalculated.capitalAccount) },
-            { name: "Retained Earnings / Trading Surplus", val: fmt(bsCalculated.retainedEarnings) },
-            { name: "Capital Ledger Audit - Initial Contribution", val: fmt(bsCalculated.capitalAccount) },
-            { name: "Capital Ledger Audit - Cumulative Operating Surplus", val: fmt(bsCalculated.retainedEarnings) }
-          ];
-
-          g2Items.forEach((item, idx) => {
-            if (y > pageHeight - 25) { doc.addPage(); y = 14; }
-            if (idx % 2 === 0) {
-              doc.setFillColor(248, 250, 252);
-              doc.rect(14, y, pageWidth - 28, 6.5, "F");
-            }
-            doc.setFontSize(7.5);
-            doc.setFont("helvetica", "normal");
-            doc.setTextColor(51, 65, 85);
-            doc.text(item.name, 20, y + 4.5);
-            doc.setFont("helvetica", "bold");
-            doc.text(item.val, pageWidth - 17, y + 4.5, { align: "right" });
-            y += 6.5;
-          });
-          y += 4;
-        };
-
-        // Group 3: Current Liabilities Group
-        const renderGroup3 = () => {
-          if (y > pageHeight - 35) { doc.addPage(); y = 14; }
-          doc.setFillColor(217, 119, 6);
-          doc.rect(14, y, pageWidth - 28, 7, "F");
-          doc.setFontSize(8);
-          doc.setFont("helvetica", "bold");
-          doc.setTextColor(255, 255, 255);
-          doc.text("3. CURRENT LIABILITIES GROUP", 17, y + 4.5);
-          doc.text(`${fmt(bsCalculated.creditors)} (Cr)`, pageWidth - 17, y + 4.5, { align: "right" });
-          y += 7;
-
-          const g3Items = [
-            { name: "Sundry Creditors Account (Supplier Payables)", val: fmt(bsCalculated.creditors) }
-          ];
-
-          g3Items.forEach((item, idx) => {
-            if (y > pageHeight - 25) { doc.addPage(); y = 14; }
-            if (idx % 2 === 0) {
-              doc.setFillColor(248, 250, 252);
-              doc.rect(14, y, pageWidth - 28, 6.5, "F");
-            }
-            doc.setFontSize(7.5);
-            doc.setFont("helvetica", "normal");
-            doc.setTextColor(51, 65, 85);
-            doc.text(item.name, 20, y + 4.5);
-            doc.setFont("helvetica", "bold");
-            doc.text(item.val, pageWidth - 17, y + 4.5, { align: "right" });
-            y += 6.5;
-          });
-
-          // Creditor Supplier Sub-List
-          if (creditorList.length > 0) {
-            if (y > pageHeight - 25) { doc.addPage(); y = 14; }
-            doc.setFillColor(254, 242, 242);
-            doc.rect(14, y, pageWidth - 28, 6, "F");
-            doc.setFontSize(7);
-            doc.setFont("helvetica", "bold");
-            doc.setTextColor(220, 38, 38);
-            doc.text("  └ CREDITOR SUPPLIER BALANCES BREAKDOWN:", 17, y + 4.2);
-            doc.text(`Total: ${fmt(bsCalculated.creditors)}`, pageWidth - 17, y + 4.2, { align: "right" });
-            y += 6;
-
-            creditorList.forEach((c, idx) => {
-              if (y > pageHeight - 25) { doc.addPage(); y = 14; }
-              if (idx % 2 === 0) {
-                doc.setFillColor(241, 245, 249);
-                doc.rect(14, y, pageWidth - 28, 6, "F");
-              }
-              doc.setFontSize(7);
-              doc.setFont("helvetica", "normal");
-              doc.setTextColor(51, 65, 85);
-              doc.text(`      • ${c.name}`, 22, y + 4);
-              doc.setFont("helvetica", "bold");
-              doc.setTextColor(220, 38, 38);
-              doc.text(fmt(c.outstanding), pageWidth - 17, y + 4, { align: "right" });
-              y += 6;
-            });
-          }
-          y += 4;
-        };
-
-        // Group 4: Direct Income Group
-        const renderGroup4 = () => {
-          if (y > pageHeight - 35) { doc.addPage(); y = 14; }
-          doc.setFillColor(147, 51, 234);
-          doc.rect(14, y, pageWidth - 28, 7, "F");
-          doc.setFontSize(8);
-          doc.setFont("helvetica", "bold");
-          doc.setTextColor(255, 255, 255);
-          doc.text("4. DIRECT INCOME GROUP", 17, y + 4.5);
-          doc.text(`${fmt(doubleEntryBalances.salesAccount + doubleEntryBalances.otherIncome)} (Cr)`, pageWidth - 17, y + 4.5, { align: "right" });
-          y += 7;
-
-          const g4Items = [
-            { name: "Sales Revenue Account (Sales Billing)", val: fmt(doubleEntryBalances.salesAccount) },
-            { name: "Other Indirect Income (Receipt Vouchers & Misc)", val: fmt(doubleEntryBalances.otherIncome) }
-          ];
-
-          g4Items.forEach((item, idx) => {
-            if (y > pageHeight - 25) { doc.addPage(); y = 14; }
-            if (idx % 2 === 0) {
-              doc.setFillColor(248, 250, 252);
-              doc.rect(14, y, pageWidth - 28, 6.5, "F");
-            }
-            doc.setFontSize(7.5);
-            doc.setFont("helvetica", "normal");
-            doc.setTextColor(51, 65, 85);
-            doc.text(item.name, 20, y + 4.5);
-            doc.setFont("helvetica", "bold");
-            doc.text(item.val, pageWidth - 17, y + 4.5, { align: "right" });
-            y += 6.5;
-          });
-          y += 4;
-        };
-
-        // Group 5: Direct Expenses Group
-        const renderGroup5 = () => {
-          if (y > pageHeight - 35) { doc.addPage(); y = 14; }
-          doc.setFillColor(220, 38, 38);
-          doc.rect(14, y, pageWidth - 28, 7, "F");
-          doc.setFontSize(8);
-          doc.setFont("helvetica", "bold");
-          doc.setTextColor(255, 255, 255);
-          doc.text("5. DIRECT EXPENSES GROUP", 17, y + 4.5);
-          doc.text(`${fmt(doubleEntryBalances.purchaseAccount + doubleEntryBalances.operatingExpenses)} (Dr)`, pageWidth - 17, y + 4.5, { align: "right" });
-          y += 7;
-
-          const g5Items = [
-            { name: "Purchase Accounts (COGS Inward Bills)", val: fmt(doubleEntryBalances.purchaseAccount) },
-            { name: "Operating Expenses, Salaries & Rent", val: fmt(doubleEntryBalances.operatingExpenses) },
-            { name: "Total Outflow & Expenditure Disbursals", val: fmt(doubleEntryBalances.purchaseAccount + doubleEntryBalances.operatingExpenses) }
-          ];
-
-          g5Items.forEach((item, idx) => {
-            if (y > pageHeight - 25) { doc.addPage(); y = 14; }
-            if (idx % 2 === 0) {
-              doc.setFillColor(248, 250, 252);
-              doc.rect(14, y, pageWidth - 28, 6.5, "F");
-            }
-            doc.setFontSize(7.5);
-            doc.setFont("helvetica", "normal");
-            doc.setTextColor(51, 65, 85);
-            doc.text(item.name, 20, y + 4.5);
-            doc.setFont("helvetica", "bold");
-            doc.text(item.val, pageWidth - 17, y + 4.5, { align: "right" });
-            y += 6.5;
-          });
-          y += 4;
-        };
-
-        renderGroup1();
-        renderGroup2();
-        renderGroup3();
-        renderGroup4();
-        renderGroup5();
+        }
 
       } else {
         // Default / General statement generator for PL, BS, TB, Payable, Receivable, Outstanding, Day Book, Sales-Purchase
@@ -3966,7 +3543,7 @@ function ReportsPage({
                       <div className="flex justify-between py-1 px-2 text-muted-foreground border-b border-border/40">
                         <span className="flex items-center gap-2">
                           <Coins size={13} className="text-muted-foreground" />
-                          <span>Cash in Hand (Petty Cash Account)</span>
+                          <span>Cash in Hand</span>
                         </span>
                         <span className="font-semibold text-foreground">{fmt(bsCalculated.cashBalance)}</span>
                       </div>
@@ -3974,7 +3551,7 @@ function ReportsPage({
                       <div className="flex justify-between py-1 px-2 text-muted-foreground border-b border-border/40">
                         <span className="flex items-center gap-2">
                           <Building size={13} className="text-muted-foreground" />
-                          <span>Bank Balances (HDFC & SBI Accounts)</span>
+                          <span>Bank Balances</span>
                         </span>
                         <span className="font-semibold text-foreground">{fmt(bsCalculated.bankBalance)}</span>
                       </div>
@@ -4206,21 +3783,49 @@ function ReportsPage({
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
-                    <th className="px-4 py-2.5">Account Head Description</th>
+                    <th className="px-4 py-2.5">Account Ledger (Master Data)</th>
+                    <th className="px-4 py-2.5">Parent Group</th>
                     <th className="px-4 py-2.5 text-right">Debit Balance (Dr)</th>
                     <th className="px-4 py-2.5 text-right">Credit Balance (Cr)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60 font-mono">
-                  {trialBalanceRows.rows.map((r, i) => (
-                    <tr key={i} className="hover:bg-secondary/10">
-                      <td className="px-4 py-2.5 font-bold text-foreground">{r.account}</td>
-                      <td className="px-4 py-2.5 text-right font-bold text-foreground">{r.dr > 0 ? fmt(r.dr) : "-"}</td>
-                      <td className="px-4 py-2.5 text-right font-bold text-foreground">{r.cr > 0 ? fmt(r.cr) : "-"}</td>
+                  {trialBalanceRows.rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="px-4 py-10 text-center font-sans">
+                        <p className="text-sm font-semibold text-foreground">No account ledgers created in Master Data yet</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Only ledgers created under Master Data → Accounts → Ledgers appear in Trial Balance.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setPage("master-accounts-ledger")}
+                          className="mt-3 px-4 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 cursor-pointer"
+                        >
+                          Create Ledger in Master Data
+                        </button>
+                      </td>
                     </tr>
-                  ))}
+                  ) : (
+                    trialBalanceRows.rows.map((r, i) => (
+                      <tr
+                        key={i}
+                        onClick={() => {
+                          setSelectedLedger(r.account);
+                          setActiveReportTab("ledger");
+                        }}
+                        className="hover:bg-secondary/10 cursor-pointer"
+                        title="Click to inspect ledger statement"
+                      >
+                        <td className="px-4 py-2.5 font-bold text-foreground">{r.account}</td>
+                        <td className="px-4 py-2.5 text-muted-foreground font-sans">{r.group}</td>
+                        <td className="px-4 py-2.5 text-right font-bold text-foreground">{r.dr > 0 ? fmt(r.dr) : "-"}</td>
+                        <td className="px-4 py-2.5 text-right font-bold text-foreground">{r.cr > 0 ? fmt(r.cr) : "-"}</td>
+                      </tr>
+                    ))
+                  )}
                   <tr className="bg-primary/10 font-bold border-primary text-sm">
-                    <td className="px-4 py-3 uppercase text-foreground">GRAND TOTAL BALANCE</td>
+                    <td colSpan={2} className="px-4 py-3 uppercase text-foreground">GRAND TOTAL BALANCE</td>
                     <td className="px-4 py-3 text-right text-primary">{fmt(trialBalanceRows.totalDr)}</td>
                     <td className="px-4 py-3 text-right text-blue-600">{fmt(trialBalanceRows.totalCr)}</td>
                   </tr>
@@ -4644,18 +4249,33 @@ function ReportsPage({
                   value={selectedLedger}
                   onChange={setSelectedLedger}
                   options={ledgerDetails.options}
-                  placeholder="Type or pick an account ledger…"
+                  placeholder={ledgerDetails.options.length === 0 ? "No ledgers created in Master Data" : "Type or pick a created ledger…"}
+                  emptyText="No ledgers created in Master Data yet"
                   ariaLabel="Select Account Ledger"
-                  allowCustom
+                  allowCustom={false}
                 />
               </div>
             </div>
           </div>
 
-          {!selectedLedger.trim() ? (
+          {ledgerDetails.options.length === 0 ? (
+            <div className="bg-card border border-dashed border-border rounded-lg px-5 py-10 text-center">
+              <p className="text-sm font-semibold text-foreground">No account ledgers created yet</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Only ledgers created in Master Data → Accounts → Ledgers (finance, bank, cash, customer, supplier, fees structure, etc.) appear here.
+              </p>
+              <button
+                type="button"
+                onClick={() => setPage("master-accounts-ledger")}
+                className="mt-4 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 cursor-pointer"
+              >
+                Create Ledger in Master Data
+              </button>
+            </div>
+          ) : !selectedLedger.trim() || !ledgerDetails.matchedLedger ? (
             <div className="bg-card border border-dashed border-border rounded-lg px-5 py-10 text-center">
               <p className="text-sm font-semibold text-foreground">No ledger selected</p>
-              <p className="text-xs text-muted-foreground mt-1">Type or pick an account ledger above to see its running statement.</p>
+              <p className="text-xs text-muted-foreground mt-1">Type or pick a created Master Data ledger above to see its running statement.</p>
             </div>
           ) : (
             <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
@@ -4742,244 +4362,95 @@ function ReportsPage({
       {/* VIEW: GROUP REPORTS */}
       {activeReportTab === ("group" as any) && (
         <div className="space-y-6 animate-in fade-in duration-200">
-          <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
-            <h3 className="font-serif font-bold text-lg text-foreground">Summarized Group Balances</h3>
-            <p className="text-xs text-muted-foreground tabular-nums">Aggregated list of accounting ledger balances organized by primary balance sheet groups</p>
+          <div className="bg-card border border-border p-4 rounded-lg shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="font-serif font-bold text-lg text-foreground">Summarized Group Balances</h3>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Displays only accounting groups and ledgers created in Master Data → Accounts
+              </p>
+            </div>
+            <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-secondary/40 text-muted-foreground border border-border">
+              {masterGroupSections.length} Group(s) • {masterLedgers.length} Ledger(s)
+            </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Group 1: Current Assets */}
-            <div className="bg-card border border-border rounded-lg shadow-sm p-5 space-y-4">
-              <div 
-                onClick={() => toggleGroupSection("assets")}
-                className="tabular-nums font-bold text-xs text-primary border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-primary transition-colors select-none"
-              >
-                <span className="flex items-center gap-2">
-                  {expandedGroupSections.assets ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                  <span>1. Current Assets Group</span>
-                </span>
-                <span className="text-sm font-extrabold">{fmt(bsCalculated.currentAssets)} (Dr)</span>
+          {masterGroupSections.length === 0 ? (
+            <div className="bg-card border border-dashed border-border rounded-lg px-5 py-12 text-center">
+              <p className="text-sm font-semibold text-foreground">No accounting groups or ledgers created in Master Data yet</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Create account groups and ledgers (finance, bank, customer, supplier, fees structure, etc.) in Master Data to view grouped ledger balances here.
+              </p>
+              <div className="mt-4 flex items-center justify-center gap-2.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setPage("master-accounts-groups")}
+                  className="px-4 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground border border-border text-xs font-bold cursor-pointer"
+                >
+                  Create Account Group
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPage("master-accounts-ledger")}
+                  className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 cursor-pointer"
+                >
+                  Create Account Ledger
+                </button>
               </div>
-
-              {expandedGroupSections.assets && (
-                <div className="space-y-3 tabular-nums text-xs animate-in fade-in slide-in-from-top-1 duration-200">
-                  <div className="space-y-2 text-muted-foreground">
-                    <div className="flex justify-between hover:bg-secondary/20 p-1.5 rounded border-b border-border/40">
-                      <span>Closing Inventory Valuation (Stock)</span>
-                      <span className="text-foreground font-bold">{fmt(bsCalculated.stockValuation)}</span>
-                    </div>
-                    <div className="flex justify-between hover:bg-secondary/20 p-1.5 rounded border-b border-border/40">
-                      <span>Petty Cash Account</span>
-                      <span className="text-foreground font-bold">{fmt(bsCalculated.cashBalance)}</span>
-                    </div>
-                    <div className="flex justify-between hover:bg-secondary/20 p-1.5 rounded border-b border-border/40">
-                      <span>SBI & HDFC Bank Accounts</span>
-                      <span className="text-foreground font-bold">{fmt(bsCalculated.bankBalance)}</span>
-                    </div>
-                    <div className="flex justify-between hover:bg-secondary/20 p-1.5 rounded border-b border-border/40">
-                      <span>Sundry Debtors Account (Receivables)</span>
-                      <span className="text-foreground font-bold">{fmt(bsCalculated.debtors)}</span>
-                    </div>
-                  </div>
-
-                  {/* Customer Debtors Dropdown Detail */}
-                  <div className="bg-secondary/20 p-3 rounded-lg border border-border/50 max-h-48 overflow-y-auto">
-                    <div className="text-[10px] font-bold text-primary mb-1.5 flex items-center justify-between">
-                      <span>Debtor Customer Balances:</span>
-                      <span>Total: {fmt(bsCalculated.debtors)}</span>
-                    </div>
-                    {(() => {
-                      const debtorList = (customers || []).map(c => {
-                        const key = (c.name || "").trim();
-                        const balance = (doubleEntryBalances?.customerBalances || {})[key] || { sales: 0, receipts: 0 };
-                        const outstanding = balance.sales - balance.receipts;
-                        return { name: c.name, outstanding };
-                      }).filter(c => c.outstanding > 0);
-
-                      if (debtorList.length === 0) {
-                        return <div className="text-[11px] text-muted-foreground italic">No active customer receivables.</div>;
-                      }
-
-                      return debtorList.map((d, i) => (
-                        <div key={i} className="flex justify-between text-[11px] py-1 border-b border-border/30 last:border-0">
-                          <span className="font-bold text-foreground">{d.name}</span>
-                          <span className="font-bold text-primary">{fmt(d.outstanding)}</span>
-                        </div>
-                      ));
-                    })()}
-                  </div>
-                </div>
-              )}
             </div>
-
-            {/* Group 2: Equity & Capital */}
-            <div className="bg-card border border-border rounded-lg shadow-sm p-5 space-y-4">
-              <div 
-                onClick={() => toggleGroupSection("equity")}
-                className="tabular-nums font-bold text-xs text-blue-600 border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-blue-500 transition-colors select-none"
-              >
-                <span className="flex items-center gap-2">
-                  {expandedGroupSections.equity ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                  <span>2. Capital & Equity Group</span>
-                </span>
-                <span className="text-sm font-extrabold">{fmt(bsCalculated.totalEquity)} (Cr)</span>
-              </div>
-
-              {expandedGroupSections.equity && (
-                <div className="space-y-3 tabular-nums text-xs animate-in fade-in slide-in-from-top-1 duration-200">
-                  <div className="space-y-2 text-muted-foreground">
-                    <div className="flex justify-between hover:bg-secondary/20 p-1.5 rounded border-b border-border/40">
-                      <span>Owner's Opening Capital Account</span>
-                      <span className="text-foreground font-bold">{fmt(bsCalculated.capitalAccount)}</span>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {masterGroupSections.map((sec, idx) => {
+                const secKey = `master_grp_${sec.groupName.toLowerCase()}`;
+                const isExpanded = expandedGroupSections[secKey] !== false;
+                return (
+                  <div key={sec.groupName} className="bg-card border border-border rounded-lg shadow-sm p-5 space-y-4">
+                    <div
+                      onClick={() => toggleGroupSection(secKey)}
+                      className="tabular-nums font-bold text-xs text-primary border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:opacity-85 transition-opacity select-none"
+                    >
+                      <span className="flex items-center gap-2">
+                        {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                        <span>{idx + 1}. {sec.groupName}</span>
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-secondary text-muted-foreground">
+                          {sec.groupType}
+                        </span>
+                      </span>
+                      <span className="text-sm font-extrabold">
+                        {fmt(sec.totalBalance)} ({sec.balanceType})
+                      </span>
                     </div>
-                    <div className="flex justify-between hover:bg-secondary/20 p-1.5 rounded border-b border-border/40">
-                      <span>Retained Earnings / Trading Surplus</span>
-                      <span className="text-foreground font-bold">{fmt(bsCalculated.retainedEarnings)}</span>
-                    </div>
+
+                    {isExpanded && (
+                      <div className="space-y-2 tabular-nums text-xs animate-in fade-in slide-in-from-top-1 duration-200">
+                        {sec.ledgers.length === 0 ? (
+                          <div className="text-[11px] text-muted-foreground italic py-2">
+                            No ledgers created under this group yet.
+                          </div>
+                        ) : (
+                          sec.ledgers.map((l) => (
+                            <div
+                              key={l.id}
+                              onClick={() => {
+                                setSelectedLedger(l.name);
+                                setActiveReportTab("ledger");
+                              }}
+                              className="flex justify-between items-center hover:bg-secondary/30 p-2 rounded border-b border-border/40 last:border-0 cursor-pointer transition-colors"
+                              title="Click to inspect this ledger statement"
+                            >
+                              <span className="font-semibold text-foreground">{l.name}</span>
+                              <span className="font-mono font-bold text-foreground">
+                                {fmt(l.closingBalance)} ({l.balanceType})
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
                   </div>
-
-                  <div className="bg-secondary/20 p-3 rounded-lg border border-border/50 text-[11px] space-y-1">
-                    <div className="text-[10px] font-bold text-blue-600 mb-1">Capital Ledger Audit:</div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Initial Capital Contribution:</span>
-                      <span className="font-bold text-foreground">{fmt(bsCalculated.capitalAccount)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Cumulative Operating Surplus:</span>
-                      <span className="font-bold text-primary">{fmt(bsCalculated.retainedEarnings)}</span>
-                    </div>
-                  </div>
-                </div>
-              )}
+                );
+              })}
             </div>
-
-            {/* Group 3: Current Liabilities */}
-            <div className="bg-card border border-border rounded-lg shadow-sm p-5 space-y-4">
-              <div 
-                onClick={() => toggleGroupSection("liabilities")}
-                className="tabular-nums font-bold text-xs text-orange-600 border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-orange-500 transition-colors select-none"
-              >
-                <span className="flex items-center gap-2">
-                  {expandedGroupSections.liabilities ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                  <span>3. Current Liabilities Group</span>
-                </span>
-                <span className="text-sm font-extrabold">{fmt(bsCalculated.creditors)} (Cr)</span>
-              </div>
-
-              {expandedGroupSections.liabilities && (
-                <div className="space-y-3 tabular-nums text-xs animate-in fade-in slide-in-from-top-1 duration-200">
-                  <div className="space-y-2 text-muted-foreground">
-                    <div className="flex justify-between hover:bg-secondary/20 p-1.5 rounded border-b border-border/40">
-                      <span>Sundry Creditors Account (Supplier Payables)</span>
-                      <span className="text-foreground font-bold">{fmt(bsCalculated.creditors)}</span>
-                    </div>
-                  </div>
-
-                  {/* Supplier Creditors Dropdown Detail */}
-                  <div className="bg-secondary/20 p-3 rounded-lg border border-border/50 max-h-48 overflow-y-auto">
-                    <div className="text-[10px] font-bold text-red-500 mb-1.5 flex items-center justify-between">
-                      <span>Creditor Supplier Balances:</span>
-                      <span>Total: {fmt(bsCalculated.creditors)}</span>
-                    </div>
-                    {(() => {
-                      const creditorList = (suppliers || []).map(s => {
-                        const key = (s.name || "").trim();
-                        const balance = (doubleEntryBalances?.supplierBalances || {})[key] || { purchases: 0, payments: 0 };
-                        const outstanding = balance.purchases - balance.payments;
-                        return { name: s.name, outstanding };
-                      }).filter(s => s.outstanding > 0);
-
-                      if (creditorList.length === 0) {
-                        return <div className="text-[11px] text-muted-foreground italic">No active supplier payables.</div>;
-                      }
-
-                      return creditorList.map((c, i) => (
-                        <div key={i} className="flex justify-between text-[11px] py-1 border-b border-border/30 last:border-0">
-                          <span className="font-bold text-foreground">{c.name}</span>
-                          <span className="font-bold text-red-500">{fmt(c.outstanding)}</span>
-                        </div>
-                      ));
-                    })()}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Group 4: Direct Income */}
-            <div className="bg-card border border-border rounded-lg shadow-sm p-5 space-y-4">
-              <div 
-                onClick={() => toggleGroupSection("income")}
-                className="tabular-nums font-bold text-xs text-primary border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-primary transition-colors select-none"
-              >
-                <span className="flex items-center gap-2">
-                  {expandedGroupSections.income ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                  <span>4. Direct Income Group</span>
-                </span>
-                <span className="text-sm font-extrabold">{fmt(doubleEntryBalances.salesAccount + doubleEntryBalances.otherIncome)} (Cr)</span>
-              </div>
-
-              {expandedGroupSections.income && (
-                <div className="space-y-3 tabular-nums text-xs animate-in fade-in slide-in-from-top-1 duration-200">
-                  <div className="space-y-2 text-muted-foreground">
-                    <div className="flex justify-between hover:bg-secondary/20 p-1.5 rounded border-b border-border/40">
-                      <span>Sales Revenue Account</span>
-                      <span className="text-foreground font-bold">{fmt(doubleEntryBalances.salesAccount)}</span>
-                    </div>
-                    <div className="flex justify-between hover:bg-secondary/20 p-1.5 rounded border-b border-border/40">
-                      <span>Other Indirect Income</span>
-                      <span className="text-foreground font-bold">{fmt(doubleEntryBalances.otherIncome)}</span>
-                    </div>
-                  </div>
-
-                  <div className="bg-secondary/20 p-3 rounded-lg border border-border/50 text-[11px] space-y-1">
-                    <div className="text-[10px] font-bold text-primary mb-1">Income Breakdown:</div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Sales Billing Revenue:</span>
-                      <span className="font-bold text-primary">{fmt(doubleEntryBalances.salesAccount)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Receipt Vouchers & Indirect:</span>
-                      <span className="font-bold text-primary">{fmt(doubleEntryBalances.otherIncome)}</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Group 5: Direct Expenses */}
-            <div className="bg-card border border-border rounded-lg shadow-sm p-5 space-y-4 md:col-span-2">
-              <div 
-                onClick={() => toggleGroupSection("expenses")}
-                className="tabular-nums font-bold text-xs text-red-600 border-b border-border pb-2 flex justify-between items-center cursor-pointer hover:text-red-500 transition-colors select-none"
-              >
-                <span className="flex items-center gap-2">
-                  {expandedGroupSections.expenses ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                  <span>5. Direct Expenses Group</span>
-                </span>
-                <span className="text-sm font-extrabold">{fmt(doubleEntryBalances.purchaseAccount + doubleEntryBalances.operatingExpenses)} (Dr)</span>
-              </div>
-
-              {expandedGroupSections.expenses && (
-                <div className="space-y-3 tabular-nums text-xs animate-in fade-in slide-in-from-top-1 duration-200">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-muted-foreground">
-                    <div className="flex justify-between hover:bg-secondary/20 p-2 rounded border border-border/40">
-                      <span>Purchase Accounts (COGS Inward Bills)</span>
-                      <span className="text-foreground font-bold">{fmt(doubleEntryBalances.purchaseAccount)}</span>
-                    </div>
-                    <div className="flex justify-between hover:bg-secondary/20 p-2 rounded border border-border/40">
-                      <span>Operating Expenses, Salaries & Rent</span>
-                      <span className="text-foreground font-bold">{fmt(doubleEntryBalances.operatingExpenses)}</span>
-                    </div>
-                  </div>
-
-                  <div className="bg-secondary/20 p-3 rounded-lg border border-border/50 text-[11px] flex justify-between items-center">
-                    <span className="text-muted-foreground">Total Outflow & Expenditure Disbursals:</span>
-                    <span className="font-extrabold text-red-600">{fmt(doubleEntryBalances.purchaseAccount + doubleEntryBalances.operatingExpenses)}</span>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+          )}
         </div>
       )}
 

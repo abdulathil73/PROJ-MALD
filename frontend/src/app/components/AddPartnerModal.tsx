@@ -2,6 +2,12 @@ import React, { useState, useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { toast } from "sonner";
 import type { Customer, Supplier } from "../types";
+import {
+  parseOptionalCreditAmount,
+  parseOptionalCreditDays,
+  sanitizeCreditAmountInput,
+  sanitizeCreditDaysInput,
+} from "../utils/creditLimitUtils";
 
 interface AddPartnerModalProps {
   isOpen: boolean;
@@ -17,8 +23,8 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
   const [phone, setPhone] = useState("");
   const [gstNo, setGstNo] = useState("");
   const [currency, setCurrency] = useState<"USD" | "MVR">("MVR");
-  const [creditLimitDays, setCreditLimitDays] = useState<number>(0);
-  const [creditLimitAmount, setCreditLimitAmount] = useState<number>(0);
+  const [creditLimitDays, setCreditLimitDays] = useState<string>("");
+  const [creditLimitAmount, setCreditLimitAmount] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
 
   const nameRef = useRef<HTMLInputElement>(null);
@@ -86,8 +92,8 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
       phone: phone.trim(),
       gstNo: gstNo.trim().toUpperCase(),
       currency: type === "Supplier" ? currency : undefined,
-      creditLimitDays: creditLimitDays > 0 ? creditLimitDays : undefined,
-      creditLimitAmount: creditLimitAmount > 0 ? creditLimitAmount : undefined
+      creditLimitDays: creditLimitDays === "" ? undefined : parseOptionalCreditDays(creditLimitDays),
+      creditLimitAmount: creditLimitAmount === "" ? undefined : parseOptionalCreditAmount(creditLimitAmount)
     });
     setSubmitting(false);
 
@@ -98,8 +104,8 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
       setPhone("");
       setGstNo("");
       setCurrency("MVR");
-      setCreditLimitDays(0);
-      setCreditLimitAmount(0);
+      setCreditLimitDays("");
+      setCreditLimitAmount("");
       onClose();
     }
   };
@@ -204,9 +210,10 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
               <label className="block tabular-nums text-[10px] text-amber-600 dark:text-amber-400 font-bold uppercase mb-1">Credit Limit (Days)</label>
               <input
                 type="number"
-                placeholder="e.g. 15 or 30"
-                value={creditLimitDays || ""}
-                onChange={e => setCreditLimitDays(e.target.value === "" ? 0 : parseInt(e.target.value, 10) || 0)}
+                min={0}
+                placeholder="e.g. 0, 15 or 30"
+                value={creditLimitDays}
+                onChange={e => setCreditLimitDays(sanitizeCreditDaysInput(e.target.value))}
                 className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground font-mono focus:outline-none"
               />
             </div>
@@ -216,10 +223,11 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
               </label>
               <input
                 type="number"
+                min={0}
                 step="0.01"
-                placeholder="e.g. 50000"
-                value={creditLimitAmount || ""}
-                onChange={e => setCreditLimitAmount(e.target.value === "" ? 0 : parseFloat(e.target.value) || 0)}
+                placeholder="e.g. 0 or 50000"
+                value={creditLimitAmount}
+                onChange={e => setCreditLimitAmount(sanitizeCreditAmountInput(e.target.value))}
                 className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground font-mono focus:outline-none"
               />
             </div>

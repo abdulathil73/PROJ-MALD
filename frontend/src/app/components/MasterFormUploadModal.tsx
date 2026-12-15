@@ -12,6 +12,7 @@ import {
   readFileAsBase64,
   parseCsvMasterForm,
 } from "../utils/masterFormUtils";
+import { sanitizeCreditAmountInput, sanitizeCreditDaysInput } from "../utils/creditLimitUtils";
 
 interface MasterFormUploadModalProps {
   open: boolean;
@@ -441,8 +442,8 @@ export function MasterFormUploadModal({
                               setFormData((prev) => ({
                                 ...prev,
                                 isCreditCustomer: enabled,
-                                creditLimitDays: enabled ? prev.creditLimitDays || 0 : 0,
-                                creditLimitAmount: enabled ? prev.creditLimitAmount || 0 : 0,
+                                creditLimitDays: enabled ? (prev.creditLimitDays ?? "") : "",
+                                creditLimitAmount: enabled ? (prev.creditLimitAmount ?? "") : "",
                               }));
                             }}
                             className="accent-amber-600 w-3.5 h-3.5"
@@ -537,8 +538,9 @@ export function MasterFormUploadModal({
                         <input
                           type="number"
                           min={0}
-                          value={formData.creditLimitDays ?? 0}
-                          onChange={(e) => updateField("creditLimitDays", Number(e.target.value) || 0)}
+                          placeholder="e.g. 0 or 30"
+                          value={formData.creditLimitDays ?? ""}
+                          onChange={(e) => updateField("creditLimitDays", sanitizeCreditDaysInput(e.target.value))}
                           className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
                         />
                       </div>
@@ -549,8 +551,10 @@ export function MasterFormUploadModal({
                         <input
                           type="number"
                           min={0}
-                          value={formData.creditLimitAmount ?? 0}
-                          onChange={(e) => updateField("creditLimitAmount", Number(e.target.value) || 0)}
+                          step="0.01"
+                          placeholder="e.g. 0 or 50000"
+                          value={formData.creditLimitAmount ?? ""}
+                          onChange={(e) => updateField("creditLimitAmount", sanitizeCreditAmountInput(e.target.value))}
                           className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
                         />
                       </div>

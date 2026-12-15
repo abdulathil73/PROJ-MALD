@@ -6,6 +6,7 @@ import type { UserItem } from "./MasterConsoleView";
 import {
   DEFAULT_EMPLOYEES
 } from "../utils/appUtils";
+import { classifyMasterLedgers, useMasterLedgers } from "../utils/masterLedgers";
 
 // ─── Salary Sheet Page ──────────────────────────────────────────────────────
 function SalarySheetPage({
@@ -19,10 +20,24 @@ function SalarySheetPage({
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; // YYYY-MM
   });
+  const { ledgers: masterLedgers } = useMasterLedgers(activeCompanyId);
+  const classifiedLedgers = useMemo(() => classifyMasterLedgers(masterLedgers), [masterLedgers]);
+  const disbursalLedgerOptions = useMemo(
+    () => (classifiedLedgers.bankAndCashNames.length > 0 ? classifiedLedgers.bankAndCashNames : classifiedLedgers.allNames),
+    [classifiedLedgers]
+  );
+
   const [employees, setEmployees] = useState<UserItem[]>([]);
   const [sheetData, setSheetData] = useState<Record<string, { workedDays: number; overtimeHours: number; deductions: number }>>({});
-  const [creditAccount, setCreditAccount] = useState("Petty Cash");
+  const [creditAccount, setCreditAccount] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setCreditAccount((prev) => {
+      if (prev && disbursalLedgerOptions.includes(prev)) return prev;
+      return disbursalLedgerOptions[0] || "";
+    });
+  }, [disbursalLedgerOptions]);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPaySlipEmp, setSelectedPaySlipEmp] = useState<any | null>(null);
 
@@ -201,6 +216,15 @@ function SalarySheetPage({
       toast.error("Nothing to disburse.");
       return;
     }
+    if (!creditAccount.trim()) {
+      toast.error("No disbursal ledger created in Master Data. Create a Bank or Cash ledger under Master Data → Accounts → Ledgers first.");
+      return;
+    }
+
+    const salaryExpenseLedger =
+      classifiedLedgers.nonBankCashNames.find((n) => /salary|wage|payroll/i.test(n)) ||
+      classifiedLedgers.nonBankCashNames[0] ||
+      creditAccount;
 
     setSubmitting(true);
     try {
@@ -212,10 +236,10 @@ function SalarySheetPage({
         body: JSON.stringify({
           type: "payment",
           date: new Date().toISOString().split("T")[0],
-          debitAccount: "Staff Salary & Wages",
+          debitAccount: salaryExpenseLedger,
           creditAccount: creditAccount,
           amount: totalNetSalary,
-          mode: "bank",
+          mode: /cash|petty/i.test(creditAccount) ? "cash" : "bank",
           referenceNo: `SAL-${date.replace("-", "")}`,
           narration: `Consolidated staff salaries disbursal for period ${date}. Total staff: ${employees.length}`
         })
@@ -252,10 +276,10 @@ function SalarySheetPage({
         voucherNo: `VCH-SAL-${Date.now().toString().slice(-5)}`,
         type: "payment",
         date: new Date().toISOString().split("T")[0],
-        debitAccount: "Staff Salary & Wages",
+        debitAccount: salaryExpenseLedger,
         creditAccount: creditAccount,
         amount: totalNetSalary,
-        mode: "bank",
+        mode: /cash|petty/i.test(creditAccount) ? "cash" : "bank",
         referenceNo: `SAL-${date.replace("-", "")}`,
         narration: `Staff salaries disbursal for month ${date}. Employees: ${employees.length}`
       };
@@ -370,9 +394,13 @@ function SalarySheetPage({
               onChange={e => setCreditAccount(e.target.value)}
               className="px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-teal-500"
             >
-              <option value="Petty Cash">Petty Cash Account</option>
-              <option value="Cash">Cash Reserve Account</option>
-              <option value="Bank Account">Bank Transfer Account</option>
+              {disbursalLedgerOptions.length === 0 ? (
+                <option value="">-- No ledgers created in Master Data --</option>
+              ) : (
+                disbursalLedgerOptions.map((acc) => (
+                  <option key={acc} value={acc}>{acc}</option>
+                ))
+              )}
             </select>
           </div>
         </div>

@@ -23,6 +23,7 @@ import Sidebar from "./components/layout/Sidebar";
 import TopHeader from "./components/layout/TopHeader";
 import IntroSplashScreen from "./pages/IntroSplashScreen";
 import { formatAccessDate, isOwnerAccount } from "./utils/userAccess";
+import { notifyMasterLedgersUpdated } from "./utils/masterLedgers";
 import LoginPage from "./pages/LoginPage";
 
 // Route-level code splitting for all heavy workspace modules & on-demand modals
@@ -750,6 +751,9 @@ export default function App() {
             if (mData && typeof mData === "object") {
               if (Array.isArray(mData.groups)) localStorage.setItem(`company_${activeCompanyId}_master_groups`, JSON.stringify(mData.groups));
               if (Array.isArray(mData.ledgers)) localStorage.setItem(`company_${activeCompanyId}_master_ledgers`, JSON.stringify(mData.ledgers));
+              localStorage.removeItem("master_groups");
+              localStorage.removeItem("master_ledgers");
+              notifyMasterLedgersUpdated(activeCompanyId);
               if (Array.isArray(mData.categories)) localStorage.setItem(`company_${activeCompanyId}_master_categories`, JSON.stringify(mData.categories));
               if (Array.isArray(mData.units)) localStorage.setItem(`company_${activeCompanyId}_master_units`, JSON.stringify(mData.units));
               if (Array.isArray(mData.packings)) localStorage.setItem(`company_${activeCompanyId}_master_packings`, JSON.stringify(mData.packings));

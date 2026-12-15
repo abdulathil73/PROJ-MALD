@@ -27,7 +27,7 @@ import { jsPDF } from "jspdf";
 import type { StockEntry, Voucher } from "../types";
 import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 import { formatDDMMYYYY, PRECONFIGURED_COMPANIES } from "../utils/appUtils";
-import { USD_CONTRA_ACCOUNTS } from "../utils/voucherUtils";
+import { classifyMasterLedgers, useMasterLedgers } from "../utils/masterLedgers";
 import {
   extractBookBankTransactions,
   generateSampleBrsCsv,
@@ -138,44 +138,16 @@ export default function BrsPage({
     [activeCompanyId]
   );
 
-  // Bank account options from defaults + Master Ledgers + posted vouchers
-  const bankAccountOptions = useMemo(() => {
-    const accounts = new Set<string>([
-      "BML MVR Bank A/C",
-      "MIB MVR Bank A/C",
-      "HDFC Bank A/C",
-      ...USD_CONTRA_ACCOUNTS.filter((a) => a.toLowerCase().includes("bank")),
-    ]);
+  // Strictly list ONLY bank ledgers created in Master Data → Accounts → Ledgers
+  const { ledgers: masterLedgers } = useMasterLedgers(activeCompanyId);
+  const classifiedLedgers = useMemo(() => classifyMasterLedgers(masterLedgers), [masterLedgers]);
+  const bankAccountOptions = useMemo(() => classifiedLedgers.bankOnlyNames, [classifiedLedgers]);
 
-    try {
-      const scoped = localStorage.getItem(`company_${activeCompanyId}_master_ledgers`) || localStorage.getItem("master_ledgers");
-      if (scoped) {
-        const parsed = JSON.parse(scoped);
-        if (Array.isArray(parsed)) {
-          parsed.forEach((l: any) => {
-            const name = String(l?.name || "").trim();
-            const grp = String(l?.groupName || "").toLowerCase();
-            if (name && (grp.includes("bank") || name.toLowerCase().includes("bank") || /\b(bml|mib|hdfc|sbi)\b/i.test(name))) {
-              accounts.add(name);
-            }
-          });
-        }
-      }
-    } catch {
-      // Ignore storage errors
+  useEffect(() => {
+    if (selectedBankAccount !== "all" && !bankAccountOptions.includes(selectedBankAccount)) {
+      setSelectedBankAccount("all");
     }
-
-    vouchers.forEach((v) => {
-      [v.debitAccount, v.creditAccount].forEach((acc) => {
-        const name = String(acc || "").trim();
-        if (name && /bank|bml|mib|hdfc|sbi/i.test(name)) {
-          accounts.add(name);
-        }
-      });
-    });
-
-    return Array.from(accounts);
-  }, [activeCompanyId, vouchers]);
+  }, [bankAccountOptions, selectedBankAccount]);
 
   // Load saved BRS history for active company
   const fetchHistory = async () => {
@@ -431,15 +403,24 @@ export default function BrsPage({
       return;
     }
     const isDeposit = row.direction === "inflow";
-    const bankAcc = selectedBankAccount !== "all" ? selectedBankAccount : currency === "USD" ? "BML USD Bank A/C" : "BML MVR Bank A/C";
+    const preferredBank =
+      selectedBankAccount !== "all"
+        ? selectedBankAccount
+        : currency === "USD"
+        ? bankAccountOptions.find((a) => /\busd\b/i.test(a)) || bankAccountOptions[0] || ""
+        : bankAccountOptions.find((a) => !/\busd\b/i.test(a)) || bankAccountOptions[0] || "";
 
     if (currency === "USD") {
+      const usdCounter =
+        classifiedLedgers.bankAndCashNames.find((a) => a !== preferredBank && /\busd\b/i.test(a)) ||
+        classifiedLedgers.bankAndCashNames.find((a) => a !== preferredBank) ||
+        "";
       setActiveEditRecord({
         source: "brs-missing",
         type: "usd_contra",
         date: row.date,
-        debitAccount: isDeposit ? bankAcc : "USD Petty Cash Account",
-        creditAccount: isDeposit ? "USD Petty Cash Account" : bankAcc,
+        debitAccount: isDeposit ? preferredBank : usdCounter,
+        creditAccount: isDeposit ? usdCounter : preferredBank,
         usdAmount: row.amount,
         mode: "bank",
         referenceNo: row.reference || "",
@@ -451,21 +432,22 @@ export default function BrsPage({
     }
 
     const voucherType = isDeposit ? "receipt" : "payment";
+    const nonBank = classifiedLedgers.nonBankCashNames;
     const counterAccount =
       row.inferredCategory === "bank_charges"
-        ? "Bank Charges & Commission"
+        ? nonBank.find((a) => /charge|fee|commission|bank/i.test(a)) || nonBank[0] || ""
         : row.inferredCategory === "bank_interest"
-        ? "Other Income Account"
+        ? nonBank.find((a) => /interest|income/i.test(a)) || nonBank[0] || ""
         : isDeposit
-        ? "Sales Revenue Account"
-        : "Office Maintenance";
+        ? nonBank.find((a) => /sales|income|customer|debtor/i.test(a)) || nonBank[0] || ""
+        : nonBank.find((a) => /expense|maintenance|supplier|creditor|fee/i.test(a)) || nonBank[0] || "";
 
     setActiveEditRecord({
       source: "brs-missing",
       type: voucherType,
       date: row.date,
-      debitAccount: isDeposit ? bankAcc : counterAccount,
-      creditAccount: isDeposit ? counterAccount : bankAcc,
+      debitAccount: isDeposit ? preferredBank : counterAccount,
+      creditAccount: isDeposit ? counterAccount : preferredBank,
       amount: row.amount,
       mode: "bank",
       referenceNo: row.reference || "",

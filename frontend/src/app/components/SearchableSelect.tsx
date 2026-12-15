@@ -11,6 +11,7 @@ export default function SearchableSelect({
   onChange,
   options,
   placeholder = "Type to search…",
+  emptyText = "No matches",
   allowCustom = false,
   className = "",
   inputClassName = "",
@@ -20,6 +21,7 @@ export default function SearchableSelect({
   onChange: (value: string) => void;
   options: string[];
   placeholder?: string;
+  emptyText?: string;
   allowCustom?: boolean;
   className?: string;
   inputClassName?: string;
@@ -131,7 +133,7 @@ export default function SearchableSelect({
         >
           {matches.length === 0 ? (
             <li className="px-3 py-2 text-muted-foreground">
-              {allowCustom && query.trim() ? <>Press Enter to use “{query.trim()}”</> : "No matches"}
+              {allowCustom && query.trim() ? <>Press Enter to use “{query.trim()}”</> : emptyText}
             </li>
           ) : (
             matches.map((o, i) => (

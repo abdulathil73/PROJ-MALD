@@ -13,8 +13,8 @@ import {
   DEFAULT_USD_CONTRA_RATE,
   formatVoucherTypeLabel,
   getVoucherUsdDisplayInfo,
-  USD_CONTRA_ACCOUNTS,
 } from "../utils/voucherUtils";
+import { classifyMasterLedgers, useMasterLedgers } from "../utils/masterLedgers";
 
 function voucherTypeToPage(type: VoucherType): string {
   return type === "usd_contra" ? "vouchers-usd-contra" : `vouchers-${type}`;
@@ -149,73 +149,63 @@ function VouchersPage({
     }) || null;
   }, [formRefNo, linkedEntryId, entries]);
 
-  // List of Bank and Petty Cash accounts
-  const bankAndCashAccounts = useMemo(() => {
-    return [
-      "HDFC Bank A/C 50200088991122",
-      "State Bank of India A/C 1002998811",
-      "Petty Cash Account",
-    ];
-  }, []);
+  // Strictly use ONLY ledgers created in Master Data → Accounts → Ledgers (zero hardcoded defaults)
+  const { ledgers: masterLedgers, loading: masterLedgersLoading } = useMasterLedgers(activeCompanyId);
+  const classifiedLedgers = useMemo(() => classifyMasterLedgers(masterLedgers), [masterLedgers]);
 
-  // List of USD + MVR Bank and Petty Cash accounts for USD Contra transfers & FX conversions
+  // Created Bank and Cash ledgers from Master Data
+  const bankAndCashAccounts = classifiedLedgers.bankAndCashNames;
+
+  // Created Bank and Cash ledgers for USD Contra (prioritizing USD-named created ledgers first)
   const usdBankAndCashAccounts = useMemo(() => {
-    return Array.from(new Set([...USD_CONTRA_ACCOUNTS, ...bankAndCashAccounts]));
+    const usdFirst = bankAndCashAccounts.filter((acc) => /\busd\b/i.test(acc));
+    const others = bankAndCashAccounts.filter((acc) => !/\busd\b/i.test(acc));
+    return [...usdFirst, ...others];
   }, [bankAndCashAccounts]);
 
-  // Helper check for Bank or Cash accounts
-  const isBankOrCashAccount = (accName: string) => {
-    const lower = accName.toLowerCase();
-    return lower.includes("bank") || lower.includes("cash") || lower.includes("hdfc") || lower.includes("sbi") || lower.includes("bml") || lower.includes("mib") || lower.includes("petty");
-  };
+  // Created Non-Bank and Non-Cash ledgers from Master Data (finance, customer, supplier, fees structure, etc.)
+  const nonBankCashAccounts = classifiedLedgers.nonBankCashNames;
 
-  // List of all Non-Bank and Non-Petty Cash ledgers
-  const nonBankCashAccounts = useMemo(() => {
-    const custNames = customers.map(c => c.name);
-    const suppNames = suppliers.map(s => s.name);
-    const standardAccounts = [
-      "Warehouse Rent Expense",
-      "Staff Salary & Wages",
-      "Freight & Customs Duty",
-      "Electricity & Utilities",
-      "Office Maintenance",
-      "Sales Revenue Account",
-      "Purchase Cost Account",
-      "Port Authority Lessor",
-    ];
-    const all = Array.from(new Set([...standardAccounts, ...suppNames, ...custNames]));
-    return all.filter(acc => !isBankOrCashAccount(acc));
-  }, [customers, suppliers]);
-
-  // Allowed Debit Account Options based on Voucher Type rules
+  // Allowed Debit Account Options based on Voucher Type rules (strictly created Master Ledgers)
   const debitAccountOptions = useMemo(() => {
     let base: string[];
-    if (formType === "payment") base = nonBankCashAccounts; // Payment: Debit = EXCEPT Bank & Petty Cash
-    else if (formType === "receipt") base = bankAndCashAccounts; // Receipt: Debit = ONLY Bank & Petty Cash
-    else if (formType === "contra") base = bankAndCashAccounts;  // Contra: Debit = ONLY Bank & Petty Cash
-    else if (formType === "usd_contra") base = usdBankAndCashAccounts; // USD Contra: USD & MVR Bank/Cash accounts
-    else if (formType === "journal") base = nonBankCashAccounts;// Journal: Debit = EXCEPT Bank & Petty Cash
+    if (formType === "payment") base = nonBankCashAccounts; // Payment: Debit = created ledgers except Bank/Cash
+    else if (formType === "receipt") base = bankAndCashAccounts; // Receipt: Debit = created Bank & Cash ledgers
+    else if (formType === "contra") base = bankAndCashAccounts;  // Contra: Debit = created Bank & Cash ledgers
+    else if (formType === "usd_contra") base = usdBankAndCashAccounts; // USD Contra: created Bank/Cash ledgers
+    else if (formType === "journal") base = nonBankCashAccounts; // Journal: Debit = created ledgers except Bank/Cash
     else base = nonBankCashAccounts;
-    if (formDebit && !base.includes(formDebit)) {
+    if (linkedEntryId && formDebit && !base.includes(formDebit)) {
       return [formDebit, ...base];
     }
     return base;
-  }, [formType, formDebit, nonBankCashAccounts, bankAndCashAccounts, usdBankAndCashAccounts]);
+  }, [formType, formDebit, linkedEntryId, nonBankCashAccounts, bankAndCashAccounts, usdBankAndCashAccounts]);
 
-  // Allowed Credit Account Options based on Voucher Type rules
+  // Allowed Credit Account Options based on Voucher Type rules (strictly created Master Ledgers)
   const creditAccountOptions = useMemo(() => {
     let base: string[];
-    if (formType === "payment") base = bankAndCashAccounts; // Payment: Credit = ONLY Bank & Petty Cash
-    else if (formType === "receipt") base = nonBankCashAccounts;// Receipt: Credit = EXCEPT Bank & Petty Cash
-    else if (formType === "contra") base = bankAndCashAccounts;  // Contra: Credit = ONLY Bank & Petty Cash
-    else if (formType === "usd_contra") base = usdBankAndCashAccounts; // USD Contra: USD & MVR Bank/Cash accounts
-    else if (formType === "journal") base = nonBankCashAccounts;// Journal: Credit = EXCEPT Bank & Petty Cash
+    if (formType === "payment") base = bankAndCashAccounts; // Payment: Credit = created Bank & Cash ledgers
+    else if (formType === "receipt") base = nonBankCashAccounts; // Receipt: Credit = created ledgers except Bank/Cash
+    else if (formType === "contra") base = bankAndCashAccounts;  // Contra: Credit = created Bank & Cash ledgers
+    else if (formType === "usd_contra") base = usdBankAndCashAccounts; // USD Contra: created Bank/Cash ledgers
+    else if (formType === "journal") base = nonBankCashAccounts; // Journal: Credit = created ledgers except Bank/Cash
     else base = bankAndCashAccounts;
-    if (formCredit && !base.includes(formCredit)) {
+    if (linkedEntryId && formCredit && !base.includes(formCredit)) {
       return [formCredit, ...base];
     }
     return base;
-  }, [formType, formCredit, nonBankCashAccounts, bankAndCashAccounts, usdBankAndCashAccounts]);
+  }, [formType, formCredit, linkedEntryId, nonBankCashAccounts, bankAndCashAccounts, usdBankAndCashAccounts]);
+
+  // Clear any stale draft Debit/Credit account names that do not exist in Master Data ledgers
+  useEffect(() => {
+    if (masterLedgersLoading) return;
+    if (formDebit && !debitAccountOptions.includes(formDebit)) {
+      setFormDebit("");
+    }
+    if (formCredit && !creditAccountOptions.includes(formCredit)) {
+      setFormCredit("");
+    }
+  }, [masterLedgersLoading, debitAccountOptions, creditAccountOptions, formDebit, formCredit]);
 
   const selectVoucherType = (type: VoucherType) => {
     setFormType(type);
@@ -227,24 +217,24 @@ function VouchersPage({
     setLinkedEntryId(null);
 
     if (type === "payment") {
-      setFormDebit(suppliers[0]?.name || nonBankCashAccounts[0] || "Warehouse Rent Expense");
-      setFormCredit(bankAndCashAccounts[0] || "HDFC Bank A/C 50200088991122");
+      setFormDebit(nonBankCashAccounts[0] || "");
+      setFormCredit(bankAndCashAccounts[0] || "");
       setFormMode("bank");
     } else if (type === "receipt") {
-      setFormDebit(bankAndCashAccounts[2] || bankAndCashAccounts[0] || "Petty Cash Account");
-      setFormCredit(customers[0]?.name || nonBankCashAccounts[0] || "Sales Revenue Account");
+      setFormDebit(bankAndCashAccounts[0] || "");
+      setFormCredit(nonBankCashAccounts[0] || "");
       setFormMode("cash");
     } else if (type === "contra") {
-      setFormDebit(bankAndCashAccounts[0] || "HDFC Bank A/C 50200088991122");
-      setFormCredit(bankAndCashAccounts[2] || "Petty Cash Account");
+      setFormDebit(bankAndCashAccounts[0] || "");
+      setFormCredit(bankAndCashAccounts[1] || "");
       setFormMode("cash");
     } else if (type === "usd_contra") {
-      setFormDebit(USD_CONTRA_ACCOUNTS[0]);
-      setFormCredit(USD_CONTRA_ACCOUNTS[2]);
+      setFormDebit(usdBankAndCashAccounts[0] || "");
+      setFormCredit(usdBankAndCashAccounts[1] || "");
       setFormMode("bank");
     } else {
-      setFormDebit(nonBankCashAccounts[0] || "Warehouse Rent Expense");
-      setFormCredit(nonBankCashAccounts[1] || "Office Maintenance");
+      setFormDebit(nonBankCashAccounts[0] || "");
+      setFormCredit(nonBankCashAccounts[1] || "");
       setFormMode("journal");
     }
 
@@ -557,6 +547,22 @@ function VouchersPage({
             )}
           </div>
 
+          {masterLedgers.length === 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs">
+              <div>
+                <span className="font-bold">No ledgers created in Master Data yet.</span>{" "}
+                Only ledgers created in Master Data → Accounts → Ledgers (finance, bank, cash, customer, supplier, fees structure, etc.) appear in voucher dropdowns.
+              </div>
+              <button
+                type="button"
+                onClick={() => setPage("master-accounts-ledger")}
+                className="shrink-0 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-[11px] font-bold hover:opacity-90 cursor-pointer"
+              >
+                Create Ledger in Master Data
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-secondary/15 p-4 rounded-lg border border-border/70">
             {/* Debit Account (Dr) Dropdown */}
             <div>
@@ -564,10 +570,10 @@ function VouchersPage({
                 <span>Debit Account (Dr)</span>
                 <span className="text-primary tabular-nums text-[9px] font-bold bg-primary/10 px-1.5 py-0.5 rounded">
                   {formType === "payment" || formType === "journal"
-                    ? "• Ledgers Except Bank/Cash"
+                    ? "• Master Ledgers (Non-Bank/Cash)"
                     : isUsdContraMode
-                    ? "• USD & MVR Bank / Cash"
-                    : "• Only Bank & Petty Cash"}
+                    ? "• Master Bank & Cash Ledgers"
+                    : "• Master Bank & Cash Ledgers"}
                 </span>
               </label>
               <select
@@ -578,12 +584,14 @@ function VouchersPage({
                   const val = e.target.value;
                   setFormDebit(val);
                   if (formType === "receipt") {
-                    setFormMode(val.toLowerCase().includes("bank") || val.toLowerCase().includes("hdfc") || val.toLowerCase().includes("sbi") ? "bank" : "cash");
+                    setFormMode(/\b(bank|bml|mib|hdfc|sbi|cbm)\b/i.test(val) ? "bank" : "cash");
                   }
                 }}
                 className="w-full px-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
               >
-                <option value="">-- Select Debit Account --</option>
+                <option value="">
+                  {debitAccountOptions.length === 0 ? "-- No created ledgers in Master Data --" : "-- Select Debit Account --"}
+                </option>
                 {debitAccountOptions.map((acc, i) => (
                   <option key={i} value={acc}>{acc}</option>
                 ))}
@@ -596,10 +604,10 @@ function VouchersPage({
                 <span>Credit Account (Cr)</span>
                 <span className="text-primary tabular-nums text-[9px] font-bold bg-primary/10 px-1.5 py-0.5 rounded">
                   {formType === "payment" || formType === "contra"
-                    ? "• Only Bank & Petty Cash"
+                    ? "• Master Bank & Cash Ledgers"
                     : isUsdContraMode
-                    ? "• USD & MVR Bank / Cash"
-                    : "• Ledgers Except Bank/Cash"}
+                    ? "• Master Bank & Cash Ledgers"
+                    : "• Master Ledgers (Non-Bank/Cash)"}
                 </span>
               </label>
               <select
@@ -608,12 +616,14 @@ function VouchersPage({
                   const val = e.target.value;
                   setFormCredit(val);
                   if (formType === "payment") {
-                    setFormMode(val.toLowerCase().includes("bank") || val.toLowerCase().includes("hdfc") || val.toLowerCase().includes("sbi") ? "bank" : "cash");
+                    setFormMode(/\b(bank|bml|mib|hdfc|sbi|cbm)\b/i.test(val) ? "bank" : "cash");
                   }
                 }}
                 className="w-full px-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
               >
-                <option value="">-- Select Credit Account --</option>
+                <option value="">
+                  {creditAccountOptions.length === 0 ? "-- No created ledgers in Master Data --" : "-- Select Credit Account --"}
+                </option>
                 {creditAccountOptions.map((acc, i) => (
                   <option key={i} value={acc}>{acc}</option>
                 ))}

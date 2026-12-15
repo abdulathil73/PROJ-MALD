@@ -73,9 +73,8 @@ describe("USD Contra Voucher utilities", () => {
     assert.equal(standardContra.mvrAmount, 5000);
   });
 
-  it("exposes default USD bank & cash accounts", () => {
-    assert.ok(USD_CONTRA_ACCOUNTS.length >= 3);
-    assert.ok(USD_CONTRA_ACCOUNTS.some((a) => a.includes("USD")));
+  it("has no hardcoded default USD accounts so only Master Data created ledgers appear", () => {
+    assert.deepEqual(USD_CONTRA_ACCOUNTS, []);
   });
 });
 

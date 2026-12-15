@@ -7,6 +7,7 @@ import {
   PRECONFIGURED_COMPANIES, fmt, formatDDMMYYYY
 } from "../utils/appUtils";
 import { getEntryCreditPaidAmount, getNormalizedEntryPayments } from "../utils/splitPaymentUtils";
+import { getFirstCreatedLedgerName } from "../utils/masterLedgers";
 
 // ─── Credit Recovery & Reminders Cockpit ─────────────────────────────────────
 
@@ -211,16 +212,22 @@ function CreditRecoveryPage({
     const payAmt = Math.min(rawVal, entry.remainingPayable);
     const ref = entry.invoiceNo || entry.id;
 
+    const debitLedger = getFirstCreatedLedgerName(activeCompanyId, "cash") || getFirstCreatedLedgerName(activeCompanyId, "any");
+    if (!debitLedger) {
+      toast.error("No Cash or Bank ledger created in Master Data. Create one under Master Data → Accounts → Ledgers first.");
+      return;
+    }
+
     // Save on the server first (receipt voucher + invoice paidAmount) so the ledger and reminder emails stay correct.
     setRecordingId(entry.id);
     try {
       const res = await fetch("/api/vouchers", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
         body: JSON.stringify({
           type: "receipt",
           date: localToday(),
-          debitAccount: "Petty Cash Account",
+          debitAccount: debitLedger,
           creditAccount: entry.partner,
           amount: payAmt,
           mode: "cash",

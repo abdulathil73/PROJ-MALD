@@ -14,6 +14,7 @@ import AddPartnerModal from "../components/AddPartnerModal";
 import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import FloatingVoiceBillingWidget from "../components/FloatingVoiceBillingWidget";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
+import { getFirstCreatedLedgerName } from "../utils/masterLedgers";
 
 // ─── Purchase Billing Dashboard (Split Screen & Popup Details Flow) ────────────
 
@@ -1908,7 +1909,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                   type: "payment" as const,
                                   date: new Date().toISOString().split("T")[0],
                                   debitAccount: e.partner || "Standard Supplier",
-                                  creditAccount: "HDFC Bank A/C 50200088991122",
+                                  creditAccount: getFirstCreatedLedgerName(activeCompanyId, "bank"),
                                   amount: Number(remainingAmt.toFixed(2)),
                                   mode: "bank" as const,
                                   referenceNo: refNo,
