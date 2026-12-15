@@ -21,6 +21,11 @@ import {
   DDMMYYYYDateInput
 } from "../components/SharedWidgets";
 import { getFirstCreatedLedgerName } from "../utils/masterLedgers";
+import {
+  divideSalesPriceBy108,
+  formatDividedSalesPrice,
+  resolveSalesLineBilling,
+} from "../utils/salesPriceUtils";
 import CashBillingPaymentPanel from "../components/CashBillingPaymentPanel";
 import {
   EMPTY_SPLIT_PAYMENT_INPUTS,
@@ -822,6 +827,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [selectedUnit, setSelectedUnit] = useState("kg");
   const [quantity, setQuantity] = useState("");
   const [rate, setRate] = useState("");
+  const [customPrice, setCustomPrice] = useState("");
+  const [isCustomPriceConverted, setIsCustomPriceConverted] = useState(false);
+  const isCustomPriceConvertedRef = useRef(false);
   const [gstPercent, setGstPercent] = useState<number>(12);
   const [itemExpiryDate, setItemExpiryDate] = useState("");
   const [packingType, setPackingType] = useState("");
@@ -874,6 +882,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const packingTypeInputRef = useRef<any>(null);
   const quantityInputRef = useRef<HTMLInputElement>(null);
   const rateInputRef = useRef<HTMLInputElement>(null);
+  const customPriceInputRef = useRef<HTMLInputElement>(null);
   const gstPercentInputRef = useRef<HTMLInputElement>(null);
   const discountInputRef = useRef<HTMLInputElement>(null);
   const itemExpiryDateInputRef = useRef<HTMLInputElement>(null);
@@ -907,6 +916,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setProductSearch("");
     setQuantity("");
     setRate("");
+    setCustomPrice("");
+    setIsCustomPriceConverted(false);
+    isCustomPriceConvertedRef.current = false;
     setNote("");
     setSalesPerson("");
     setSelectedCustomerId("");
@@ -1552,8 +1564,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setProductSearch(dispName);
     setShowSuggestions(false);
     
-    // Autofill rate, GST & expiry date
+    // Autofill rate, GST & expiry date (reset optional custom price for new product)
     setRate(String(recRate || 0));
+    setCustomPrice("");
+    setIsCustomPriceConverted(false);
+    isCustomPriceConvertedRef.current = false;
     if (prod.gstPercent !== undefined && prod.gstPercent !== null) {
       setGstPercent(Number(prod.gstPercent));
     } else {
@@ -1621,8 +1636,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       quantityInputRef.current?.focus();
       return;
     }
-    if (transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (!rate || Number(rate) <= 0)) {
-      toast.error("Please enter a valid rate.");
+    const isZeroRateDoc = transactionType === "delivery_note" || transactionType === "stock_transfer";
+    const resolvedBilling = resolveSalesLineBilling({
+      quantity,
+      fixedRate: rate,
+      priceInput: customPrice,
+      isPriceConverted: isCustomPriceConvertedRef.current,
+      gstPercent: isZeroRateDoc ? 0 : gstPercent,
+    });
+    if (!isZeroRateDoc && resolvedBilling.effectiveUnitRate <= 0) {
+      toast.error("Please enter a valid rate or price.");
       rateInputRef.current?.focus();
       return;
     }
@@ -1646,10 +1669,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       }
       return;
     }
-    const rateVal = (transactionType === "delivery_note" || transactionType === "stock_transfer") ? 0 : Number(rate);
-    const gstVal = (transactionType === "delivery_note" || transactionType === "stock_transfer") ? 0 : gstPercent;
-    const subTotalVal = qtyVal * rateVal;
-    const taxVal = subTotalVal * (gstVal / 100);
+    const rateVal = isZeroRateDoc ? 0 : resolvedBilling.effectiveUnitRate;
+    const gstVal = isZeroRateDoc ? 0 : gstPercent;
+    const subTotalVal = isZeroRateDoc ? 0 : resolvedBilling.subTotal;
+    const taxVal = isZeroRateDoc ? 0 : resolvedBilling.gstAmount;
 
     if (activeProduct && transactionType !== "delivery_note" && rateVal > 0 && activeProduct.buyPrice > 0 && rateVal < activeProduct.buyPrice) {
       const lossPerUnit = activeProduct.buyPrice - rateVal;
@@ -1679,6 +1702,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setGodown("");
     setQuantity("");
     setRate("");
+    setCustomPrice("");
+    setIsCustomPriceConverted(false);
+    isCustomPriceConvertedRef.current = false;
     setItemExpiryDate("");
     setPackingType("");
     setShowSuggestions(false);
@@ -3365,7 +3391,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 onKeyDown={e => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    handleAddItem();
+                    customPriceInputRef.current?.focus();
                   }
                 }}
                 placeholder="Rate..."
@@ -3373,19 +3399,90 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               />
             </div>
 
-            {/* Total Rate (Qty × Unit Rate) */}
+            {/* Optional Price Input (divides entered value by 1.08 in-place; if blank, fixed Rate is used) */}
             <div className="w-24 xl:w-28 shrink-0">
-              <span className="block text-[10px] tabular-nums text-primary uppercase font-bold mb-0.5 truncate">TOTAL</span>
+              <div className="flex items-center justify-between mb-0.5 gap-1">
+                <span className="text-[10px] tabular-nums text-amber-600 dark:text-amber-400 uppercase font-bold truncate">
+                  PRICE
+                </span>
+                <span className={`text-[9px] tabular-nums font-bold px-1 rounded ${
+                  isCustomPriceConverted && customPrice.trim()
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                    : "text-muted-foreground"
+                }`}>
+                  {isCustomPriceConverted && customPrice.trim() ? "÷1.08 ✓" : "÷1.08"}
+                </span>
+              </div>
               <input
-                type="text"
-                readOnly
-                tabIndex={-1}
-                value={((Number(quantity) || 0) * (Number(rate) || 0)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                placeholder="0.00"
-                className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-sm font-mono font-extrabold cursor-default text-right shadow-inner"
-                title="Total Rate = Quantity × Unit Rate"
+                ref={customPriceInputRef}
+                type="number"
+                step="any"
+                min="0"
+                value={customPrice}
+                onChange={e => {
+                  setCustomPrice(e.target.value);
+                  setIsCustomPriceConverted(false);
+                  isCustomPriceConvertedRef.current = false;
+                }}
+                onBlur={() => {
+                  if (customPrice.trim() && !isCustomPriceConvertedRef.current) {
+                    const divided = divideSalesPriceBy108(customPrice);
+                    if (divided !== null) {
+                      setCustomPrice(formatDividedSalesPrice(divided));
+                      setIsCustomPriceConverted(true);
+                      isCustomPriceConvertedRef.current = true;
+                    }
+                  }
+                }}
+                onKeyDown={e => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (customPrice.trim() && !isCustomPriceConvertedRef.current) {
+                      const divided = divideSalesPriceBy108(customPrice);
+                      if (divided !== null) {
+                        setCustomPrice(formatDividedSalesPrice(divided));
+                        setIsCustomPriceConverted(true);
+                        isCustomPriceConvertedRef.current = true;
+                        return;
+                      }
+                    }
+                    handleAddItem();
+                  }
+                }}
+                placeholder="Optional..."
+                title="Optional: enter price and press Enter/Tab to divide by 1.08 in-place. Leave blank to use fixed Rate."
+                className="w-full px-2 py-2 border border-amber-500/40 focus:border-amber-500 rounded-lg bg-input-background text-foreground text-sm font-mono font-bold"
               />
             </div>
+
+            {/* Total Rate (Qty × Effective Price or Fixed Rate) */}
+            {(() => {
+              const linePreview = resolveSalesLineBilling({
+                quantity,
+                fixedRate: rate,
+                priceInput: customPrice,
+                isPriceConverted: isCustomPriceConverted,
+                gstPercent: (transactionType === "delivery_note" || transactionType === "stock_transfer") ? 0 : gstPercent,
+              });
+              return (
+                <div className="w-24 xl:w-28 shrink-0">
+                  <span className="block text-[10px] tabular-nums text-primary uppercase font-bold mb-0.5 truncate">TOTAL</span>
+                  <input
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
+                    value={linePreview.subTotal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    placeholder="0.00"
+                    className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-sm font-mono font-extrabold cursor-default text-right shadow-inner"
+                    title={
+                      linePreview.usedCustomPrice
+                        ? `Total = Quantity × Price (${linePreview.effectiveUnitRate.toFixed(2)}) | + ${gstPercent}% GST in Grand Total (${linePreview.grandTotal.toFixed(2)})`
+                        : "Total Rate = Quantity × Fixed Rate"
+                    }
+                  />
+                </div>
+              );
+            })()}
 
           </div>
 
