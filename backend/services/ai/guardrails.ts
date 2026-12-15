@@ -169,7 +169,7 @@ export function validateReadOnlySql(rawSql: string): { valid: boolean; sanitized
   }
 
   const forbidden =
-    /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|vacuum|analyze|call|do|execute|pg_sleep|pg_read_file|pg_ls_dir|lo_import|lo_export|dblink|pg_shadow|pg_authid|ai_audit_logs|company_documents)\b/i;
+    /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|vacuum|analyze|call|do|execute|pg_sleep|pg_read_file|pg_ls_dir|lo_import|lo_export|dblink|pg_shadow|pg_authid|ai_audit_logs|ai_chat_history|company_documents|password|password_hash)\b/i;
   if (forbidden.test(cleaned)) {
     return {
       valid: false,

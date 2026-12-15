@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
+import PaymentStamp from "../components/PaymentStamp";
 import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItemsTable";
 import { Package, Warehouse, SlidersHorizontal, ChevronDown, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, Unlock, Ban, User, Edit, Filter, CircleCheck, ShoppingCart, History, ArrowLeft, Activity, CreditCard, Send, FileCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -2042,13 +2043,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   {transactionType === "billing" && (
                     <th className="px-4 py-3 font-semibold text-center">Credit Pay</th>
                   )}
+                  {transactionType === "billing" && (
+                    <th className="px-4 py-3 font-semibold text-center">Payment</th>
+                  )}
                   <th className="px-4 py-3 font-semibold text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
                 {salesHistoryEntries.length === 0 ? (
                   <tr>
-                    <td colSpan={transactionType === "delivery_note" ? 6 : transactionType === "billing" ? 8 : 7} className="px-4 py-8 text-center text-muted-foreground tabular-nums text-xs">
+                    <td colSpan={transactionType === "delivery_note" ? 6 : transactionType === "billing" ? 9 : 7} className="px-4 py-8 text-center text-muted-foreground tabular-nums text-xs">
                       No sales history records found. Click "+ New Sales Bill" below to generate a bill.
                     </td>
                   </tr>
@@ -2356,6 +2360,26 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             })()}
                           </td>
                         )}
+                        {transactionType === "billing" && (
+                          <td className="px-2 py-1.5 text-center">
+                            {(() => {
+                              // Paid = cash / card / transfer bill, or a credit bill whose balance is settled.
+                              const pays = getNormalizedEntryPayments(e);
+                              const hasCredit =
+                                (e.paymentType || "").toLowerCase() === "credit" ||
+                                pays.some((p) => p.method === "credit" && p.amount > 0);
+                              const dueAmt = hasCredit ? Math.max(0, amt - getEntryCreditPaidAmount(e)) : 0;
+                              const isPaidBill = !hasCredit || Boolean((e as any).isPaid) || (amt > 0 && dueAmt <= 0.01);
+                              return (
+                                <PaymentStamp
+                                  paid={isPaidBill}
+                                  size={52}
+                                  title={isPaidBill ? "Paid" : `Not paid — MVR ${dueAmt.toFixed(2)} due`}
+                                />
+                              );
+                            })()}
+                          </td>
+                        )}
                         <td className="px-4 py-3 text-center">
                           <div className="flex items-center justify-center gap-1.5">
                             {!isReadOnlyAll && transactionType === "quotation" && !isQuotationCancelled(e) && !isQuotationBilled(e, usedQuotationRefs) && (
@@ -2485,7 +2509,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
                         return (
                           <tr key={`${e.id}_expanded`} className="border-b border-primary/20 font-mono">
-                            <td colSpan={7} className="p-0">
+                            <td colSpan={transactionType === "billing" ? 9 : 7} className="p-0">
                               <div>
                                 <DeliveryItemsTable
                                   entry={e}

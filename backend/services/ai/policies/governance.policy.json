@@ -37,11 +37,12 @@
         "query_suppliers_and_purchases",
         "query_financials_and_vouchers",
         "query_employees_and_staff",
+        "query_extended_modules_and_duplicates",
         "search_company_knowledge",
         "run_readonly_erp_sql",
         "emit_ui_directive"
       ],
-      "maskedFields": []
+      "maskedFields": ["password", "password_hash"]
     },
     "MD": {
       "allowedTools": [
@@ -50,11 +51,12 @@
         "query_suppliers_and_purchases",
         "query_financials_and_vouchers",
         "query_employees_and_staff",
+        "query_extended_modules_and_duplicates",
         "search_company_knowledge",
         "run_readonly_erp_sql",
         "emit_ui_directive"
       ],
-      "maskedFields": []
+      "maskedFields": ["password", "password_hash"]
     }
   }
 }

@@ -466,7 +466,11 @@ SELECT
   COALESCE(p.stock, COALESCE(mv.net_qty, 0)) AS current_stock,
   COALESCE(sp.spoilage_qty, 0) AS total_spoiled_qty,
   COALESCE(sp.spoilage_loss, 0) AS total_spoilage_loss,
-  p.godown_stocks
+  p.godown_stocks,
+  p.packing_type,
+  p.packing_types,
+  p.packing_prices,
+  COALESCE(p.gst_percent, 0) AS gst_percent
 FROM products p
 LEFT JOIN (
   SELECT product_id, SUM(signed_qty) AS net_qty
@@ -592,3 +596,79 @@ CREATE TABLE IF NOT EXISTS brs_reconciliations (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_brs_created_at ON brs_reconciliations(created_at DESC);
+
+-- Safe AI semantic views for newly added HR, Payroll, BRS, and Landed Costing modules (excludes passwords)
+CREATE OR REPLACE VIEW v_ai_employees_overview AS
+SELECT
+  u.id,
+  u.employee_id,
+  u.employee_name,
+  u.role,
+  u.responsibility,
+  u.basic_salary,
+  u.allowances,
+  u.overtime,
+  u.total_salary,
+  COALESCE(att.days_present, 0) AS days_present,
+  COALESCE(att.days_absent, 0) AS days_absent,
+  COALESCE(att.days_leave, 0) AS days_leave,
+  att.last_attendance_date,
+  sal.latest_salary_month,
+  COALESCE(sal.latest_net_payable, 0) AS latest_net_payable
+FROM users u
+LEFT JOIN (
+  SELECT
+    employee_id,
+    COUNT(*) FILTER (WHERE LOWER(status) = 'present')::int AS days_present,
+    COUNT(*) FILTER (WHERE LOWER(status) = 'absent')::int AS days_absent,
+    COUNT(*) FILTER (WHERE LOWER(status) LIKE '%leave%')::int AS days_leave,
+    MAX(date) AS last_attendance_date
+  FROM attendance_records
+  GROUP BY employee_id
+) att ON att.employee_id = u.employee_id OR att.employee_id = u.id
+LEFT JOIN (
+  SELECT DISTINCT ON (employee_id)
+    employee_id,
+    month AS latest_salary_month,
+    net_payable AS latest_net_payable
+  FROM salary_sheets
+  ORDER BY employee_id, month DESC
+) sal ON sal.employee_id = u.employee_id OR sal.employee_id = u.id;
+
+CREATE OR REPLACE VIEW v_ai_brs_summary AS
+SELECT
+  id,
+  title,
+  bank_account,
+  currency,
+  period_from,
+  period_to,
+  opening_balance,
+  closing_balance,
+  bank_total_in,
+  bank_total_out,
+  book_total_in,
+  book_total_out,
+  net_difference,
+  matched_count,
+  mismatch_count,
+  missing_in_books_count,
+  missing_in_bank_count,
+  status,
+  created_at
+FROM brs_reconciliations;
+
+CREATE OR REPLACE VIEW v_ai_costing_summary AS
+SELECT
+  id,
+  reference_no,
+  supplier_name,
+  currency,
+  exchange_rate,
+  total_freight,
+  total_customs,
+  total_other_costs,
+  ROUND((total_freight + total_customs + total_other_costs)::numeric, 2)::double precision AS total_landed_overhead,
+  notes,
+  created_at
+FROM costing_records;
