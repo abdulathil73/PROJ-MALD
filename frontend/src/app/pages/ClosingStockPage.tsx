@@ -21,10 +21,13 @@ import {
   formatISOToDDMMYYYY,
   getExpiryBadgeStatus,
   getProductGodownBreakdown,
+  getProductPackXMultiplier,
   getProductStockForGodown,
   normalizePhysicalGodownCode,
   resolveClosingSavedExpiries,
+  resolvePhysicalClosingQuantities,
   resolveProductExpiryInfo,
+  type PhysicalClosingQtyOverride,
   type PhysicalGodownInfo,
 } from "../utils/physicalStockUtils";
 
@@ -40,6 +43,10 @@ interface DailyClosingStockItem {
   stockOut: number;
   expectedClosing: number;
   physicalClosing: number;
+  enteredPhysicalQty?: number;
+  unitQty?: number | null;
+  packMultiplier?: number | null;
+  packSpec?: string | null;
   consumption: number;
   consumptionVal: number;
   variance: number;
@@ -318,8 +325,13 @@ function ClosingStockPage({
   };
 
   // Inputs scoped by (companyId, date, godown, productId) so switching godown/date never leaks values
-  const [physicalInputs, setPhysicalInputs] = useState<Record<string, number>>({});
+  const [qtyOverrides, setQtyOverrides] = useState<Record<string, PhysicalClosingQtyOverride>>({});
+  const [editingCell, setEditingCell] = useState<{ key: string; field: "physical" | "unit"; raw: string } | null>(null);
   const [expiryInputs, setExpiryInputs] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setEditingCell(null);
+  }, [activeCompanyId, selectedDate, selectedGodown]);
 
   const makeInputKey = (productId: string) => `${activeCompanyId}::${selectedDate}::${selectedGodown}::${productId}`;
 
@@ -352,12 +364,14 @@ function ClosingStockPage({
       const savedItem = existingRecord?.items?.find((i) => i.productId === pId);
       const prevItem = prevRecord?.items?.find((i) => i.productId === pId);
 
-      let physical = expected;
-      if (physicalInputs[inputKey] !== undefined) {
-        physical = physicalInputs[inputKey];
-      } else if (savedItem && typeof savedItem.physicalClosing === "number") {
-        physical = savedItem.physicalClosing;
-      }
+      const packInfo = getProductPackXMultiplier(prod);
+      const resolvedQty = resolvePhysicalClosingQuantities({
+        expectedClosing: expected,
+        packInfo,
+        override: qtyOverrides[inputKey],
+        savedItem,
+      });
+      const physical = resolvedQty.effectivePhysicalClosing;
 
       const savedExpiryLookup = resolveClosingSavedExpiries({
         closingRecords,
@@ -402,6 +416,11 @@ function ClosingStockPage({
         stockOut,
         expectedClosing: expected,
         physicalClosing: physical,
+        enteredPhysicalQty: resolvedQty.enteredPhysicalQty,
+        unitQty: resolvedQty.unitQty,
+        isUnitQtyActive: resolvedQty.isUnitQtyActive,
+        packMultiplier: resolvedQty.packMultiplier,
+        packSpec: resolvedQty.packSpec,
         consumption,
         consumptionVal,
         variance,
@@ -419,7 +438,7 @@ function ClosingStockPage({
     selectedDate,
     selectedGodown,
     closingRecords,
-    physicalInputs,
+    qtyOverrides,
     expiryInputs,
     activeCompanyId,
     allGodowns,
@@ -464,6 +483,9 @@ function ClosingStockPage({
     const totalOutQty = filteredItems.reduce((acc, i) => acc + (i.stockOut || 0), 0);
     const totalExpectedQty = filteredItems.reduce((acc, i) => acc + (i.expectedClosing || 0), 0);
     const totalPhysicalQty = filteredItems.reduce((acc, i) => acc + (i.physicalClosing || 0), 0);
+    const totalEnteredPhysicalQty = filteredItems.reduce((acc, i) => acc + (i.enteredPhysicalQty || 0), 0);
+    const totalUnitQty = filteredItems.reduce((acc, i) => acc + (i.isUnitQtyActive ? i.unitQty || 0 : 0), 0);
+    const unitQtyActiveCount = filteredItems.filter((i) => i.isUnitQtyActive).length;
     const totalExpectedVal = filteredItems.reduce((acc, i) => acc + i.expectedClosing * i.pricePerUnit, 0);
     const totalPhysicalVal = filteredItems.reduce((acc, i) => acc + i.physicalClosing * i.pricePerUnit, 0);
     const totalConsumptionQty = filteredItems.reduce((acc, i) => acc + (i.consumption || 0), 0);
@@ -482,6 +504,9 @@ function ClosingStockPage({
       totalOutQty,
       totalExpectedQty,
       totalPhysicalQty,
+      totalEnteredPhysicalQty,
+      totalUnitQty,
+      unitQtyActiveCount,
       totalExpectedVal,
       totalPhysicalVal,
       totalConsumptionQty,
@@ -498,11 +523,14 @@ function ClosingStockPage({
       toast.warning("All Companies view is read-only. Switch to a specific company branch to auto-fill or reconcile stock.");
       return;
     }
-    const newInputs: Record<string, number> = {};
+    const newOverrides: Record<string, PhysicalClosingQtyOverride> = {};
     filteredItems.forEach((item) => {
-      newInputs[makeInputKey(item.productId)] = item.expectedClosing;
+      newOverrides[makeInputKey(item.productId)] = item.isUnitQtyActive
+        ? { source: "unit", value: item.expectedClosing }
+        : { source: "physical", value: item.expectedClosing };
     });
-    setPhysicalInputs((prev) => ({ ...prev, ...newInputs }));
+    setEditingCell(null);
+    setQtyOverrides((prev) => ({ ...prev, ...newOverrides }));
     toast.success("Filled physical closing stock to match calculated expected stock.");
   };
 
@@ -529,6 +557,10 @@ function ClosingStockPage({
         stockOut: item.stockOut,
         expectedClosing: item.expectedClosing,
         physicalClosing: item.physicalClosing,
+        enteredPhysicalQty: item.enteredPhysicalQty,
+        unitQty: item.isUnitQtyActive ? item.unitQty : undefined,
+        packMultiplier: item.packMultiplier ?? undefined,
+        packSpec: item.packSpec ?? undefined,
         consumption: item.consumption,
         consumptionVal: item.consumptionVal,
         variance: item.variance,
@@ -930,6 +962,7 @@ function ClosingStockPage({
                     <th className="px-3 py-2.5 text-right">Sales (-Out)</th>
                     <th className="px-3 py-2.5 text-right font-semibold text-foreground">Expected</th>
                     <th className="px-3 py-2.5 text-center">Physical closing</th>
+                    <th className="px-3 py-2.5 text-center">Unit Qty</th>
                     <th className="px-3 py-2.5 min-w-[155px]">Expiry Date</th>
                     <th className="px-3 py-2.5 text-right">Consumption</th>
                     <th className="px-3 py-2.5 text-center">Variance</th>
@@ -939,7 +972,7 @@ function ClosingStockPage({
                 <tbody className="divide-y divide-border/70">
                   {filteredItems.length === 0 ? (
                     <tr>
-                      <td colSpan={11} className="py-10 px-4 text-center text-muted-foreground text-xs">
+                      <td colSpan={12} className="py-10 px-4 text-center text-muted-foreground text-xs">
                         No products match the selected filters. Adjust godown, category, expiry status, or search query.
                       </td>
                     </tr>
@@ -1024,15 +1057,101 @@ function ClosingStockPage({
                               min={0}
                               step="any"
                               disabled={activeCompanyId === "all"}
-                              value={item.physicalClosing}
+                              aria-label={`Physical closing for ${item.productName}`}
+                              value={
+                                editingCell?.key === inputKey && editingCell.field === "physical"
+                                  ? editingCell.raw
+                                  : item.enteredPhysicalQty
+                              }
+                              onFocus={(e) => {
+                                setEditingCell({
+                                  key: inputKey,
+                                  field: "physical",
+                                  raw: String(item.enteredPhysicalQty),
+                                });
+                                e.currentTarget.select();
+                              }}
                               onChange={(e) => {
-                                const val = Math.max(0, parseFloat(e.target.value) || 0);
-                                setPhysicalInputs((prev) => ({ ...prev, [inputKey]: val }));
+                                const raw = e.target.value;
+                                setEditingCell({ key: inputKey, field: "physical", raw });
+                                const val = Math.max(0, parseFloat(raw) || 0);
+                                setQtyOverrides((prev) => ({
+                                  ...prev,
+                                  [inputKey]: { source: "physical", value: val },
+                                }));
+                              }}
+                              onBlur={() => {
+                                setEditingCell((prev) =>
+                                  prev && prev.key === inputKey && prev.field === "physical" ? null : prev
+                                );
                               }}
                               className={`w-24 px-2 py-1 bg-input-background border border-border rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
                                 activeCompanyId === "all" ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""
                               }`}
                             />
+                          </td>
+
+                          {/* Unit Qty Input (active only for NxM packing types like 60X100, 40X150, 20X200) */}
+                          <td className="px-3 py-2.5 text-center">
+                            {item.isUnitQtyActive ? (
+                              <div className="inline-flex flex-col items-center gap-0.5">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="any"
+                                  disabled={activeCompanyId === "all"}
+                                  aria-label={`Unit Qty for ${item.productName}`}
+                                  title={`${item.packSpec}: ${item.enteredPhysicalQty} × ${item.packMultiplier} = ${item.unitQty ?? 0} ${item.unit}`}
+                                  value={
+                                    editingCell?.key === inputKey && editingCell.field === "unit"
+                                      ? editingCell.raw
+                                      : (item.unitQty ?? 0)
+                                  }
+                                  onFocus={(e) => {
+                                    setEditingCell({
+                                      key: inputKey,
+                                      field: "unit",
+                                      raw: String(item.unitQty ?? 0),
+                                    });
+                                    e.currentTarget.select();
+                                  }}
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    setEditingCell({ key: inputKey, field: "unit", raw });
+                                    const val = Math.max(0, parseFloat(raw) || 0);
+                                    setQtyOverrides((prev) => ({
+                                      ...prev,
+                                      [inputKey]: { source: "unit", value: val },
+                                    }));
+                                  }}
+                                  onBlur={() => {
+                                    setEditingCell((prev) =>
+                                      prev && prev.key === inputKey && prev.field === "unit" ? null : prev
+                                    );
+                                  }}
+                                  className={`w-24 px-2 py-1 bg-input-background border border-primary/40 rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-primary focus:outline-none focus:ring-2 focus:ring-ring ${
+                                    activeCompanyId === "all" ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""
+                                  }`}
+                                />
+                                <span
+                                  className="text-[10px] text-muted-foreground tabular-nums leading-tight"
+                                  title={`Multiplies Physical closing by ${item.packMultiplier} (${item.packSpec})`}
+                                >
+                                  ×{item.packMultiplier} {item.unit}
+                                </span>
+                              </div>
+                            ) : (
+                              <input
+                                type="text"
+                                disabled
+                                readOnly
+                                tabIndex={-1}
+                                value="—"
+                                aria-label={`Unit Qty inactive for ${item.productName}`}
+                                title="Active only for X-pack products (e.g. 60X100, 40X150). Uses Physical closing qty directly."
+                                className="w-24 px-2 py-1 bg-secondary/40 border border-border/60 rounded-md text-center text-xs text-muted-foreground opacity-55 cursor-not-allowed"
+                              />
+                            )}
                           </td>
 
                           {/* Expiry Date Input + Status Badge (right next to Physical closing) */}
@@ -1147,7 +1266,13 @@ function ClosingStockPage({
                       {summaryMetrics.totalExpectedQty.toLocaleString()}
                     </td>
                     <td className="px-3 py-3 text-center tabular-nums text-foreground">
-                      {summaryMetrics.totalPhysicalQty.toLocaleString()}
+                      {summaryMetrics.totalEnteredPhysicalQty.toLocaleString()}
+                    </td>
+                    <td className="px-3 py-3 text-center tabular-nums text-primary">
+                      <div>{summaryMetrics.totalUnitQty.toLocaleString()}</div>
+                      <span className="text-[10px] font-normal text-muted-foreground block">
+                        Total: {summaryMetrics.totalPhysicalQty.toLocaleString()}
+                      </span>
                     </td>
                     <td className="px-3 py-3 text-left text-[11px] font-medium text-muted-foreground tabular-nums">
                       {filteredItems.filter((i) => Boolean(i.expiryDate)).length} / {filteredItems.length} set
@@ -1266,6 +1391,7 @@ function ClosingStockPage({
                               <th className="px-2.5 py-2">Godowns</th>
                               <th className="px-2.5 py-2 text-right">Expected</th>
                               <th className="px-2.5 py-2 text-right">Physical</th>
+                              <th className="px-2.5 py-2 text-right">Unit Qty</th>
                               <th className="px-2.5 py-2">Expiry Date</th>
                               <th className="px-2.5 py-2 text-right">Variance</th>
                             </tr>
@@ -1300,7 +1426,18 @@ function ClosingStockPage({
                                     )}
                                   </td>
                                   <td className="px-2.5 py-1.5 text-right">{it.expectedClosing}</td>
-                                  <td className="px-2.5 py-1.5 text-right font-semibold">{it.physicalClosing}</td>
+                                  <td className="px-2.5 py-1.5 text-right font-semibold">
+                                    {typeof it.enteredPhysicalQty === "number" ? it.enteredPhysicalQty : it.physicalClosing}
+                                  </td>
+                                  <td className="px-2.5 py-1.5 text-right font-semibold text-primary">
+                                    {typeof it.unitQty === "number" && it.packMultiplier ? (
+                                      <span title={`×${it.packMultiplier} (${it.packSpec || ""})`}>
+                                        {it.unitQty}
+                                      </span>
+                                    ) : (
+                                      <span className="text-muted-foreground font-normal">—</span>
+                                    )}
+                                  </td>
                                   <td className="px-2.5 py-1.5">
                                     {it.expiryDate ? (
                                       <span

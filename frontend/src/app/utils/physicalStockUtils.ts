@@ -34,9 +34,191 @@ export interface ExpiryBadgeStatus {
 
 export interface ClosingStockItemLike {
   productId: string;
+  physicalClosing?: number;
+  enteredPhysicalQty?: number;
+  unitQty?: number | null;
+  packMultiplier?: number | null;
+  packSpec?: string | null;
   expiryDate?: string;
   batchExpiries?: string[];
   godownBreakdown?: Record<string, number>;
+}
+
+export interface PackDimensionMultiplier {
+  /** Numeric count before 'X' (e.g. 40 in "40X100", 60 in "60X500G") */
+  multiplier: number;
+  /** Normalized matched packing token (e.g. "40X100", "160X100G") */
+  spec: string;
+}
+
+export interface PhysicalClosingQtyOverride {
+  source: "physical" | "unit";
+  value: number;
+}
+
+export interface ResolvedPhysicalClosingQty {
+  /** Value displayed in the "Physical closing" input box */
+  enteredPhysicalQty: number;
+  /** Value displayed in the "Unit Qty" input box (null when inactive for non-NxM products) */
+  unitQty: number | null;
+  /** Effective physical closing quantity in base units used for Consumption, Variance, Closing Value & saving */
+  effectivePhysicalClosing: number;
+  /** True only when product has an NxM packing pattern (e.g. 60X100, 40X150, 20X200) */
+  isUnitQtyActive: boolean;
+  /** Value before 'X' when active, else null */
+  packMultiplier: number | null;
+  /** Normalized packing spec (e.g. "60X100") when active, else null */
+  packSpec: string | null;
+}
+
+export function roundPhysicalQty(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 10000) / 10000;
+}
+
+/**
+ * Extracts the multiplier before 'X' from an NxM packing string such as
+ * "60X100", "40X150", "20X200", "160X100G", "60X500G", "4X2.5KG", "6X45CM".
+ * Returns null for non-NxM packings like "1KG", "500G", "18 LTR", "PKT".
+ */
+export function extractPackXMultiplierFromText(raw?: string | null): PackDimensionMultiplier | null {
+  const text = String(raw ?? "").trim();
+  if (!text) return null;
+  const match = text.match(
+    /(?:^|[^\d.])((\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?|\.\d+)(?:[a-zA-Z]+)?)/
+  );
+  if (!match) return null;
+  const multiplier = parseFloat(match[2]);
+  const secondVal = parseFloat(match[3]);
+  if (!Number.isFinite(multiplier) || multiplier <= 0 || !Number.isFinite(secondVal) || secondVal <= 0) {
+    return null;
+  }
+  const spec = match[1].replace(/\s+/g, "").replace(/×/g, "X").toUpperCase();
+  return { multiplier, spec };
+}
+
+/**
+ * Checks a product's packing fields (packing1..3, packingTypes, packingType)
+ * and product name for an NxM packing type (e.g. 60X100, 40X150, 160X100G).
+ * Returns null for standard single-unit products like 1KG.
+ */
+export function getProductPackXMultiplier(
+  product?: Pick<
+    Product,
+    "name" | "packingType" | "packingTypes" | "packing1" | "packing2" | "packing3"
+  > | null
+): PackDimensionMultiplier | null {
+  if (!product) return null;
+
+  const candidates: string[] = [];
+  const pushText = (val?: string | null) => {
+    const s = String(val ?? "").trim();
+    if (s) candidates.push(s);
+  };
+
+  pushText(product.packing1);
+  pushText(product.packing2);
+  pushText(product.packing3);
+  if (Array.isArray(product.packingTypes)) {
+    product.packingTypes.forEach((pt) => pushText(pt));
+  }
+  if (typeof product.packingType === "string" && product.packingType.trim()) {
+    product.packingType.split(",").forEach((pt) => pushText(pt));
+  }
+  pushText(product.name);
+
+  for (const candidate of candidates) {
+    const hit = extractPackXMultiplierFromText(candidate);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/**
+ * Resolves the displayed Physical closing input, the Unit Qty input (active only
+ * for NxM products), and the effective closing stock used by reconciliation math.
+ */
+export function resolvePhysicalClosingQuantities(params: {
+  expectedClosing: number;
+  packInfo: PackDimensionMultiplier | null;
+  override?: PhysicalClosingQtyOverride;
+  savedItem?: Pick<ClosingStockItemLike, "physicalClosing" | "enteredPhysicalQty" | "unitQty"> | null;
+}): ResolvedPhysicalClosingQty {
+  const { expectedClosing, packInfo, override, savedItem } = params;
+
+  if (!packInfo) {
+    let qty = expectedClosing;
+    if (override !== undefined) {
+      qty = Math.max(0, roundPhysicalQty(override.value));
+    } else if (savedItem && typeof savedItem.physicalClosing === "number") {
+      qty = savedItem.physicalClosing;
+    }
+    return {
+      enteredPhysicalQty: qty,
+      unitQty: null,
+      effectivePhysicalClosing: qty,
+      isUnitQtyActive: false,
+      packMultiplier: null,
+      packSpec: null,
+    };
+  }
+
+  const mult = packInfo.multiplier;
+
+  if (override) {
+    if (override.source === "physical") {
+      const entered = Math.max(0, roundPhysicalQty(override.value));
+      const unitQty = roundPhysicalQty(entered * mult);
+      return {
+        enteredPhysicalQty: entered,
+        unitQty,
+        effectivePhysicalClosing: unitQty,
+        isUnitQtyActive: true,
+        packMultiplier: mult,
+        packSpec: packInfo.spec,
+      };
+    }
+    const unitQty = Math.max(0, roundPhysicalQty(override.value));
+    const entered = unitQty === 0 ? 0 : roundPhysicalQty(unitQty / mult);
+    return {
+      enteredPhysicalQty: entered,
+      unitQty,
+      effectivePhysicalClosing: unitQty,
+      isUnitQtyActive: true,
+      packMultiplier: mult,
+      packSpec: packInfo.spec,
+    };
+  }
+
+  if (savedItem && typeof savedItem.physicalClosing === "number") {
+    const effective = savedItem.physicalClosing;
+    const unitQty = typeof savedItem.unitQty === "number" ? savedItem.unitQty : effective;
+    const entered =
+      typeof savedItem.enteredPhysicalQty === "number"
+        ? savedItem.enteredPhysicalQty
+        : unitQty === 0
+        ? 0
+        : roundPhysicalQty(unitQty / mult);
+    return {
+      enteredPhysicalQty: entered,
+      unitQty,
+      effectivePhysicalClosing: effective,
+      isUnitQtyActive: true,
+      packMultiplier: mult,
+      packSpec: packInfo.spec,
+    };
+  }
+
+  const unitQty = expectedClosing;
+  const entered = unitQty === 0 ? 0 : roundPhysicalQty(unitQty / mult);
+  return {
+    enteredPhysicalQty: entered,
+    unitQty,
+    effectivePhysicalClosing: expectedClosing,
+    isUnitQtyActive: true,
+    packMultiplier: mult,
+    packSpec: packInfo.spec,
+  };
 }
 
 export interface ClosingStockRecordLike {
