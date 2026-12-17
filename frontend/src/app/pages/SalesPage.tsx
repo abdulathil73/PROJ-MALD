@@ -37,6 +37,7 @@ import {
   isCashSalesBillingMode,
   parseSplitPaymentInputs,
   resolveBillingPayments,
+  type CashBillingSplitMethod,
   type PaymentMethod,
   type SplitPaymentInputs,
 } from "../utils/splitPaymentUtils";
@@ -1310,9 +1311,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   };
 
   // Synchronize Credit Due Date automatically when customer, billing date, or credit mode changes
-  const hasCreditPayment =
-    paymentType === "credit" ||
-    (isCashSalesBilling && splitPayments.credit > 0);
+  const hasCreditPayment = paymentType === "credit";
   const prevCreditSyncRef = useRef<{ custId?: string; date?: string; hasCredit?: boolean }>({});
 
   useEffect(() => {
@@ -1774,7 +1773,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     return false;
   };
 
-  const handleSplitChange = (method: PaymentMethod, val: string) => {
+  const handleSplitChange = (method: CashBillingSplitMethod, val: string) => {
     if (val === "") {
       setSplitPaymentInputs((prev) => ({ ...prev, [method]: "" }));
       return;
@@ -1783,7 +1782,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setSplitPaymentInputs((prev) => ({ ...prev, [method]: sanitized }));
   };
 
-  const autofillSplit = (method: PaymentMethod) => {
+  const autofillSplit = (method: CashBillingSplitMethod) => {
     const remainder = computeAutofillSplitAmount(
       splitPayments,
       method,
@@ -3636,10 +3635,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               onSplitInputChange={handleSplitChange}
               onAutofillMethod={autofillSplit}
               onResetSplit={handleResetSplitPayments}
-              dueDate={dueDate}
-              setDueDate={setDueDate}
-              activeCustomer={activeCustomer}
-              dueDateInputRef={dueDateInputRef}
               compact
             />
             </div>

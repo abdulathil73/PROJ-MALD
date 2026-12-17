@@ -10,7 +10,7 @@ import {
   resolveBillingPayments,
 } from "../../frontend/src/app/utils/splitPaymentUtils.ts";
 
-test("isCashSalesBillingMode enables 4-method split payment ONLY in Sales Billing (Cash)", () => {
+test("isCashSalesBillingMode enables 3-method split payment (Cash, Transfer, Card) ONLY in Sales Billing (Cash)", () => {
   assert.equal(isCashSalesBillingMode("billing", "cash"), true);
   assert.equal(isCashSalesBillingMode("billing", "credit"), false);
   assert.equal(isCashSalesBillingMode("billing", "card"), false);
@@ -20,14 +20,14 @@ test("isCashSalesBillingMode enables 4-method split payment ONLY in Sales Billin
   assert.equal(isCashSalesBillingMode("credit_note", "cash"), false);
   assert.equal(isCashSalesBillingMode("stock_transfer", "cash"), false);
   assert.equal(isCashSalesBillingMode("purchase", "cash"), false);
-  assert.deepEqual([...CASH_BILLING_PAYMENT_METHODS], ["cash", "credit", "transfer", "card"]);
+  assert.deepEqual([...CASH_BILLING_PAYMENT_METHODS], ["cash", "transfer", "card"]);
 });
 
 test("resolveBillingPayments splits 100 MVR as 50 Cash + 30 Card + 20 Transfer (fully paid)", () => {
   const res = resolveBillingPayments({
     transactionType: "billing",
     paymentType: "cash",
-    splitPayments: { cash: 50, credit: 0, transfer: 20, card: 30 },
+    splitPayments: { cash: 50, transfer: 20, card: 30 },
     grandTotal: 100,
   });
 
@@ -43,11 +43,11 @@ test("resolveBillingPayments splits 100 MVR as 50 Cash + 30 Card + 20 Transfer (
   ]);
 });
 
-test("resolveBillingPayments defaults to 100% Cash when all 4 split inputs are blank", () => {
+test("resolveBillingPayments defaults to 100% Cash when all 3 split inputs are blank", () => {
   const res = resolveBillingPayments({
     transactionType: "billing",
     paymentType: "cash",
-    splitPayments: { cash: 0, credit: 0, transfer: 0, card: 0 },
+    splitPayments: { cash: 0, transfer: 0, card: 0 },
     grandTotal: 100,
   });
 
@@ -59,11 +59,11 @@ test("resolveBillingPayments defaults to 100% Cash when all 4 split inputs are b
   assert.deepEqual(res.payments, [{ method: "cash", amount: 100 }]);
 });
 
-test("resolveBillingPayments handles full single method entered in any of the 4 boxes", () => {
+test("resolveBillingPayments handles full single method entered in Cash, Transfer, or Card and ignores credit in Cash split", () => {
   const cardOnly = resolveBillingPayments({
     transactionType: "billing",
     paymentType: "cash",
-    splitPayments: { cash: 0, credit: 0, transfer: 0, card: 450 },
+    splitPayments: { cash: 0, transfer: 0, card: 450 },
     grandTotal: 450,
   });
   assert.equal(cardOnly.isValid, true);
@@ -74,7 +74,7 @@ test("resolveBillingPayments handles full single method entered in any of the 4 
   const transferOnly = resolveBillingPayments({
     transactionType: "billing",
     paymentType: "cash",
-    splitPayments: { cash: 0, credit: 0, transfer: 800, card: 0 },
+    splitPayments: { cash: 0, transfer: 800, card: 0 },
     grandTotal: 800,
   });
   assert.equal(transferOnly.isValid, true);
@@ -82,38 +82,21 @@ test("resolveBillingPayments handles full single method entered in any of the 4 
   assert.equal(transferOnly.isPaid, true);
   assert.deepEqual(transferOnly.payments, [{ method: "transfer", amount: 800 }]);
 
-  const creditOnly = resolveBillingPayments({
+  // Stale credit value in splitPayments is ignored in Cash Billing split (only Cash/Transfer/Card allowed)
+  const staleCredit = resolveBillingPayments({
     transactionType: "billing",
     paymentType: "cash",
-    splitPayments: { cash: 0, credit: 600, transfer: 0, card: 0 },
-    grandTotal: 600,
-  });
-  assert.equal(creditOnly.isValid, true);
-  assert.equal(creditOnly.effectivePaymentType, "credit");
-  assert.equal(creditOnly.nonCreditPaidAmount, 0);
-  assert.equal(creditOnly.creditAmount, 600);
-  assert.equal(creditOnly.isPaid, false);
-  assert.deepEqual(creditOnly.payments, [{ method: "credit", amount: 600 }]);
-});
-
-test("resolveBillingPayments handles 4-way split (Cash + Credit + Transfer + Card)", () => {
-  const res = resolveBillingPayments({
-    transactionType: "billing",
-    paymentType: "cash",
-    splitPayments: { cash: 400, credit: 100, transfer: 300, card: 200 },
+    splitPayments: { cash: 400, credit: 100, transfer: 300, card: 300 },
     grandTotal: 1000,
   });
-
-  assert.equal(res.isValid, true);
-  assert.equal(res.effectivePaymentType, "credit");
-  assert.equal(res.nonCreditPaidAmount, 900);
-  assert.equal(res.creditAmount, 100);
-  assert.equal(res.isPaid, false);
-  assert.deepEqual(res.payments, [
+  assert.equal(staleCredit.isValid, true);
+  assert.equal(staleCredit.creditAmount, 0);
+  assert.equal(staleCredit.nonCreditPaidAmount, 1000);
+  assert.equal(staleCredit.isPaid, true);
+  assert.deepEqual(staleCredit.payments, [
     { method: "cash", amount: 400 },
-    { method: "credit", amount: 100 },
     { method: "transfer", amount: 300 },
-    { method: "card", amount: 200 },
+    { method: "card", amount: 300 },
   ]);
 });
 
@@ -121,7 +104,7 @@ test("resolveBillingPayments rejects underpaid, overpaid, or negative split allo
   const underRes = resolveBillingPayments({
     transactionType: "billing",
     paymentType: "cash",
-    splitPayments: { cash: 50, credit: 0, transfer: 0, card: 30 },
+    splitPayments: { cash: 50, transfer: 0, card: 30 },
     grandTotal: 100,
   });
   assert.equal(underRes.isValid, false);
@@ -130,7 +113,7 @@ test("resolveBillingPayments rejects underpaid, overpaid, or negative split allo
   const overRes = resolveBillingPayments({
     transactionType: "billing",
     paymentType: "cash",
-    splitPayments: { cash: 60, credit: 0, transfer: 20, card: 40 },
+    splitPayments: { cash: 60, transfer: 20, card: 40 },
     grandTotal: 100,
   });
   assert.equal(overRes.isValid, false);
@@ -139,7 +122,7 @@ test("resolveBillingPayments rejects underpaid, overpaid, or negative split allo
   const negRes = resolveBillingPayments({
     transactionType: "billing",
     paymentType: "cash",
-    splitPayments: { cash: 150, credit: -50, transfer: 0, card: 0 },
+    splitPayments: { cash: 150, transfer: -50, card: 0 },
     grandTotal: 100,
   });
   assert.equal(negRes.isValid, false);
@@ -149,7 +132,7 @@ test("resolveBillingPayments ignores split state outside Sales Billing (Cash)", 
   const creditBilling = resolveBillingPayments({
     transactionType: "billing",
     paymentType: "credit",
-    splitPayments: { cash: 50, credit: 50, transfer: 0, card: 0 },
+    splitPayments: { cash: 50, transfer: 0, card: 0 },
     grandTotal: 100,
   });
   assert.equal(creditBilling.isValid, true);
@@ -161,7 +144,7 @@ test("resolveBillingPayments ignores split state outside Sales Billing (Cash)", 
   const quotation = resolveBillingPayments({
     transactionType: "quotation",
     paymentType: "cash",
-    splitPayments: { cash: 50, credit: 0, transfer: 0, card: 0 },
+    splitPayments: { cash: 50, transfer: 0, card: 0 },
     grandTotal: 100,
   });
   assert.equal(quotation.isValid, true);
@@ -172,11 +155,11 @@ test("resolveBillingPayments ignores split state outside Sales Billing (Cash)", 
 test("computeAutofillSplitAmount & parseSplitPaymentInputs handle decimals accurately", () => {
   const parsed = parseSplitPaymentInputs({
     cash: "50",
-    credit: "",
+    credit: "99",
     transfer: "",
     card: "30",
   });
-  assert.deepEqual(parsed, { cash: 50, credit: 0, transfer: 0, card: 30 });
+  assert.deepEqual(parsed, { cash: 50, transfer: 0, card: 30 });
 
   const fillTransfer = computeAutofillSplitAmount(parsed, "transfer", 100);
   assert.equal(fillTransfer, 20);
@@ -207,7 +190,7 @@ test("hydrateCashBillingPaymentState restores split and single methods cleanly",
   assert.equal(multi.splitInputs.cash, "50.00");
   assert.equal(multi.splitInputs.card, "30.00");
   assert.equal(multi.splitInputs.transfer, "20.00");
-  assert.equal(multi.splitInputs.credit, "");
+  assert.equal(multi.splitInputs.credit, undefined);
 
   const singleCard = hydrateCashBillingPaymentState({
     paymentType: "card",
