@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { pool, withTransaction, getActiveCompanyId } from "../db/index.js";
+import { Database, pool, withTransaction, getActiveCompanyId } from "../db/index.js";
 
 const router = Router();
 
@@ -255,20 +255,39 @@ router.get("/closing-stocks", async (_req, res) => {
 router.post("/closing-stocks", async (req, res) => {
   try {
     const date = String(req.body?.date || "").trim();
-    const godownId = String(req.body?.godownId || "all").trim();
+    const rawGodownId = String(req.body?.godownId || "all").trim();
+    const godownId =
+      !rawGodownId || rawGodownId.toLowerCase() === "all"
+        ? "all"
+        : rawGodownId.replace(/^Godown\s+/i, "").trim().toUpperCase();
     if (!date) return res.status(400).json({ error: "Closing stock date is required." });
     const id = makeId("closing", req.body?.id);
     const items = Array.isArray(req.body?.items) ? req.body.items : [];
     const postedAt = String(req.body?.postedAt || new Date().toISOString());
     const postedBy = String(req.body?.postedBy || "Admin");
+    const syncGodownStock = req.body?.syncGodownStock !== false;
+
+    let syncedProducts: Array<{ productId: string; godown: string; stock: number; godownStocks: Record<string, number> }> = [];
 
     await withTransaction(async (client) => {
-      await client.query(`DELETE FROM closing_stocks WHERE date = $1 AND godown_id = $2`, [date, godownId]);
+      await client.query(
+        `DELETE FROM closing_stocks WHERE date = $1 AND LOWER(TRIM(godown_id)) = LOWER(TRIM($2))`,
+        [date, godownId]
+      );
       await client.query(
         `INSERT INTO closing_stocks (id, date, godown_id, items, posted_at, posted_by, extra)
          VALUES ($1,$2,$3,$4,$5,$6,$7)`,
         [id, date, godownId, JSON.stringify(items), postedAt, postedBy, JSON.stringify({})]
       );
+
+      if (syncGodownStock && godownId !== "all" && items.length > 0) {
+        syncedProducts = await Database.syncPhysicalStockItemsToGodown(client, {
+          date,
+          godownId,
+          items,
+          onlyWhenChanged: true,
+        });
+      }
     });
 
     res.status(201).json({
@@ -279,6 +298,102 @@ router.post("/closing-stocks", async (req, res) => {
       items,
       postedAt,
       postedBy,
+      syncedProducts,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.post("/closing-stocks/item", async (req, res) => {
+  try {
+    const date = String(req.body?.date || "").trim();
+    const rawGodownId = String(req.body?.godownId || "all").trim();
+    const godownId =
+      !rawGodownId || rawGodownId.toLowerCase() === "all"
+        ? "all"
+        : rawGodownId.replace(/^Godown\s+/i, "").trim().toUpperCase();
+    const item = req.body?.item;
+    if (!date) return res.status(400).json({ error: "Closing stock date is required." });
+    if (!item || !item.productId) {
+      return res.status(400).json({ error: "Product item with productId is required." });
+    }
+    const postedAt = String(req.body?.postedAt || new Date().toISOString());
+    const postedBy = String(req.body?.postedBy || "Admin");
+
+    let savedRecord: any = null;
+    let syncedProducts: Array<{ productId: string; godown: string; stock: number; godownStocks: Record<string, number> }> = [];
+
+    await withTransaction(async (client) => {
+      if (godownId !== "all") {
+        syncedProducts = await Database.syncPhysicalStockItemsToGodown(client, {
+          date,
+          godownId,
+          items: [item],
+          onlyWhenChanged: false,
+        });
+      }
+
+      const synced = syncedProducts.find((p) => p.productId === item.productId);
+      const mergedItem = {
+        ...item,
+        ...(synced ? { godownBreakdown: synced.godownStocks } : {}),
+      };
+
+      const existingRes = await client.query(
+        `SELECT * FROM closing_stocks
+         WHERE date = $1 AND LOWER(TRIM(godown_id)) = LOWER(TRIM($2))
+         ORDER BY seq_order DESC
+         LIMIT 1`,
+        [date, godownId]
+      );
+
+      if (existingRes.rows.length > 0) {
+        const existingRow = existingRes.rows[0];
+        const prevItems: any[] = Array.isArray(existingRow.items) ? existingRow.items : [];
+        const idx = prevItems.findIndex((i) => i && i.productId === mergedItem.productId);
+        const nextItems =
+          idx >= 0
+            ? prevItems.map((i, k) => (k === idx ? mergedItem : i))
+            : [...prevItems, mergedItem];
+
+        await client.query(
+          `UPDATE closing_stocks SET items = $2, posted_at = $3, posted_by = $4, godown_id = $5 WHERE id = $1`,
+          [existingRow.id, JSON.stringify(nextItems), postedAt, postedBy, godownId]
+        );
+        savedRecord = {
+          id: existingRow.id,
+          date,
+          companyId: getActiveCompanyId(),
+          godownId,
+          items: nextItems,
+          postedAt,
+          postedBy,
+        };
+      } else {
+        const id = makeId("closing", `closing-${date}-${godownId}-${Date.now()}`);
+        const nextItems = [mergedItem];
+        await client.query(
+          `INSERT INTO closing_stocks (id, date, godown_id, items, posted_at, posted_by, extra)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [id, date, godownId, JSON.stringify(nextItems), postedAt, postedBy, JSON.stringify({})]
+        );
+        savedRecord = {
+          id,
+          date,
+          companyId: getActiveCompanyId(),
+          godownId,
+          items: nextItems,
+          postedAt,
+          postedBy,
+        };
+      }
+    });
+
+    res.status(200).json({
+      record: savedRecord,
+      syncedProduct: syncedProducts[0] || null,
+      godownId,
     });
   } catch (err: any) {
     res.status(400).json({ error: err.message });

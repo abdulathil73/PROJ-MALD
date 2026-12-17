@@ -1,6 +1,6 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import {
-  Calendar, Lock, CircleCheck, History, Boxes, RefreshCw, Warehouse, AlertTriangle, ChevronDown, ChevronUp
+  Calendar, Lock, CircleCheck, History, Boxes, RefreshCw, Warehouse, AlertTriangle, ChevronDown, ChevronUp, Plus, X, CornerDownLeft
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Product, StockEntry } from "../types";
@@ -17,12 +17,16 @@ import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 import {
   collectAllPhysicalStockGodowns,
   computeGodownOverviewMetrics,
+  evaluatePhysicalQtyExpression,
   formatGodownOptionLabel,
   formatISOToDDMMYYYY,
   getExpiryBadgeStatus,
+  getNextPhysicalStockFocusStep,
   getProductGodownBreakdown,
   getProductPackXMultiplier,
   getProductStockForGodown,
+  hasQtyExpressionOperator,
+  normalizeExpiryDateList,
   normalizePhysicalGodownCode,
   resolveClosingSavedExpiries,
   resolvePhysicalClosingQuantities,
@@ -52,6 +56,7 @@ interface DailyClosingStockItem {
   variance: number;
   pricePerUnit: number;
   expiryDate?: string;
+  expiryDates?: string[];
   batchExpiries?: string[];
   godownBreakdown?: Record<string, number>;
 }
@@ -95,6 +100,70 @@ function ClosingStockPage({
   const [closingRecords, setClosingRecords] = useState<DailyClosingStockRecord[]>([]);
   const [serverGodowns, setServerGodowns] = useState<Array<{ id?: string; code?: string; name?: string; location?: string }>>([]);
   const [godownsTick, setGodownsTick] = useState(0);
+
+  // Optimistic godown stock overrides so Enter-commit updates godown cards & badges with zero delay
+  const [optimisticGodownStocks, setOptimisticGodownStocks] = useState<Record<string, Record<string, number>>>({});
+  const [savingProductIds, setSavingProductIds] = useState<Record<string, boolean>>({});
+  const [lastSavedProductId, setLastSavedProductId] = useState<string | null>(null);
+
+  // Fast keyboard-entry state & refs (Product -> Physical closing -> Unit Qty -> Expiry Date(s) -> Save & back to Product)
+  const [showProductSuggestions, setShowProductSuggestions] = useState(false);
+  const [productSuggestionIdx, setProductSuggestionIdx] = useState(0);
+  const [activeProductId, setActiveProductId] = useState<string | null>(null);
+
+  const productSearchRef = useRef<HTMLInputElement | null>(null);
+  const productSearchWrapRef = useRef<HTMLDivElement | null>(null);
+  const productDropdownListRef = useRef<HTMLUListElement | null>(null);
+  const physicalInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const unitInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const expiryInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
+  const saveChainRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    setOptimisticGodownStocks({});
+  }, [activeCompanyId]);
+
+  useEffect(() => {
+    if (!showProductSuggestions) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (productSearchWrapRef.current && !productSearchWrapRef.current.contains(e.target as Node)) {
+        setShowProductSuggestions(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [showProductSuggestions]);
+
+  useEffect(() => {
+    if (!showProductSuggestions) return;
+    const el = productDropdownListRef.current?.children[productSuggestionIdx] as HTMLElement | undefined;
+    el?.scrollIntoView({ block: "nearest" });
+  }, [productSuggestionIdx, showProductSuggestions]);
+
+  const effectiveProducts = useMemo(() => {
+    if (Object.keys(optimisticGodownStocks).length === 0) return products || [];
+    return (products || []).map((p) => {
+      const patch = optimisticGodownStocks[p.id];
+      if (!patch) return p;
+      const mergedG: Record<string, number> = { ...(p.godownStocks || {}) };
+      for (const [gCode, qty] of Object.entries(patch)) {
+        const norm = normalizePhysicalGodownCode(gCode);
+        for (const existingKey of Object.keys(mergedG)) {
+          if (normalizePhysicalGodownCode(existingKey) === norm && existingKey !== norm) {
+            delete mergedG[existingKey];
+          }
+        }
+        mergedG[norm] = qty;
+      }
+      const totalStock = Object.values(mergedG).reduce((sum, v) => sum + (Number(v) || 0), 0);
+      return {
+        ...p,
+        godownStocks: mergedG,
+        stock: totalStock,
+      };
+    });
+  }, [products, optimisticGodownStocks]);
 
   // Listen to godown master updates across tabs/pages
   useEffect(() => {
@@ -219,17 +288,17 @@ function ClosingStockPage({
   }, [allGodowns, selectedGodown]);
 
   const godownOverviewMetrics = useMemo(
-    () => computeGodownOverviewMetrics(products, allGodowns),
-    [products, allGodowns]
+    () => computeGodownOverviewMetrics(effectiveProducts, allGodowns),
+    [effectiveProducts, allGodowns]
   );
 
   const totalAllGodownsQty = useMemo(
-    () => (products || []).reduce((sum, p) => sum + getProductStockForGodown(p, "all"), 0),
-    [products]
+    () => (effectiveProducts || []).reduce((sum, p) => sum + getProductStockForGodown(p, "all"), 0),
+    [effectiveProducts]
   );
   const totalAllGodownsVal = useMemo(
-    () => (products || []).reduce((sum, p) => sum + getProductStockForGodown(p, "all") * (Number(p?.buyPrice) || 0), 0),
-    [products]
+    () => (effectiveProducts || []).reduce((sum, p) => sum + getProductStockForGodown(p, "all") * (Number(p?.buyPrice) || 0), 0),
+    [effectiveProducts]
   );
 
   const getPreviousDateStr = (dateStr: string) => {
@@ -315,8 +384,23 @@ function ClosingStockPage({
       }
     }
 
-    // 2. Accounting Derivation from Live Stock
-    const prod = products.find((p) => p && p.id === productId);
+    // 2. Preserve today's already-recorded opening balance if a physical count was posted today
+    const sameDayRecord = closingRecords.find(
+      (r) =>
+        r &&
+        r.date === targetDateStr &&
+        (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
+        matchesRecordGodown(r.godownId, godownId)
+    );
+    if (sameDayRecord && Array.isArray(sameDayRecord.items)) {
+      const sameDayItem = sameDayRecord.items.find((i) => i.productId === productId);
+      if (sameDayItem && typeof sameDayItem.openingStock === "number") {
+        return sameDayItem.openingStock;
+      }
+    }
+
+    // 3. Accounting Derivation from Live Stock
+    const prod = effectiveProducts.find((p) => p && p.id === productId);
     if (!prod) return 0;
     const currentStock = getProductStockForGodown(prod, godownId);
 
@@ -326,8 +410,8 @@ function ClosingStockPage({
 
   // Inputs scoped by (companyId, date, godown, productId) so switching godown/date never leaks values
   const [qtyOverrides, setQtyOverrides] = useState<Record<string, PhysicalClosingQtyOverride>>({});
-  const [editingCell, setEditingCell] = useState<{ key: string; field: "physical" | "unit"; raw: string } | null>(null);
-  const [expiryInputs, setExpiryInputs] = useState<Record<string, string>>({});
+  const [editingCell, setEditingCell] = useState<{ key: string; field: "physical" | "unit"; raw: string; dirty?: boolean } | null>(null);
+  const [expiryInputs, setExpiryInputs] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
     setEditingCell(null);
@@ -354,7 +438,7 @@ function ClosingStockPage({
         matchesRecordGodown(r.godownId, selectedGodown)
     );
 
-    return (products || []).map((prod) => {
+    return (effectiveProducts || []).map((prod) => {
       const pId = prod.id;
       const inputKey = `${activeCompanyId}::${selectedDate}::${selectedGodown}::${pId}`;
       const opening = getOpeningStockForDate(pId, selectedGodown, selectedDate);
@@ -386,10 +470,18 @@ function ClosingStockPage({
         productId: pId,
         selectedGodown,
         entries,
-        manualExpiryDate: expiryInputs[inputKey],
+        manualExpiryDates: expiryInputs[inputKey],
         hasManualOverride: hasManualExpiry,
         savedExpiryDate: savedExpiryLookup.savedExpiryDate || savedItem?.expiryDate,
+        savedExpiryDates:
+          savedExpiryLookup.savedExpiryDates.length > 0
+            ? savedExpiryLookup.savedExpiryDates
+            : savedItem?.expiryDates,
         prevSavedExpiryDate: savedExpiryLookup.prevSavedExpiryDate || prevItem?.expiryDate,
+        prevSavedExpiryDates:
+          savedExpiryLookup.prevSavedExpiryDates.length > 0
+            ? savedExpiryLookup.prevSavedExpiryDates
+            : prevItem?.expiryDates,
         extraBatchExpiries: savedExpiryLookup.savedCrossGodownExpiries,
       });
 
@@ -426,6 +518,8 @@ function ClosingStockPage({
         variance,
         pricePerUnit,
         expiryDate: expiryInfo.expiryDate,
+        expiryDates: expiryInfo.expiryDates,
+        displayExpirySlots: expiryInfo.displayExpirySlots,
         batchExpiries: expiryInfo.batchExpiries,
         expiryStatus,
         godownBreakdown,
@@ -433,7 +527,7 @@ function ClosingStockPage({
       };
     });
   }, [
-    products,
+    effectiveProducts,
     entries,
     selectedDate,
     selectedGodown,
@@ -518,6 +612,273 @@ function ClosingStockPage({
     };
   }, [filteredItems]);
 
+  const focusElementAndSelect = useCallback((el: HTMLInputElement | null | undefined) => {
+    if (!el || el.disabled) return;
+    el.focus();
+    try {
+      el.select();
+    } catch {}
+  }, []);
+
+  const focusProductSearch = useCallback(() => {
+    setSearchQuery("");
+    setProductSuggestionIdx(0);
+    setShowProductSuggestions(false);
+    setActiveProductId(null);
+    requestAnimationFrame(() => {
+      const input = productSearchRef.current;
+      if (input) {
+        input.focus();
+        try {
+          input.select();
+        } catch {}
+      }
+    });
+  }, []);
+
+  const selectProductForEntry = useCallback(
+    (target: (typeof reconciliationItems)[number]) => {
+      if (!target) return;
+      setSearchQuery(target.productName);
+      setShowProductSuggestions(false);
+      setProductSuggestionIdx(0);
+      setActiveProductId(target.productId);
+
+      if (activeCompanyId === "all") {
+        toast.warning("All Companies view is read-only. Switch to a specific company branch to update physical stock.");
+        return;
+      }
+
+      requestAnimationFrame(() => {
+        rowRefs.current[target.productId]?.scrollIntoView({ block: "nearest" });
+        const phyEl = physicalInputRefs.current[target.productId];
+        if (phyEl) {
+          focusElementAndSelect(phyEl);
+        }
+      });
+    },
+    [activeCompanyId, focusElementAndSelect]
+  );
+
+  const handleProductSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const visibleCount = Math.min(filteredItems.length, 40);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!showProductSuggestions) {
+        setShowProductSuggestions(true);
+        setProductSuggestionIdx(0);
+      } else if (visibleCount > 0) {
+        setProductSuggestionIdx((prev) => Math.min(visibleCount - 1, prev + 1));
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!showProductSuggestions) {
+        setShowProductSuggestions(true);
+        setProductSuggestionIdx(Math.max(0, visibleCount - 1));
+      } else if (visibleCount > 0) {
+        setProductSuggestionIdx((prev) => Math.max(0, prev - 1));
+      }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (filteredItems.length === 0) {
+        toast.error("No matching product found.");
+        return;
+      }
+      const exactHit =
+        !showProductSuggestions && searchQuery.trim()
+          ? filteredItems.find(
+              (it) => it.productName.toLowerCase() === searchQuery.trim().toLowerCase()
+            )
+          : undefined;
+      const safeIdx = Math.min(productSuggestionIdx, Math.max(0, visibleCount - 1));
+      const chosen = exactHit || filteredItems[safeIdx] || filteredItems[0];
+      if (chosen) {
+        selectProductForEntry(chosen);
+      }
+    } else if (e.key === "Escape") {
+      if (showProductSuggestions) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.nativeEvent.stopImmediatePropagation();
+        setShowProductSuggestions(false);
+      }
+    }
+  };
+
+  const handleAddExpirySlot = useCallback(
+    (item: (typeof reconciliationItems)[number], baseSlotsOverride?: string[]) => {
+      if (activeCompanyId === "all") return;
+      const inputKey = makeInputKey(item.productId);
+      const currentSlots = baseSlotsOverride ? [...baseSlotsOverride] : [...item.displayExpirySlots];
+      const nextSlots = [...currentSlots, ""];
+      const newIdx = nextSlots.length - 1;
+      setExpiryInputs((prev) => ({ ...prev, [inputKey]: nextSlots }));
+      setActiveProductId(item.productId);
+      requestAnimationFrame(() => {
+        focusElementAndSelect(expiryInputRefs.current[`${item.productId}::${newIdx}`]);
+      });
+    },
+    [activeCompanyId, selectedDate, selectedGodown, focusElementAndSelect]
+  );
+
+  const handleRemoveExpirySlot = useCallback(
+    (item: (typeof reconciliationItems)[number], slotIdx: number) => {
+      if (activeCompanyId === "all") return;
+      const inputKey = makeInputKey(item.productId);
+      const nextSlots = [...item.displayExpirySlots];
+      nextSlots.splice(slotIdx, 1);
+      setExpiryInputs((prev) => ({
+        ...prev,
+        [inputKey]: nextSlots.length > 0 ? nextSlots : [""],
+      }));
+    },
+    [activeCompanyId, selectedDate, selectedGodown]
+  );
+
+  const handleCommitProductEntry = useCallback(
+    (item: (typeof reconciliationItems)[number], validExpiries: string[]) => {
+      if (activeCompanyId === "all") {
+        toast.warning("All Companies view is read-only. Switch to a specific company branch to update stock.");
+        return;
+      }
+
+      const targetDate = selectedDate;
+      const targetGodown = selectedGodown;
+      const normalizedTargetGodown =
+        targetGodown && targetGodown !== "all" ? normalizePhysicalGodownCode(targetGodown) : "";
+      const primaryExpiry = validExpiries[0] || undefined;
+      const mergedBatchExpiries = normalizeExpiryDateList([...item.batchExpiries, ...validExpiries]);
+
+      const updatedBreakdown = { ...item.godownBreakdown };
+      if (normalizedTargetGodown) {
+        updatedBreakdown[normalizedTargetGodown] = item.physicalClosing;
+      }
+
+      const itemPayload: DailyClosingStockItem = {
+        productId: item.productId,
+        productName: item.productName,
+        category: item.category,
+        unit: item.unit,
+        openingStock: item.openingStock,
+        stockIn: item.stockIn,
+        stockOut: item.stockOut,
+        expectedClosing: item.expectedClosing,
+        physicalClosing: item.physicalClosing,
+        enteredPhysicalQty: item.enteredPhysicalQty,
+        unitQty: item.isUnitQtyActive ? item.unitQty : undefined,
+        packMultiplier: item.packMultiplier ?? undefined,
+        packSpec: item.packSpec ?? undefined,
+        consumption: item.consumption,
+        consumptionVal: item.consumptionVal,
+        variance: item.variance,
+        pricePerUnit: item.pricePerUnit,
+        expiryDate: primaryExpiry,
+        expiryDates: validExpiries.length > 0 ? validExpiries : undefined,
+        batchExpiries: mergedBatchExpiries.length > 0 ? mergedBatchExpiries : undefined,
+        godownBreakdown: updatedBreakdown,
+      };
+
+      // Optimistically reflect updated stock in the selected godown cards & badges immediately
+      if (normalizedTargetGodown) {
+        setOptimisticGodownStocks((prev) => ({
+          ...prev,
+          [item.productId]: {
+            ...(prev[item.productId] || {}),
+            [normalizedTargetGodown]: item.physicalClosing,
+          },
+        }));
+      }
+
+      setSavingProductIds((prev) => ({ ...prev, [item.productId]: true }));
+
+      const runSave = async () => {
+        try {
+          const res = await fetch("/api/features/closing-stocks/item", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
+            body: JSON.stringify({
+              date: targetDate,
+              godownId: targetGodown,
+              item: itemPayload,
+              postedBy: "Merchant Admin",
+            }),
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err?.error || res.statusText || "Save failed");
+          }
+          const data = await res.json();
+          if (data?.record) {
+            setClosingRecords((prev) => {
+              const nextRecords = [
+                data.record,
+                ...prev.filter(
+                  (r) => !(r.date === targetDate && matchesRecordGodown(r.godownId, targetGodown))
+                ),
+              ];
+              localStorage.setItem(`company_${activeCompanyId}_daily_closing_stocks`, JSON.stringify(nextRecords));
+              localStorage.setItem("daily_closing_stocks", JSON.stringify(nextRecords));
+              return nextRecords;
+            });
+          }
+
+          setLastSavedProductId(item.productId);
+          setTimeout(() => {
+            setLastSavedProductId((curr) => (curr === item.productId ? null : curr));
+          }, 2500);
+
+          if (normalizedTargetGodown) {
+            toast.success(
+              `Updated ${item.productName} in ${getGodownLabel(normalizedTargetGodown)}: ${item.physicalClosing} ${item.unit}${
+                validExpiries.length > 0
+                  ? ` · ${validExpiries.length} expiry date${validExpiries.length > 1 ? "s" : ""}`
+                  : ""
+              }`
+            );
+            await Promise.resolve(onRefresh?.());
+            setOptimisticGodownStocks((prev) => {
+              const cur = prev[item.productId];
+              if (!cur) return prev;
+              const nextProductMap = { ...cur };
+              if (nextProductMap[normalizedTargetGodown] === item.physicalClosing) {
+                delete nextProductMap[normalizedTargetGodown];
+              }
+              const next = { ...prev };
+              if (Object.keys(nextProductMap).length === 0) {
+                delete next[item.productId];
+              } else {
+                next[item.productId] = nextProductMap;
+              }
+              return next;
+            });
+          } else {
+            toast.info(
+              `Saved ${item.productName} (${item.physicalClosing} ${item.unit}) to All Godowns sheet. Select a specific godown to update individual godown stock.`
+            );
+          }
+        } catch (err: any) {
+          if (normalizedTargetGodown) {
+            setOptimisticGodownStocks((prev) => {
+              const next = { ...prev };
+              delete next[item.productId];
+              return next;
+            });
+          }
+          toast.error(`Failed to update ${item.productName}: ${err?.message || "Network error"}`);
+        } finally {
+          setSavingProductIds((prev) => {
+            const next = { ...prev };
+            delete next[item.productId];
+            return next;
+          });
+        }
+      };
+
+      saveChainRef.current = saveChainRef.current.then(runSave, runSave);
+    },
+    [activeCompanyId, selectedDate, selectedGodown, onRefresh]
+  );
+
   const handleAutoFillExpected = () => {
     if (activeCompanyId === "all") {
       toast.warning("All Companies view is read-only. Switch to a specific company branch to auto-fill or reconcile stock.");
@@ -566,6 +927,7 @@ function ClosingStockPage({
         variance: item.variance,
         pricePerUnit: item.pricePerUnit,
         expiryDate: item.expiryDate || undefined,
+        expiryDates: item.expiryDates.length > 0 ? item.expiryDates : undefined,
         batchExpiries: item.batchExpiries.length > 0 ? item.batchExpiries : undefined,
         godownBreakdown: updatedBreakdown,
       };
@@ -585,7 +947,10 @@ function ClosingStockPage({
       const res = await fetch("/api/features/closing-stocks", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
-        body: JSON.stringify(newRecord),
+        body: JSON.stringify({
+          ...newRecord,
+          syncGodownStock: Boolean(normalizedSelectedGodown),
+        }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -602,6 +967,9 @@ function ClosingStockPage({
       setClosingRecords(updatedRecords);
       localStorage.setItem(`company_${activeCompanyId}_daily_closing_stocks`, JSON.stringify(updatedRecords));
       localStorage.setItem("daily_closing_stocks", JSON.stringify(updatedRecords));
+      if (normalizedSelectedGodown) {
+        await Promise.resolve(onRefresh?.());
+      }
     } catch (err: any) {
       toast.error(`Failed to save closing stock: ${err?.message || "Network error"}`);
       return;
@@ -888,15 +1256,96 @@ function ClosingStockPage({
                 </select>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-muted-foreground mb-1">Search product</label>
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Filter name..."
-                  className="px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring w-40"
-                />
+              <div
+                ref={productSearchWrapRef}
+                className="relative"
+                {...(showProductSuggestions ? { "data-own-escape": "" } : {})}
+              >
+                <label className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground mb-1">
+                  <span>Search / select product</span>
+                  <span className="inline-flex items-center gap-0.5 text-[10px] font-mono text-primary">
+                    <CornerDownLeft size={10} /> Enter
+                  </span>
+                </label>
+                <div className="relative">
+                  <input
+                    ref={productSearchRef}
+                    type="text"
+                    autoComplete="off"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setProductSuggestionIdx(0);
+                      setShowProductSuggestions(true);
+                    }}
+                    onFocus={(e) => {
+                      setShowProductSuggestions(true);
+                      e.currentTarget.select();
+                    }}
+                    onKeyDown={handleProductSearchKeyDown}
+                    placeholder="Type product name & press Enter..."
+                    aria-label="Search and select product"
+                    className="pl-3 pr-7 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring w-60 sm:w-64"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setSearchQuery("");
+                        setProductSuggestionIdx(0);
+                        setActiveProductId(null);
+                        setShowProductSuggestions(true);
+                        productSearchRef.current?.focus();
+                      }}
+                      title="Clear search"
+                      aria-label="Clear product search"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-secondary cursor-pointer"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+                {showProductSuggestions && filteredItems.length > 0 && (
+                  <ul
+                    ref={productDropdownListRef}
+                    role="listbox"
+                    className="absolute z-40 mt-1 left-0 w-72 sm:w-80 max-h-64 overflow-y-auto bg-card border border-border rounded-lg shadow-lg py-1 text-xs"
+                  >
+                    {filteredItems.slice(0, 40).map((it, idx) => {
+                      const isHighlighted = idx === Math.min(productSuggestionIdx, Math.min(filteredItems.length, 40) - 1);
+                      const godownStock =
+                        selectedGodown === "all"
+                          ? it.godownBreakdownList.reduce((s, g) => s + g.qty, 0)
+                          : it.godownBreakdown[normalizePhysicalGodownCode(selectedGodown)] ?? 0;
+                      return (
+                        <li
+                          key={it.productId}
+                          role="option"
+                          aria-selected={isHighlighted}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onMouseEnter={() => setProductSuggestionIdx(idx)}
+                          onClick={() => selectProductForEntry(it)}
+                          className={`px-3 py-1.5 cursor-pointer flex items-center justify-between gap-2 ${
+                            isHighlighted
+                              ? "bg-primary text-primary-foreground font-medium"
+                              : "text-foreground hover:bg-secondary"
+                          }`}
+                        >
+                          <span className="truncate">{it.productName}</span>
+                          <span
+                            className={`shrink-0 text-[10px] tabular-nums font-mono ${
+                              isHighlighted ? "text-primary-foreground/90" : "text-muted-foreground"
+                            }`}
+                          >
+                            {selectedGodown === "all" ? "All" : normalizePhysicalGodownCode(selectedGodown)}: {godownStock} {it.unit}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </div>
             </div>
 
@@ -951,6 +1400,30 @@ function ClosingStockPage({
               </span>
             </div>
 
+            {activeCompanyId !== "all" && (
+              <div className="px-4 py-1.5 border-b border-border/70 bg-secondary/20 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-foreground">Fast entry:</span>
+                  <span>Product</span>
+                  <span className="text-primary font-mono">↵</span>
+                  <span>Physical closing <span className="font-mono text-foreground/80">(supports 20+20)</span></span>
+                  <span className="text-primary font-mono">↵</span>
+                  <span>Unit Qty <span className="font-mono text-foreground/80">(supports 100+50)</span></span>
+                  <span className="text-primary font-mono">↵</span>
+                  <span>Expiry Date(s)</span>
+                  <span className="text-primary font-mono">↵</span>
+                  <span className={selectedGodown !== "all" ? "text-primary font-semibold" : "text-amber-600 dark:text-amber-400 font-medium"}>
+                    {selectedGodown !== "all"
+                      ? `Updates ${getGodownLabel(selectedGodown)} & returns to Product`
+                      : "Select a specific godown above to auto-update live godown stock"}
+                  </span>
+                </div>
+                <span className="text-[10.5px] text-muted-foreground">
+                  Tip: Click <strong className="text-foreground">+</strong> or press <kbd className="px-1 py-0.2 rounded bg-secondary border border-border font-mono text-[10px]">Shift+Enter</kbd> in Expiry Date to add multiple expiry dates
+                </span>
+              </div>
+            )}
+
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-secondary/60 border-b border-border text-xs font-medium text-muted-foreground">
@@ -963,7 +1436,7 @@ function ClosingStockPage({
                     <th className="px-3 py-2.5 text-right font-semibold text-foreground">Expected</th>
                     <th className="px-3 py-2.5 text-center">Physical closing</th>
                     <th className="px-3 py-2.5 text-center">Unit Qty</th>
-                    <th className="px-3 py-2.5 min-w-[155px]">Expiry Date</th>
+                    <th className="px-3 py-2.5 min-w-[210px]">Expiry Date(s)</th>
                     <th className="px-3 py-2.5 text-right">Consumption</th>
                     <th className="px-3 py-2.5 text-center">Variance</th>
                     <th className="px-3 py-2.5 text-right font-semibold text-foreground">Closing value</th>
@@ -981,6 +1454,21 @@ function ClosingStockPage({
                       const isMatched = Math.abs(item.variance) < 0.001;
                       const isSurplus = item.variance > 0.001;
                       const inputKey = makeInputKey(item.productId);
+                      const isActiveRow = activeProductId === item.productId;
+                      const isSavingRow = Boolean(savingProductIds[item.productId]);
+                      const isJustSaved = lastSavedProductId === item.productId;
+                      const isEditingPhysical =
+                        editingCell?.key === inputKey && editingCell.field === "physical";
+                      const isEditingUnit =
+                        editingCell?.key === inputKey && editingCell.field === "unit";
+                      const physicalFormulaPreview =
+                        isEditingPhysical && hasQtyExpressionOperator(editingCell.raw)
+                          ? evaluatePhysicalQtyExpression(editingCell.raw)
+                          : null;
+                      const unitFormulaPreview =
+                        isEditingUnit && hasQtyExpressionOperator(editingCell.raw)
+                          ? evaluatePhysicalQtyExpression(editingCell.raw)
+                          : null;
                       const visibleGodowns =
                         selectedGodown === "all"
                           ? item.godownBreakdownList
@@ -989,9 +1477,33 @@ function ClosingStockPage({
                             );
 
                       return (
-                        <tr key={item.productId} className="hover:bg-secondary/40 transition-colors align-top">
+                        <tr
+                          key={item.productId}
+                          ref={(el) => {
+                            rowRefs.current[item.productId] = el;
+                          }}
+                          className={`transition-colors align-top ${
+                            isActiveRow
+                              ? "bg-primary/5 ring-1 ring-inset ring-primary/30"
+                              : isJustSaved
+                              ? "bg-emerald-500/5"
+                              : "hover:bg-secondary/40"
+                          }`}
+                        >
                           <td className="px-3 py-2.5 font-medium text-foreground">
-                            <div>{item.productName}</div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span>{item.productName}</span>
+                              {isSavingRow && (
+                                <span className="px-1.5 py-0.2 rounded text-[10px] bg-secondary text-muted-foreground border border-border">
+                                  Saving…
+                                </span>
+                              )}
+                              {!isSavingRow && isJustSaved && (
+                                <span className="px-1.5 py-0.2 rounded text-[10px] bg-primary/15 text-primary border border-primary/30 font-medium">
+                                  Updated
+                                </span>
+                              )}
+                            </div>
                             <span className="text-[11px] text-muted-foreground font-normal">
                               {catKey(item.category)} ({item.unit})
                             </span>
@@ -1052,43 +1564,84 @@ function ClosingStockPage({
                           </td>
 
                           <td className="px-3 py-2.5 text-center">
-                            <input
-                              type="number"
-                              min={0}
-                              step="any"
-                              disabled={activeCompanyId === "all"}
-                              aria-label={`Physical closing for ${item.productName}`}
-                              value={
-                                editingCell?.key === inputKey && editingCell.field === "physical"
-                                  ? editingCell.raw
-                                  : item.enteredPhysicalQty
-                              }
-                              onFocus={(e) => {
-                                setEditingCell({
-                                  key: inputKey,
-                                  field: "physical",
-                                  raw: String(item.enteredPhysicalQty),
-                                });
-                                e.currentTarget.select();
-                              }}
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                setEditingCell({ key: inputKey, field: "physical", raw });
-                                const val = Math.max(0, parseFloat(raw) || 0);
-                                setQtyOverrides((prev) => ({
-                                  ...prev,
-                                  [inputKey]: { source: "physical", value: val },
-                                }));
-                              }}
-                              onBlur={() => {
-                                setEditingCell((prev) =>
-                                  prev && prev.key === inputKey && prev.field === "physical" ? null : prev
-                                );
-                              }}
-                              className={`w-24 px-2 py-1 bg-input-background border border-border rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
-                                activeCompanyId === "all" ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""
-                              }`}
-                            />
+                            <div className="inline-flex flex-col items-center gap-0.5">
+                              <input
+                                ref={(el) => {
+                                  physicalInputRefs.current[item.productId] = el;
+                                }}
+                                type="text"
+                                autoComplete="off"
+                                disabled={activeCompanyId === "all"}
+                                aria-label={`Physical closing for ${item.productName}`}
+                                title="Enter qty or add with + (e.g. 20+20 → 40). Press Enter to continue."
+                                value={isEditingPhysical ? editingCell.raw : String(item.enteredPhysicalQty)}
+                                onFocus={(e) => {
+                                  setActiveProductId(item.productId);
+                                  setEditingCell({
+                                    key: inputKey,
+                                    field: "physical",
+                                    raw: String(item.enteredPhysicalQty),
+                                    dirty: false,
+                                  });
+                                  e.currentTarget.select();
+                                }}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setEditingCell({ key: inputKey, field: "physical", raw, dirty: true });
+                                  if (!raw.trim()) {
+                                    setQtyOverrides((prev) => ({
+                                      ...prev,
+                                      [inputKey]: { source: "physical", value: 0 },
+                                    }));
+                                    return;
+                                  }
+                                  const evaluated = evaluatePhysicalQtyExpression(raw);
+                                  if (evaluated !== null) {
+                                    setQtyOverrides((prev) => ({
+                                      ...prev,
+                                      [inputKey]: { source: "physical", value: evaluated },
+                                    }));
+                                  }
+                                }}
+                                onBlur={() => {
+                                  setEditingCell((prev) =>
+                                    prev && prev.key === inputKey && prev.field === "physical" ? null : prev
+                                  );
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    if (isEditingPhysical && editingCell?.dirty) {
+                                      const evaluated = evaluatePhysicalQtyExpression(editingCell.raw);
+                                      setQtyOverrides((prev) => ({
+                                        ...prev,
+                                        [inputKey]: { source: "physical", value: evaluated !== null ? evaluated : 0 },
+                                      }));
+                                    }
+                                    setEditingCell(null);
+                                    const nextStep = getNextPhysicalStockFocusStep({
+                                      current: "physical",
+                                      isUnitQtyActive: item.isUnitQtyActive,
+                                    });
+                                    requestAnimationFrame(() => {
+                                      if (nextStep.kind === "unit") {
+                                        focusElementAndSelect(unitInputRefs.current[item.productId]);
+                                      } else if (nextStep.kind === "expiry") {
+                                        focusElementAndSelect(expiryInputRefs.current[`${item.productId}::${nextStep.index}`]);
+                                      }
+                                    });
+                                  }
+                                }}
+                                className={`w-24 px-2 py-1 bg-input-background border border-border rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
+                                  activeCompanyId === "all" ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""
+                                }`}
+                              />
+                              {physicalFormulaPreview !== null && (
+                                <span className="text-[10px] font-mono font-semibold text-primary tabular-nums leading-tight">
+                                  = {physicalFormulaPreview}
+                                </span>
+                              )}
+                            </div>
                           </td>
 
                           {/* Unit Qty Input (active only for NxM packing types like 60X100, 40X150, 20X200) */}
@@ -1096,49 +1649,86 @@ function ClosingStockPage({
                             {item.isUnitQtyActive ? (
                               <div className="inline-flex flex-col items-center gap-0.5">
                                 <input
-                                  type="number"
-                                  min={0}
-                                  step="any"
+                                  ref={(el) => {
+                                    unitInputRefs.current[item.productId] = el;
+                                  }}
+                                  type="text"
+                                  autoComplete="off"
                                   disabled={activeCompanyId === "all"}
                                   aria-label={`Unit Qty for ${item.productName}`}
-                                  title={`${item.packSpec}: ${item.enteredPhysicalQty} × ${item.packMultiplier} = ${item.unitQty ?? 0} ${item.unit}`}
-                                  value={
-                                    editingCell?.key === inputKey && editingCell.field === "unit"
-                                      ? editingCell.raw
-                                      : (item.unitQty ?? 0)
-                                  }
+                                  title={`${item.packSpec}: ${item.enteredPhysicalQty} × ${item.packMultiplier} = ${item.unitQty ?? 0} ${item.unit}. Supports + addition (e.g. 100+50).`}
+                                  value={isEditingUnit ? editingCell.raw : String(item.unitQty ?? 0)}
                                   onFocus={(e) => {
+                                    setActiveProductId(item.productId);
                                     setEditingCell({
                                       key: inputKey,
                                       field: "unit",
                                       raw: String(item.unitQty ?? 0),
+                                      dirty: false,
                                     });
                                     e.currentTarget.select();
                                   }}
                                   onChange={(e) => {
                                     const raw = e.target.value;
-                                    setEditingCell({ key: inputKey, field: "unit", raw });
-                                    const val = Math.max(0, parseFloat(raw) || 0);
-                                    setQtyOverrides((prev) => ({
-                                      ...prev,
-                                      [inputKey]: { source: "unit", value: val },
-                                    }));
+                                    setEditingCell({ key: inputKey, field: "unit", raw, dirty: true });
+                                    if (!raw.trim()) {
+                                      setQtyOverrides((prev) => ({
+                                        ...prev,
+                                        [inputKey]: { source: "unit", value: 0 },
+                                      }));
+                                      return;
+                                    }
+                                    const evaluated = evaluatePhysicalQtyExpression(raw);
+                                    if (evaluated !== null) {
+                                      setQtyOverrides((prev) => ({
+                                        ...prev,
+                                        [inputKey]: { source: "unit", value: evaluated },
+                                      }));
+                                    }
                                   }}
                                   onBlur={() => {
                                     setEditingCell((prev) =>
                                       prev && prev.key === inputKey && prev.field === "unit" ? null : prev
                                     );
                                   }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      if (isEditingUnit && editingCell?.dirty) {
+                                        const evaluated = evaluatePhysicalQtyExpression(editingCell.raw);
+                                        setQtyOverrides((prev) => ({
+                                          ...prev,
+                                          [inputKey]: { source: "unit", value: evaluated !== null ? evaluated : 0 },
+                                        }));
+                                      }
+                                      setEditingCell(null);
+                                      const nextStep = getNextPhysicalStockFocusStep({
+                                        current: "unit",
+                                        isUnitQtyActive: item.isUnitQtyActive,
+                                      });
+                                      requestAnimationFrame(() => {
+                                        if (nextStep.kind === "expiry") {
+                                          focusElementAndSelect(expiryInputRefs.current[`${item.productId}::${nextStep.index}`]);
+                                        }
+                                      });
+                                    }
+                                  }}
                                   className={`w-24 px-2 py-1 bg-input-background border border-primary/40 rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-primary focus:outline-none focus:ring-2 focus:ring-ring ${
                                     activeCompanyId === "all" ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""
                                   }`}
                                 />
-                                <span
-                                  className="text-[10px] text-muted-foreground tabular-nums leading-tight"
-                                  title={`Multiplies Physical closing by ${item.packMultiplier} (${item.packSpec})`}
-                                >
-                                  ×{item.packMultiplier} {item.unit}
-                                </span>
+                                {unitFormulaPreview !== null ? (
+                                  <span className="text-[10px] font-mono font-semibold text-primary tabular-nums leading-tight">
+                                    = {unitFormulaPreview}
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="text-[10px] text-muted-foreground tabular-nums leading-tight"
+                                    title={`Multiplies Physical closing by ${item.packMultiplier} (${item.packSpec})`}
+                                  >
+                                    ×{item.packMultiplier} {item.unit}
+                                  </span>
+                                )}
                               </div>
                             ) : (
                               <input
@@ -1154,26 +1744,101 @@ function ClosingStockPage({
                             )}
                           </td>
 
-                          {/* Expiry Date Input + Status Badge (right next to Physical closing) */}
+                          {/* Multiple Expiry Date Inputs + Status Badge */}
                           <td className="px-3 py-2.5">
-                            <div className="space-y-1">
-                              <DDMMYYYYDateInput
-                                disabled={activeCompanyId === "all"}
-                                allowClear
-                                value={item.expiryDate || ""}
-                                wrapperClassName="w-36"
-                                ariaLabel={`Expiry date for ${item.productName}`}
-                                onChange={(val) => {
-                                  setExpiryInputs((prev) => ({ ...prev, [inputKey]: val }));
-                                }}
-                                className={`w-full px-2 py-1 bg-input-background border rounded-md text-xs tabular-nums font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
-                                  item.expiryStatus.status === "expired"
-                                    ? "border-destructive/60"
-                                    : item.expiryStatus.status === "soon"
-                                    ? "border-amber-500/60"
-                                    : "border-border"
-                                } ${activeCompanyId === "all" ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""}`}
-                              />
+                            <div className="space-y-1.5">
+                              <div className="space-y-1">
+                                {item.displayExpirySlots.map((slotVal, slotIdx) => {
+                                  const slotStatus = getExpiryBadgeStatus(slotVal, selectedDate);
+                                  const isLastSlot = slotIdx === item.displayExpirySlots.length - 1;
+                                  return (
+                                    <div key={`${item.productId}-exp-${slotIdx}`} className="flex items-center gap-1">
+                                      <DDMMYYYYDateInput
+                                        inputRef={(el: HTMLInputElement | null) => {
+                                          expiryInputRefs.current[`${item.productId}::${slotIdx}`] = el;
+                                        }}
+                                        disabled={activeCompanyId === "all"}
+                                        allowClear
+                                        value={slotVal || ""}
+                                        wrapperClassName="w-36"
+                                        ariaLabel={`Expiry date ${slotIdx + 1} for ${item.productName}`}
+                                        onFocus={() => setActiveProductId(item.productId)}
+                                        onChange={(val) => {
+                                          const nextSlots = [...item.displayExpirySlots];
+                                          nextSlots[slotIdx] = val;
+                                          setExpiryInputs((prev) => ({ ...prev, [inputKey]: nextSlots }));
+                                        }}
+                                        onEnterCommit={(committedIso, e) => {
+                                          e.preventDefault();
+                                          const nextSlots = [...item.displayExpirySlots];
+                                          nextSlots[slotIdx] = committedIso;
+                                          setExpiryInputs((prev) => ({ ...prev, [inputKey]: nextSlots }));
+
+                                          if (e.shiftKey) {
+                                            handleAddExpirySlot(item, nextSlots);
+                                            return;
+                                          }
+
+                                          const nextStep = getNextPhysicalStockFocusStep({
+                                            current: "expiry",
+                                            isUnitQtyActive: item.isUnitQtyActive,
+                                            expiryIndex: slotIdx,
+                                            expirySlotCount: nextSlots.length,
+                                          });
+
+                                          if (nextStep.kind === "expiry") {
+                                            requestAnimationFrame(() => {
+                                              focusElementAndSelect(
+                                                expiryInputRefs.current[`${item.productId}::${nextStep.index}`]
+                                              );
+                                            });
+                                            return;
+                                          }
+
+                                          const validExpiries = normalizeExpiryDateList(nextSlots);
+                                          setExpiryInputs((prev) => ({
+                                            ...prev,
+                                            [inputKey]: validExpiries.length > 0 ? validExpiries : [""],
+                                          }));
+                                          handleCommitProductEntry(item, validExpiries);
+                                          focusProductSearch();
+                                        }}
+                                        className={`w-full px-2 py-1 bg-input-background border rounded-md text-xs tabular-nums font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
+                                          slotStatus.status === "expired"
+                                            ? "border-destructive/60"
+                                            : slotStatus.status === "soon"
+                                            ? "border-amber-500/60"
+                                            : "border-border"
+                                        } ${activeCompanyId === "all" ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""}`}
+                                      />
+                                      {item.displayExpirySlots.length > 1 && activeCompanyId !== "all" && (
+                                        <button
+                                          type="button"
+                                          tabIndex={-1}
+                                          onClick={() => handleRemoveExpirySlot(item, slotIdx)}
+                                          title="Remove this expiry date box"
+                                          aria-label={`Remove expiry date ${slotIdx + 1} for ${item.productName}`}
+                                          className="w-6 h-6 shrink-0 inline-flex items-center justify-center rounded border border-border bg-card hover:bg-destructive/10 hover:text-destructive hover:border-destructive/40 text-muted-foreground transition-colors cursor-pointer"
+                                        >
+                                          <X size={12} />
+                                        </button>
+                                      )}
+                                      {isLastSlot && activeCompanyId !== "all" && (
+                                        <button
+                                          type="button"
+                                          tabIndex={-1}
+                                          onClick={() => handleAddExpirySlot(item)}
+                                          title="Add another expiry date box (Shift+Enter)"
+                                          aria-label={`Add another expiry date for ${item.productName}`}
+                                          className="w-6 h-6 shrink-0 inline-flex items-center justify-center rounded border border-primary/35 bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary transition-colors cursor-pointer"
+                                        >
+                                          <Plus size={12} />
+                                        </button>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
                               <div className="flex flex-wrap items-center gap-1">
                                 <span
                                   className={`inline-block px-1.5 py-0.2 rounded text-[10px] tabular-nums font-medium border ${
@@ -1188,14 +1853,24 @@ function ClosingStockPage({
                                 >
                                   {item.expiryStatus.label}
                                 </span>
-                                {item.batchExpiries.length > 1 && (
+                                {item.expiryDates.length > 1 && (
+                                  <span
+                                    className="px-1.5 py-0.2 rounded text-[10px] font-medium bg-secondary text-foreground border border-border tabular-nums"
+                                    title={`Expiry dates: ${item.expiryDates
+                                      .map((d) => formatISOToDDMMYYYY(d))
+                                      .join(", ")}`}
+                                  >
+                                    {item.expiryDates.length} dates
+                                  </span>
+                                )}
+                                {item.batchExpiries.length > Math.max(1, item.expiryDates.length) && (
                                   <span
                                     className="text-[10px] text-muted-foreground underline decoration-dotted cursor-help"
                                     title={`Recorded batch expiry dates: ${item.batchExpiries
                                       .map((d) => formatISOToDDMMYYYY(d))
                                       .join(", ")}`}
                                   >
-                                    +{item.batchExpiries.length - 1} batch
+                                    +{item.batchExpiries.length - Math.max(1, item.expiryDates.length)} batch
                                   </span>
                                 )}
                               </div>
@@ -1399,7 +2074,6 @@ function ClosingStockPage({
                           <tbody className="divide-y divide-border/60 tabular-nums">
                             {rec.items.map((it) => {
                               const gEntries = it.godownBreakdown ? Object.entries(it.godownBreakdown) : [];
-                              const expStatus = getExpiryBadgeStatus(it.expiryDate, rec.date);
                               return (
                                 <tr key={it.productId}>
                                   <td className="px-2.5 py-1.5 font-medium text-foreground">
@@ -1439,21 +2113,36 @@ function ClosingStockPage({
                                     )}
                                   </td>
                                   <td className="px-2.5 py-1.5">
-                                    {it.expiryDate ? (
-                                      <span
-                                        className={`inline-block px-1.5 py-0.2 rounded border text-[10px] font-medium ${
-                                          expStatus.status === "expired"
-                                            ? "bg-destructive/15 text-destructive border-destructive/30"
-                                            : expStatus.status === "soon"
-                                            ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
-                                            : "bg-primary/10 text-primary border-primary/25"
-                                        }`}
-                                      >
-                                        {formatISOToDDMMYYYY(it.expiryDate)}
-                                      </span>
-                                    ) : (
-                                      <span className="text-muted-foreground">—</span>
-                                    )}
+                                    {(() => {
+                                      const logExpiries = normalizeExpiryDateList([
+                                        ...(Array.isArray(it.expiryDates) ? it.expiryDates : []),
+                                        it.expiryDate,
+                                      ]);
+                                      if (logExpiries.length === 0) {
+                                        return <span className="text-muted-foreground">—</span>;
+                                      }
+                                      return (
+                                        <div className="flex flex-wrap gap-1">
+                                          {logExpiries.map((expIso) => {
+                                            const st = getExpiryBadgeStatus(expIso, rec.date);
+                                            return (
+                                              <span
+                                                key={expIso}
+                                                className={`inline-block px-1.5 py-0.2 rounded border text-[10px] font-medium ${
+                                                  st.status === "expired"
+                                                    ? "bg-destructive/15 text-destructive border-destructive/30"
+                                                    : st.status === "soon"
+                                                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                                                    : "bg-primary/10 text-primary border-primary/25"
+                                                }`}
+                                              >
+                                                {formatISOToDDMMYYYY(expIso)}
+                                              </span>
+                                            );
+                                          })}
+                                        </div>
+                                      );
+                                    })()}
                                   </td>
                                   <td className="px-2.5 py-1.5 text-right">{it.variance.toFixed(2)}</td>
                                 </tr>

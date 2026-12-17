@@ -1,15 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { Database } from "../db/database.ts";
+import { buildStockIndexFromEntries } from "../db/mappers.ts";
 import {
   collectAllPhysicalStockGodowns,
   computeGodownOverviewMetrics,
+  evaluatePhysicalQtyExpression,
   extractPackXMultiplierFromText,
   formatGodownOptionLabel,
   formatISOToDDMMYYYY,
   getExpiryBadgeStatus,
+  getNextPhysicalStockFocusStep,
   getProductGodownBreakdown,
   getProductPackXMultiplier,
   getProductStockForGodown,
+  hasQtyExpressionOperator,
+  normalizeExpiryDateList,
   normalizeExpiryToISO,
   normalizePhysicalGodownCode,
   resolveClosingSavedExpiries,
@@ -425,4 +434,281 @@ test("resolvePhysicalClosingQuantities multiplies value before X into Unit Qty o
   assert.equal(restoredLegacy.enteredPhysicalQty, 4);
   assert.equal(restoredLegacy.unitQty, 160);
   assert.equal(restoredLegacy.effectivePhysicalClosing, 160);
+});
+
+test("evaluatePhysicalQtyExpression calculates '+' expressions for both Physical closing and Unit Qty", () => {
+  // User examples: 20+20 -> 40, 100+50 -> 150
+  assert.equal(evaluatePhysicalQtyExpression("20+20"), 40);
+  assert.equal(evaluatePhysicalQtyExpression("20 + 20"), 40);
+  assert.equal(evaluatePhysicalQtyExpression("20+20+10"), 50);
+  assert.equal(evaluatePhysicalQtyExpression("100+50"), 150);
+  assert.equal(evaluatePhysicalQtyExpression("1.5+2.5+0.25"), 4.25);
+  assert.equal(evaluatePhysicalQtyExpression("20+"), 20); // mid-typing preserves partial sum
+  assert.equal(evaluatePhysicalQtyExpression("50-10"), 40);
+  assert.equal(evaluatePhysicalQtyExpression("10-30"), 0); // never negative
+  assert.equal(evaluatePhysicalQtyExpression("0"), 0);
+  assert.equal(evaluatePhysicalQtyExpression(""), null);
+  assert.equal(evaluatePhysicalQtyExpression("abc"), null);
+  assert.equal(evaluatePhysicalQtyExpression("1.2.3"), null);
+
+  assert.equal(hasQtyExpressionOperator("20+20"), true);
+  assert.equal(hasQtyExpressionOperator("40"), false);
+
+  // Physical closing "20+20" on AJINO MOTO-160X100G -> Physical = 40, Unit Qty = 40 * 160 = 6400
+  const pack160 = extractPackXMultiplierFromText("AJINO MOTO-160X100G");
+  const phyVal = evaluatePhysicalQtyExpression("20+20");
+  assert.equal(phyVal, 40);
+  const resFromPhysical = resolvePhysicalClosingQuantities({
+    expectedClosing: 0,
+    packInfo: pack160,
+    override: { source: "physical", value: phyVal! },
+  });
+  assert.equal(resFromPhysical.enteredPhysicalQty, 40);
+  assert.equal(resFromPhysical.unitQty, 6400);
+  assert.equal(resFromPhysical.effectivePhysicalClosing, 6400);
+
+  // Unit Qty "100+50" on AJINOMOTO-50X350G -> Unit Qty = 150, Physical closing = 150 / 50 = 3
+  const pack50 = extractPackXMultiplierFromText("AJINOMOTO-50X350G");
+  const unitVal = evaluatePhysicalQtyExpression("100+50");
+  assert.equal(unitVal, 150);
+  const resFromUnit = resolvePhysicalClosingQuantities({
+    expectedClosing: 0,
+    packInfo: pack50,
+    override: { source: "unit", value: unitVal! },
+  });
+  assert.equal(resFromUnit.unitQty, 150);
+  assert.equal(resFromUnit.enteredPhysicalQty, 3);
+  assert.equal(resFromUnit.effectivePhysicalClosing, 150);
+
+  // Standard 1KG product: "20+20" updates Physical closing directly to 40
+  const res1kg = resolvePhysicalClosingQuantities({
+    expectedClosing: 0,
+    packInfo: null,
+    override: { source: "physical", value: evaluatePhysicalQtyExpression("20+20")! },
+  });
+  assert.equal(res1kg.enteredPhysicalQty, 40);
+  assert.equal(res1kg.unitQty, null);
+  assert.equal(res1kg.effectivePhysicalClosing, 40);
+});
+
+test("getNextPhysicalStockFocusStep follows Product -> Physical -> Unit Qty -> Expiry(s) -> Save & Product loop", () => {
+  // NxM product with 1 expiry box
+  assert.deepEqual(getNextPhysicalStockFocusStep({ current: "product", isUnitQtyActive: true }), {
+    kind: "physical",
+  });
+  assert.deepEqual(getNextPhysicalStockFocusStep({ current: "physical", isUnitQtyActive: true }), {
+    kind: "unit",
+  });
+  assert.deepEqual(getNextPhysicalStockFocusStep({ current: "unit", isUnitQtyActive: true }), {
+    kind: "expiry",
+    index: 0,
+  });
+  assert.deepEqual(
+    getNextPhysicalStockFocusStep({
+      current: "expiry",
+      isUnitQtyActive: true,
+      expiryIndex: 0,
+      expirySlotCount: 1,
+    }),
+    { kind: "commit_and_product" }
+  );
+
+  // NxM product with 3 expiry boxes steps through all 3 before committing & looping back to product
+  assert.deepEqual(
+    getNextPhysicalStockFocusStep({
+      current: "expiry",
+      isUnitQtyActive: true,
+      expiryIndex: 0,
+      expirySlotCount: 3,
+    }),
+    { kind: "expiry", index: 1 }
+  );
+  assert.deepEqual(
+    getNextPhysicalStockFocusStep({
+      current: "expiry",
+      isUnitQtyActive: true,
+      expiryIndex: 1,
+      expirySlotCount: 3,
+    }),
+    { kind: "expiry", index: 2 }
+  );
+  assert.deepEqual(
+    getNextPhysicalStockFocusStep({
+      current: "expiry",
+      isUnitQtyActive: true,
+      expiryIndex: 2,
+      expirySlotCount: 3,
+    }),
+    { kind: "commit_and_product" }
+  );
+
+  // Non-X product (e.g. ALMOND-1KG) skips inactive Unit Qty and jumps from Physical closing straight to Expiry Date
+  assert.deepEqual(getNextPhysicalStockFocusStep({ current: "physical", isUnitQtyActive: false }), {
+    kind: "expiry",
+    index: 0,
+  });
+});
+
+test("multiple expiry dates per product persist, normalize, carry forward, and preserve empty editing slots", () => {
+  assert.deepEqual(normalizeExpiryDateList(["15/01/2027", "2026-12-25", "", "25/12/2026"]), [
+    "2026-12-25",
+    "2027-01-15",
+  ]);
+
+  // Manual multi-expiry with an empty newly-added 3rd box preserves slot in displayExpirySlots
+  const editingMulti = resolveProductExpiryInfo({
+    productId: "p1",
+    selectedGodown: "CGD",
+    entries: [],
+    hasManualOverride: true,
+    manualExpiryDates: ["2027-02-10", "2026-12-25", ""],
+  });
+  assert.equal(editingMulti.expiryDate, "2026-12-25"); // earliest becomes primary
+  assert.deepEqual(editingMulti.expiryDates, ["2026-12-25", "2027-02-10"]);
+  assert.deepEqual(editingMulti.displayExpirySlots, ["2027-02-10", "2026-12-25", ""]);
+  assert.equal(editingMulti.source, "manual");
+
+  // Saved multi-expiry dates restore across reload and carry forward to next day
+  const multiRecords = [
+    {
+      date: "2026-12-17",
+      companyId: "city_sales",
+      godownId: "CGD",
+      items: [
+        {
+          productId: "p1",
+          expiryDate: "2026-12-25",
+          expiryDates: ["2026-12-25", "2027-01-15", "2027-04-01"],
+        },
+      ],
+    },
+  ];
+
+  const sameDay = resolveClosingSavedExpiries({
+    closingRecords: multiRecords,
+    productId: "p1",
+    selectedDate: "2026-12-17",
+    selectedGodown: "CGD",
+    activeCompanyId: "city_sales",
+  });
+  assert.equal(sameDay.savedExpiryDate, "2026-12-25");
+  assert.deepEqual(sameDay.savedExpiryDates, ["2026-12-25", "2027-01-15", "2027-04-01"]);
+
+  const resolvedSaved = resolveProductExpiryInfo({
+    productId: "p1",
+    selectedGodown: "CGD",
+    entries: [],
+    savedExpiryDate: sameDay.savedExpiryDate,
+    savedExpiryDates: sameDay.savedExpiryDates,
+  });
+  assert.equal(resolvedSaved.expiryDate, "2026-12-25");
+  assert.deepEqual(resolvedSaved.expiryDates, ["2026-12-25", "2027-01-15", "2027-04-01"]);
+  assert.deepEqual(resolvedSaved.displayExpirySlots, ["2026-12-25", "2027-01-15", "2027-04-01"]);
+
+  // Next day carries forward all multiple expiry dates
+  const nextDay = resolveClosingSavedExpiries({
+    closingRecords: multiRecords,
+    productId: "p1",
+    selectedDate: "2026-12-18",
+    selectedGodown: "CGD",
+    activeCompanyId: "city_sales",
+  });
+  assert.equal(nextDay.prevSavedExpiryDate, "2026-12-25");
+  assert.deepEqual(nextDay.prevSavedExpiryDates, ["2026-12-25", "2027-01-15", "2027-04-01"]);
+});
+
+test("Database.syncPhysicalStockItemsToGodown updates selected godown stock, preserves other godowns, and avoids duplicate entries on re-edit", async () => {
+  const db = new PGlite();
+  try {
+    const schemaSql = fs.readFileSync(path.join(process.cwd(), "backend/db/schema.sql"), "utf8");
+    await db.exec(schemaSql);
+
+    // Seed product with existing stock in CGP = 50 and 0 in CGD
+    await db.query(
+      `INSERT INTO products (id, name, category, unit, packing_type, buy_price, sell_price, godown_stocks, stock)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      ["p_ajino", "AJINO MOTO-160X100G", "SPICES", "PKT", "160X100G", 10, 15, JSON.stringify({ CGP: 50 }), 50]
+    );
+
+    const clientLike: any = {
+      query: (sql: string, params?: any[]) => db.query(sql, params),
+    };
+
+    // 1. User enters 20+20 = 40 -> 6400 PKT in CGD with two expiry dates
+    await db.exec("BEGIN");
+    const sync1 = await Database.syncPhysicalStockItemsToGodown(clientLike, {
+      date: "2026-12-17",
+      godownId: "CGD",
+      items: [
+        {
+          productId: "p_ajino",
+          productName: "AJINO MOTO-160X100G",
+          unit: "PKT",
+          physicalClosing: 6400,
+          pricePerUnit: 10,
+          expiryDate: "2026-12-25",
+          expiryDates: ["2026-12-25", "2027-01-15"],
+        },
+      ],
+    });
+    await db.exec("COMMIT");
+
+    assert.equal(sync1.length, 1);
+    assert.equal(sync1[0].godown, "CGD");
+    assert.equal(sync1[0].godownStocks.CGD, 6400);
+    assert.equal(sync1[0].godownStocks.CGP, 50);
+    assert.equal(sync1[0].stock, 6450);
+
+    // 2. User corrects same product on same date in CGD to 8000 -> replaces same-day adj without duplicating
+    await db.exec("BEGIN");
+    const sync2 = await Database.syncPhysicalStockItemsToGodown(clientLike, {
+      date: "2026-12-17",
+      godownId: "CGD",
+      items: [
+        {
+          productId: "p_ajino",
+          productName: "AJINO MOTO-160X100G",
+          unit: "PKT",
+          physicalClosing: 8000,
+          pricePerUnit: 10,
+          expiryDate: "2026-12-25",
+          expiryDates: ["2026-12-25", "2027-02-01"],
+        },
+      ],
+    });
+    await db.exec("COMMIT");
+
+    assert.equal(sync2[0].godownStocks.CGD, 8000);
+    assert.equal(sync2[0].godownStocks.CGP, 50);
+    assert.equal(sync2[0].stock, 8050);
+
+    const { rows: entryRows } = await db.query(
+      `SELECT id, godown, type, quantity, sub_type, expiry_date, extra FROM stock_entries`
+    );
+    assert.equal(entryRows.length, 1);
+    assert.equal(entryRows[0].id, "phys_adj_2026-12-17_CGD_p_ajino");
+    assert.equal(entryRows[0].sub_type, "physical_adjustment");
+    assert.equal(Number(entryRows[0].quantity), 8000);
+    assert.equal(entryRows[0].expiry_date, "2026-12-25");
+    assert.deepEqual(entryRows[0].extra.expiryDates, ["2026-12-25", "2027-02-01"]);
+
+    // Verify stock index agrees with CGD = 8000
+    const idx = buildStockIndexFromEntries([
+      {
+        id: entryRows[0].id,
+        productId: "p_ajino",
+        godown: "CGD",
+        type: "in",
+        subType: "physical_adjustment",
+        quantity: 8000,
+        pricePerUnit: 10,
+        date: "2026-12-17",
+        partner: "Physical Stock Reconciliation",
+        note: "",
+      },
+    ]);
+    assert.equal(idx.byProductGodown.get("p_ajino")?.get("CGD"), 8000);
+  } finally {
+    await db.close();
+  }
 });

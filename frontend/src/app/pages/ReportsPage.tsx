@@ -4000,11 +4000,22 @@ function ReportsPage({
             selectedGodown: "all",
             entries,
             savedExpiryDate: savedExp.savedExpiryDate,
+            savedExpiryDates: savedExp.savedExpiryDates,
             prevSavedExpiryDate: savedExp.prevSavedExpiryDate,
+            prevSavedExpiryDates: savedExp.prevSavedExpiryDates,
             extraBatchExpiries: savedExp.savedCrossGodownExpiries,
           });
           const expStatus = getExpiryBadgeStatus(expInfo.expiryDate);
-          return { ...p, qty, cost, value, godownsBreakdown, expiryDate: expInfo.expiryDate, expStatus };
+          return {
+            ...p,
+            qty,
+            cost,
+            value,
+            godownsBreakdown,
+            expiryDate: expInfo.expiryDate,
+            expiryDates: expInfo.expiryDates,
+            expStatus,
+          };
         });
 
         const grandValuation = stockRows.reduce((sum, r) => sum + r.value, 0);
@@ -4074,18 +4085,26 @@ function ReportsPage({
                             </div>
                           </td>
                           <td className="px-4 py-2.5">
-                            {r.expiryDate ? (
-                              <span
-                                className={`inline-block px-1.5 py-0.5 rounded text-[10px] border font-semibold ${
-                                  r.expStatus.status === "expired"
-                                    ? "bg-destructive/15 text-destructive border-destructive/30"
-                                    : r.expStatus.status === "soon"
-                                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
-                                    : "bg-primary/10 text-primary border-primary/25"
-                                }`}
-                              >
-                                {formatISOToDDMMYYYY(r.expiryDate)}
-                              </span>
+                            {r.expiryDates && r.expiryDates.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {r.expiryDates.map((expIso) => {
+                                  const st = getExpiryBadgeStatus(expIso);
+                                  return (
+                                    <span
+                                      key={expIso}
+                                      className={`inline-block px-1.5 py-0.5 rounded text-[10px] border font-semibold ${
+                                        st.status === "expired"
+                                          ? "bg-destructive/15 text-destructive border-destructive/30"
+                                          : st.status === "soon"
+                                          ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                                          : "bg-primary/10 text-primary border-primary/25"
+                                      }`}
+                                    >
+                                      {formatISOToDDMMYYYY(expIso)}
+                                    </span>
+                                  );
+                                })}
+                              </div>
                             ) : (
                               <span className="text-muted-foreground">—</span>
                             )}

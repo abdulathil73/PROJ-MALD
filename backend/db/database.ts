@@ -368,17 +368,23 @@ export class Database {
     const stockIndex = buildStockIndexFromEntries(entries);
     return products.map((p) => {
       const existingG = (p as any).godownStocks && typeof (p as any).godownStocks === "object" ? (p as any).godownStocks : {};
-      const keys = new Set<string>([...stockIndex.entryGodowns, ...Object.keys(existingG)]);
       const productGodownMap = stockIndex.byProductGodown.get(p.id);
+      const keys = new Set<string>([
+        ...stockIndex.entryGodowns,
+        ...(productGodownMap ? Array.from(productGodownMap.keys()) : []),
+        ...Object.keys(existingG),
+      ]);
       const godownStocks: Record<string, number> = {};
+      let sumOfComputedGodowns = 0;
       for (const g of keys) {
         const computed = productGodownMap?.get(g) || 0;
+        sumOfComputedGodowns += computed;
         godownStocks[g] = computed !== 0 ? computed : Number(existingG[g] || 0);
       }
       const computedTotal = stockIndex.totalByProduct.get(p.id) || 0;
-      const totalStock = entries.length > 0 && computedTotal !== 0
-        ? computedTotal
-        : Object.values(godownStocks).reduce((s, v) => s + Number(v || 0), 0);
+      const unassignedDelta = computedTotal - sumOfComputedGodowns;
+      const godownSum = Object.values(godownStocks).reduce((s, v) => s + Number(v || 0), 0);
+      const totalStock = godownSum + unassignedDelta;
       return {
         ...p,
         stock: totalStock,
@@ -1253,6 +1259,198 @@ export class Database {
       await client.query(`DELETE FROM vouchers`);
       await client.query(`DELETE FROM spoilages`);
     });
+  }
+
+  /**
+   * Synchronizes physical closing stock quantities into a specific godown's live
+   * inventory (`products.godown_stocks` + non-financial `physical_adjustment`
+   * reconciliation entry in `stock_entries`) inside the caller's DB transaction.
+   */
+  static async syncPhysicalStockItemsToGodown(
+    client: pg.PoolClient,
+    params: {
+      date: string;
+      godownId: string;
+      items: Array<{
+        productId: string;
+        productName?: string;
+        unit?: string;
+        physicalClosing: number;
+        pricePerUnit?: number;
+        expiryDate?: string;
+        expiryDates?: string[];
+      }>;
+      onlyWhenChanged?: boolean;
+    }
+  ): Promise<Array<{ productId: string; godown: string; stock: number; godownStocks: Record<string, number> }>> {
+    const normalizeGodownKey = (raw?: string | null): string =>
+      String(raw ?? "").trim().replace(/^Godown\s+/i, "").trim().toUpperCase();
+
+    const targetGodown = normalizeGodownKey(params.godownId);
+    if (!targetGodown || targetGodown === "ALL") return [];
+
+    const validItems = (params.items || []).filter(
+      (it) => it && it.productId && Number.isFinite(Number(it.physicalClosing))
+    );
+    if (validItems.length === 0) return [];
+
+    await client.query(`SELECT pg_advisory_xact_lock(7301)`);
+
+    const round4 = (n: number) => Math.round(n * 10000) / 10000;
+    const makeAdjId = (productId: string) => `phys_adj_${params.date}_${targetGodown}_${productId}`;
+
+    // Read current state before mutations to detect changed items accurately
+    const [prodRowsRes, beforeEntries] = await Promise.all([
+      client.query(`SELECT * FROM products WHERE id = ANY($1::text[])`, [validItems.map((i) => i.productId)]),
+      fetchEntriesWithChildren(client),
+    ]);
+    const prodById = new Map<string, Product>();
+    for (const r of prodRowsRes.rows) {
+      const p = rowToProduct(r);
+      prodById.set(p.id, p);
+    }
+
+    const beforeIndex = buildStockIndexFromEntries(beforeEntries);
+    const itemsToProcess = validItems.filter((it) => {
+      if (!prodById.has(it.productId)) return false;
+      if (!params.onlyWhenChanged) return true;
+      const prod: any = prodById.get(it.productId)!;
+      const existingG: Record<string, number> =
+        prod.godownStocks && typeof prod.godownStocks === "object" ? prod.godownStocks : {};
+      const prodGMap = beforeIndex.byProductGodown.get(it.productId);
+      let currentComputed = 0;
+      if (prodGMap) {
+        for (const [k, v] of prodGMap.entries()) {
+          if (normalizeGodownKey(k) === targetGodown) currentComputed += Number(v || 0);
+        }
+      }
+      let currentExisting = 0;
+      for (const [k, v] of Object.entries(existingG)) {
+        if (normalizeGodownKey(k) === targetGodown) currentExisting += Number(v || 0);
+      }
+      const currentEffective = currentComputed !== 0 ? currentComputed : currentExisting;
+      const targetQty = Math.max(0, round4(Number(it.physicalClosing || 0)));
+      return Math.abs(targetQty - currentEffective) > 1e-6;
+    });
+
+    if (itemsToProcess.length === 0) return [];
+
+    // Remove prior same-day physical reconciliation adjustments for these (date, godown, product) tuples
+    const adjIdsToClear = itemsToProcess.map((it) => makeAdjId(it.productId));
+    await client.query(`DELETE FROM stock_entries WHERE id = ANY($1::text[])`, [adjIdsToClear]);
+
+    // Recompute entries index without those replaced same-day adjustment rows
+    const cleanedEntries = beforeEntries.filter((e) => !adjIdsToClear.includes(e.id));
+    const stockIndex = buildStockIndexFromEntries(cleanedEntries);
+
+    const updatedProducts: Array<{ productId: string; godown: string; stock: number; godownStocks: Record<string, number> }> = [];
+
+    for (const item of itemsToProcess) {
+      const prod: any = prodById.get(item.productId);
+      if (!prod) continue;
+
+      const targetQty = Math.max(0, round4(Number(item.physicalClosing || 0)));
+      const prodGMap = stockIndex.byProductGodown.get(item.productId);
+      let entriesNetForGodown = 0;
+      if (prodGMap) {
+        for (const [k, v] of prodGMap.entries()) {
+          if (normalizeGodownKey(k) === targetGodown) entriesNetForGodown += Number(v || 0);
+        }
+      }
+
+      const delta = round4(targetQty - entriesNetForGodown);
+      const rawExpiries = [
+        ...(Array.isArray(item.expiryDates) ? item.expiryDates : []),
+        ...(item.expiryDate ? [item.expiryDate] : []),
+      ]
+        .map((d) => String(d || "").trim())
+        .filter(Boolean);
+      const validExpiries = Array.from(new Set(rawExpiries)).sort();
+      const primaryExpiry = validExpiries[0] || undefined;
+
+      if (Math.abs(delta) > 1e-6) {
+        const adjId = makeAdjId(item.productId);
+        const unitCost = Number(item.pricePerUnit ?? prod.buyPrice ?? 0);
+        const adjEntry: StockEntry = {
+          id: adjId,
+          productId: item.productId,
+          godown: targetGodown,
+          type: delta > 0 ? "in" : "out",
+          quantity: Math.abs(delta),
+          pricePerUnit: unitCost,
+          date: params.date,
+          expiryDate: primaryExpiry,
+          partner: "Physical Stock Reconciliation",
+          note: `Physical stock count (${targetGodown}: ${targetQty} ${item.unit || prod.unit || ""}${
+            validExpiries.length > 0 ? ` | Exp: ${validExpiries.join(", ")}` : ""
+          })`,
+          subType: "physical_adjustment",
+          paymentType: "cash",
+          partnerAddress: "",
+          partnerPhone: "",
+          partnerGST: "",
+          gstPercent: 0,
+          subTotal: 0,
+          grandTotal: 0,
+          invoiceNo: `PHY-${params.date.replace(/-/g, "").slice(2)}-${targetGodown}`,
+          deliveryStatus: "delivered",
+          godownDeliveryStatus: { [targetGodown]: "delivered" },
+          productDeliveryStatus: {},
+          items: [
+            {
+              productId: item.productId,
+              godown: targetGodown,
+              quantity: Math.abs(delta),
+              pricePerUnit: unitCost,
+              gstPercent: 0,
+              subTotal: 0,
+              grandTotal: 0,
+              expiryDate: primaryExpiry,
+              buyPrice: unitCost,
+              deliveryStatus: "delivered",
+              ...(validExpiries.length > 0 ? { expiryDates: validExpiries } : {}),
+            } as any,
+          ],
+          ...(validExpiries.length > 0 ? { expiryDates: validExpiries } : {}),
+        };
+        await insertEntryRow(client, adjEntry);
+      }
+
+      // Update products.godown_stocks and products.stock
+      const nextGodownStocks: Record<string, number> = {};
+      const existingG: Record<string, number> =
+        prod.godownStocks && typeof prod.godownStocks === "object" ? prod.godownStocks : {};
+      for (const [k, v] of Object.entries(existingG)) {
+        if (normalizeGodownKey(k) === targetGodown) continue;
+        nextGodownStocks[k] = Number(v || 0);
+      }
+      if (prodGMap) {
+        for (const [k, v] of prodGMap.entries()) {
+          if (normalizeGodownKey(k) === targetGodown) continue;
+          if (Number(v || 0) !== 0) {
+            nextGodownStocks[k] = Number(v || 0);
+          }
+        }
+      }
+      nextGodownStocks[targetGodown] = targetQty;
+      const totalStock = round4(
+        Object.values(nextGodownStocks).reduce((sum, val) => sum + Number(val || 0), 0)
+      );
+
+      await client.query(
+        `UPDATE products SET godown_stocks = $2, stock = $3 WHERE id = $1`,
+        [prod.id, JSON.stringify(nextGodownStocks), totalStock]
+      );
+
+      updatedProducts.push({
+        productId: prod.id,
+        godown: targetGodown,
+        stock: totalStock,
+        godownStocks: nextGodownStocks,
+      });
+    }
+
+    return updatedProducts;
   }
 }
 

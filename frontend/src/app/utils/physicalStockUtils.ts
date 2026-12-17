@@ -22,6 +22,8 @@ export interface GodownOverviewMetric {
 
 export interface ResolvedExpiryInfo {
   expiryDate: string;
+  expiryDates: string[];
+  displayExpirySlots: string[];
   batchExpiries: string[];
   source: "manual" | "saved" | "batch" | "carried" | "none";
 }
@@ -40,6 +42,7 @@ export interface ClosingStockItemLike {
   packMultiplier?: number | null;
   packSpec?: string | null;
   expiryDate?: string;
+  expiryDates?: string[];
   batchExpiries?: string[];
   godownBreakdown?: Record<string, number>;
 }
@@ -74,6 +77,92 @@ export interface ResolvedPhysicalClosingQty {
 export function roundPhysicalQty(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.round(value * 10000) / 10000;
+}
+
+/**
+ * Evaluates simple addition/subtraction expressions typed into Physical closing
+ * or Unit Qty boxes (e.g. "20+20" -> 40, "100+50" -> 150, "20+20+10" -> 50,
+ * "20+" -> 20 while mid-typing). Returns null for empty or invalid input.
+ */
+export function evaluatePhysicalQtyExpression(raw: string | number | null | undefined): number | null {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) ? Math.max(0, roundPhysicalQty(raw)) : null;
+  }
+  const compact = String(raw ?? "").replace(/\s+/g, "");
+  if (!compact) return null;
+  if (!/^[0-9.+\-]+$/.test(compact)) return null;
+
+  let sum = 0;
+  let hasTerm = false;
+  let sign = 1;
+  let i = 0;
+
+  while (i < compact.length) {
+    const ch = compact[i];
+    if (ch === "+" || ch === "-") {
+      sign = ch === "-" ? -1 : 1;
+      i += 1;
+      continue;
+    }
+    let j = i;
+    let dotCount = 0;
+    while (j < compact.length && compact[j] !== "+" && compact[j] !== "-") {
+      if (compact[j] === ".") dotCount += 1;
+      j += 1;
+    }
+    const seg = compact.slice(i, j);
+    if (dotCount > 1 || seg === ".") return null;
+    const num = parseFloat(seg);
+    if (!Number.isFinite(num)) return null;
+    sum += sign * num;
+    hasTerm = true;
+    sign = 1;
+    i = j;
+  }
+
+  if (!hasTerm) return null;
+  return Math.max(0, roundPhysicalQty(sum));
+}
+
+export function hasQtyExpressionOperator(raw: string | null | undefined): boolean {
+  const s = String(raw ?? "").trim();
+  if (!s) return false;
+  return /[+\-]/.test(s) && evaluatePhysicalQtyExpression(s) !== null;
+}
+
+export type PhysicalStockFocusStep =
+  | { kind: "product" }
+  | { kind: "physical" }
+  | { kind: "unit" }
+  | { kind: "expiry"; index: number }
+  | { kind: "commit_and_product" };
+
+/**
+ * Computes the next keyboard focus target when pressing Enter in the
+ * Physical Stock fast-entry loop:
+ * Product -> Physical closing -> Unit Qty (if active) -> Expiry Date(s) -> Save & Product.
+ */
+export function getNextPhysicalStockFocusStep(params: {
+  current: "product" | "physical" | "unit" | "expiry";
+  isUnitQtyActive: boolean;
+  expiryIndex?: number;
+  expirySlotCount?: number;
+}): PhysicalStockFocusStep {
+  const { current, isUnitQtyActive, expiryIndex = 0, expirySlotCount = 1 } = params;
+  if (current === "product") {
+    return { kind: "physical" };
+  }
+  if (current === "physical") {
+    return isUnitQtyActive ? { kind: "unit" } : { kind: "expiry", index: 0 };
+  }
+  if (current === "unit") {
+    return { kind: "expiry", index: 0 };
+  }
+  const totalSlots = Math.max(1, expirySlotCount);
+  if (expiryIndex + 1 < totalSlots) {
+    return { kind: "expiry", index: expiryIndex + 1 };
+  }
+  return { kind: "commit_and_product" };
 }
 
 /**
@@ -266,6 +355,16 @@ export function formatISOToDDMMYYYY(iso?: string | null): string {
   if (!norm) return "";
   const [y, m, d] = norm.split("-");
   return `${d}/${m}/${y}`;
+}
+
+export function normalizeExpiryDateList(dates?: Array<string | null | undefined> | null): string[] {
+  if (!Array.isArray(dates)) return [];
+  const set = new Set<string>();
+  for (const d of dates) {
+    const iso = normalizeExpiryToISO(d);
+    if (iso) set.add(iso);
+  }
+  return Array.from(set).sort();
 }
 
 /**
@@ -462,7 +561,9 @@ export function resolveClosingSavedExpiries(params: {
   activeCompanyId?: string;
 }): {
   savedExpiryDate: string;
+  savedExpiryDates: string[];
   prevSavedExpiryDate: string;
+  prevSavedExpiryDates: string[];
   savedCrossGodownExpiries: string[];
 } {
   const records = (params.closingRecords || []).filter((r) => {
@@ -489,7 +590,7 @@ export function resolveClosingSavedExpiries(params: {
 
   const findExpiryInRecordsForDate = (
     dateRecords: ClosingStockRecordLike[]
-  ): { primary: string; allDates: string[] } => {
+  ): { primary: string; primaryList: string[]; allDates: string[] } => {
     const exactMatchDates: string[] = [];
     const allGodownRecordDates: string[] = [];
     const specificGodownDates: string[] = [];
@@ -497,33 +598,41 @@ export function resolveClosingSavedExpiries(params: {
     dateRecords.forEach((r) => {
       const it = r.items?.find((i) => i && i.productId === params.productId);
       if (!it) return;
-      const iso = normalizeExpiryToISO(it.expiryDate);
-      if (!iso) return;
+      const itemDates = normalizeExpiryDateList([
+        ...(Array.isArray(it.expiryDates) ? it.expiryDates : []),
+        it.expiryDate,
+      ]);
+      if (itemDates.length === 0) return;
       const rg = normRecGodown(r.godownId);
       if (rg === targetGodown) {
-        exactMatchDates.push(iso);
+        exactMatchDates.push(...itemDates);
       }
       if (rg === "all") {
-        allGodownRecordDates.push(iso);
+        allGodownRecordDates.push(...itemDates);
       } else {
-        specificGodownDates.push(iso);
+        specificGodownDates.push(...itemDates);
       }
     });
 
-    const combined = Array.from(
-      new Set([...exactMatchDates, ...allGodownRecordDates, ...specificGodownDates])
-    ).sort();
+    const exactSorted = normalizeExpiryDateList(exactMatchDates);
+    const allGodownSorted = normalizeExpiryDateList(allGodownRecordDates);
+    const specificSorted = normalizeExpiryDateList(specificGodownDates);
+    const combined = normalizeExpiryDateList([
+      ...exactSorted,
+      ...allGodownSorted,
+      ...specificSorted,
+    ]);
 
-    if (exactMatchDates.length > 0) {
-      return { primary: exactMatchDates.sort()[0], allDates: combined };
+    if (exactSorted.length > 0) {
+      return { primary: exactSorted[0], primaryList: exactSorted, allDates: combined };
     }
-    if (targetGodown === "all" && specificGodownDates.length > 0) {
-      return { primary: specificGodownDates.sort()[0], allDates: combined };
+    if (targetGodown === "all" && specificSorted.length > 0) {
+      return { primary: specificSorted[0], primaryList: specificSorted, allDates: combined };
     }
-    if (targetGodown !== "all" && allGodownRecordDates.length > 0) {
-      return { primary: allGodownRecordDates.sort()[0], allDates: combined };
+    if (targetGodown !== "all" && allGodownSorted.length > 0) {
+      return { primary: allGodownSorted[0], primaryList: allGodownSorted, allDates: combined };
     }
-    return { primary: "", allDates: combined };
+    return { primary: "", primaryList: [], allDates: combined };
   };
 
   const sameDayRecords = records.filter((r) => r.date === params.selectedDate);
@@ -535,33 +644,41 @@ export function resolveClosingSavedExpiries(params: {
   ).sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
 
   let prevSavedExpiryDate = "";
+  let prevSavedExpiryDates: string[] = [];
   for (const priorDate of priorDates) {
     const priorRes = findExpiryInRecordsForDate(records.filter((r) => r.date === priorDate));
     if (priorRes.primary) {
       prevSavedExpiryDate = priorRes.primary;
+      prevSavedExpiryDates = priorRes.primaryList;
       break;
     }
   }
 
   return {
     savedExpiryDate: sameDay.primary,
+    savedExpiryDates: sameDay.primaryList,
     prevSavedExpiryDate,
+    prevSavedExpiryDates,
     savedCrossGodownExpiries: sameDay.allDates,
   };
 }
 
 /**
  * Resolves the real recorded batch expiry dates (earliest-first) for a product
- * and optional godown from inward stock entries, plus manual/saved overrides.
+ * and optional godown from inward stock entries, plus manual/saved overrides
+ * (including multiple expiry date slots per product).
  */
 export function resolveProductExpiryInfo(params: {
   productId: string;
   selectedGodown: string;
   entries?: StockEntry[];
   manualExpiryDate?: string;
+  manualExpiryDates?: string[];
   hasManualOverride?: boolean;
   savedExpiryDate?: string;
+  savedExpiryDates?: string[];
   prevSavedExpiryDate?: string;
+  prevSavedExpiryDates?: string[];
   extraBatchExpiries?: string[];
 }): ResolvedExpiryInfo {
   const targetGodown =
@@ -577,23 +694,32 @@ export function resolveProductExpiryInfo(params: {
     const sub = String(e.subType || "").toLowerCase();
     if (sub === "purchase_order" || sub === "quotation") return;
 
+    const extraExpiries = Array.isArray((e as any).expiryDates) ? ((e as any).expiryDates as string[]) : [];
+
     if (Array.isArray(e.items) && e.items.length > 0) {
       e.items.forEach((it) => {
         if (!it || it.productId !== params.productId) return;
-        const iso = normalizeExpiryToISO(it.expiryDate || e.expiryDate);
-        if (!iso) return;
+        const itemDates = normalizeExpiryDateList([
+          it.expiryDate,
+          e.expiryDate,
+          ...(Array.isArray((it as any).expiryDates) ? (it as any).expiryDates : []),
+          ...extraExpiries,
+        ]);
+        itemDates.forEach((iso) => {
+          anyGodownSet.add(iso);
+          if (!targetGodown || normalizePhysicalGodownCode(it.godown || e.godown) === targetGodown) {
+            godownSpecificSet.add(iso);
+          }
+        });
+      });
+    } else if (e.productId === params.productId) {
+      const entryDates = normalizeExpiryDateList([e.expiryDate, ...extraExpiries]);
+      entryDates.forEach((iso) => {
         anyGodownSet.add(iso);
-        if (!targetGodown || normalizePhysicalGodownCode(it.godown || e.godown) === targetGodown) {
+        if (!targetGodown || normalizePhysicalGodownCode(e.godown) === targetGodown) {
           godownSpecificSet.add(iso);
         }
       });
-    } else if (e.productId === params.productId) {
-      const iso = normalizeExpiryToISO(e.expiryDate);
-      if (!iso) return;
-      anyGodownSet.add(iso);
-      if (!targetGodown || normalizePhysicalGodownCode(e.godown) === targetGodown) {
-        godownSpecificSet.add(iso);
-      }
     }
   });
 
@@ -607,18 +733,41 @@ export function resolveProductExpiryInfo(params: {
   const batchExpiries = Array.from(mergedBatchSet).sort();
 
   if (params.hasManualOverride) {
+    if (Array.isArray(params.manualExpiryDates)) {
+      const rawSlots = params.manualExpiryDates.map((d) => normalizeExpiryToISO(d));
+      const displayExpirySlots = rawSlots.length > 0 ? rawSlots : [""];
+      const expiryDates = normalizeExpiryDateList(rawSlots);
+      const merged = normalizeExpiryDateList([...batchExpiries, ...expiryDates]);
+      return {
+        expiryDate: expiryDates[0] || "",
+        expiryDates,
+        displayExpirySlots,
+        batchExpiries: merged,
+        source: "manual",
+      };
+    }
+    const norm = normalizeExpiryToISO(params.manualExpiryDate);
+    const expiryDates = norm ? [norm] : [];
     return {
-      expiryDate: normalizeExpiryToISO(params.manualExpiryDate),
+      expiryDate: norm,
+      expiryDates,
+      displayExpirySlots: [norm],
       batchExpiries,
       source: "manual",
     };
   }
 
-  const savedNorm = normalizeExpiryToISO(params.savedExpiryDate);
-  if (savedNorm) {
+  const savedList = normalizeExpiryDateList([
+    ...(Array.isArray(params.savedExpiryDates) ? params.savedExpiryDates : []),
+    params.savedExpiryDate,
+  ]);
+  if (savedList.length > 0) {
+    const merged = normalizeExpiryDateList([...batchExpiries, ...savedList]);
     return {
-      expiryDate: savedNorm,
-      batchExpiries,
+      expiryDate: savedList[0],
+      expiryDates: savedList,
+      displayExpirySlots: savedList,
+      batchExpiries: merged,
       source: "saved",
     };
   }
@@ -626,22 +775,31 @@ export function resolveProductExpiryInfo(params: {
   if (batchExpiries.length > 0) {
     return {
       expiryDate: batchExpiries[0],
+      expiryDates: batchExpiries,
+      displayExpirySlots: batchExpiries,
       batchExpiries,
       source: "batch",
     };
   }
 
-  const prevNorm = normalizeExpiryToISO(params.prevSavedExpiryDate);
-  if (prevNorm) {
+  const prevList = normalizeExpiryDateList([
+    ...(Array.isArray(params.prevSavedExpiryDates) ? params.prevSavedExpiryDates : []),
+    params.prevSavedExpiryDate,
+  ]);
+  if (prevList.length > 0) {
     return {
-      expiryDate: prevNorm,
-      batchExpiries,
+      expiryDate: prevList[0],
+      expiryDates: prevList,
+      displayExpirySlots: prevList,
+      batchExpiries: prevList,
       source: "carried",
     };
   }
 
   return {
     expiryDate: "",
+    expiryDates: [],
+    displayExpirySlots: [""],
     batchExpiries: [],
     source: "none",
   };

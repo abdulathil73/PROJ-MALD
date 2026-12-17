@@ -16,6 +16,8 @@ export function DDMMYYYYDateInput({
   placeholder = "dd/mm/yyyy",
   inputRef,
   onKeyDown,
+  onEnterCommit,
+  onFocus,
   disabled = false,
   required = false,
   allowClear = false,
@@ -29,6 +31,8 @@ export function DDMMYYYYDateInput({
   placeholder?: string;
   inputRef?: any;
   onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  onEnterCommit?: (committedIso: string, e: React.KeyboardEvent<HTMLInputElement>) => void;
+  onFocus?: (e: React.FocusEvent<HTMLInputElement>) => void;
   disabled?: boolean;
   required?: boolean;
   allowClear?: boolean;
@@ -45,29 +49,34 @@ export function DDMMYYYYDateInput({
     }
   }, [value]);
 
-  const commitDate = (textToParse: string) => {
+  const commitDate = (textToParse: string): string => {
     const trimmed = (textToParse || "").trim();
     if (!trimmed) {
       if (allowClear) {
         if (value) onChange("");
         setLocalText("");
-        return;
+        return "";
       }
       if (value) {
         onChange(value);
         setLocalText(formatDDMMYYYY(value));
+        return value;
       }
-      return;
+      return "";
     }
     const resolvedIso = parseCustomDateString(trimmed, value);
     onChange(resolvedIso);
     setLocalText(formatDDMMYYYY(resolvedIso));
+    return resolvedIso;
   };
 
   const handleInternalKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
-      commitDate(localText);
+      const committedIso = commitDate(localText);
       isEditingRef.current = false;
+      if (onEnterCommit) {
+        onEnterCommit(committedIso, e);
+      }
     }
 
     if (onKeyDown) {
@@ -105,6 +114,9 @@ export function DDMMYYYYDateInput({
         target.select();
       } catch {}
     }, 0);
+    if (onFocus) {
+      onFocus(e);
+    }
   };
 
   const handleClick = (e: React.MouseEvent<HTMLInputElement>) => {
