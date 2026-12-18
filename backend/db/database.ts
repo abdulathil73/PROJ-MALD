@@ -1299,11 +1299,11 @@ export class Database {
     const round4 = (n: number) => Math.round(n * 10000) / 10000;
     const makeAdjId = (productId: string) => `phys_adj_${params.date}_${targetGodown}_${productId}`;
 
-    // Read current state before mutations to detect changed items accurately
-    const [prodRowsRes, beforeEntries] = await Promise.all([
-      client.query(`SELECT * FROM products WHERE id = ANY($1::text[])`, [validItems.map((i) => i.productId)]),
-      fetchEntriesWithChildren(client),
+    // Read current state sequentially on the transaction client to detect changed items accurately
+    const prodRowsRes = await client.query(`SELECT * FROM products WHERE id = ANY($1::text[])`, [
+      validItems.map((i) => i.productId),
     ]);
+    const beforeEntries = await fetchEntriesWithChildren(client);
     const prodById = new Map<string, Product>();
     for (const r of prodRowsRes.rows) {
       const p = rowToProduct(r);

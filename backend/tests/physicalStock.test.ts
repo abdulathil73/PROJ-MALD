@@ -708,6 +708,50 @@ test("Database.syncPhysicalStockItemsToGodown updates selected godown stock, pre
       },
     ]);
     assert.equal(idx.byProductGodown.get("p_ajino")?.get("CGD"), 8000);
+
+    // 3. Day 2 (2026-12-18): user recounts CGD to 5000 -> inserts net -3000 adjustment, CGD becomes 5000, CGP remains 50
+    await db.exec("BEGIN");
+    const syncDay2 = await Database.syncPhysicalStockItemsToGodown(clientLike, {
+      date: "2026-12-18",
+      godownId: "CGD",
+      items: [
+        {
+          productId: "p_ajino",
+          productName: "AJINO MOTO-160X100G",
+          unit: "PKT",
+          physicalClosing: 5000,
+          pricePerUnit: 10,
+        },
+      ],
+    });
+    await db.exec("COMMIT");
+
+    assert.equal(syncDay2[0].godownStocks.CGD, 5000);
+    assert.equal(syncDay2[0].godownStocks.CGP, 50);
+    assert.equal(syncDay2[0].stock, 5050);
+
+    const { rows: allAdjRows } = await db.query(
+      `SELECT id, godown, type, quantity, sub_type FROM stock_entries ORDER BY seq_order ASC`
+    );
+    assert.equal(allAdjRows.length, 2);
+    assert.equal(allAdjRows[1].type, "out");
+    assert.equal(Number(allAdjRows[1].quantity), 3000);
+
+    const idxDay2 = buildStockIndexFromEntries(
+      allAdjRows.map((r: any) => ({
+        id: r.id,
+        productId: "p_ajino",
+        godown: r.godown,
+        type: r.type,
+        subType: r.sub_type,
+        quantity: Number(r.quantity),
+        pricePerUnit: 10,
+        date: "2026-12-18",
+        partner: "Physical Stock Reconciliation",
+        note: "",
+      }))
+    );
+    assert.equal(idxDay2.byProductGodown.get("p_ajino")?.get("CGD"), 5000);
   } finally {
     await db.close();
   }
