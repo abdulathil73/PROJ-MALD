@@ -857,3 +857,239 @@ export function getExpiryBadgeStatus(
     daysRemaining,
   };
 }
+
+export interface SystemStockIndex {
+  byProductTotal: Map<string, number>;
+  byProductGodown: Map<string, Map<string, number>>;
+  inByProductGodown: Map<string, Map<string, number>>;
+  outByProductGodown: Map<string, Map<string, number>>;
+}
+
+/**
+ * Computes System Stock purely from Purchase & Sales inward/outward stock movements
+ * (Purchase Bills, delivered/standalone GRNs, Sales Bills, standalone Delivery Notes,
+ * Credit/Debit Note returns, and Stock Transfers) up to `asOfDate`.
+ *
+ * Strictly EXCLUDES direct Physical Stock entries (`physical_adjustment` / `physical_stock`)
+ * as well as non-stock documents (`quotation`, `purchase_order`, `logistics`) and cancelled records,
+ * and deduplicates auto-generated GRN/DN pairs against their linked bills.
+ */
+export function computeSystemStockIndex(
+  entries?: StockEntry[] | null,
+  asOfDate?: string | null
+): SystemStockIndex {
+  const byProductTotal = new Map<string, number>();
+  const byProductGodown = new Map<string, Map<string, number>>();
+  const inByProductGodown = new Map<string, Map<string, number>>();
+  const outByProductGodown = new Map<string, Map<string, number>>();
+
+  const list = Array.isArray(entries) ? entries : [];
+  const cutoffIso = normalizeExpiryToISO(asOfDate);
+
+  // Collect direct bill invoice numbers and standalone GRN/DN billed invoice references for deduplication
+  const billInvoiceNos = new Set<string>();
+  const billedByStandaloneDoc = new Set<string>();
+
+  for (const e of list) {
+    if (!e) continue;
+    const anyE = e as any;
+    if (anyE.isCancelled || String(anyE.quotationStatus || "").toLowerCase() === "cancelled") continue;
+    const sub = String(e.subType || "").toLowerCase().trim();
+    const inv = String(e.invoiceNo || "").trim().toUpperCase();
+    const note = String(e.note || "").toLowerCase();
+    const idStr = String(e.id || "").toLowerCase();
+
+    const isAutoDoc =
+      idStr.startsWith("entry_grn_") ||
+      idStr.startsWith("entry_dn_") ||
+      note.includes("auto-generated delivery note") ||
+      note.includes("auto-generated goods receipt note");
+
+    const isGRN = sub === "grn" || sub === "purchase-grn" || sub === "purchase_grn";
+    const isDN = sub === "delivery_note" || sub === "sales-delivery" || sub === "dn";
+    const isBilling = sub === "billing" || sub === "purchase" || sub === "sales" || !sub;
+
+    if (isBilling && inv) {
+      billInvoiceNos.add(inv);
+    }
+    if ((isGRN || isDN) && !isAutoDoc && e.billedInvoiceNo) {
+      billedByStandaloneDoc.add(String(e.billedInvoiceNo).trim().toUpperCase());
+    }
+  }
+
+  const applyDelta = (productId: string, rawGodown: string | undefined, delta: number) => {
+    if (!productId || !Number.isFinite(delta) || Math.abs(delta) < 1e-9) return;
+    byProductTotal.set(productId, roundPhysicalQty((byProductTotal.get(productId) || 0) + delta));
+
+    const gCode = normalizePhysicalGodownCode(rawGodown);
+    if (!gCode || gCode === "ALL") return;
+
+    let gMap = byProductGodown.get(productId);
+    if (!gMap) {
+      gMap = new Map<string, number>();
+      byProductGodown.set(productId, gMap);
+    }
+    gMap.set(gCode, roundPhysicalQty((gMap.get(gCode) || 0) + delta));
+
+    const targetMap = delta > 0 ? inByProductGodown : outByProductGodown;
+    let dirMap = targetMap.get(productId);
+    if (!dirMap) {
+      dirMap = new Map<string, number>();
+      targetMap.set(productId, dirMap);
+    }
+    dirMap.set(gCode, roundPhysicalQty((dirMap.get(gCode) || 0) + Math.abs(delta)));
+  };
+
+  for (const e of list) {
+    if (!e) continue;
+    const anyE = e as any;
+    if (anyE.isCancelled || String(anyE.quotationStatus || "").toLowerCase() === "cancelled") continue;
+
+    // Date filter (include entries on or before asOfDate)
+    const entryIso = normalizeExpiryToISO(e.date);
+    if (cutoffIso && entryIso && entryIso > cutoffIso) continue;
+
+    const sub = String(e.subType || "").toLowerCase().trim();
+    const invUpper = String(e.invoiceNo || "").trim().toUpperCase();
+    const idStr = String(e.id || "").trim().toLowerCase();
+    const note = String(e.note || "").toLowerCase();
+
+    // Strictly exclude direct Physical Stock adjustments and non-stock documents
+    if (
+      sub === "physical_adjustment" ||
+      sub === "physical_stock" ||
+      idStr.startsWith("phys_adj_") ||
+      invUpper.startsWith("PHY-")
+    ) {
+      continue;
+    }
+    if (
+      sub === "quotation" ||
+      sub === "sales-quotation" ||
+      sub === "purchase_order" ||
+      sub === "po" ||
+      sub === "logistics" ||
+      invUpper.startsWith("QTN") ||
+      invUpper.startsWith("PO-") ||
+      invUpper.startsWith("LOG")
+    ) {
+      continue;
+    }
+
+    const isGRN = sub === "grn" || sub === "purchase-grn" || sub === "purchase_grn";
+    const isDN = sub === "delivery_note" || sub === "sales-delivery" || sub === "dn";
+    const isBilling = sub === "billing" || sub === "purchase" || sub === "sales" || !sub;
+
+    // Skip auto-generated GRN / DN duplicates when their parent Purchase / Sales Bill exists
+    const isAutoDoc =
+      idStr.startsWith("entry_grn_") ||
+      idStr.startsWith("entry_dn_") ||
+      note.includes("auto-generated delivery note") ||
+      note.includes("auto-generated goods receipt note");
+    if (isAutoDoc) {
+      const baseInv = invUpper.startsWith("DN-")
+        ? invUpper.slice(3)
+        : invUpper.startsWith("GRN-")
+        ? invUpper.slice(4)
+        : "";
+      if (!baseInv || billInvoiceNos.has(baseInv)) {
+        continue;
+      }
+    }
+
+    // Skip Purchase / Sales Bill if it was pulled from a standalone GRN / Delivery Note (already counted by the GRN/DN)
+    if (isBilling) {
+      if (
+        anyE.deliveryNoteNo ||
+        anyE.grnNo ||
+        anyE.pulledGrnId ||
+        anyE.isFromGrn ||
+        (invUpper && billedByStandaloneDoc.has(invUpper))
+      ) {
+        continue;
+      }
+    }
+
+    const items =
+      Array.isArray(e.items) && e.items.length > 0
+        ? e.items
+        : e.productId
+        ? [{ productId: e.productId, godown: e.godown, quantity: e.quantity || 0 }]
+        : [];
+
+    if (sub === "stock_transfer" || sub === "transfer") {
+      for (const it of items as any[]) {
+        if (!it?.productId) continue;
+        const qty = Math.max(0, Number(it.quantity) || 0);
+        if (qty <= 0) continue;
+        const targetG = it.targetGodown || anyE.targetGodown;
+        if (targetG) {
+          const fromG = it.godown || anyE.fromGodown || e.godown;
+          applyDelta(it.productId, fromG, -qty);
+          applyDelta(it.productId, targetG, qty);
+        } else {
+          const coeff = e.type === "in" ? 1 : -1;
+          applyDelta(it.productId, it.godown || e.godown, qty * coeff);
+        }
+      }
+      continue;
+    }
+
+    const coeff = e.type === "in" ? 1 : -1;
+    for (const it of items as any[]) {
+      if (!it?.productId) continue;
+      const qty = Math.max(0, Number(it.quantity) || 0);
+      if (qty <= 0) continue;
+      applyDelta(it.productId, it.godown || e.godown, qty * coeff);
+    }
+  }
+
+  return {
+    byProductTotal,
+    byProductGodown,
+    inByProductGodown,
+    outByProductGodown,
+  };
+}
+
+/**
+ * Reads System Stock (Purchase/Sales inward minus outward) for a specific product & godown (or "all").
+ */
+export function getSystemStockForProduct(
+  index: SystemStockIndex,
+  productId: string,
+  selectedGodown: string
+): number {
+  if (!productId) return 0;
+  if (!selectedGodown || selectedGodown.toLowerCase() === "all") {
+    return roundPhysicalQty(index.byProductTotal.get(productId) || 0);
+  }
+  const norm = normalizePhysicalGodownCode(selectedGodown);
+  if (!norm || norm === "ALL") {
+    return roundPhysicalQty(index.byProductTotal.get(productId) || 0);
+  }
+  return roundPhysicalQty(index.byProductGodown.get(productId)?.get(norm) || 0);
+}
+
+/**
+ * Resolves a product row's Opening stock from a same-day closing record item:
+ * - Draft items (saved via Enter before Post closing) keep their pre-post `openingStock`.
+ * - Posted items reflect the posted quantity (`openingStock` when set, or `physicalClosing`
+ *   for legacy posted snapshots created before opening-update was added).
+ */
+export function resolveSameDayItemOpeningStock(item: {
+  openingStock?: number;
+  physicalClosing?: number;
+  isDraft?: boolean;
+}): number {
+  if (item.isDraft === true) {
+    return typeof item.openingStock === "number" ? item.openingStock : 0;
+  }
+  if (typeof item.openingStock === "number" && item.openingStock > 0) {
+    return item.openingStock;
+  }
+  if (typeof item.physicalClosing === "number") {
+    return item.physicalClosing;
+  }
+  return typeof item.openingStock === "number" ? item.openingStock : 0;
+}

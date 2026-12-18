@@ -17,6 +17,7 @@ import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 import {
   collectAllPhysicalStockGodowns,
   computeGodownOverviewMetrics,
+  computeSystemStockIndex,
   evaluatePhysicalQtyExpression,
   formatGodownOptionLabel,
   formatISOToDDMMYYYY,
@@ -25,12 +26,14 @@ import {
   getProductGodownBreakdown,
   getProductPackXMultiplier,
   getProductStockForGodown,
+  getSystemStockForProduct,
   hasQtyExpressionOperator,
   normalizeExpiryDateList,
   normalizePhysicalGodownCode,
   resolveClosingSavedExpiries,
   resolvePhysicalClosingQuantities,
   resolveProductExpiryInfo,
+  resolveSameDayItemOpeningStock,
   roundPhysicalQty,
   type PhysicalClosingQtyOverride,
   type PhysicalGodownInfo,
@@ -406,7 +409,31 @@ function ClosingStockPage({
     return { stockIn, stockOut };
   };
 
+  // System Stock index: strictly Purchase & Sales inward/outward movements up to selectedDate
+  // (excludes direct Physical Stock adjustments so Physical stock vs System stock stays accurate)
+  const systemStockIndex = useMemo(
+    () => computeSystemStockIndex(entries, selectedDate),
+    [entries, selectedDate]
+  );
+
   const getOpeningStockForDate = (productId: string, godownId: string, targetDateStr: string): number => {
+    // In combined "All Godowns" view, sum each godown's opening balance when per-godown records exist for today
+    if (!godownId || godownId === "all") {
+      const sameDayPerGodown = closingRecords.filter(
+        (r) =>
+          r &&
+          r.date === targetDateStr &&
+          (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
+          r.godownId &&
+          r.godownId.toLowerCase() !== "all"
+      );
+      if (sameDayPerGodown.length > 0 && allGodowns.length > 0) {
+        return roundPhysicalQty(
+          allGodowns.reduce((sum, g) => sum + getOpeningStockForDate(productId, g.code, targetDateStr), 0)
+        );
+      }
+    }
+
     // 1. Today's saved/posted record (when Post closing is clicked, openingStock updates to that product's posted qty;
     //    while draft entries are pending post, openingStock stays at the pre-post opening balance).
     const sameDayRecord = closingRecords.find(
@@ -418,12 +445,12 @@ function ClosingStockPage({
     );
     if (sameDayRecord && Array.isArray(sameDayRecord.items)) {
       const sameDayItem = sameDayRecord.items.find((i) => i.productId === productId);
-      if (sameDayItem && typeof sameDayItem.openingStock === "number") {
-        return sameDayItem.openingStock;
+      if (sameDayItem) {
+        return resolveSameDayItemOpeningStock(sameDayItem);
       }
     }
 
-    // 2. Direct match for yesterday's recorded closing snapshot (T - 1)
+    // 2. Direct match for yesterday's posted closing snapshot (T - 1)
     const prevDateStr = getPreviousDateStr(targetDateStr);
     const prevRecord = closingRecords.find(
       (r) =>
@@ -495,7 +522,8 @@ function ClosingStockPage({
       const opening = getOpeningStockForDate(pId, selectedGodown, selectedDate);
       const { stockIn, stockOut } = getTodayTransactions(pId, selectedGodown, selectedDate);
       const expected = opening + stockIn - stockOut;
-      const systemStock = getProductStockForGodown(prod, selectedGodown);
+      // System stock = net inward/outward from Purchases & Sales only (excludes direct physical stock entries)
+      const systemStock = getSystemStockForProduct(systemStockIndex, pId, selectedGodown);
 
       const savedItem = existingRecord?.items?.find((i) => i.productId === pId);
       const prevItem = prevRecord?.items?.find((i) => i.productId === pId);
@@ -601,6 +629,7 @@ function ClosingStockPage({
     expiryInputs,
     activeCompanyId,
     allGodowns,
+    systemStockIndex,
   ]);
 
   // Categories are compared and shown in CAPS, so "Spices", "SPICES" and " spices " are the same category.
@@ -1217,14 +1246,14 @@ function ClosingStockPage({
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-muted-foreground">System stock value</span>
                 <span className="px-1.5 py-0.2 rounded text-[11px] bg-secondary text-muted-foreground border border-border font-medium">
-                  LIVE
+                  IN / OUT
                 </span>
               </div>
               <span className="text-xl font-semibold tabular-nums tracking-[-0.02em] text-foreground block">
                 {fmt(summaryMetrics.totalSystemVal)}
               </span>
               <span className="text-xs text-muted-foreground tabular-nums block truncate">
-                {summaryMetrics.totalSystemQty.toLocaleString()} units in godown
+                {summaryMetrics.totalSystemQty.toLocaleString()} units (Purchase / Sales)
               </span>
             </div>
 
@@ -1605,8 +1634,18 @@ function ClosingStockPage({
                     <th className="px-3 py-2.5 text-center">Unit Qty</th>
                     <th className="px-3 py-2.5 text-center">Physical closing</th>
                     <th className="px-3 py-2.5 min-w-[210px]">Expiry Date(s)</th>
-                    <th className="px-3 py-2.5 text-right font-semibold text-foreground">Physical stock</th>
-                    <th className="px-3 py-2.5 text-right font-semibold text-foreground">System stock</th>
+                    <th
+                      className="px-3 py-2.5 text-right font-semibold text-foreground"
+                      title="Direct physical stock count entered in Physical Stock Entry"
+                    >
+                      Physical stock
+                    </th>
+                    <th
+                      className="px-3 py-2.5 text-right font-semibold text-foreground"
+                      title="Net inward/outward stock from Purchases & Sales (excludes direct physical stock entries)"
+                    >
+                      System stock
+                    </th>
                     <th className="px-3 py-2.5 text-right font-semibold text-foreground min-w-[165px]">Variance</th>
                   </tr>
                 </thead>

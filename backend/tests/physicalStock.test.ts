@@ -8,6 +8,7 @@ import { buildStockIndexFromEntries } from "../db/mappers.ts";
 import {
   collectAllPhysicalStockGodowns,
   computeGodownOverviewMetrics,
+  computeSystemStockIndex,
   evaluatePhysicalQtyExpression,
   extractPackXMultiplierFromText,
   formatGodownOptionLabel,
@@ -17,6 +18,7 @@ import {
   getProductGodownBreakdown,
   getProductPackXMultiplier,
   getProductStockForGodown,
+  getSystemStockForProduct,
   hasQtyExpressionOperator,
   normalizeExpiryDateList,
   normalizeExpiryToISO,
@@ -24,6 +26,7 @@ import {
   resolveClosingSavedExpiries,
   resolvePhysicalClosingQuantities,
   resolveProductExpiryInfo,
+  resolveSameDayItemOpeningStock,
 } from "../../frontend/src/app/utils/physicalStockUtils.ts";
 import type { Product, StockEntry } from "../../frontend/src/app/types.ts";
 
@@ -815,7 +818,7 @@ test("Physical stock workflow saves draft on Enter without updating godown, post
   // Frontend table headers: Consumption & Closing value removed; replaced with Physical stock, System stock, and Variance last
   const theadMatch = pageSrc.match(/<thead[\s\S]*?<\/thead>/);
   assert.ok(theadMatch, "Expected reconciliation table <thead>");
-  const theadHtml = theadMatch[0];
+  const theadHtml = theadMatch[0].replace(/\s+/g, " ").replace(/>\s+/g, ">").replace(/\s+</g, "<");
   assert.equal(theadHtml.includes(">Consumption<"), false, "Consumption column must be removed");
   assert.equal(theadHtml.includes(">Closing value<"), false, "Closing value column must be removed");
 
@@ -840,5 +843,242 @@ test("Physical stock workflow saves draft on Enter without updating godown, post
   assert.ok(
     pageSrc.includes("fmtSignedQty(item.variance)") && pageSrc.includes("fmtSigned(item.varianceVal)"),
     "Variance cell must display both qty variance and amount variance"
+  );
+  assert.ok(
+    pageSrc.includes("computeSystemStockIndex(entries, selectedDate)") &&
+      pageSrc.includes("getSystemStockForProduct(systemStockIndex, pId, selectedGodown)"),
+    "System stock must be derived from Purchase/Sales inward-outward movements (excluding physical adjustments)"
+  );
+});
+
+test("computeSystemStockIndex calculates System stock purely from Purchase & Sales inward/outward and excludes Physical Stock entries", () => {
+  const entries: StockEntry[] = [
+    // Direct Physical Stock adjustment -> MUST be excluded from System stock
+    {
+      id: "phys_adj_2026-12-18_CGU_p1",
+      productId: "p1",
+      godown: "CGU",
+      type: "in",
+      subType: "physical_adjustment",
+      quantity: 9660,
+      pricePerUnit: 10,
+      date: "2026-12-18",
+      partner: "Physical Stock Reconciliation",
+      note: "Physical stock count",
+      invoiceNo: "PHY-261218-CGU",
+    },
+    // Direct Purchase Bill (+100 in CGU) + auto-generated GRN duplicate (must count ONCE = +100)
+    {
+      id: "e_pb_1",
+      productId: "p1",
+      godown: "CGU",
+      type: "in",
+      subType: "billing",
+      quantity: 100,
+      pricePerUnit: 10,
+      date: "2026-12-17",
+      partner: "Supplier A",
+      note: "Purchase Bill",
+      invoiceNo: "PUR-001",
+      deliveryStatus: "delivered",
+    },
+    {
+      id: "entry_grn_1",
+      productId: "p1",
+      godown: "CGU",
+      type: "in",
+      subType: "grn",
+      quantity: 100,
+      pricePerUnit: 10,
+      date: "2026-12-17",
+      partner: "Supplier A",
+      note: "Auto-generated Goods Receipt Note for Purchase Bill #PUR-001",
+      invoiceNo: "GRN-PUR-001",
+      deliveryStatus: "delivered",
+    },
+    // Direct Sales Bill (-30 from CGU) + auto-generated DN duplicate (must count ONCE = -30)
+    {
+      id: "e_sb_1",
+      productId: "p1",
+      godown: "CGU",
+      type: "out",
+      subType: "billing",
+      quantity: 30,
+      pricePerUnit: 15,
+      date: "2026-12-18",
+      partner: "Customer A",
+      note: "Cash Sale",
+      invoiceNo: "INV-001",
+      deliveryStatus: "not_delivered",
+    },
+    {
+      id: "entry_dn_1",
+      productId: "p1",
+      godown: "CGU",
+      type: "out",
+      subType: "delivery_note",
+      quantity: 30,
+      pricePerUnit: 15,
+      date: "2026-12-18",
+      partner: "Customer A",
+      note: "Auto-generated Delivery Note for Sales Bill #INV-001",
+      invoiceNo: "DN-INV-001",
+      deliveryStatus: "not_delivered",
+    },
+    // Standalone GRN (+50 in CGD) pulled into a Purchase Bill (must count ONCE = +50)
+    {
+      id: "e_grn_standalone",
+      productId: "p1",
+      godown: "CGD",
+      type: "in",
+      subType: "grn",
+      quantity: 50,
+      pricePerUnit: 10,
+      date: "2026-12-18",
+      partner: "Supplier B",
+      note: "GRN Receive",
+      invoiceNo: "GRN-002",
+      deliveryStatus: "delivered",
+    },
+    {
+      id: "e_pb_from_grn",
+      productId: "p1",
+      godown: "CGD",
+      type: "in",
+      subType: "billing",
+      quantity: 50,
+      pricePerUnit: 10,
+      date: "2026-12-18",
+      partner: "Supplier B",
+      note: "Purchase Bill from GRN",
+      invoiceNo: "PUR-002",
+      grnNo: "GRN-002",
+      isFromGrn: true,
+    } as any,
+    // Credit Note / Sales Return (+5 in CGU) & Debit Note / Purchase Return (-10 in CGD)
+    {
+      id: "e_cn_1",
+      productId: "p1",
+      godown: "CGU",
+      type: "in",
+      subType: "credit_note",
+      quantity: 5,
+      pricePerUnit: 15,
+      date: "2026-12-18",
+      partner: "Customer A",
+      note: "Return",
+      invoiceNo: "CRN-001",
+    },
+    {
+      id: "e_dn_ret_1",
+      productId: "p1",
+      godown: "CGD",
+      type: "out",
+      subType: "debit_note",
+      quantity: 10,
+      pricePerUnit: 10,
+      date: "2026-12-18",
+      partner: "Supplier B",
+      note: "Purchase return",
+      invoiceNo: "DBN-001",
+    },
+    // Stock Transfer: 15 from CGU -> CGD
+    {
+      id: "e_tr_1",
+      productId: "p1",
+      godown: "CGU",
+      type: "out",
+      subType: "stock_transfer",
+      quantity: 15,
+      pricePerUnit: 10,
+      date: "2026-12-18",
+      partner: "Internal Transfer",
+      note: "Transfer CGU to CGD",
+      targetGodown: "CGD",
+    } as any,
+    // Quotation & PO & Future purchase -> MUST be excluded
+    {
+      id: "e_qtn_1",
+      productId: "p1",
+      godown: "CGU",
+      type: "out",
+      subType: "quotation",
+      quantity: 200,
+      pricePerUnit: 15,
+      date: "2026-12-18",
+      partner: "Customer Q",
+      note: "Quotation",
+      invoiceNo: "QTN-001",
+    },
+    {
+      id: "e_po_1",
+      productId: "p1",
+      godown: "CGU",
+      type: "in",
+      subType: "purchase_order",
+      quantity: 300,
+      pricePerUnit: 10,
+      date: "2026-12-18",
+      partner: "Supplier P",
+      note: "PO",
+      invoiceNo: "PO-001",
+    },
+    {
+      id: "e_future_1",
+      productId: "p1",
+      godown: "CGU",
+      type: "in",
+      subType: "billing",
+      quantity: 999,
+      pricePerUnit: 10,
+      date: "2026-12-19",
+      partner: "Future Supplier",
+      note: "Next day",
+      invoiceNo: "PUR-009",
+    },
+  ];
+
+  // Physical-only entries produce System stock = 0
+  const physOnlyIdx = computeSystemStockIndex([entries[0]], "2026-12-18");
+  assert.equal(getSystemStockForProduct(physOnlyIdx, "p1", "CGU"), 0);
+  assert.equal(getSystemStockForProduct(physOnlyIdx, "p1", "all"), 0);
+
+  // Full purchase/sales ledger as of 2026-12-18:
+  // CGU: +100 (PB) - 30 (SB) + 5 (CN) - 15 (Transfer out) = 60 (ignores 9660 phys_adj, QTN, PO, future PB)
+  // CGD: +50 (GRN) - 10 (DBN) + 15 (Transfer in) = 55
+  // All: 60 + 55 = 115
+  const idx = computeSystemStockIndex(entries, "2026-12-18");
+  assert.equal(getSystemStockForProduct(idx, "p1", "CGU"), 60);
+  assert.equal(getSystemStockForProduct(idx, "p1", "CGD"), 55);
+  assert.equal(getSystemStockForProduct(idx, "p1", "all"), 115);
+});
+
+test("resolveSameDayItemOpeningStock keeps pre-post Opening on drafts and shows posted qty for posted & legacy snapshots", () => {
+  // Draft item saved on Enter before Post closing -> keeps pre-post opening (0)
+  assert.equal(
+    resolveSameDayItemOpeningStock({ openingStock: 0, physicalClosing: 6400, isDraft: true }),
+    0
+  );
+  assert.equal(
+    resolveSameDayItemOpeningStock({ openingStock: 100, physicalClosing: 6400, isDraft: true }),
+    100
+  );
+
+  // Newly posted item -> shows posted openingStock (6400)
+  assert.equal(
+    resolveSameDayItemOpeningStock({ openingStock: 6400, physicalClosing: 6400, isDraft: false }),
+    6400
+  );
+
+  // Legacy already-posted item (saved earlier with openingStock: 0, physicalClosing: 9660, no isDraft) -> shows 9660
+  assert.equal(
+    resolveSameDayItemOpeningStock({ openingStock: 0, physicalClosing: 9660 }),
+    9660
+  );
+
+  // Posted zero item -> stays 0
+  assert.equal(
+    resolveSameDayItemOpeningStock({ openingStock: 0, physicalClosing: 0, isDraft: false }),
+    0
   );
 });
