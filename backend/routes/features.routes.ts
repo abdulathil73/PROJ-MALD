@@ -277,7 +277,7 @@ router.post("/closing-stocks", async (req, res) => {
       await client.query(
         `INSERT INTO closing_stocks (id, date, godown_id, items, posted_at, posted_by, extra)
          VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [id, date, godownId, JSON.stringify(items), postedAt, postedBy, JSON.stringify({})]
+        [id, date, godownId, JSON.stringify(items), postedAt, postedBy, JSON.stringify({ status: "posted" })]
       );
 
       if (syncGodownStock && godownId !== "all" && items.length > 0) {
@@ -298,6 +298,7 @@ router.post("/closing-stocks", async (req, res) => {
       items,
       postedAt,
       postedBy,
+      status: "posted",
       syncedProducts,
     });
   } catch (err: any) {
@@ -320,12 +321,15 @@ router.post("/closing-stocks/item", async (req, res) => {
     }
     const postedAt = String(req.body?.postedAt || new Date().toISOString());
     const postedBy = String(req.body?.postedBy || "Admin");
+    // By default, single-item Enter saves a draft entry WITHOUT storing into godown stock.
+    // Live godown stock is updated only when Post Closing runs (syncGodownStock: true).
+    const syncGodownStock = Boolean(req.body?.syncGodownStock);
 
     let savedRecord: any = null;
     let syncedProducts: Array<{ productId: string; godown: string; stock: number; godownStocks: Record<string, number> }> = [];
 
     await withTransaction(async (client) => {
-      if (godownId !== "all") {
+      if (syncGodownStock && godownId !== "all") {
         syncedProducts = await Database.syncPhysicalStockItemsToGodown(client, {
           date,
           godownId,
@@ -337,6 +341,7 @@ router.post("/closing-stocks/item", async (req, res) => {
       const synced = syncedProducts.find((p) => p.productId === item.productId);
       const mergedItem = {
         ...item,
+        isDraft: !syncGodownStock,
         ...(synced ? { godownBreakdown: synced.godownStocks } : {}),
       };
 
@@ -356,10 +361,15 @@ router.post("/closing-stocks/item", async (req, res) => {
           idx >= 0
             ? prevItems.map((i, k) => (k === idx ? mergedItem : i))
             : [...prevItems, mergedItem];
+        const nextStatus = syncGodownStock ? "posted" : "draft";
+        const nextExtra = {
+          ...(existingRow.extra && typeof existingRow.extra === "object" ? existingRow.extra : {}),
+          status: nextStatus,
+        };
 
         await client.query(
-          `UPDATE closing_stocks SET items = $2, posted_at = $3, posted_by = $4, godown_id = $5 WHERE id = $1`,
-          [existingRow.id, JSON.stringify(nextItems), postedAt, postedBy, godownId]
+          `UPDATE closing_stocks SET items = $2, posted_at = $3, posted_by = $4, godown_id = $5, extra = $6 WHERE id = $1`,
+          [existingRow.id, JSON.stringify(nextItems), postedAt, postedBy, godownId, JSON.stringify(nextExtra)]
         );
         savedRecord = {
           id: existingRow.id,
@@ -369,14 +379,16 @@ router.post("/closing-stocks/item", async (req, res) => {
           items: nextItems,
           postedAt,
           postedBy,
+          status: nextStatus,
         };
       } else {
         const id = makeId("closing", `closing-${date}-${godownId}-${Date.now()}`);
         const nextItems = [mergedItem];
+        const nextStatus = syncGodownStock ? "posted" : "draft";
         await client.query(
           `INSERT INTO closing_stocks (id, date, godown_id, items, posted_at, posted_by, extra)
            VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-          [id, date, godownId, JSON.stringify(nextItems), postedAt, postedBy, JSON.stringify({})]
+          [id, date, godownId, JSON.stringify(nextItems), postedAt, postedBy, JSON.stringify({ status: nextStatus })]
         );
         savedRecord = {
           id,
@@ -386,6 +398,7 @@ router.post("/closing-stocks/item", async (req, res) => {
           items: nextItems,
           postedAt,
           postedBy,
+          status: nextStatus,
         };
       }
     });
@@ -394,6 +407,7 @@ router.post("/closing-stocks/item", async (req, res) => {
       record: savedRecord,
       syncedProduct: syncedProducts[0] || null,
       godownId,
+      isDraft: !syncGodownStock,
     });
   } catch (err: any) {
     res.status(400).json({ error: err.message });

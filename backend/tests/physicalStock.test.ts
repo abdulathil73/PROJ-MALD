@@ -491,15 +491,15 @@ test("evaluatePhysicalQtyExpression calculates '+' expressions for both Physical
   assert.equal(res1kg.effectivePhysicalClosing, 40);
 });
 
-test("getNextPhysicalStockFocusStep follows Product -> Physical -> Unit Qty -> Expiry(s) -> Save & Product loop", () => {
-  // NxM product with 1 expiry box
+test("getNextPhysicalStockFocusStep follows Product -> Unit Qty (if active) -> Physical -> Expiry(s) -> Save & Product loop", () => {
+  // NxM product with 1 expiry box follows left-to-right column order: Unit Qty -> Physical closing -> Expiry
   assert.deepEqual(getNextPhysicalStockFocusStep({ current: "product", isUnitQtyActive: true }), {
-    kind: "physical",
-  });
-  assert.deepEqual(getNextPhysicalStockFocusStep({ current: "physical", isUnitQtyActive: true }), {
     kind: "unit",
   });
   assert.deepEqual(getNextPhysicalStockFocusStep({ current: "unit", isUnitQtyActive: true }), {
+    kind: "physical",
+  });
+  assert.deepEqual(getNextPhysicalStockFocusStep({ current: "physical", isUnitQtyActive: true }), {
     kind: "expiry",
     index: 0,
   });
@@ -542,7 +542,10 @@ test("getNextPhysicalStockFocusStep follows Product -> Physical -> Unit Qty -> E
     { kind: "commit_and_product" }
   );
 
-  // Non-X product (e.g. ALMOND-1KG) skips inactive Unit Qty and jumps from Physical closing straight to Expiry Date
+  // Non-X product (e.g. ALMOND-1KG) skips inactive Unit Qty and jumps from Product -> Physical closing -> Expiry Date
+  assert.deepEqual(getNextPhysicalStockFocusStep({ current: "product", isUnitQtyActive: false }), {
+    kind: "physical",
+  });
   assert.deepEqual(getNextPhysicalStockFocusStep({ current: "physical", isUnitQtyActive: false }), {
     kind: "expiry",
     index: 0,
@@ -755,4 +758,87 @@ test("Database.syncPhysicalStockItemsToGodown updates selected godown stock, pre
   } finally {
     await db.close();
   }
+});
+
+test("Physical stock workflow saves draft on Enter without updating godown, posts & updates Opening on Post closing, and shows Physical/System/Variance columns", () => {
+  const routesSrc = fs.readFileSync(
+    path.join(process.cwd(), "backend/routes/features.routes.ts"),
+    "utf8"
+  );
+  const pageSrc = fs.readFileSync(
+    path.join(process.cwd(), "frontend/src/app/pages/ClosingStockPage.tsx"),
+    "utf8"
+  );
+
+  // Backend: /closing-stocks/item defaults syncGodownStock to false (draft only)
+  const itemRouteIdx = routesSrc.indexOf('router.post("/closing-stocks/item"');
+  const deleteRouteIdx = routesSrc.indexOf('router.delete("/closing-stocks/:id"');
+  assert.ok(itemRouteIdx > 0 && deleteRouteIdx > itemRouteIdx, "Expected /closing-stocks/item route");
+  const itemRouteSlice = routesSrc.slice(itemRouteIdx, deleteRouteIdx);
+  assert.ok(
+    itemRouteSlice.includes("const syncGodownStock = Boolean(req.body?.syncGodownStock);"),
+    "Single-item draft save must default syncGodownStock to false"
+  );
+  assert.ok(
+    itemRouteSlice.includes("isDraft: !syncGodownStock"),
+    "Single-item save must tag draft items with isDraft"
+  );
+
+  // Backend: /closing-stocks defaults syncGodownStock to true (stores in godown on Post closing)
+  const postRouteIdx = routesSrc.indexOf('router.post("/closing-stocks",');
+  assert.ok(postRouteIdx > 0 && itemRouteIdx > postRouteIdx, "Expected /closing-stocks route");
+  const postRouteSlice = routesSrc.slice(postRouteIdx, itemRouteIdx);
+  assert.ok(
+    postRouteSlice.includes("const syncGodownStock = req.body?.syncGodownStock !== false;"),
+    "Post closing route must sync godown stock by default"
+  );
+  assert.ok(
+    postRouteSlice.includes("Database.syncPhysicalStockItemsToGodown"),
+    "Post closing route must invoke Database.syncPhysicalStockItemsToGodown"
+  );
+
+  // Frontend: Enter/draft save sends syncGodownStock: false; Post closing sends syncGodownStock: true & updates openingStock
+  assert.ok(
+    pageSrc.includes("syncGodownStock: false"),
+    "Frontend draft entry commit must pass syncGodownStock: false"
+  );
+  assert.ok(
+    pageSrc.includes("syncGodownStock: true"),
+    "Frontend Post closing must pass syncGodownStock: true"
+  );
+  assert.ok(
+    pageSrc.includes("const postedOpening = item.physicalClosing;") &&
+      pageSrc.includes("openingStock: postedOpening"),
+    "Post closing must update each product row's openingStock to its entered physicalClosing qty"
+  );
+
+  // Frontend table headers: Consumption & Closing value removed; replaced with Physical stock, System stock, and Variance last
+  const theadMatch = pageSrc.match(/<thead[\s\S]*?<\/thead>/);
+  assert.ok(theadMatch, "Expected reconciliation table <thead>");
+  const theadHtml = theadMatch[0];
+  assert.equal(theadHtml.includes(">Consumption<"), false, "Consumption column must be removed");
+  assert.equal(theadHtml.includes(">Closing value<"), false, "Closing value column must be removed");
+
+  const unitQtyIdx = theadHtml.indexOf(">Unit Qty<");
+  const physicalClosingIdx = theadHtml.indexOf(">Physical closing<");
+  const physicalStockIdx = theadHtml.indexOf(">Physical stock<");
+  const systemStockIdx = theadHtml.indexOf(">System stock<");
+  const varianceIdx = theadHtml.indexOf(">Variance<");
+
+  assert.ok(unitQtyIdx > 0 && physicalClosingIdx > unitQtyIdx, "Unit Qty must come before Physical closing");
+  assert.ok(physicalStockIdx > physicalClosingIdx, "Physical stock column must appear after Physical closing");
+  assert.ok(systemStockIdx > physicalStockIdx, "System stock column must appear after Physical stock");
+  assert.ok(varianceIdx > systemStockIdx, "Variance column must be last");
+  assert.equal(theadHtml.indexOf("<th", varianceIdx), -1, "No column header should appear after Variance");
+
+  // Variance column shows both Qty variance and Amount variance
+  assert.ok(
+    pageSrc.includes("const variance = roundPhysicalQty(physical - systemStock);") &&
+      pageSrc.includes("const varianceVal = variance * pricePerUnit;"),
+    "Variance must compute both qty variance and amount variance"
+  );
+  assert.ok(
+    pageSrc.includes("fmtSignedQty(item.variance)") && pageSrc.includes("fmtSigned(item.varianceVal)"),
+    "Variance cell must display both qty variance and amount variance"
+  );
 });

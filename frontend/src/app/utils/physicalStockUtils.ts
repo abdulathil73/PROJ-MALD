@@ -139,8 +139,8 @@ export type PhysicalStockFocusStep =
 
 /**
  * Computes the next keyboard focus target when pressing Enter in the
- * Physical Stock fast-entry loop:
- * Product -> Physical closing -> Unit Qty (if active) -> Expiry Date(s) -> Save & Product.
+ * Physical Stock fast-entry loop (matching left-to-right column order):
+ * Product -> Unit Qty (if active) -> Physical closing -> Expiry Date(s) -> Save & Product.
  */
 export function getNextPhysicalStockFocusStep(params: {
   current: "product" | "physical" | "unit" | "expiry";
@@ -150,12 +150,12 @@ export function getNextPhysicalStockFocusStep(params: {
 }): PhysicalStockFocusStep {
   const { current, isUnitQtyActive, expiryIndex = 0, expirySlotCount = 1 } = params;
   if (current === "product") {
+    return isUnitQtyActive ? { kind: "unit" } : { kind: "physical" };
+  }
+  if (current === "unit") {
     return { kind: "physical" };
   }
   if (current === "physical") {
-    return isUnitQtyActive ? { kind: "unit" } : { kind: "expiry", index: 0 };
-  }
-  if (current === "unit") {
     return { kind: "expiry", index: 0 };
   }
   const totalSlots = Math.max(1, expirySlotCount);

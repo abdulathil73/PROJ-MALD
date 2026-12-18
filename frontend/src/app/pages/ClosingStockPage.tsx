@@ -31,6 +31,7 @@ import {
   resolveClosingSavedExpiries,
   resolvePhysicalClosingQuantities,
   resolveProductExpiryInfo,
+  roundPhysicalQty,
   type PhysicalClosingQtyOverride,
   type PhysicalGodownInfo,
 } from "../utils/physicalStockUtils";
@@ -47,6 +48,7 @@ interface DailyClosingStockItem {
   stockOut: number;
   expectedClosing: number;
   physicalClosing: number;
+  systemStock?: number;
   enteredPhysicalQty?: number;
   unitQty?: number | null;
   packMultiplier?: number | null;
@@ -54,11 +56,13 @@ interface DailyClosingStockItem {
   consumption: number;
   consumptionVal: number;
   variance: number;
+  varianceVal?: number;
   pricePerUnit: number;
   expiryDate?: string;
   expiryDates?: string[];
   batchExpiries?: string[];
   godownBreakdown?: Record<string, number>;
+  isDraft?: boolean;
 }
 
 interface DailyClosingStockRecord {
@@ -69,6 +73,7 @@ interface DailyClosingStockRecord {
   items: DailyClosingStockItem[];
   postedAt: string;
   postedBy: string;
+  status?: "draft" | "posted";
 }
 
 function ClosingStockPage({
@@ -122,12 +127,13 @@ function ClosingStockPage({
   const [serverGodowns, setServerGodowns] = useState<Array<{ id?: string; code?: string; name?: string; location?: string }>>([]);
   const [godownsTick, setGodownsTick] = useState(0);
 
-  // Optimistic godown stock overrides so commits update godown cards & badges with zero delay
+  // Optimistic godown stock overrides (applied ONLY when Post closing is clicked, never during draft Enter)
   const [optimisticGodownStocks, setOptimisticGodownStocks] = useState<Record<string, Record<string, number>>>({});
   const [savingProductIds, setSavingProductIds] = useState<Record<string, boolean>>({});
   const [lastSavedProductId, setLastSavedProductId] = useState<string | null>(null);
+  const [isPostingClosing, setIsPostingClosing] = useState(false);
 
-  // Fast keyboard-entry state & refs (Product -> Physical closing -> Unit Qty -> Expiry Date(s) -> Save & back to Product)
+  // Fast keyboard-entry state & refs (Product -> Unit Qty -> Physical closing -> Expiry Date(s) -> Draft save & back to Product)
   const [showProductSuggestions, setShowProductSuggestions] = useState(false);
   const [productSuggestionIdx, setProductSuggestionIdx] = useState(0);
   const [activeProductId, setActiveProductId] = useState<string | null>(null);
@@ -401,28 +407,8 @@ function ClosingStockPage({
   };
 
   const getOpeningStockForDate = (productId: string, godownId: string, targetDateStr: string): number => {
-    const prevDateStr = getPreviousDateStr(targetDateStr);
-
-    // 1. Direct match for yesterday's recorded closing snapshot (T - 1)
-    const prevRecord = closingRecords.find(
-      (r) =>
-        r &&
-        r.date === prevDateStr &&
-        (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
-        matchesRecordGodown(r.godownId, godownId)
-    );
-
-    if (prevRecord && Array.isArray(prevRecord.items)) {
-      const prevItem = prevRecord.items.find((i) => i.productId === productId);
-      if (prevItem && typeof prevItem.physicalClosing === "number") {
-        return prevItem.physicalClosing;
-      }
-      if (prevItem && typeof prevItem.expectedClosing === "number") {
-        return prevItem.expectedClosing;
-      }
-    }
-
-    // 2. Preserve today's already-recorded opening balance if a physical count was posted today
+    // 1. Today's saved/posted record (when Post closing is clicked, openingStock updates to that product's posted qty;
+    //    while draft entries are pending post, openingStock stays at the pre-post opening balance).
     const sameDayRecord = closingRecords.find(
       (r) =>
         r &&
@@ -434,6 +420,26 @@ function ClosingStockPage({
       const sameDayItem = sameDayRecord.items.find((i) => i.productId === productId);
       if (sameDayItem && typeof sameDayItem.openingStock === "number") {
         return sameDayItem.openingStock;
+      }
+    }
+
+    // 2. Direct match for yesterday's recorded closing snapshot (T - 1)
+    const prevDateStr = getPreviousDateStr(targetDateStr);
+    const prevRecord = closingRecords.find(
+      (r) =>
+        r &&
+        r.date === prevDateStr &&
+        (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
+        matchesRecordGodown(r.godownId, godownId)
+    );
+
+    if (prevRecord && Array.isArray(prevRecord.items)) {
+      const prevItem = prevRecord.items.find((i) => i.productId === productId);
+      if (prevItem && !prevItem.isDraft && typeof prevItem.physicalClosing === "number") {
+        return prevItem.physicalClosing;
+      }
+      if (prevItem && !prevItem.isDraft && typeof prevItem.expectedClosing === "number") {
+        return prevItem.expectedClosing;
       }
     }
 
@@ -456,6 +462,13 @@ function ClosingStockPage({
   }, [activeCompanyId, selectedDate, selectedGodown]);
 
   const makeInputKey = (productId: string) => `${activeCompanyId}::${selectedDate}::${selectedGodown}::${productId}`;
+
+  const fmtSigned = (n: number) =>
+    Math.abs(n) < 0.005 ? fmt(0) : n > 0 ? `+${fmt(n)}` : `-${fmt(Math.abs(n))}`;
+  const fmtQty = (n: number) =>
+    Number.isInteger(n) ? n.toLocaleString("en-US") : Number(n.toFixed(2)).toLocaleString("en-US");
+  const fmtSignedQty = (n: number) =>
+    Math.abs(n) < 0.001 ? "0" : n > 0 ? `+${fmtQty(n)}` : `-${fmtQty(Math.abs(n))}`;
 
   const reconciliationItems = useMemo(() => {
     const prevDateStr = getPreviousDateStr(selectedDate);
@@ -482,6 +495,7 @@ function ClosingStockPage({
       const opening = getOpeningStockForDate(pId, selectedGodown, selectedDate);
       const { stockIn, stockOut } = getTodayTransactions(pId, selectedGodown, selectedDate);
       const expected = opening + stockIn - stockOut;
+      const systemStock = getProductStockForGodown(prod, selectedGodown);
 
       const savedItem = existingRecord?.items?.find((i) => i.productId === pId);
       const prevItem = prevRecord?.items?.find((i) => i.productId === pId);
@@ -529,11 +543,19 @@ function ClosingStockPage({
         godownBreakdown[g.code] = g.qty;
       });
 
-      // OPENING STOCK + TOTAL PURCHASES - CLOSING STOCK = CONSUMPTION
-      const consumption = Math.max(0, opening + stockIn - physical);
       const pricePerUnit = Number(prod.buyPrice) || 0;
+      const consumption = Math.max(0, opening + stockIn - physical);
       const consumptionVal = consumption * pricePerUnit;
-      const variance = physical - expected;
+      const physicalVal = physical * pricePerUnit;
+      const systemVal = systemStock * pricePerUnit;
+      // Variance = Physical stock - System stock (both Qty variance and Amount variance)
+      const variance = roundPhysicalQty(physical - systemStock);
+      const varianceVal = variance * pricePerUnit;
+      const isPendingPost = Boolean(
+        savedItem?.isDraft ||
+          Object.prototype.hasOwnProperty.call(qtyOverrides, inputKey) ||
+          hasManualExpiry
+      );
       const expiryStatus = getExpiryBadgeStatus(expiryInfo.expiryDate, selectedDate);
 
       return {
@@ -546,6 +568,9 @@ function ClosingStockPage({
         stockOut,
         expectedClosing: expected,
         physicalClosing: physical,
+        physicalVal,
+        systemStock,
+        systemVal,
         enteredPhysicalQty: resolvedQty.enteredPhysicalQty,
         unitQty: resolvedQty.unitQty,
         isUnitQtyActive: resolvedQty.isUnitQtyActive,
@@ -554,7 +579,9 @@ function ClosingStockPage({
         consumption,
         consumptionVal,
         variance,
+        varianceVal,
         pricePerUnit,
+        isPendingPost,
         expiryDate: expiryInfo.expiryDate,
         expiryDates: expiryInfo.expiryDates,
         displayExpirySlots: expiryInfo.displayExpirySlots,
@@ -615,15 +642,15 @@ function ClosingStockPage({
     const totalOutQty = filteredItems.reduce((acc, i) => acc + (i.stockOut || 0), 0);
     const totalExpectedQty = filteredItems.reduce((acc, i) => acc + (i.expectedClosing || 0), 0);
     const totalPhysicalQty = filteredItems.reduce((acc, i) => acc + (i.physicalClosing || 0), 0);
+    const totalSystemQty = filteredItems.reduce((acc, i) => acc + (i.systemStock || 0), 0);
     const totalEnteredPhysicalQty = filteredItems.reduce((acc, i) => acc + (i.enteredPhysicalQty || 0), 0);
     const totalUnitQty = filteredItems.reduce((acc, i) => acc + (i.isUnitQtyActive ? i.unitQty || 0 : 0), 0);
-    const unitQtyActiveCount = filteredItems.filter((i) => i.isUnitQtyActive).length;
-    const totalExpectedVal = filteredItems.reduce((acc, i) => acc + i.expectedClosing * i.pricePerUnit, 0);
-    const totalPhysicalVal = filteredItems.reduce((acc, i) => acc + i.physicalClosing * i.pricePerUnit, 0);
-    const totalConsumptionQty = filteredItems.reduce((acc, i) => acc + (i.consumption || 0), 0);
-    const totalConsumptionVal = filteredItems.reduce((acc, i) => acc + (i.consumptionVal || 0), 0);
-    const netVarianceVal = totalPhysicalVal - totalExpectedVal;
+    const totalPhysicalVal = filteredItems.reduce((acc, i) => acc + i.physicalVal, 0);
+    const totalSystemVal = filteredItems.reduce((acc, i) => acc + i.systemVal, 0);
+    const netVarianceQty = roundPhysicalQty(totalPhysicalQty - totalSystemQty);
+    const netVarianceVal = totalPhysicalVal - totalSystemVal;
     const totalDiscrepantCount = filteredItems.filter((i) => Math.abs(i.variance) > 0.001).length;
+    const pendingPostCount = reconciliationItems.filter((i) => i.isPendingPost).length;
     const expiredCount = filteredItems.filter((i) => i.expiryStatus.status === "expired").length;
     const expiringSoonCount = filteredItems.filter((i) => i.expiryStatus.status === "soon").length;
 
@@ -636,19 +663,19 @@ function ClosingStockPage({
       totalOutQty,
       totalExpectedQty,
       totalPhysicalQty,
+      totalSystemQty,
       totalEnteredPhysicalQty,
       totalUnitQty,
-      unitQtyActiveCount,
-      totalExpectedVal,
       totalPhysicalVal,
-      totalConsumptionQty,
-      totalConsumptionVal,
+      totalSystemVal,
+      netVarianceQty,
       netVarianceVal,
       totalDiscrepantCount,
+      pendingPostCount,
       expiredCount,
       expiringSoonCount,
     };
-  }, [filteredItems]);
+  }, [filteredItems, reconciliationItems]);
 
   const focusElementAndSelect = useCallback((el: HTMLInputElement | null | undefined) => {
     if (!el || el.disabled) return;
@@ -694,9 +721,16 @@ function ClosingStockPage({
 
       requestAnimationFrame(() => {
         rowRefs.current[target.productId]?.scrollIntoView({ block: "nearest" });
-        const phyEl = physicalInputRefs.current[target.productId];
-        if (phyEl) {
-          focusElementAndSelect(phyEl);
+        const firstStep = getNextPhysicalStockFocusStep({
+          current: "product",
+          isUnitQtyActive: target.isUnitQtyActive,
+        });
+        const firstEl =
+          firstStep.kind === "unit"
+            ? unitInputRefs.current[target.productId]
+            : physicalInputRefs.current[target.productId];
+        if (firstEl) {
+          focusElementAndSelect(firstEl);
         }
       });
     },
@@ -814,7 +848,8 @@ function ClosingStockPage({
       const physicalClosing = resolvedQty.effectivePhysicalClosing;
       const consumption = Math.max(0, item.openingStock + item.stockIn - physicalClosing);
       const consumptionVal = consumption * item.pricePerUnit;
-      const variance = physicalClosing - item.expectedClosing;
+      const variance = roundPhysicalQty(physicalClosing - item.systemStock);
+      const varianceVal = variance * item.pricePerUnit;
       const primaryExpiry = validExpiries[0] || undefined;
       const mergedBatchExpiries = normalizeExpiryDateList([...item.batchExpiries, ...validExpiries]);
 
@@ -823,19 +858,12 @@ function ClosingStockPage({
       if (!options?.force && lastPersistedSigRef.current[sigKey] === sig) {
         if (!options?.silent) {
           toast.success(
-            `Stored in ${getGodownLabel(normalizedTargetGodown)} — ${item.productName}: ${physicalClosing} ${item.unit}${
-              validExpiries.length > 0
-                ? ` · ${validExpiries.length} expiry date${validExpiries.length > 1 ? "s" : ""}`
-                : ""
-            }`
+            `Saved entry for ${item.productName} (${physicalClosing} ${item.unit}) — click Post closing to store in ${getGodownLabel(normalizedTargetGodown)}.`
           );
         }
         return;
       }
       lastPersistedSigRef.current[sigKey] = sig;
-
-      const updatedBreakdown = { ...item.godownBreakdown };
-      updatedBreakdown[normalizedTargetGodown] = physicalClosing;
 
       const itemPayload: DailyClosingStockItem = {
         productId: item.productId,
@@ -847,6 +875,7 @@ function ClosingStockPage({
         stockOut: item.stockOut,
         expectedClosing: item.expectedClosing,
         physicalClosing,
+        systemStock: item.systemStock,
         enteredPhysicalQty: resolvedQty.enteredPhysicalQty,
         unitQty: resolvedQty.isUnitQtyActive ? resolvedQty.unitQty : undefined,
         packMultiplier: resolvedQty.packMultiplier ?? undefined,
@@ -854,21 +883,14 @@ function ClosingStockPage({
         consumption,
         consumptionVal,
         variance,
+        varianceVal,
         pricePerUnit: item.pricePerUnit,
         expiryDate: primaryExpiry,
         expiryDates: validExpiries.length > 0 ? validExpiries : undefined,
         batchExpiries: mergedBatchExpiries.length > 0 ? mergedBatchExpiries : undefined,
-        godownBreakdown: updatedBreakdown,
+        godownBreakdown: { ...item.godownBreakdown },
+        isDraft: true,
       };
-
-      // Optimistically reflect updated stock in the selected godown cards & badges immediately
-      setOptimisticGodownStocks((prev) => ({
-        ...prev,
-        [item.productId]: {
-          ...(prev[item.productId] || {}),
-          [normalizedTargetGodown]: physicalClosing,
-        },
-      }));
 
       setSavingProductIds((prev) => ({ ...prev, [item.productId]: true }));
 
@@ -882,6 +904,7 @@ function ClosingStockPage({
               godownId: normalizedTargetGodown,
               item: itemPayload,
               postedBy: "Merchant Admin",
+              syncGodownStock: false,
             }),
           });
           if (!res.ok) {
@@ -910,38 +933,16 @@ function ClosingStockPage({
 
           if (!options?.silent) {
             toast.success(
-              `Stored in ${getGodownLabel(normalizedTargetGodown)} — ${item.productName}: ${physicalClosing} ${item.unit}${
+              `Saved entry for ${item.productName}: ${physicalClosing} ${item.unit}${
                 validExpiries.length > 0
                   ? ` · ${validExpiries.length} expiry date${validExpiries.length > 1 ? "s" : ""}`
                   : ""
-              }`
+              } — click Post closing to store in ${getGodownLabel(normalizedTargetGodown)}.`
             );
           }
-
-          await Promise.resolve(onRefresh?.());
-          setOptimisticGodownStocks((prev) => {
-            const cur = prev[item.productId];
-            if (!cur) return prev;
-            const nextProductMap = { ...cur };
-            if (nextProductMap[normalizedTargetGodown] === physicalClosing) {
-              delete nextProductMap[normalizedTargetGodown];
-            }
-            const next = { ...prev };
-            if (Object.keys(nextProductMap).length === 0) {
-              delete next[item.productId];
-            } else {
-              next[item.productId] = nextProductMap;
-            }
-            return next;
-          });
         } catch (err: any) {
           delete lastPersistedSigRef.current[sigKey];
-          setOptimisticGodownStocks((prev) => {
-            const next = { ...prev };
-            delete next[item.productId];
-            return next;
-          });
-          toast.error(`Failed to store stock for ${item.productName}: ${err?.message || "Network error"}`);
+          toast.error(`Failed to save entry for ${item.productName}: ${err?.message || "Network error"}`);
         } finally {
           setSavingProductIds((prev) => {
             const next = { ...prev };
@@ -953,7 +954,7 @@ function ClosingStockPage({
 
       saveChainRef.current = saveChainRef.current.then(runSave, runSave);
     },
-    [activeCompanyId, selectedDate, selectedGodown, onRefresh]
+    [activeCompanyId, selectedDate, selectedGodown]
   );
 
   const handleRemoveExpirySlot = useCallback(
@@ -994,88 +995,130 @@ function ClosingStockPage({
       toast.warning("All Companies view is read-only. Switch to a specific company branch to post closing stock.");
       return;
     }
-    const recordId = `closing-${selectedDate}-${selectedGodown}-${Date.now()}`;
     const normalizedSelectedGodown =
       selectedGodown && selectedGodown !== "all" ? normalizePhysicalGodownCode(selectedGodown) : "";
-    const itemsToSave: DailyClosingStockItem[] = reconciliationItems.map((item) => {
-      const updatedBreakdown = { ...item.godownBreakdown };
-      if (normalizedSelectedGodown) {
-        updatedBreakdown[normalizedSelectedGodown] = item.physicalClosing;
-      }
-      return {
-        productId: item.productId,
-        productName: item.productName,
-        category: item.category,
-        unit: item.unit,
-        openingStock: item.openingStock,
-        stockIn: item.stockIn,
-        stockOut: item.stockOut,
-        expectedClosing: item.expectedClosing,
-        physicalClosing: item.physicalClosing,
-        enteredPhysicalQty: item.enteredPhysicalQty,
-        unitQty: item.isUnitQtyActive ? item.unitQty : undefined,
-        packMultiplier: item.packMultiplier ?? undefined,
-        packSpec: item.packSpec ?? undefined,
-        consumption: item.consumption,
-        consumptionVal: item.consumptionVal,
-        variance: item.variance,
-        pricePerUnit: item.pricePerUnit,
-        expiryDate: item.expiryDate || undefined,
-        expiryDates: item.expiryDates.length > 0 ? item.expiryDates : undefined,
-        batchExpiries: item.batchExpiries.length > 0 ? item.batchExpiries : undefined,
-        godownBreakdown: updatedBreakdown,
-      };
-    });
+    if (!normalizedSelectedGodown) {
+      toast.warning("Select a specific godown first so entered stock can be stored in that godown.");
+      return;
+    }
+    if (isPostingClosing) return;
 
-    const newRecord: DailyClosingStockRecord = {
-      id: recordId,
-      date: selectedDate,
-      companyId: activeCompanyId,
-      godownId: selectedGodown,
-      items: itemsToSave,
-      postedAt: new Date().toISOString(),
-      postedBy: "Merchant Admin",
-    };
+    setEditingCell(null);
+    setIsPostingClosing(true);
 
     try {
+      // Wait for any in-flight draft item save before posting the final snapshot
+      await saveChainRef.current;
+
+      const recordId = `closing-${selectedDate}-${normalizedSelectedGodown}-${Date.now()}`;
+      const itemsToSave: DailyClosingStockItem[] = reconciliationItems.map((item) => {
+        const updatedBreakdown = { ...item.godownBreakdown };
+        updatedBreakdown[normalizedSelectedGodown] = item.physicalClosing;
+        // After clicking Post closing, the entered qty updates into that product row's Opening stock
+        const postedOpening = item.physicalClosing;
+        return {
+          productId: item.productId,
+          productName: item.productName,
+          category: item.category,
+          unit: item.unit,
+          openingStock: postedOpening,
+          stockIn: item.stockIn,
+          stockOut: item.stockOut,
+          expectedClosing: postedOpening + item.stockIn - item.stockOut,
+          physicalClosing: item.physicalClosing,
+          // Preserve pre-post systemStock in the audit log so Physical - System = Variance in Closing Logs
+          systemStock: item.systemStock,
+          enteredPhysicalQty: item.enteredPhysicalQty,
+          unitQty: item.isUnitQtyActive ? item.unitQty : undefined,
+          packMultiplier: item.packMultiplier ?? undefined,
+          packSpec: item.packSpec ?? undefined,
+          consumption: item.consumption,
+          consumptionVal: item.consumptionVal,
+          variance: item.variance,
+          varianceVal: item.varianceVal,
+          pricePerUnit: item.pricePerUnit,
+          expiryDate: item.expiryDate || undefined,
+          expiryDates: item.expiryDates.length > 0 ? item.expiryDates : undefined,
+          batchExpiries: item.batchExpiries.length > 0 ? item.batchExpiries : undefined,
+          godownBreakdown: updatedBreakdown,
+          isDraft: false,
+        };
+      });
+
+      const newRecord: DailyClosingStockRecord = {
+        id: recordId,
+        date: selectedDate,
+        companyId: activeCompanyId,
+        godownId: normalizedSelectedGodown,
+        items: itemsToSave,
+        postedAt: new Date().toISOString(),
+        postedBy: "Merchant Admin",
+        status: "posted",
+      };
+
       const res = await fetch("/api/features/closing-stocks", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
         body: JSON.stringify({
           ...newRecord,
-          syncGodownStock: Boolean(normalizedSelectedGodown),
+          syncGodownStock: true,
         }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        toast.error(`Failed to save closing stock to database: ${err?.error || res.statusText}`);
+        toast.error(`Failed to post closing stock to database: ${err?.error || res.statusText}`);
         return;
       }
       const saved = await res.json().catch(() => newRecord);
-      const updatedRecords = [
-        saved,
-        ...closingRecords.filter(
-          (r) => !(r.date === selectedDate && matchesRecordGodown(r.godownId, selectedGodown))
-        ),
-      ];
-      setClosingRecords(updatedRecords);
-      localStorage.setItem(`company_${activeCompanyId}_daily_closing_stocks`, JSON.stringify(updatedRecords));
-      localStorage.setItem("daily_closing_stocks", JSON.stringify(updatedRecords));
-      if (normalizedSelectedGodown) {
-        await Promise.resolve(onRefresh?.());
-      }
+      setClosingRecords((prev) => {
+        const updatedRecords = [
+          saved,
+          ...prev.filter(
+            (r) => !(r.date === selectedDate && matchesRecordGodown(r.godownId, normalizedSelectedGodown))
+          ),
+        ];
+        localStorage.setItem(`company_${activeCompanyId}_daily_closing_stocks`, JSON.stringify(updatedRecords));
+        localStorage.setItem("daily_closing_stocks", JSON.stringify(updatedRecords));
+        return updatedRecords;
+      });
+
+      // Clear local draft overrides for this (company, date, godown) now that everything is posted
+      const scopePrefix = `${activeCompanyId}::${selectedDate}::${selectedGodown}::`;
+      setQtyOverrides((prev) => {
+        const next: Record<string, PhysicalClosingQtyOverride> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(scopePrefix)) next[k] = v;
+        }
+        return next;
+      });
+      setExpiryInputs((prev) => {
+        const next: Record<string, string[]> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(scopePrefix)) next[k] = v;
+        }
+        return next;
+      });
+      lastPersistedSigRef.current = {};
+
+      // Optimistically reflect posted godown stocks while fresh server products refresh
+      const nextOptimistic: Record<string, Record<string, number>> = {};
+      itemsToSave.forEach((it) => {
+        nextOptimistic[it.productId] = { [normalizedSelectedGodown]: it.physicalClosing };
+      });
+      setOptimisticGodownStocks(nextOptimistic);
+
+      await Promise.resolve(onRefresh?.());
+      setOptimisticGodownStocks({});
+
+      toast.success(
+        `Posted closing stock to ${getGodownLabel(normalizedSelectedGodown)} for ${formatISOToDDMMYYYY(selectedDate) || selectedDate}. Selected godown stock & Opening balances updated.`
+      );
     } catch (err: any) {
-      toast.error(`Failed to save closing stock: ${err?.message || "Network error"}`);
-      return;
+      setOptimisticGodownStocks({});
+      toast.error(`Failed to post closing stock: ${err?.message || "Network error"}`);
+    } finally {
+      setIsPostingClosing(false);
     }
-
-    const nextDate = new Date(`${selectedDate}T00:00:00`);
-    nextDate.setDate(nextDate.getDate() + 1);
-    const nextDateStr = `${nextDate.getFullYear()}-${String(nextDate.getMonth() + 1).padStart(2, "0")}-${String(nextDate.getDate()).padStart(2, "0")}`;
-
-    toast.success(
-      `Closing stock (with expiry dates & ${getGodownLabel(selectedGodown)}) saved for ${formatISOToDDMMYYYY(selectedDate) || selectedDate}. Opening stock for ${formatISOToDDMMYYYY(nextDateStr) || nextDateStr} is now locked.`
-    );
   };
 
   // Category filter options: every category in the Category catalog (plus any category a product uses),
@@ -1102,8 +1145,9 @@ function ClosingStockPage({
             </span>
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Track physical counts, expiry dates, and stock across all godowns. Formula:{" "}
-            <strong className="text-foreground font-medium">Opening + Purchases - Closing = Consumption</strong>.
+            Enter physical counts and multiple expiry dates, compare{" "}
+            <strong className="text-foreground font-medium">Physical stock vs System stock</strong>, and click{" "}
+            <strong className="text-foreground font-medium">Post closing</strong> to store stock in the selected godown &amp; update Opening.
           </p>
         </div>
 
@@ -1160,7 +1204,7 @@ function ClosingStockPage({
             </div>
 
             <div className="bg-card border border-border p-3.5 rounded-lg space-y-1">
-              <span className="text-xs font-medium text-muted-foreground">Physical closing value</span>
+              <span className="text-xs font-medium text-muted-foreground">Physical stock value</span>
               <span className="text-xl font-semibold tabular-nums tracking-[-0.02em] text-primary block">
                 {fmt(summaryMetrics.totalPhysicalVal)}
               </span>
@@ -1171,24 +1215,21 @@ function ClosingStockPage({
 
             <div className="bg-card border border-border p-3.5 rounded-lg space-y-1">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-muted-foreground">Stock consumption</span>
+                <span className="text-xs font-medium text-muted-foreground">System stock value</span>
                 <span className="px-1.5 py-0.2 rounded text-[11px] bg-secondary text-muted-foreground border border-border font-medium">
-                  COGS
+                  LIVE
                 </span>
               </div>
               <span className="text-xl font-semibold tabular-nums tracking-[-0.02em] text-foreground block">
-                {fmt(summaryMetrics.totalConsumptionVal)}
+                {fmt(summaryMetrics.totalSystemVal)}
               </span>
-              <span
-                className="text-xs text-muted-foreground tabular-nums block truncate"
-                title="Formula: Opening + Total Purchases - Closing Stock = Consumption"
-              >
-                {summaryMetrics.totalConsumptionQty.toLocaleString()} units consumed
+              <span className="text-xs text-muted-foreground tabular-nums block truncate">
+                {summaryMetrics.totalSystemQty.toLocaleString()} units in godown
               </span>
             </div>
 
             <div className="bg-card border border-border p-3.5 rounded-lg space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Discrepancies & Expiry</span>
+              <span className="text-xs font-medium text-muted-foreground block">Variance &amp; Expiry</span>
               <span
                 className={`text-xl font-semibold tabular-nums tracking-[-0.02em] block ${
                   summaryMetrics.totalDiscrepantCount > 0 || summaryMetrics.expiredCount > 0
@@ -1204,7 +1245,7 @@ function ClosingStockPage({
                     {summaryMetrics.expiredCount} expired · {summaryMetrics.expiringSoonCount} soon
                   </span>
                 ) : (
-                  `Net variance: ${fmt(summaryMetrics.netVarianceVal)}`
+                  `Qty: ${fmtSignedQty(summaryMetrics.netVarianceQty)} · ${fmtSigned(summaryMetrics.netVarianceVal)}`
                 )}
               </span>
             </div>
@@ -1464,10 +1505,21 @@ function ClosingStockPage({
 
                   <button
                     type="button"
+                    disabled={isPostingClosing}
                     onClick={handlePostClosingStock}
-                    className="px-3.5 py-2 bg-primary text-primary-foreground hover:opacity-95 text-xs font-medium rounded-md transition-opacity flex items-center gap-1.5 cursor-pointer"
+                    className="px-3.5 py-2 bg-primary text-primary-foreground hover:opacity-95 disabled:opacity-60 text-xs font-medium rounded-md transition-opacity flex items-center gap-1.5 cursor-pointer"
                   >
-                    <CircleCheck size={14} /> Post closing &amp; update {getGodownLabel(selectedGodown)}
+                    <CircleCheck size={14} />
+                    <span>
+                      {isPostingClosing
+                        ? `Posting to ${getGodownLabel(selectedGodown)}...`
+                        : `Post closing & update ${getGodownLabel(selectedGodown)}`}
+                    </span>
+                    {!isPostingClosing && summaryMetrics.pendingPostCount > 0 && (
+                      <span className="px-1.5 py-0.2 rounded bg-primary-foreground/20 text-primary-foreground text-[10px] font-bold tabular-nums">
+                        {summaryMetrics.pendingPostCount} pending
+                      </span>
+                    )}
                   </button>
                 </>
               )}
@@ -1494,7 +1546,7 @@ function ClosingStockPage({
                 )}
               </div>
               <span className="text-xs text-muted-foreground tabular-nums">
-                Opening ({formatISOToDDMMYYYY(selectedDate)}) inherits closing ({formatISOToDDMMYYYY(getPreviousDateStr(selectedDate))})
+                Opening ({formatISOToDDMMYYYY(selectedDate)}) updates on Post closing · inherits closing ({formatISOToDDMMYYYY(getPreviousDateStr(selectedDate))})
               </span>
             </div>
 
@@ -1524,14 +1576,14 @@ function ClosingStockPage({
                   <span className="font-semibold text-foreground">Fast entry:</span>
                   <span>Product</span>
                   <span className="text-primary font-mono">↵</span>
-                  <span>Physical closing <span className="font-mono text-foreground/80">(supports 20+20)</span></span>
-                  <span className="text-primary font-mono">↵</span>
                   <span>Unit Qty <span className="font-mono text-foreground/80">(supports 100+50)</span></span>
+                  <span className="text-primary font-mono">↵</span>
+                  <span>Physical closing <span className="font-mono text-foreground/80">(supports 20+20)</span></span>
                   <span className="text-primary font-mono">↵</span>
                   <span>Expiry Date(s)</span>
                   <span className="text-primary font-mono">↵</span>
                   <span className="text-primary font-semibold">
-                    Stores stock directly in {getGodownLabel(selectedGodown)} &amp; returns to Product
+                    Saves entry (pending Post closing) &amp; returns to Product — click Post closing to store in {getGodownLabel(selectedGodown)}
                   </span>
                 </div>
                 <span className="text-[10.5px] text-muted-foreground">
@@ -1550,12 +1602,12 @@ function ClosingStockPage({
                     <th className="px-3 py-2.5 text-right">Purchases (+In)</th>
                     <th className="px-3 py-2.5 text-right">Sales (-Out)</th>
                     <th className="px-3 py-2.5 text-right font-semibold text-foreground">Expected</th>
-                    <th className="px-3 py-2.5 text-center">Physical closing</th>
                     <th className="px-3 py-2.5 text-center">Unit Qty</th>
+                    <th className="px-3 py-2.5 text-center">Physical closing</th>
                     <th className="px-3 py-2.5 min-w-[210px]">Expiry Date(s)</th>
-                    <th className="px-3 py-2.5 text-right">Consumption</th>
-                    <th className="px-3 py-2.5 text-center">Variance</th>
-                    <th className="px-3 py-2.5 text-right font-semibold text-foreground">Closing value</th>
+                    <th className="px-3 py-2.5 text-right font-semibold text-foreground">Physical stock</th>
+                    <th className="px-3 py-2.5 text-right font-semibold text-foreground">System stock</th>
+                    <th className="px-3 py-2.5 text-right font-semibold text-foreground min-w-[165px]">Variance</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/70">
@@ -1614,9 +1666,14 @@ function ClosingStockPage({
                                   Saving…
                                 </span>
                               )}
-                              {!isSavingRow && isJustSaved && (
+                              {!isSavingRow && item.isPendingPost && (
+                                <span className="px-1.5 py-0.2 rounded text-[10px] bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 font-medium">
+                                  Pending post
+                                </span>
+                              )}
+                              {!isSavingRow && !item.isPendingPost && isJustSaved && (
                                 <span className="px-1.5 py-0.2 rounded text-[10px] bg-primary/15 text-primary border border-primary/30 font-medium">
-                                  Updated
+                                  Saved
                                 </span>
                               )}
                             </div>
@@ -1657,7 +1714,7 @@ function ClosingStockPage({
 
                           <td className="px-3 py-2.5 text-right tabular-nums text-foreground">
                             <div className="font-medium">
-                              {item.openingStock} {item.unit}
+                              {fmtQty(item.openingStock)} {item.unit}
                             </div>
                             <span className="text-[11px] text-muted-foreground">
                               {fmt(item.openingStock * item.pricePerUnit)}
@@ -1677,115 +1734,6 @@ function ClosingStockPage({
 
                           <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-foreground">
                             {item.expectedClosing} {item.unit}
-                          </td>
-
-                          <td className="px-3 py-2.5 text-center">
-                            <div className="inline-flex flex-col items-center gap-0.5">
-                              <input
-                                ref={(el) => {
-                                  physicalInputRefs.current[item.productId] = el;
-                                }}
-                                type="text"
-                                autoComplete="off"
-                                disabled={isGodownEntryDisabled}
-                                aria-label={`Physical closing for ${item.productName}`}
-                                title={
-                                  selectedGodown === "all"
-                                    ? "Select a specific godown above to enter and store stock"
-                                    : `Enter qty or add with + (e.g. 20+20 → 40). Stores in ${getGodownLabel(selectedGodown)}.`
-                                }
-                                value={isEditingPhysical ? editingCell.raw : String(item.enteredPhysicalQty)}
-                                onFocus={(e) => {
-                                  setActiveProductId(item.productId);
-                                  setEditingCell({
-                                    key: inputKey,
-                                    field: "physical",
-                                    raw: String(item.enteredPhysicalQty),
-                                    dirty: false,
-                                  });
-                                  e.currentTarget.select();
-                                }}
-                                onChange={(e) => {
-                                  const raw = e.target.value;
-                                  setEditingCell({ key: inputKey, field: "physical", raw, dirty: true });
-                                  if (!raw.trim()) {
-                                    setQtyOverrides((prev) => ({
-                                      ...prev,
-                                      [inputKey]: { source: "physical", value: 0 },
-                                    }));
-                                    return;
-                                  }
-                                  const evaluated = evaluatePhysicalQtyExpression(raw);
-                                  if (evaluated !== null) {
-                                    setQtyOverrides((prev) => ({
-                                      ...prev,
-                                      [inputKey]: { source: "physical", value: evaluated },
-                                    }));
-                                  }
-                                }}
-                                onBlur={() => {
-                                  const wasDirty = Boolean(isEditingPhysical && editingCell?.dirty);
-                                  const rawVal = isEditingPhysical ? editingCell.raw : "";
-                                  setEditingCell((prev) =>
-                                    prev && prev.key === inputKey && prev.field === "physical" ? null : prev
-                                  );
-                                  if (wasDirty) {
-                                    const evaluated = evaluatePhysicalQtyExpression(rawVal);
-                                    const finalVal = evaluated !== null ? evaluated : 0;
-                                    const nextOverride: PhysicalClosingQtyOverride = {
-                                      source: "physical",
-                                      value: finalVal,
-                                    };
-                                    setQtyOverrides((prev) => ({ ...prev, [inputKey]: nextOverride }));
-                                    handleCommitProductEntry(item, item.expiryDates, {
-                                      qtyOverride: nextOverride,
-                                      silent: false,
-                                    });
-                                  }
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    if (isEditingPhysical && editingCell?.dirty) {
-                                      const evaluated = evaluatePhysicalQtyExpression(editingCell.raw);
-                                      const finalVal = evaluated !== null ? evaluated : 0;
-                                      const nextOverride: PhysicalClosingQtyOverride = {
-                                        source: "physical",
-                                        value: finalVal,
-                                      };
-                                      setQtyOverrides((prev) => ({
-                                        ...prev,
-                                        [inputKey]: nextOverride,
-                                      }));
-                                      handleCommitProductEntry(item, item.expiryDates, {
-                                        qtyOverride: nextOverride,
-                                        silent: true,
-                                      });
-                                    }
-                                    setEditingCell(null);
-                                    const nextStep = getNextPhysicalStockFocusStep({
-                                      current: "physical",
-                                      isUnitQtyActive: item.isUnitQtyActive,
-                                    });
-                                    requestAnimationFrame(() => {
-                                      if (nextStep.kind === "unit") {
-                                        focusElementAndSelect(unitInputRefs.current[item.productId]);
-                                      } else if (nextStep.kind === "expiry") {
-                                        focusElementAndSelect(expiryInputRefs.current[`${item.productId}::${nextStep.index}`]);
-                                      }
-                                    });
-                                  }
-                                }}
-                                className={`w-24 px-2 py-1 bg-input-background border border-border rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
-                                  isGodownEntryDisabled ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""
-                                }`}
-                              />
-                              {physicalFormulaPreview !== null && (
-                                <span className="text-[10px] font-mono font-semibold text-primary tabular-nums leading-tight">
-                                  = {physicalFormulaPreview}
-                                </span>
-                              )}
-                            </div>
                           </td>
 
                           {/* Unit Qty Input (active only for NxM packing types like 60X100, 40X150, 20X200) */}
@@ -1879,7 +1827,9 @@ function ClosingStockPage({
                                         isUnitQtyActive: item.isUnitQtyActive,
                                       });
                                       requestAnimationFrame(() => {
-                                        if (nextStep.kind === "expiry") {
+                                        if (nextStep.kind === "physical") {
+                                          focusElementAndSelect(physicalInputRefs.current[item.productId]);
+                                        } else if (nextStep.kind === "expiry") {
                                           focusElementAndSelect(expiryInputRefs.current[`${item.productId}::${nextStep.index}`]);
                                         }
                                       });
@@ -1914,6 +1864,115 @@ function ClosingStockPage({
                                 className="w-24 px-2 py-1 bg-secondary/40 border border-border/60 rounded-md text-center text-xs text-muted-foreground opacity-55 cursor-not-allowed"
                               />
                             )}
+                          </td>
+
+                          <td className="px-3 py-2.5 text-center">
+                            <div className="inline-flex flex-col items-center gap-0.5">
+                              <input
+                                ref={(el) => {
+                                  physicalInputRefs.current[item.productId] = el;
+                                }}
+                                type="text"
+                                autoComplete="off"
+                                disabled={isGodownEntryDisabled}
+                                aria-label={`Physical closing for ${item.productName}`}
+                                title={
+                                  selectedGodown === "all"
+                                    ? "Select a specific godown above to enter and store stock"
+                                    : `Enter qty or add with + (e.g. 20+20 → 40). Click Post closing to store in ${getGodownLabel(selectedGodown)}.`
+                                }
+                                value={isEditingPhysical ? editingCell.raw : String(item.enteredPhysicalQty)}
+                                onFocus={(e) => {
+                                  setActiveProductId(item.productId);
+                                  setEditingCell({
+                                    key: inputKey,
+                                    field: "physical",
+                                    raw: String(item.enteredPhysicalQty),
+                                    dirty: false,
+                                  });
+                                  e.currentTarget.select();
+                                }}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setEditingCell({ key: inputKey, field: "physical", raw, dirty: true });
+                                  if (!raw.trim()) {
+                                    setQtyOverrides((prev) => ({
+                                      ...prev,
+                                      [inputKey]: { source: "physical", value: 0 },
+                                    }));
+                                    return;
+                                  }
+                                  const evaluated = evaluatePhysicalQtyExpression(raw);
+                                  if (evaluated !== null) {
+                                    setQtyOverrides((prev) => ({
+                                      ...prev,
+                                      [inputKey]: { source: "physical", value: evaluated },
+                                    }));
+                                  }
+                                }}
+                                onBlur={() => {
+                                  const wasDirty = Boolean(isEditingPhysical && editingCell?.dirty);
+                                  const rawVal = isEditingPhysical ? editingCell.raw : "";
+                                  setEditingCell((prev) =>
+                                    prev && prev.key === inputKey && prev.field === "physical" ? null : prev
+                                  );
+                                  if (wasDirty) {
+                                    const evaluated = evaluatePhysicalQtyExpression(rawVal);
+                                    const finalVal = evaluated !== null ? evaluated : 0;
+                                    const nextOverride: PhysicalClosingQtyOverride = {
+                                      source: "physical",
+                                      value: finalVal,
+                                    };
+                                    setQtyOverrides((prev) => ({ ...prev, [inputKey]: nextOverride }));
+                                    handleCommitProductEntry(item, item.expiryDates, {
+                                      qtyOverride: nextOverride,
+                                      silent: false,
+                                    });
+                                  }
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    if (isEditingPhysical && editingCell?.dirty) {
+                                      const evaluated = evaluatePhysicalQtyExpression(editingCell.raw);
+                                      const finalVal = evaluated !== null ? evaluated : 0;
+                                      const nextOverride: PhysicalClosingQtyOverride = {
+                                        source: "physical",
+                                        value: finalVal,
+                                      };
+                                      setQtyOverrides((prev) => ({
+                                        ...prev,
+                                        [inputKey]: nextOverride,
+                                      }));
+                                      handleCommitProductEntry(item, item.expiryDates, {
+                                        qtyOverride: nextOverride,
+                                        silent: true,
+                                      });
+                                    }
+                                    setEditingCell(null);
+                                    const nextStep = getNextPhysicalStockFocusStep({
+                                      current: "physical",
+                                      isUnitQtyActive: item.isUnitQtyActive,
+                                    });
+                                    requestAnimationFrame(() => {
+                                      if (nextStep.kind === "unit") {
+                                        focusElementAndSelect(unitInputRefs.current[item.productId]);
+                                      } else if (nextStep.kind === "expiry") {
+                                        focusElementAndSelect(expiryInputRefs.current[`${item.productId}::${nextStep.index}`]);
+                                      }
+                                    });
+                                  }
+                                }}
+                                className={`w-24 px-2 py-1 bg-input-background border border-border rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
+                                  isGodownEntryDisabled ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""
+                                }`}
+                              />
+                              {physicalFormulaPreview !== null && (
+                                <span className="text-[10px] font-mono font-semibold text-primary tabular-nums leading-tight">
+                                  = {physicalFormulaPreview}
+                                </span>
+                              )}
+                            </div>
                           </td>
 
                           {/* Multiple Expiry Date Inputs + Status Badge */}
@@ -2054,35 +2113,56 @@ function ClosingStockPage({
                             </div>
                           </td>
 
+                          {/* Physical stock column (entered effective stock qty + value) */}
                           <td className="px-3 py-2.5 text-right tabular-nums text-foreground">
-                            <div className="font-semibold">
-                              {item.consumption} {item.unit}
+                            <div className="font-semibold text-primary">
+                              {fmtQty(item.physicalClosing)} {item.unit}
                             </div>
                             <span className="text-[11px] text-muted-foreground block">
-                              {fmt(item.consumptionVal)}
+                              {fmt(item.physicalVal)}
                             </span>
                           </td>
 
-                          <td className="px-3 py-2.5 text-center">
-                            <span
-                              className={`inline-block px-2 py-0.5 rounded text-[11px] tabular-nums font-medium border ${
-                                isMatched
-                                  ? "bg-primary/10 text-primary border-primary/25"
+                          {/* System stock column (current live godown stock qty + value) */}
+                          <td className="px-3 py-2.5 text-right tabular-nums text-foreground">
+                            <div className="font-semibold">
+                              {fmtQty(item.systemStock)} {item.unit}
+                            </div>
+                            <span className="text-[11px] text-muted-foreground block">
+                              {fmt(item.systemVal)}
+                            </span>
+                          </td>
+
+                          {/* Variance column (LAST): Qty variance + Amount variance */}
+                          <td className="px-3 py-2.5 text-right tabular-nums bg-secondary/20">
+                            <div className="inline-flex flex-col items-end gap-0.5">
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                                  isMatched
+                                    ? "bg-primary/10 text-primary border-primary/25"
+                                    : isSurplus
+                                    ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25"
+                                    : "bg-destructive/10 text-destructive border-destructive/25"
+                                }`}
+                              >
+                                {isMatched
+                                  ? `0 ${item.unit} (Matched)`
                                   : isSurplus
-                                  ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25"
-                                  : "bg-destructive/10 text-destructive border-destructive/25"
-                              }`}
-                            >
-                              {isMatched
-                                ? "0.00 (Matched)"
-                                : isSurplus
-                                ? `+${item.variance.toFixed(2)} (Surplus)`
-                                : `${item.variance.toFixed(2)} (Deficit)`}
-                            </span>
-                          </td>
-
-                          <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-primary bg-secondary/20">
-                            {fmt(item.physicalClosing * item.pricePerUnit)}
+                                  ? `${fmtSignedQty(item.variance)} ${item.unit} (Surplus)`
+                                  : `${fmtSignedQty(item.variance)} ${item.unit} (Deficit)`}
+                              </span>
+                              <span
+                                className={`text-[11px] font-semibold ${
+                                  isMatched
+                                    ? "text-muted-foreground"
+                                    : isSurplus
+                                    ? "text-amber-700 dark:text-amber-400"
+                                    : "text-destructive"
+                                }`}
+                              >
+                                {fmtSigned(item.varianceVal)}
+                              </span>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -2117,44 +2197,49 @@ function ClosingStockPage({
                     <td className="px-3 py-3 text-right tabular-nums text-foreground">
                       {summaryMetrics.totalExpectedQty.toLocaleString()}
                     </td>
-                    <td className="px-3 py-3 text-center tabular-nums text-foreground">
-                      {summaryMetrics.totalEnteredPhysicalQty.toLocaleString()}
-                    </td>
                     <td className="px-3 py-3 text-center tabular-nums text-primary">
                       <div>{summaryMetrics.totalUnitQty.toLocaleString()}</div>
                       <span className="text-[10px] font-normal text-muted-foreground block">
                         Total: {summaryMetrics.totalPhysicalQty.toLocaleString()}
                       </span>
                     </td>
+                    <td className="px-3 py-3 text-center tabular-nums text-foreground">
+                      {summaryMetrics.totalEnteredPhysicalQty.toLocaleString()}
+                    </td>
                     <td className="px-3 py-3 text-left text-[11px] font-medium text-muted-foreground tabular-nums">
                       {filteredItems.filter((i) => Boolean(i.expiryDate)).length} / {filteredItems.length} set
                     </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-primary">
+                      <div>{summaryMetrics.totalPhysicalQty.toLocaleString()}</div>
+                      <span className="text-[11px] font-medium text-muted-foreground block">
+                        {fmt(summaryMetrics.totalPhysicalVal)}
+                      </span>
+                    </td>
                     <td className="px-3 py-3 text-right tabular-nums text-foreground">
-                      <div>{summaryMetrics.totalConsumptionQty.toLocaleString()}</div>
-                      <span className="text-[11px] text-muted-foreground font-medium block">
-                        {fmt(summaryMetrics.totalConsumptionVal)}
+                      <div>{summaryMetrics.totalSystemQty.toLocaleString()}</div>
+                      <span className="text-[11px] font-medium text-muted-foreground block">
+                        {fmt(summaryMetrics.totalSystemVal)}
                       </span>
                     </td>
-                    <td className="px-3 py-3 text-center tabular-nums">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium border ${
-                          Math.abs(summaryMetrics.netVarianceVal) < 0.01
-                            ? "bg-primary/10 text-primary border-primary/25"
-                            : summaryMetrics.netVarianceVal > 0
-                            ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25"
-                            : "bg-destructive/10 text-destructive border-destructive/25"
-                        }`}
-                      >
-                        {Math.abs(summaryMetrics.netVarianceVal) < 0.01
-                          ? "0.00 (Matched)"
-                          : fmt(summaryMetrics.netVarianceVal)}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-right tabular-nums text-base font-semibold text-primary border-l border-border">
-                      <div className="text-[11px] text-muted-foreground font-medium leading-none mb-0.5">
-                        Closing valuation
+                    <td className="px-3 py-3 text-right tabular-nums border-l border-border">
+                      <div className="inline-flex flex-col items-end gap-0.5">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                            Math.abs(summaryMetrics.netVarianceQty) < 0.001 && Math.abs(summaryMetrics.netVarianceVal) < 0.01
+                              ? "bg-primary/10 text-primary border-primary/25"
+                              : summaryMetrics.netVarianceVal >= 0
+                              ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25"
+                              : "bg-destructive/10 text-destructive border-destructive/25"
+                          }`}
+                        >
+                          {Math.abs(summaryMetrics.netVarianceQty) < 0.001
+                            ? "0 (Matched)"
+                            : `${fmtSignedQty(summaryMetrics.netVarianceQty)} qty`}
+                        </span>
+                        <span className="text-xs font-semibold text-foreground">
+                          {fmtSigned(summaryMetrics.netVarianceVal)}
+                        </span>
                       </div>
-                      <div>{fmt(summaryMetrics.totalPhysicalVal)}</div>
                     </td>
                   </tr>
                 </tfoot>
@@ -2230,7 +2315,12 @@ function ClosingStockPage({
                         </strong>
                       </div>
                       <div>
-                        Status: <strong className="text-primary">Locked for next day</strong>
+                        Status:{" "}
+                        {rec.status === "draft" || (rec.items || []).some((i) => i.isDraft) ? (
+                          <strong className="text-amber-700 dark:text-amber-400">Draft (Pending Post)</strong>
+                        ) : (
+                          <strong className="text-primary">Posted &amp; synced to godown</strong>
+                        )}
                       </div>
                     </div>
 
@@ -2241,16 +2331,24 @@ function ClosingStockPage({
                             <tr>
                               <th className="px-2.5 py-2">Product</th>
                               <th className="px-2.5 py-2">Godowns</th>
-                              <th className="px-2.5 py-2 text-right">Expected</th>
-                              <th className="px-2.5 py-2 text-right">Physical</th>
+                              <th className="px-2.5 py-2 text-right">Opening</th>
                               <th className="px-2.5 py-2 text-right">Unit Qty</th>
+                              <th className="px-2.5 py-2 text-right">Physical</th>
                               <th className="px-2.5 py-2">Expiry Date</th>
-                              <th className="px-2.5 py-2 text-right">Variance</th>
+                              <th className="px-2.5 py-2 text-right">Physical stock</th>
+                              <th className="px-2.5 py-2 text-right">System stock</th>
+                              <th className="px-2.5 py-2 text-right">Variance (Qty &amp; Amt)</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-border/60 tabular-nums">
                             {rec.items.map((it) => {
                               const gEntries = it.godownBreakdown ? Object.entries(it.godownBreakdown) : [];
+                              const sysQty =
+                                typeof it.systemStock === "number" ? it.systemStock : it.expectedClosing;
+                              const varAmt =
+                                typeof it.varianceVal === "number"
+                                  ? it.varianceVal
+                                  : (it.variance || 0) * (Number(it.pricePerUnit) || 0);
                               return (
                                 <tr key={it.productId}>
                                   <td className="px-2.5 py-1.5 font-medium text-foreground">
@@ -2276,10 +2374,7 @@ function ClosingStockPage({
                                       <span className="text-muted-foreground">{getGodownLabel(rec.godownId)}</span>
                                     )}
                                   </td>
-                                  <td className="px-2.5 py-1.5 text-right">{it.expectedClosing}</td>
-                                  <td className="px-2.5 py-1.5 text-right font-semibold">
-                                    {typeof it.enteredPhysicalQty === "number" ? it.enteredPhysicalQty : it.physicalClosing}
-                                  </td>
+                                  <td className="px-2.5 py-1.5 text-right">{it.openingStock}</td>
                                   <td className="px-2.5 py-1.5 text-right font-semibold text-primary">
                                     {typeof it.unitQty === "number" && it.packMultiplier ? (
                                       <span title={`×${it.packMultiplier} (${it.packSpec || ""})`}>
@@ -2288,6 +2383,9 @@ function ClosingStockPage({
                                     ) : (
                                       <span className="text-muted-foreground font-normal">—</span>
                                     )}
+                                  </td>
+                                  <td className="px-2.5 py-1.5 text-right font-semibold">
+                                    {typeof it.enteredPhysicalQty === "number" ? it.enteredPhysicalQty : it.physicalClosing}
                                   </td>
                                   <td className="px-2.5 py-1.5">
                                     {(() => {
@@ -2321,7 +2419,24 @@ function ClosingStockPage({
                                       );
                                     })()}
                                   </td>
-                                  <td className="px-2.5 py-1.5 text-right">{it.variance.toFixed(2)}</td>
+                                  <td className="px-2.5 py-1.5 text-right font-semibold text-primary">
+                                    <div>{fmtQty(it.physicalClosing)} {it.unit}</div>
+                                    <span className="text-[10px] text-muted-foreground font-normal">
+                                      {fmt(it.physicalClosing * (Number(it.pricePerUnit) || 0))}
+                                    </span>
+                                  </td>
+                                  <td className="px-2.5 py-1.5 text-right font-semibold">
+                                    <div>{fmtQty(sysQty)} {it.unit}</div>
+                                    <span className="text-[10px] text-muted-foreground font-normal">
+                                      {fmt(sysQty * (Number(it.pricePerUnit) || 0))}
+                                    </span>
+                                  </td>
+                                  <td className="px-2.5 py-1.5 text-right">
+                                    <div className="font-semibold">{fmtSignedQty(it.variance)} {it.unit}</div>
+                                    <span className="text-[10px] text-muted-foreground">
+                                      {fmtSigned(varAmt)}
+                                    </span>
+                                  </td>
                                 </tr>
                               );
                             })}
