@@ -1265,8 +1265,9 @@ function ClosingStockPage({
       setOptimisticGodownStocks({});
 
       toast.success(
-        `Posted to ${getGodownLabel(normalizedSelectedGodown)} for ${formatISOToDDMMYYYY(selectedDate) || selectedDate}. Entered qty added to stock & stored as Physical stock; inputs cleared.`
+        `Posted to ${getGodownLabel(normalizedSelectedGodown)} for ${formatISOToDDMMYYYY(selectedDate) || selectedDate}. Entered qty added to stock & stored as Physical stock; inputs cleared & ready for next entry.`
       );
+      focusProductSearch();
     } catch (err: any) {
       setOptimisticGodownStocks({});
       toast.error(`Failed to post closing stock: ${err?.message || "Network error"}`);
@@ -1912,7 +1913,7 @@ function ClosingStockPage({
                                   autoComplete="off"
                                   disabled={isGodownEntryDisabled}
                                   aria-label={`Unit Qty for ${item.productName}`}
-                                  placeholder="0"
+                                  placeholder=""
                                   title={
                                     selectedGodown === "all"
                                       ? "Select a specific godown above to enter and store stock"
@@ -1960,6 +1961,21 @@ function ClosingStockPage({
                                       prev && prev.key === inputKey && prev.field === "unit" ? null : prev
                                     );
                                     if (wasDirty) {
+                                      const trimmed = rawVal.trim();
+                                      if (!trimmed) {
+                                        setQtyOverrides((prev) => {
+                                          const next = { ...prev };
+                                          delete next[inputKey];
+                                          return next;
+                                        });
+                                        if (item.hasPendingQtyEntry || item.isPendingPost) {
+                                          handleCommitProductEntry(item, item.expiryDates, {
+                                            qtyOverride: { source: "unit", value: 0 },
+                                            silent: true,
+                                          });
+                                        }
+                                        return;
+                                      }
                                       const evaluated = evaluatePhysicalQtyExpression(rawVal);
                                       const finalVal = evaluated !== null ? evaluated : 0;
                                       const nextOverride: PhysicalClosingQtyOverride = {
@@ -1969,7 +1985,7 @@ function ClosingStockPage({
                                       setQtyOverrides((prev) => ({ ...prev, [inputKey]: nextOverride }));
                                       handleCommitProductEntry(item, item.expiryDates, {
                                         qtyOverride: nextOverride,
-                                        silent: false,
+                                        silent: finalVal <= 0,
                                       });
                                     }
                                   }}
@@ -1977,20 +1993,35 @@ function ClosingStockPage({
                                     if (e.key === "Enter") {
                                       e.preventDefault();
                                       if (isEditingUnit && editingCell?.dirty) {
-                                        const evaluated = evaluatePhysicalQtyExpression(editingCell.raw);
-                                        const finalVal = evaluated !== null ? evaluated : 0;
-                                        const nextOverride: PhysicalClosingQtyOverride = {
-                                          source: "unit",
-                                          value: finalVal,
-                                        };
-                                        setQtyOverrides((prev) => ({
-                                          ...prev,
-                                          [inputKey]: nextOverride,
-                                        }));
-                                        handleCommitProductEntry(item, item.expiryDates, {
-                                          qtyOverride: nextOverride,
-                                          silent: true,
-                                        });
+                                        const trimmed = editingCell.raw.trim();
+                                        if (!trimmed) {
+                                          setQtyOverrides((prev) => {
+                                            const next = { ...prev };
+                                            delete next[inputKey];
+                                            return next;
+                                          });
+                                          if (item.hasPendingQtyEntry || item.isPendingPost) {
+                                            handleCommitProductEntry(item, item.expiryDates, {
+                                              qtyOverride: { source: "unit", value: 0 },
+                                              silent: true,
+                                            });
+                                          }
+                                        } else {
+                                          const evaluated = evaluatePhysicalQtyExpression(editingCell.raw);
+                                          const finalVal = evaluated !== null ? evaluated : 0;
+                                          const nextOverride: PhysicalClosingQtyOverride = {
+                                            source: "unit",
+                                            value: finalVal,
+                                          };
+                                          setQtyOverrides((prev) => ({
+                                            ...prev,
+                                            [inputKey]: nextOverride,
+                                          }));
+                                          handleCommitProductEntry(item, item.expiryDates, {
+                                            qtyOverride: nextOverride,
+                                            silent: true,
+                                          });
+                                        }
                                       }
                                       setEditingCell(null);
                                       const nextStep = getNextPhysicalStockFocusStep({
@@ -2047,7 +2078,7 @@ function ClosingStockPage({
                                 autoComplete="off"
                                 disabled={isGodownEntryDisabled}
                                 aria-label={`Physical closing for ${item.productName}`}
-                                placeholder="0"
+                                placeholder=""
                                 title={
                                   selectedGodown === "all"
                                     ? "Select a specific godown above to enter and store stock"
@@ -2095,6 +2126,21 @@ function ClosingStockPage({
                                     prev && prev.key === inputKey && prev.field === "physical" ? null : prev
                                   );
                                   if (wasDirty) {
+                                    const trimmed = rawVal.trim();
+                                    if (!trimmed) {
+                                      setQtyOverrides((prev) => {
+                                        const next = { ...prev };
+                                        delete next[inputKey];
+                                        return next;
+                                      });
+                                      if (item.hasPendingQtyEntry || item.isPendingPost) {
+                                        handleCommitProductEntry(item, item.expiryDates, {
+                                          qtyOverride: { source: "physical", value: 0 },
+                                          silent: true,
+                                        });
+                                      }
+                                      return;
+                                    }
                                     const evaluated = evaluatePhysicalQtyExpression(rawVal);
                                     const finalVal = evaluated !== null ? evaluated : 0;
                                     const nextOverride: PhysicalClosingQtyOverride = {
@@ -2104,7 +2150,7 @@ function ClosingStockPage({
                                     setQtyOverrides((prev) => ({ ...prev, [inputKey]: nextOverride }));
                                     handleCommitProductEntry(item, item.expiryDates, {
                                       qtyOverride: nextOverride,
-                                      silent: false,
+                                      silent: finalVal <= 0,
                                     });
                                   }
                                 }}
@@ -2112,20 +2158,35 @@ function ClosingStockPage({
                                   if (e.key === "Enter") {
                                     e.preventDefault();
                                     if (isEditingPhysical && editingCell?.dirty) {
-                                      const evaluated = evaluatePhysicalQtyExpression(editingCell.raw);
-                                      const finalVal = evaluated !== null ? evaluated : 0;
-                                      const nextOverride: PhysicalClosingQtyOverride = {
-                                        source: "physical",
-                                        value: finalVal,
-                                      };
-                                      setQtyOverrides((prev) => ({
-                                        ...prev,
-                                        [inputKey]: nextOverride,
-                                      }));
-                                      handleCommitProductEntry(item, item.expiryDates, {
-                                        qtyOverride: nextOverride,
-                                        silent: true,
-                                      });
+                                      const trimmed = editingCell.raw.trim();
+                                      if (!trimmed) {
+                                        setQtyOverrides((prev) => {
+                                          const next = { ...prev };
+                                          delete next[inputKey];
+                                          return next;
+                                        });
+                                        if (item.hasPendingQtyEntry || item.isPendingPost) {
+                                          handleCommitProductEntry(item, item.expiryDates, {
+                                            qtyOverride: { source: "physical", value: 0 },
+                                            silent: true,
+                                          });
+                                        }
+                                      } else {
+                                        const evaluated = evaluatePhysicalQtyExpression(editingCell.raw);
+                                        const finalVal = evaluated !== null ? evaluated : 0;
+                                        const nextOverride: PhysicalClosingQtyOverride = {
+                                          source: "physical",
+                                          value: finalVal,
+                                        };
+                                        setQtyOverrides((prev) => ({
+                                          ...prev,
+                                          [inputKey]: nextOverride,
+                                        }));
+                                        handleCommitProductEntry(item, item.expiryDates, {
+                                          qtyOverride: nextOverride,
+                                          silent: true,
+                                        });
+                                      }
                                     }
                                     setEditingCell(null);
                                     const nextStep = getNextPhysicalStockFocusStep({
