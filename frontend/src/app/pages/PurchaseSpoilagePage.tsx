@@ -1128,8 +1128,8 @@ function PurchaseSpoilagePage({
 
       {/* SPOILAGE VOUCHER SLIP MODAL */}
       {selectedVoucher && (
-        <div className="fixed inset-0 z-[110] bg-[#0d1410]/60 flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-lg shadow-2xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto font-mono">
+        <div className="fixed inset-0 z-[110] bg-[#0d1410]/60 flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-card border border-border rounded-lg shadow-2xl max-w-2xl w-full p-4 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain font-mono">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 <AlertTriangle className="text-red-500" size={20} />

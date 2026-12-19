@@ -331,10 +331,10 @@ export default function App() {
     try {
       localStorage.setItem("rjgoc_theme", darkMode ? "dark" : "light");
     } catch {}
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.setAttribute("content", darkMode ? "#0b1912" : "#f4f6f0");
-    }
+    const themeColor = darkMode ? "#161E1A" : "#FFFFFF";
+    document.querySelectorAll('meta[name="theme-color"]').forEach((metaTheme) => {
+      metaTheme.setAttribute("content", themeColor);
+    });
   }, [darkMode]);
 
   // Quietly prefetch Dashboard chunk while user is on Intro or Login so post-login render is instant
@@ -3149,8 +3149,11 @@ export default function App() {
     const totalRev = validOutEntries.reduce((s, e) => s + getEntryAmt(e), 0);
     const totalCost = validInEntries.reduce((s, e) => s + getEntryAmt(e), 0);
 
+    const productMap = new Map<string, Product>();
     const productPLMap: Record<string, { revenue: number; cost: number; profit: number; sold: number; stock: number }> = {};
     products.forEach(p => {
+      if (!p) return;
+      productMap.set(p.id, p);
       productPLMap[p.id] = { revenue: 0, cost: 0, profit: 0, sold: 0, stock: 0 };
     });
 
@@ -3162,7 +3165,7 @@ export default function App() {
           if (!productPLMap[pId]) {
             productPLMap[pId] = { revenue: 0, cost: 0, profit: 0, sold: 0, stock: 0 };
           }
-          const prod = products.find(p => p && p.id === pId);
+          const prod = productMap.get(pId);
           const buyRate = prod?.buyPrice || item.pricePerUnit || 0;
           const lineCost = item.quantity * buyRate;
           const lineRev = item.grandTotal || item.subTotal || (item.quantity * item.pricePerUnit);
@@ -3178,7 +3181,7 @@ export default function App() {
         if (!productPLMap[pId]) {
           productPLMap[pId] = { revenue: 0, cost: 0, profit: 0, sold: 0, stock: 0 };
         }
-        const prod = products.find(p => p && p.id === pId);
+        const prod = productMap.get(pId);
         const buyRate = prod?.buyPrice || e.pricePerUnit || 0;
         const lineCost = (e.quantity || 0) * buyRate;
         const lineRev = e.grandTotal || (e.quantity || 0) * (e.pricePerUnit || 0);
@@ -3509,7 +3512,14 @@ export default function App() {
       >
         Skip to main content
       </a>
-      <Toaster position="top-right" offset="72px" richColors theme={darkMode ? "dark" : "light"} />
+      <Toaster
+        position="top-right"
+        offset={{ top: 64, right: 16 }}
+        mobileOffset={{ top: 108, left: 12, right: 12 }}
+        richColors
+        closeButton
+        theme={darkMode ? "dark" : "light"}
+      />
 
       {/* Sidebar */}
       <Sidebar
@@ -3539,7 +3549,7 @@ export default function App() {
       {/* Overlay */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-[70] bg-black/50 lg:hidden no-print"
+          className="fixed inset-0 z-[70] bg-black/50 lg:hidden no-print touch-none animate-in fade-in duration-150"
           onClick={() => setSidebarOpen(false)}
           aria-hidden="true"
         />
@@ -3593,7 +3603,7 @@ export default function App() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 sm:px-5 pt-3 pb-24 lg:pb-6 bg-background focus:outline-none"
+          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 sm:px-5 pt-3 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-6 bg-background focus:outline-none"
         >
           {renderPage()}
         </main>

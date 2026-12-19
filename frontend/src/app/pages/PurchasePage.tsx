@@ -2108,9 +2108,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   return (
     <div className="space-y-4">
       {/* Top Navigation Bar with UI Mode Toggles & AI PDF Reader */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border p-3 rounded-lg shadow-sm">
-        <div className="flex items-center gap-3">
-          <span className="text-xs tabular-nums text-foreground font-bold pl-2">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 bg-card border border-border p-3 rounded-lg shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+          <span className="text-xs tabular-nums text-foreground font-bold sm:pl-1 truncate max-w-full">
             Purchase POS Console ({pageTitle})
           </span>
           <button
@@ -2122,16 +2122,19 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 setViewMode("history");
               }
             }}
-            className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer ${
+            className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer ${
               viewMode === "history"
-                ? "bg-rose-600 text-white shadow-md font-bold"
+                ? "bg-rose-600 text-white shadow-sm font-bold"
                 : "bg-secondary hover:bg-secondary/80 text-foreground border border-border"
             }`}
           >
-            <History size={14} />
-            {viewMode === "history" 
-              ? (transactionType === "grn" ? "← Create New GRN [Alt+K]" : transactionType === "purchase_order" ? "← Create New PO [Alt+K]" : transactionType === "debit_note" ? "← Create New Debit Note [Alt+K]" : "← Create New Bill [Alt+K]") 
-              : (transactionType === "grn" ? "GRN History [Ctrl+V]" : transactionType === "purchase_order" ? "PO History [Ctrl+V]" : transactionType === "debit_note" ? "Debit Notes History [Ctrl+V]" : "Purchase Billing History [Ctrl+V]")}
+            <History size={14} className="shrink-0" />
+            <span>
+              {viewMode === "history" 
+                ? (transactionType === "grn" ? "Create New GRN" : transactionType === "purchase_order" ? "Create New PO" : transactionType === "debit_note" ? "Create New Debit Note" : "Create New Bill") 
+                : (transactionType === "grn" ? "GRN History" : transactionType === "purchase_order" ? "PO History" : transactionType === "debit_note" ? "Debit Notes History" : "Purchase History")}
+            </span>
+            <span className="hidden sm:inline text-[10px] opacity-80">{viewMode === "history" ? "[Alt+K]" : "[Ctrl+V]"}</span>
           </button>
         </div>
 
@@ -2144,14 +2147,14 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             }
             setIsPdfModalOpen(true);
           }}
-          className="w-full sm:w-auto justify-center shrink-0 px-3.5 py-1.5 bg-primary text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer"
+          className="w-full sm:w-auto justify-center shrink-0 px-3.5 py-2 sm:py-1.5 min-h-[38px] sm:min-h-[34px] bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
         >
           <SlidersHorizontal size={14} className="shrink-0 text-yellow-300" />
           <span className="truncate">AI PDF Invoice Reader & Auto-Cart Filler</span>
         </button>
 
         {/* Currency Switcher Toggle */}
-        <div className="flex items-center gap-1.5 bg-secondary/50 p-1 rounded-lg border border-border shadow-inner">
+        <div className="flex flex-wrap items-center gap-1.5 bg-secondary/50 p-1 rounded-lg border border-border shadow-inner">
           <span className="text-[10px] tabular-nums text-muted-foreground uppercase px-1 font-bold">Currency:</span>
           <button
             type="button"
@@ -2159,9 +2162,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               setPurchaseCurrency("MVR");
               toast.info("Switched purchase currency to MVR (Rf)");
             }}
-            className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all cursor-pointer ${
+            className={`px-3 py-1 min-h-[32px] rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer ${
               purchaseCurrency === "MVR"
-                ? "bg-primary text-white shadow-md font-bold"
+                ? "bg-primary text-white shadow-sm font-bold"
                 : "text-muted-foreground hover:bg-secondary/70"
             }`}
           >
@@ -2173,9 +2176,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               setPurchaseCurrency("USD");
               toast.info("Switched purchase currency to USD ($)");
             }}
-            className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all cursor-pointer ${
+            className={`px-3 py-1 min-h-[32px] rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer ${
               purchaseCurrency === "USD"
-                ? "bg-blue-600 text-white shadow-md font-bold"
+                ? "bg-blue-600 text-white shadow-sm font-bold"
                 : "text-muted-foreground hover:bg-secondary/70"
             }`}
           >
@@ -2190,7 +2193,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
       </div>
 
-      <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col bg-card border border-border rounded-lg shadow-sm p-3 pb-0 gap-2.5 font-sans text-foreground relative">
+      <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col bg-card border border-border rounded-lg shadow-sm p-2.5 sm:p-3 lg:pb-0 gap-2.5 font-sans text-foreground relative">
           
           {/* 1. TOP HEADER RIBBON: Supplier Vendor Account & Acquisition Controls */}
           <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm relative z-40">
@@ -2339,7 +2342,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               </div>
 
               {/* Purchase Date */}
-              <div className="w-[calc(50%-0.35rem)] sm:w-36">
+              <div className="w-full min-[360px]:w-[calc(50%-0.375rem)] sm:w-36 min-w-0">
                 <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-1">DATE [F2]</span>
                 <DDMMYYYYDateInput
                   inputRef={dateInputRef}
@@ -2367,7 +2370,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
               {/* Credit Due Date (Conditional for Credit Payment) */}
               {paymentType === "credit" && (
-                <div className="w-[calc(50%-0.35rem)] sm:w-36">
+                <div className="w-full min-[360px]:w-[calc(50%-0.375rem)] sm:w-36 min-w-0">
                   <span className="block text-[10px] tabular-nums text-rose-600 dark:text-rose-400 font-bold mb-1">CREDIT DUE DATE</span>
                   <DDMMYYYYDateInput
                     inputRef={dueDateInputRef}
@@ -2647,11 +2650,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
           </div>
 
-          {/* 2. HORIZONTAL POS SCANNER RIBBON */}
-          <div className="bg-secondary/30 border border-border p-2 rounded-lg flex flex-wrap md:flex-nowrap items-end gap-1.5 shadow-sm flex-shrink-0 relative z-30">
+          {/* 2. HORIZONTAL POS SCANNER RIBBON (Responsive Grid on Mobile/Tablet, Horizontal Row on XL Desktop) */}
+          <div className="bg-secondary/30 border border-border p-2.5 sm:p-2 rounded-lg grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:flex xl:flex-nowrap items-end gap-2 xl:gap-1.5 shadow-sm flex-shrink-0 relative z-30">
             
             {/* Barcode & Product Search */}
-            <div className="flex-1 min-w-[160px] shrink-1">
+            <div className="col-span-2 sm:col-span-3 md:col-span-4 xl:flex-1 xl:min-w-[160px] min-w-0">
               <div className="flex items-center justify-between mb-0.5 gap-1.5 overflow-hidden">
                 <span className="text-[10px] tabular-nums font-bold text-foreground flex items-center gap-1 whitespace-nowrap shrink-0">
                   <Activity size={12} className="text-rose-500 shrink-0" /> SEARCH ITEM [CTRL+K]
@@ -2722,7 +2725,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             </div>
 
             {/* Godown Custom Navigable Dropdown */}
-            <div className="w-28 xl:w-36 shrink-0 relative">
+            <div className="w-full xl:w-32 xl:shrink-0 min-w-0 relative">
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">Godown</label>
               <div className="relative">
                 <input
@@ -2793,7 +2796,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             </div>
 
             {/* Packing Type Navigable Dropdown */}
-            <div className="w-24 xl:w-28 shrink-0 relative">
+            <div className="w-full xl:w-28 xl:shrink-0 min-w-0 relative">
               <div className="flex items-center justify-between mb-0.5">
                 <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold truncate">Packing</label>
                 {packingType && activeProduct && (
@@ -2870,11 +2873,12 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             </div>
 
             {/* Quantity */}
-            <div className="w-16 xl:w-20 shrink-0">
+            <div className="w-full xl:w-20 xl:shrink-0 min-w-0">
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">Qty</label>
               <input
                 ref={quantityInputRef}
                 type="number"
+                inputMode="decimal"
                 min="1"
                 value={quantity}
                 onChange={e => setQuantity(e.target.value)}
@@ -2895,11 +2899,12 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             {/* Buy Rate */}
             {transactionType !== "grn" && (
               <>
-                <div className="w-20 xl:w-24 shrink-0">
+                <div className="w-full xl:w-24 xl:shrink-0 min-w-0">
                   <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">Buy Rate</label>
                   <input
                     ref={rateInputRef}
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     value={rate}
                     onChange={e => setRate(e.target.value)}
@@ -2918,7 +2923,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   />
                 </div>
                 {/* Total Rate */}
-                <div className="w-24 xl:w-28 shrink-0">
+                <div className="w-full xl:w-28 xl:shrink-0 min-w-0">
                   <label className="block text-[10px] tabular-nums text-primary mb-0.5 uppercase font-bold truncate">Total Rate ({purchaseCurrency})</label>
                   <input
                     type="text"
@@ -2935,17 +2940,17 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
             {/* Fixed GST % Badge */}
             {transactionType !== "grn" && (
-              <div className="w-16 shrink-0">
+              <div className="w-full xl:w-24 xl:shrink-0 min-w-0">
                 <label className="block text-[10px] tabular-nums text-primary mb-0.5 uppercase font-bold truncate">GST %</label>
-                <div className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold flex items-center justify-between shadow-sm">
-                  <span>{activeProduct ? (activeProduct.gstPercent ?? 0) : gstPercent}%</span>
-                  <span className="text-[9px] opacity-70 font-sans uppercase">Fixed</span>
+                <div className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold flex items-center justify-between gap-1 shadow-sm">
+                  <span className="shrink-0">{activeProduct ? (activeProduct.gstPercent ?? 0) : gstPercent}%</span>
+                  <span className="text-[9px] opacity-75 font-sans uppercase shrink-0">Fixed</span>
                 </div>
               </div>
             )}
 
             {/* Expiry */}
-            <div className="w-32 xl:w-36 shrink-0">
+            <div className="w-full xl:w-36 xl:shrink-0 min-w-0">
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">Expiry</label>
               <DDMMYYYYDateInput
                 inputRef={itemExpiryDateInputRef}
@@ -2962,19 +2967,19 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               />
             </div>
 
-            <button type="button" onClick={handleAddItem} className="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs tabular-nums font-bold shadow transition-all cursor-pointer shrink-0 whitespace-nowrap">
+            <button type="button" onClick={handleAddItem} className="col-span-2 sm:col-span-3 md:col-span-1 xl:w-auto px-3 py-2 min-h-[38px] bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs tabular-nums font-bold shadow-sm transition-colors cursor-pointer xl:shrink-0 whitespace-nowrap flex items-center justify-center">
               + ADD LINE
             </button>
           </div>
 
           {/* 3. CART ITEMS TABLE */}
-          <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden flex-1 flex flex-col">
-            <div className="px-4 py-2.5 bg-secondary/20 border-b border-border flex justify-between items-center">
-              <span className="text-[10px] tabular-nums text-muted-foreground font-bold">Purchase Items Acquisition Ledger</span>
-              <span className="text-[10px] tabular-nums text-muted-foreground">{cartItems.length} lines added</span>
+          <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden flex-1 flex flex-col min-h-[180px] lg:min-h-0">
+            <div className="px-3 sm:px-4 py-2.5 bg-secondary/20 border-b border-border flex justify-between items-center gap-2">
+              <span className="text-[10px] tabular-nums text-muted-foreground font-bold truncate">Purchase Items Acquisition Ledger</span>
+              <span className="text-[10px] tabular-nums text-muted-foreground shrink-0">{cartItems.length} lines added</span>
             </div>
             
-            <div className="overflow-x-auto flex-1 max-h-[300px]">
+            <div className="overflow-x-auto overscroll-x-contain flex-1 lg:max-h-[300px]">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
@@ -3113,8 +3118,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           </div>
 
           {/* 4. BOTTOM ACTION & SUMMARY BAR */}
-          {/* Pinned to the bottom of the screen so totals and Save stay visible while the item list scrolls. */}
-          <div className="border border-border p-3 sm:p-2.5 rounded-lg flex flex-wrap items-center justify-between gap-3 sm:gap-4 flex-shrink-0 sticky bottom-0 z-20 bg-card shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.18)]">
+          {/* Pinned at bottom on desktop (lg+); natural document flow on mobile/tablet to prevent overlapping inputs; lg:pr-[188px] clears floating Voice Bill trigger */}
+          <div className="border border-border p-3 sm:p-2.5 lg:pr-[188px] rounded-lg flex flex-wrap items-center justify-between gap-3 sm:gap-4 flex-shrink-0 lg:sticky lg:bottom-0 lg:z-20 bg-card lg:shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.18)]">
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 sm:gap-8">
               <div>
                 <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">ITEMS ACQUIRED</span>
@@ -3149,7 +3154,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               <button
                 type="button"
                 onClick={() => { setCartItems([]); toast.info("Cleared purchase sheet."); }}
-                className="px-3.5 py-2 bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold transition-all"
+                className="px-3.5 py-2.5 sm:py-2 min-h-[42px] sm:min-h-[38px] bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer"
               >
                 CLEAR SHEET
               </button>
@@ -3158,7 +3163,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 type="button"
                 onClick={handleGenerateBill}
                 disabled={submitting}
-                className="flex-1 sm:flex-initial justify-center px-4 sm:px-6 py-2.5 bg-rose-600 hover:bg-rose-700 text-white tabular-nums text-xs font-bold rounded-lg shadow-md flex items-center gap-2 transition-all transform active:scale-95 cursor-pointer"
+                className="flex-1 sm:flex-initial justify-center px-4 sm:px-6 py-2.5 min-h-[42px] sm:min-h-[38px] bg-rose-600 hover:bg-rose-700 text-white tabular-nums text-xs font-bold rounded-lg shadow-sm flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <CircleCheck size={18} className="shrink-0" /> <span>SAVE & EXECUTE PURCHASE VOUCHER</span> <span className="hidden sm:inline text-[9px] opacity-90 tabular-nums bg-[#0d1410]/30 px-1.5 py-0.5 rounded text-white">[CTRL + ENTER]</span>
               </button>

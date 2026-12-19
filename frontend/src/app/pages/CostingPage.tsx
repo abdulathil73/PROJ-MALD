@@ -941,7 +941,7 @@ function CostingPage({
                 <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                   Invoice Foreign Currency
                 </label>
-                <div className="grid grid-cols-4 gap-1.5 tabular-nums text-xs font-bold">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 tabular-nums text-xs font-bold">
                   {(["USD", "EUR", "INR", "MVR"] as const).map(curr => (
                     <button
                       key={curr}
@@ -1870,10 +1870,10 @@ function CostingPage({
 
       {/* ── AI PDF Document Viewer & Inspector Modal ── */}
       {isPdfViewerOpen && (
-        <div className="fixed inset-0 z-[150] bg-[#0d1410]/70 flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-lg shadow-2xl w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden text-foreground">
+        <div className="fixed inset-0 z-[150] bg-[#0d1410]/70 flex items-center justify-center p-2.5 sm:p-4">
+          <div className="bg-card border border-border rounded-lg shadow-2xl w-full max-w-6xl h-[90dvh] flex flex-col overflow-hidden text-foreground">
             {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-secondary/30">
+            <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-border flex flex-wrap items-center justify-between gap-2 bg-secondary/30">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-lg bg-primary/20 text-primary flex items-center justify-center font-bold">
                   <FileText size={20} />

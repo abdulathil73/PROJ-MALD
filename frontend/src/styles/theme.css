@@ -43,6 +43,9 @@
   --sidebar-accent-foreground: #141D18;
   --sidebar-border: #DCE2DD;
   --sidebar-ring: #1F543D;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-out-quart: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -170,11 +173,14 @@ html[data-workspace="true"] {
     font-size: var(--font-size);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
     overscroll-behavior: none;
+    overflow-x: clip;
   }
 
   body {
     overscroll-behavior: none;
+    overflow-x: clip;
   }
 
   /* Eliminate 300ms mobile double-tap zoom delay on interactive controls (INP) */
@@ -185,6 +191,28 @@ html[data-workspace="true"] {
   textarea,
   [role="button"] {
     touch-action: manipulation;
+  }
+
+  /* Prevent accidental text selection / iOS callout on long-press of UI controls (content text stays selectable) */
+  button,
+  [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* Tactile, GPU-composited press feedback on workspace controls (Emil Kowalski: scale 0.97 on :active) */
+  html[data-workspace="true"] button:not(:disabled):not(.absolute),
+  html[data-workspace="true"] [role="button"]:not([aria-disabled="true"]):not(.absolute) {
+    transition-property: color, background-color, border-color, opacity, box-shadow, scale;
+    transition-duration: 150ms;
+    transition-timing-function: var(--ease-out);
+  }
+
+  html[data-workspace="true"] button:not(:disabled):not(.absolute):active,
+  html[data-workspace="true"] [role="button"]:not([aria-disabled="true"]):not(.absolute):active {
+    scale: 0.97;
+    transition-duration: 100ms;
   }
 
   /* Accessible keyboard focus indicators & scroll clearance (WCAG 2.4.7 & 2.4.11) */
@@ -211,7 +239,7 @@ html[data-workspace="true"] {
 }
 
 /* Mobile-first responsive usability & touch scroll optimizations */
-@media (max-width: 639px) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   /* Prevent iOS Safari automatic viewport zoom on form control focus & prevent narrow-screen horizontal bleed */
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
   select,
@@ -226,6 +254,10 @@ main,
 .overflow-y-auto,
 .overflow-x-auto {
   -webkit-overflow-scrolling: touch;
+}
+
+.overflow-y-auto {
+  overscroll-behavior-y: contain;
 }
 
 .overflow-x-auto {

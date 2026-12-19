@@ -47,14 +47,14 @@ export default function SearchableSelect({
 
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setOpen(false);
         setQuery(value);
       }
     };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
   }, [open, value]);
 
   useEffect(() => {
@@ -129,7 +129,7 @@ export default function SearchableSelect({
         <ul
           ref={listRef}
           role="listbox"
-          className="absolute z-50 mt-1 left-0 right-0 max-h-72 overflow-auto bg-card border border-border rounded-lg shadow-lg py-1 text-xs"
+          className="absolute z-50 mt-1 left-0 right-0 max-h-72 overflow-auto overscroll-contain bg-card border border-border rounded-lg shadow-lg py-1 text-xs"
         >
           {matches.length === 0 ? (
             <li className="px-3 py-2 text-muted-foreground">

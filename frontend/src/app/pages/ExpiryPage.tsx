@@ -186,12 +186,12 @@ function ExpiryPage({
           />
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <label className="text-xs tabular-nums text-muted-foreground font-bold whitespace-nowrap">Filter Godown:</label>
+        <div className="flex items-center gap-2 w-full sm:w-auto min-w-0">
+          <label className="text-xs tabular-nums text-muted-foreground font-bold whitespace-nowrap shrink-0">Filter Godown:</label>
           <select
             value={filterGodown}
             onChange={e => setFilterGodown(e.target.value)}
-            className="px-3 py-2 text-xs border border-border rounded-lg bg-card tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
+            className="flex-1 sm:flex-initial min-w-0 px-3 py-2 text-xs border border-border rounded-lg bg-card tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
           >
             <option value="all">All Godowns ({companyGodowns.length})</option>
             {companyGodowns.map(g => (
@@ -203,7 +203,8 @@ function ExpiryPage({
 
       {/* Expiry Register Table */}
       <div className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
-        <table className="w-full text-left text-xs tabular-nums">
+        <div className="overflow-x-auto overscroll-x-contain">
+        <table className="w-full min-w-[680px] text-left text-xs tabular-nums">
           <thead className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
             <tr>
               <th className="p-3">Batch Number</th>
@@ -278,6 +279,7 @@ function ExpiryPage({
             )}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

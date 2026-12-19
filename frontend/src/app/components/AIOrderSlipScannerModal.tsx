@@ -669,19 +669,19 @@ export default function AIOrderSlipScannerModal({
       role="dialog"
       aria-modal="true"
       aria-label="Order Slip Scanner and Text Importer"
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-[#0d1410]/75 p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-[110] flex items-center justify-center bg-[#0d1410]/75 p-2.5 sm:p-4 overscroll-contain animate-in fade-in duration-150"
     >
-      <div className="bg-card border border-border rounded-lg shadow-2xl w-full max-w-6xl h-[92vh] flex flex-col overflow-hidden font-sans text-foreground">
+      <div className="bg-card border border-border rounded-lg shadow-2xl w-full max-w-6xl h-[92dvh] flex flex-col overflow-hidden font-sans text-foreground animate-in fade-in zoom-in-95 duration-150">
         
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-border bg-card flex items-center justify-between flex-shrink-0">
-          <div className="flex items-center gap-3">
+        <div className="px-4 sm:px-5 py-3 sm:py-3.5 border-b border-border bg-card flex items-center justify-between gap-2 flex-shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <SlidersHorizontal size={18} className="text-primary shrink-0" />
-            <div>
-              <h2 className="text-base font-semibold text-foreground">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-semibold text-foreground truncate">
                 {activeTab === "text" ? "Text Order Importer" : "Order Slip Scanner"}
               </h2>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-muted-foreground truncate">
                 Upload a slip photo, paste a screenshot (<kbd className="font-mono bg-secondary border border-border px-1 rounded text-[10px]">Ctrl+V</kbd>), or paste order text to populate line items
               </p>
             </div>
@@ -690,14 +690,14 @@ export default function AIOrderSlipScannerModal({
             type="button"
             onClick={onClose}
             aria-label="Close Order Slip Scanner"
-            className="p-2 text-muted-foreground hover:text-foreground rounded-lg hover:bg-secondary transition-colors"
+            className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] text-muted-foreground hover:text-foreground rounded-lg hover:bg-secondary transition-colors shrink-0 cursor-pointer"
           >
             <X size={20} />
           </button>
         </div>
 
         {/* Modal Main Content: Split 2 Columns */}
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-0 overflow-hidden bg-background">
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-0 overflow-y-auto lg:overflow-hidden overscroll-contain bg-background">
           
           {/* LEFT COLUMN: Mode Switcher + Image Viewer OR Text Order Paste (5 Cols) */}
           <div className="lg:col-span-5 border-r border-border bg-secondary/15 flex flex-col overflow-hidden p-4">

@@ -684,14 +684,14 @@ export default function FloatingVoiceBillingWidget({
   };
 
   return (
-    <div className="fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-[60] flex flex-col items-end font-mono pb-[env(safe-area-inset-bottom,0px)]">
+    <div className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-[60] flex flex-col items-end font-mono pb-[env(safe-area-inset-bottom,0px)]">
       {/* Expanded Floating Drawer */}
       {isOpen && (
         <div
           onKeyDown={(e) => e.stopPropagation()}
           role="dialog"
           aria-label={`Live voice dictation for ${screenTitle}`}
-          className="mb-3 w-[calc(100vw-1.5rem)] max-w-[540px] rounded-lg border border-primary/40 bg-card text-foreground shadow-2xl overflow-hidden overscroll-contain animate-in fade-in slide-in-from-bottom-3 duration-200"
+          className="mb-3 w-[calc(100vw-1.5rem)] max-w-[540px] rounded-lg border border-primary/40 bg-card text-foreground shadow-2xl overflow-hidden overscroll-contain origin-bottom-right animate-in fade-in zoom-in-95 slide-in-from-bottom-2 duration-200"
         >
           {/* Header */}
           <div className="px-4 py-3 bg-secondary/40 border-b border-border flex items-center justify-between gap-2">
@@ -752,7 +752,7 @@ export default function FloatingVoiceBillingWidget({
           </div>
 
           {/* Body */}
-          <div className="p-4 space-y-3.5 max-h-[72vh] overflow-y-auto text-xs">
+          <div className="p-3.5 sm:p-4 space-y-3.5 max-h-[70dvh] overflow-y-auto overscroll-contain text-xs">
             {/* Mic & Live Transcript Row */}
             <div className="flex items-start gap-3 bg-secondary/20 border border-border rounded-lg p-3">
               <button
@@ -1006,7 +1006,7 @@ export default function FloatingVoiceBillingWidget({
                     type="button"
                     onClick={handleApplyDraftToCart}
                     disabled={editableItems.length === 0 || unresolvedCount > 0}
-                    className={`px-4 py-2 rounded-lg text-white text-xs font-bold shadow-md flex items-center gap-1.5 transition-all disabled:opacity-40 ${
+                    className={`px-4 py-2 rounded-lg text-white text-xs font-bold shadow-md flex items-center gap-1.5 transition-colors disabled:opacity-40 cursor-pointer ${
                       mode === "sales"
                         ? "bg-primary hover:bg-primary/90"
                         : "bg-primary hover:bg-primary/90"
@@ -1028,7 +1028,7 @@ export default function FloatingVoiceBillingWidget({
         data-testid="floating-voice-billing-trigger"
         aria-label={isRecording ? `Listening (${recordSeconds} seconds) for ${screenTitle}` : `Open Voice Billing for ${screenTitle}`}
         aria-expanded={isOpen}
-        className={`group flex items-center gap-2 p-3 sm:px-4 sm:py-3 min-w-[48px] min-h-[48px] rounded-full shadow-2xl border transition-colors duration-200 cursor-pointer ${
+        className={`group flex items-center justify-center gap-2 w-12 h-12 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full shadow-lg border transition-colors duration-150 cursor-pointer ${
           isRecording
             ? "bg-red-600 border-red-400 text-white animate-pulse"
             : mode === "sales"

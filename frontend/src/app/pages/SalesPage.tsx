@@ -2587,40 +2587,42 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   return (
     <div className="space-y-4">
       {/* Top Navigation Bar with Back to History Button & AI PDF Reader */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border p-3 rounded-lg shadow-sm">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 bg-card border border-border p-3 rounded-lg shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={() => setViewMode("history")}
-            className="px-3 py-1.5 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5"
+            className="px-3 py-1.5 min-h-[36px] bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 cursor-pointer max-w-full"
           >
-            <ArrowLeft size={14} /> ← Back to {transactionType === "billing" ? "Sales" : transactionType === "quotation" ? "Quotations" : transactionType === "delivery_note" ? "Delivery Notes" : transactionType === "stock_transfer" ? "Stock Transfers" : "Credit Notes"} History <span className="text-[10px] opacity-80 tabular-nums bg-card px-1.5 py-0.5 rounded border border-border">[Alt + I / Ctrl + V]</span>
+            <ArrowLeft size={14} className="shrink-0" />
+            <span className="truncate">Back to {transactionType === "billing" ? "Sales" : transactionType === "quotation" ? "Quotations" : transactionType === "delivery_note" ? "Delivery Notes" : transactionType === "stock_transfer" ? "Stock Transfers" : "Credit Notes"} History</span>
+            <span className="hidden sm:inline text-[10px] opacity-80 tabular-nums bg-card px-1.5 py-0.5 rounded border border-border shrink-0">[Alt + I / Ctrl + V]</span>
           </button>
-          <span className="text-xs tabular-nums text-muted-foreground font-semibold hidden sm:inline">
+          <span className="text-xs tabular-nums text-muted-foreground font-semibold hidden md:inline">
             Active POS Console ({pageTitle})
           </span>
         </div>
 
 
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => {
               setOrderSlipInitialTab("image");
               setIsOrderSlipScannerOpen(true);
             }}
-            className="flex-1 sm:flex-initial justify-center px-3 py-1.5 bg-primary text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer"
+            className="w-full sm:w-auto justify-center px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-[34px] bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
             title="Scan order screenshot or handwritten order slip photo [Alt + S]"
           >
             <SlidersHorizontal size={14} className="shrink-0 text-yellow-300" />
             <span className="truncate">AI Order Slip Scanner</span>
-            <span className="hidden sm:inline">[ALT + S]</span>
+            <span className="hidden sm:inline shrink-0">[ALT + S]</span>
           </button>
 
           <button
             type="button"
             onClick={() => setIsPdfModalOpen(true)}
-            className="flex-1 sm:flex-initial justify-center px-3 py-1.5 bg-primary text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer"
+            className="w-full sm:w-auto justify-center px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-[34px] bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
           >
             <SlidersHorizontal size={14} className="shrink-0 text-yellow-300" />
             <span className="truncate">AI PDF Invoice Reader</span>
@@ -2628,7 +2630,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         </div>
       </div>
 
-      <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col bg-card border border-border rounded-lg shadow-sm p-3 pb-0 gap-2.5 font-sans text-foreground relative">
+      <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col bg-card border border-border rounded-lg shadow-sm p-2.5 sm:p-3 lg:pb-0 gap-2.5 font-sans text-foreground relative">
           
           {/* 1. TOP HEADER RIBBON: Customer Account or Inter-Company Stock Transfer Controls */}
           {transactionType === "stock_transfer" ? (
@@ -2636,18 +2638,18 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               <div className="flex flex-wrap items-center justify-between gap-3">
                 {/* Sender Company */}
                 {/* Active Company Name */}
-                <div className="flex-1 min-w-[200px]">
+                <div className="w-full sm:flex-1 sm:min-w-[180px] min-w-0">
                   <span className="block text-[10px] tabular-nums text-primary font-bold mb-0.5 flex items-center gap-1">
                     COMPANY (ACTIVE LOCATION)
                   </span>
-                  <div className="px-3 py-1.5 bg-card border border-border rounded-lg text-xs font-bold text-foreground flex items-center justify-between shadow-sm">
-                    <span>{activeCompany.name}</span>
-                    <span className="text-[9px] tabular-nums bg-primary/20 text-primary px-1.5 py-0.5 rounded font-bold">ACTIVE COMPANY</span>
+                  <div className="px-3 py-1.5 bg-card border border-border rounded-lg text-xs font-bold text-foreground flex items-center justify-between gap-2 shadow-sm">
+                    <span className="truncate">{activeCompany.name}</span>
+                    <span className="text-[9px] tabular-nums bg-primary/20 text-primary px-1.5 py-0.5 rounded font-bold shrink-0">ACTIVE</span>
                   </div>
                 </div>
 
                 {/* Source Godown (FROM) */}
-                <div className="flex-1 min-w-[200px]">
+                <div className="w-full sm:flex-1 sm:min-w-[180px] min-w-0">
                   <span className="block text-[10px] tabular-nums text-primary font-bold mb-0.5 flex items-center gap-1">
                     SOURCE GODOWN (FROM)
                   </span>
@@ -2670,7 +2672,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 </div>
 
                 {/* Destination Godown (TO) */}
-                <div className="flex-1 min-w-[200px]">
+                <div className="w-full sm:flex-1 sm:min-w-[180px] min-w-0">
                   <span className="block text-[10px] tabular-nums text-primary font-bold mb-0.5 flex items-center gap-1">
                     DESTINATION GODOWN (TO)
                   </span>
@@ -2688,7 +2690,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 </div>
 
                 {/* Transfer Date */}
-                <div className="w-36">
+                <div className="w-full min-[360px]:w-[calc(50%-0.375rem)] sm:w-36 min-w-0">
                   <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">TRANSFER DATE</span>
                   <DDMMYYYYDateInput
                     inputRef={dateInputRef}
@@ -2699,7 +2701,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 </div>
 
                 {/* Transfer Agent / Staff */}
-                <div className="w-40">
+                <div className="w-full min-[360px]:w-[calc(50%-0.375rem)] sm:w-40 min-w-0">
                   <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">STAFF / DRIVER</span>
                   <input
                     ref={salesPersonInputRef}
@@ -2810,7 +2812,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               </div>
 
               {/* Billing Date */}
-              <div className="w-[calc(50%-0.35rem)] sm:w-36">
+              <div className="w-full min-[360px]:w-[calc(50%-0.375rem)] sm:w-36 min-w-0">
                 <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">BILLING DATE</span>
                 <DDMMYYYYDateInput
                   inputRef={dateInputRef}
@@ -2838,7 +2840,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
               {/* Credit Due Date (Conditional for Credit Payment) */}
               {paymentType === "credit" && (
-                <div className="w-[calc(50%-0.35rem)] sm:w-40">
+                <div className="w-full min-[360px]:w-[calc(50%-0.375rem)] sm:w-40 min-w-0">
                   <div className="flex items-center justify-between mb-0.5">
                     <span className="text-[10px] tabular-nums text-amber-600 dark:text-amber-400 font-bold">CREDIT DUE DATE</span>
                     {activeCustomer?.creditLimitDays ? (
@@ -3033,7 +3035,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               {transactionType === "billing" && (
                 <>
                   {/* Pull Quotation Dropdown + Cancel Quotation Button */}
-                  <div className="min-w-[290px]">
+                  <div className="w-full sm:flex-1 sm:min-w-[260px] min-w-0">
                     <div className="flex items-center justify-between gap-2 mb-0.5">
                       <span className="text-[10px] tabular-nums text-primary font-bold flex items-center gap-1">
                         <SlidersHorizontal size={11} /> PULL QUOTATION
@@ -3053,11 +3055,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         </button>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 min-w-0">
                       <select
                         value={selectedPullQuotationId}
                         onChange={e => handlePullQuotation(e.target.value)}
-                        className="flex-1 min-w-[200px] px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
+                        className="w-full sm:flex-1 min-w-0 px-2 py-1.5 sm:py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                       >
                         <option value="">-- Select Quotation ({quotationEntries.length}) --</option>
                         {quotationEntries.map(q => {
@@ -3074,7 +3076,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         type="button"
                         disabled={cancellingQuotation}
                         onClick={() => handleCancelSelectedQuotation()}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] tabular-nums font-bold flex items-center gap-1 transition-all shrink-0 cursor-pointer border ${
+                        className={`w-full sm:w-auto justify-center px-2.5 py-1.5 sm:py-1 min-h-[34px] sm:min-h-0 rounded-lg text-[11px] tabular-nums font-bold flex items-center gap-1 transition-colors shrink-0 cursor-pointer border ${
                           selectedPulledQuotation
                             ? "bg-red-600 hover:bg-red-700 text-white border-red-600 shadow-sm"
                             : "bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border-red-500/30"
@@ -3085,7 +3087,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             : "Select a quotation from the dropdown to cancel it and release held stock"
                         }
                       >
-                        <Ban size={12} /> Cancel Quotation
+                        <Ban size={12} className="shrink-0" /> Cancel Quotation
                       </button>
                     </div>
                     {selectedPulledQuotation?.holdStock && (
@@ -3097,7 +3099,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   </div>
 
                   {/* Pull Delivery Note Dropdown */}
-                  <div className="w-56">
+                  <div className="w-full sm:w-56 min-w-0">
                     <div className="flex items-center justify-between mb-0.5">
                       <span className="text-[10px] tabular-nums text-blue-600 dark:text-blue-400 font-bold flex items-center gap-1">
                         <Truck size={11} /> PULL DELIVERY NOTE
@@ -3171,11 +3173,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           </div>
           )}
 
-          {/* 2. HORIZONTAL POS SCANNER RIBBON (Full Width High-Speed Entry Row) */}
-          <div className="bg-secondary/30 border border-border p-2 rounded-lg flex flex-wrap md:flex-nowrap items-end gap-1.5 shadow-sm flex-shrink-0 relative z-30">
+          {/* 2. HORIZONTAL POS SCANNER RIBBON (Responsive Grid on Mobile/Tablet, Full-Width High-Speed Entry Row on XL Desktop) */}
+          <div className="bg-secondary/30 border border-border p-2.5 sm:p-2 rounded-lg grid grid-cols-2 sm:grid-cols-4 xl:flex xl:flex-nowrap items-end gap-2 xl:gap-1.5 shadow-sm flex-shrink-0 relative z-30">
             
             {/* Barcode & Product Search */}
-            <div className="flex-1 min-w-[160px] shrink-1">
+            <div className="col-span-2 sm:col-span-4 xl:flex-1 xl:min-w-[180px] min-w-0">
               <div className="flex items-center justify-between mb-0.5 gap-1.5 overflow-hidden">
                 <span className="text-[10px] tabular-nums font-bold text-foreground flex items-center gap-1 whitespace-nowrap shrink-0">
                   <Activity size={12} className="text-primary shrink-0" /> SEARCH ITEM [CTRL+K]
@@ -3267,7 +3269,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             </div>
 
             {/* Warehouse Godown & Expiry Batch Classification */}
-            <div className="w-44 xl:w-56 shrink-0 relative">
+            <div className="col-span-2 sm:col-span-4 xl:w-52 2xl:w-56 xl:shrink-0 min-w-0 relative">
               <div className="flex items-center justify-between mb-0.5">
                 <span className="text-[10px] tabular-nums text-muted-foreground font-bold">
                   GODOWN & BATCH EXPIRY
@@ -3358,11 +3360,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             </div>
 
             {/* Quantity */}
-            <div className="w-16 xl:w-20 shrink-0">
+            <div className="w-full xl:w-20 xl:shrink-0 min-w-0">
               <span className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">QTY</span>
               <input
                 ref={quantityInputRef}
                 type="number"
+                inputMode="decimal"
                 value={quantity}
                 onChange={e => setQuantity(e.target.value)}
                 onKeyDown={e => {
@@ -3380,11 +3383,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               />
             </div>
             {/* Unit Rate */}
-            <div className="w-20 xl:w-24 shrink-0">
+            <div className="w-full xl:w-24 xl:shrink-0 min-w-0">
               <span className="block text-[10px] tabular-nums text-primary uppercase font-bold mb-0.5 truncate">RATE</span>
               <input
                 ref={rateInputRef}
                 type="number"
+                inputMode="decimal"
                 value={rate}
                 onChange={e => setRate(e.target.value)}
                 onKeyDown={e => {
@@ -3399,12 +3403,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             </div>
 
             {/* Optional Price Input (divides entered value by 1.08 in-place; if blank, fixed Rate is used) */}
-            <div className="w-24 xl:w-28 shrink-0">
+            <div className="w-full xl:w-28 xl:shrink-0 min-w-0">
               <div className="flex items-center justify-between mb-0.5 gap-1">
                 <span className="text-[10px] tabular-nums text-amber-600 dark:text-amber-400 uppercase font-bold truncate">
                   PRICE
                 </span>
-                <span className={`text-[9px] tabular-nums font-bold px-1 rounded ${
+                <span className={`text-[9px] tabular-nums font-bold px-1 rounded shrink-0 ${
                   isCustomPriceConverted && customPrice.trim()
                     ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                     : "text-muted-foreground"
@@ -3415,6 +3419,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               <input
                 ref={customPriceInputRef}
                 type="number"
+                inputMode="decimal"
                 step="any"
                 min="0"
                 value={customPrice}
@@ -3464,7 +3469,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 gstPercent: (transactionType === "delivery_note" || transactionType === "stock_transfer") ? 0 : gstPercent,
               });
               return (
-                <div className="w-24 xl:w-28 shrink-0">
+                <div className="w-full xl:w-28 xl:shrink-0 min-w-0">
                   <span className="block text-[10px] tabular-nums text-primary uppercase font-bold mb-0.5 truncate">TOTAL</span>
                   <input
                     type="text"
@@ -3486,11 +3491,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           </div>
 
           {/* 3. CENTERPIECE: Widescreen Live Invoice Sheet Terminal (Full Width Table) */}
-          <div className="flex-1 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
-            <div className="px-4 py-2 bg-secondary/40 border-b border-border flex items-center justify-between flex-shrink-0">
-              <div className="flex items-center gap-2">
-                <ShoppingCart size={16} className="text-primary" />
-                <span className="text-xs tabular-nums font-bold text-foreground">
+          <div className="flex-1 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-[200px] lg:min-h-0 shadow-sm">
+            <div className="px-3 sm:px-4 py-2 bg-secondary/40 border-b border-border flex items-center justify-between gap-2 flex-shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShoppingCart size={16} className="text-primary shrink-0" />
+                <span className="text-xs tabular-nums font-bold text-foreground truncate">
                   WIDESCREEN INVOICE DISPATCH TERMINAL ({cartItems.length} ITEMS ADDED)
                 </span>
               </div>
@@ -3498,14 +3503,14 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 <button
                   type="button"
                   onClick={() => { setCartItems([]); toast.info("Cleared all invoice items."); }}
-                  className="text-[10px] tabular-nums text-red-500 hover:text-red-700 underline font-bold"
+                  className="text-[10px] tabular-nums text-red-500 hover:text-red-700 underline font-bold shrink-0 cursor-pointer"
                 >
                   Clear Sheet
                 </button>
               )}
             </div>
 
-            <div className="flex-1 overflow-auto px-1.5 pb-1.5">
+            <div className="flex-1 overflow-auto overscroll-x-contain px-1.5 pb-1.5">
               <table className="w-full text-left text-xs font-sans">
                 <thead className="bg-secondary text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border sticky top-0 z-20">
                   <tr>
@@ -3623,8 +3628,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             </div>
           </div>
 
-          {/* 3.5 + 4. Payment panel and totals dock, pinned together at the bottom of the screen */}
-          <div className="sticky bottom-0 z-20 flex-shrink-0 flex flex-col gap-2 bg-card pt-1">
+          {/* 3.5 + 4. Payment panel and totals dock: pinned on desktop (lg+), natural flow on mobile/tablet to prevent overlap */}
+          <div className="lg:sticky lg:bottom-0 lg:z-20 flex-shrink-0 flex flex-col gap-2 bg-card pt-1">
           {/* 3.5 MULTIPLE PAYMENT METHODS (ONLY IN SALES BILLING - CASH) */}
           {isCashSalesBilling && (
             <div className="flex-shrink-0">
@@ -3641,8 +3646,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           )}
 
           {/* 4. FOOTER COMMAND DOCK (Executive Summary & Action Buttons) */}
-          {/* Pinned to the bottom of the screen so totals and Save stay visible while the item list scrolls. */}
-          <div className="border border-border p-3 rounded-lg flex-shrink-0 flex flex-wrap items-center justify-between gap-3 sm:gap-4 bg-card shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.18)]">
+          {/* Pinned at bottom on desktop; lg:pr-[188px] keeps Save button clear of the floating Voice Bill pill */}
+          <div className="border border-border p-3 lg:pr-[188px] rounded-lg flex-shrink-0 flex flex-wrap items-center justify-between gap-3 sm:gap-4 bg-card lg:shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.18)]">
             
             {/* Summary Counters */}
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 sm:gap-8">
@@ -3706,7 +3711,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               <button
                 type="button"
                 onClick={() => { setCartItems([]); setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS }); toast.info("Cleared transfer sheet."); }}
-                className="px-3.5 py-2 bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold transition-all"
+                className="px-3.5 py-2.5 sm:py-2 min-h-[42px] sm:min-h-[38px] bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer"
               >
                 CLEAR SHEET
               </button>
@@ -3715,9 +3720,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 type="button"
                 onClick={handleGenerateBill}
                 disabled={submitting}
-                className={`flex-1 sm:flex-initial justify-center px-4 sm:px-6 py-2.5 text-white tabular-nums text-xs font-bold rounded-lg shadow-md flex items-center gap-2 transition-all transform active:scale-95 cursor-pointer ${
-                  transactionType === "stock_transfer" ? "bg-primary hover:bg-primary/90" : "bg-primary hover:bg-primary/90"
-                }`}
+                className="flex-1 sm:flex-initial justify-center px-4 sm:px-6 py-2.5 min-h-[42px] sm:min-h-[38px] bg-primary hover:bg-primary/90 text-white tabular-nums text-xs font-bold rounded-lg shadow-sm flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <CircleCheck size={18} className="shrink-0" /> <span>{transactionType === "stock_transfer" ? "EXECUTE STOCK TRANSFER" : "SAVE & EXECUTE INVOICE"}</span> <span className="hidden sm:inline text-[9px] opacity-90 tabular-nums bg-[#0d1410]/30 px-1.5 py-0.5 rounded text-white">[CTRL + ENTER]</span>
               </button>

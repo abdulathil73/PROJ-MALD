@@ -365,7 +365,7 @@ function AIChartCard({
           const barBg = barColors[i % barColors.length];
           return (
             <div key={i} className="flex flex-col items-center group relative w-12">
-              <div className="absolute -top-7 scale-0 group-hover:scale-100 transition-transform bg-foreground text-background text-[10px] tabular-nums py-0.5 px-1.5 rounded whitespace-nowrap z-20">
+              <div className="absolute -top-7 scale-95 opacity-0 pointer-events-none group-hover:scale-100 group-hover:opacity-100 transition-[transform,opacity] duration-150 bg-foreground text-background text-[10px] tabular-nums py-0.5 px-1.5 rounded whitespace-nowrap z-20">
                 {d.value.toLocaleString()}
               </div>
               <div
@@ -1181,7 +1181,7 @@ function AIPage({
             )}
           </div>
 
-          <div className="border-t border-border p-4 flex gap-3 bg-secondary/5">
+          <div className="border-t border-border p-3 sm:p-4 flex items-center gap-2 sm:gap-3 bg-secondary/5 min-w-0">
             <input
               ref={inputRef}
               value={input}
@@ -1198,14 +1198,15 @@ function AIPage({
                 }
               }}
               placeholder={`Ask AI Executive as ${callerRole} about stocks, godowns, accounts, financials, or staff...`}
-              className="flex-1 px-4 py-2.5 rounded-lg border border-border bg-input-background text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+              enterKeyHint="send"
+              className="flex-1 min-w-0 px-3 sm:px-4 py-2.5 rounded-lg border border-border bg-input-background text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <button
               type="button"
               onClick={() => send()}
               disabled={isAnyLoading}
               title="Submit inquiry (Enter)"
-              className="px-4 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 disabled:opacity-60 transition-opacity flex items-center gap-2 shadow-sm cursor-pointer"
+              className="px-3.5 sm:px-4 py-2.5 min-h-[42px] rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 disabled:opacity-60 transition-opacity flex items-center gap-1.5 sm:gap-2 shadow-sm cursor-pointer shrink-0 whitespace-nowrap"
             >
               {isCurrentRoleLoading ? (
                 <>

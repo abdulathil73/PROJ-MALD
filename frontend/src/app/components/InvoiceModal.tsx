@@ -426,7 +426,7 @@ function InvoiceModal({
             ) : (
               <div />
             )}
-            <div className="w-64 space-y-0.5 text-xs tabular-nums">
+            <div className="w-full sm:w-64 space-y-0.5 text-xs tabular-nums">
               <div className="flex justify-between text-slate-600">
                 <span>Total Rate ({invCurrency}):</span>
                 <span className="font-semibold text-slate-900">{invSymbol}{effectiveSubTotal.toFixed(2)}</span>

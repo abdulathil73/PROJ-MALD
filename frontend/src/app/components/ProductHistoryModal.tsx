@@ -126,8 +126,8 @@ function ProductHistoryModal({
   const totalOutwardsVal = unifiedMovements.filter(m => m.type === "out").reduce((sum, m) => sum + m.subTotal, 0);
 
   return (
-    <div className="fixed inset-0 bg-[#0d1410]/70 z-[110] flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-card text-card-foreground border border-border rounded-lg shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-y-auto p-6 font-mono space-y-5">
+    <div className="fixed inset-0 bg-[#0d1410]/70 z-[110] flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto overscroll-contain">
+      <div className="bg-card text-card-foreground border border-border rounded-lg shadow-2xl w-full max-w-5xl max-h-[90dvh] overflow-y-auto overscroll-contain p-4 sm:p-6 font-mono space-y-5">
         {/* Modal Header */}
         <div className="border-b border-border pb-4 flex items-center justify-between">
           <div className="flex items-center gap-3">

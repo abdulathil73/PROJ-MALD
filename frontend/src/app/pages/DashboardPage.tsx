@@ -499,7 +499,7 @@ function DashboardPage({
               <button
                 type="button"
                 onClick={() => setPage?.("sales-billing")}
-                className={`${kpiP.box1.bg} border ${kpiP.box1.border} p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-all shadow-2xs hover:shadow-md`}
+                className={`${kpiP.box1.bg} border ${kpiP.box1.border} p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-[box-shadow,border-color,opacity] duration-150 shadow-2xs hover:shadow-md`}
               >
                 <div className="flex items-center justify-between gap-2 w-full">
                   <span className={`text-xs font-semibold ${kpiP.box1.label}`}>Cash Sales</span>
@@ -515,7 +515,7 @@ function DashboardPage({
               <button
                 type="button"
                 onClick={() => setPage?.("reports-receivable")}
-                className={`${kpiP.box2.bg} border ${kpiP.box2.border} p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-all shadow-2xs hover:shadow-md`}
+                className={`${kpiP.box2.bg} border ${kpiP.box2.border} p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-[box-shadow,border-color,opacity] duration-150 shadow-2xs hover:shadow-md`}
               >
                 <div className="flex items-center justify-between gap-2 w-full">
                   <span className={`text-xs font-semibold ${kpiP.box2.label}`}>Credit Sales</span>
@@ -531,7 +531,7 @@ function DashboardPage({
               <button
                 type="button"
                 onClick={() => setPage?.("reports-pl")}
-                className={`${kpiP.box3.bg} border ${kpiP.box3.border} p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-all shadow-xs hover:shadow-md`}
+                className={`${kpiP.box3.bg} border ${kpiP.box3.border} p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-[box-shadow,border-color,opacity] duration-150 shadow-xs hover:shadow-md`}
               >
                 <div className="flex items-center justify-between gap-2 w-full">
                   <span className={`text-xs font-semibold ${kpiP.box3.label}`}>Total Sales</span>
@@ -548,7 +548,7 @@ function DashboardPage({
                 type="button"
                 onClick={() => setPage?.("purchase-billing")}
                 title={`Opening: ${fmt(openingStockValuation)} | Purchases: ${fmt(cost)} | Closing: ${fmt(closingStockValuation)}`}
-                className={`${kpiP.box4.bg} border ${kpiP.box4.border} p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-all shadow-sm hover:shadow-md`}
+                className={`${kpiP.box4.bg} border ${kpiP.box4.border} p-3.5 rounded-lg text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-[box-shadow,border-color,opacity] duration-150 shadow-sm hover:shadow-md`}
               >
                 <div className="flex items-center justify-between gap-2 w-full">
                   <span className={`text-xs font-semibold ${kpiP.box4.label} truncate`}>Cost of Consumption</span>
@@ -735,7 +735,7 @@ function DashboardPage({
           onClick={() => setExpandedChart(null)}
         >
           <div
-            className="bg-card border border-border rounded-lg shadow-xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden"
+            className="bg-card border border-border rounded-lg shadow-xl w-full max-w-5xl max-h-[90dvh] flex flex-col overflow-hidden overscroll-contain"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-border shrink-0">

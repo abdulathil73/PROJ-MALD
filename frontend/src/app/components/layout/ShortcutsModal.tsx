@@ -117,7 +117,7 @@ export default function ShortcutsModal({ isOpen, onClose, setPage }: ShortcutsMo
       onClick={() => setIsShortcutsModalOpen(false)}
     >
       <div
-        className="bg-card border border-border rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden text-foreground font-sans"
+        className="bg-card border border-border rounded-lg shadow-xl w-full max-w-4xl max-h-[90dvh] flex flex-col overflow-hidden overscroll-contain text-foreground font-sans animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">

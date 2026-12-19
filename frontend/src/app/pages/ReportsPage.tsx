@@ -2726,19 +2726,25 @@ function ReportsPage({
             </button>
           ))}
 
-          <div className="flex items-center gap-2 ml-auto">
-            <span className="text-xs tabular-nums text-muted-foreground">From:</span>
-            <DDMMYYYYDateInput
-              value={startDate}
-              onChange={val => { setStartDate(val); setPeriodPreset("custom"); }}
-              className="px-2 py-1 border border-border rounded text-xs tabular-nums w-28"
-            />
-            <span className="text-xs tabular-nums text-muted-foreground">To:</span>
-            <DDMMYYYYDateInput
-              value={endDate}
-              onChange={val => { setEndDate(val); setPeriodPreset("custom"); }}
-              className="px-2 py-1 border border-border rounded text-xs tabular-nums w-28"
-            />
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:ml-auto min-w-0">
+            <div className="flex items-center gap-1.5 flex-1 min-w-[138px] sm:flex-initial">
+              <span className="text-xs tabular-nums text-muted-foreground shrink-0">From:</span>
+              <DDMMYYYYDateInput
+                value={startDate}
+                onChange={val => { setStartDate(val); setPeriodPreset("custom"); }}
+                wrapperClassName="flex-1 sm:w-32 sm:flex-initial min-w-0"
+                className="w-full px-2 py-1 border border-border rounded text-xs tabular-nums"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 flex-1 min-w-[138px] sm:flex-initial">
+              <span className="text-xs tabular-nums text-muted-foreground shrink-0">To:</span>
+              <DDMMYYYYDateInput
+                value={endDate}
+                onChange={val => { setEndDate(val); setPeriodPreset("custom"); }}
+                wrapperClassName="flex-1 sm:w-32 sm:flex-initial min-w-0"
+                className="w-full px-2 py-1 border border-border rounded text-xs tabular-nums"
+              />
+            </div>
           </div>
         </div>
       </div>

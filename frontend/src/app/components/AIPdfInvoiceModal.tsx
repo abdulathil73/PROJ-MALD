@@ -651,8 +651,8 @@ function AIPdfInvoiceModal({
     val === null || val === undefined ? "—" : val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
-    <div className="fixed inset-0 z-[120] bg-[#0d1410]/75 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-      <div className="bg-card text-foreground border border-border rounded-lg w-full max-w-6xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-[120] bg-[#0d1410]/75 flex items-center justify-center p-2.5 sm:p-6 overflow-y-auto overscroll-contain">
+      <div className="bg-card text-foreground border border-border rounded-lg w-full max-w-6xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Top Modal Header */}
         <div className="px-5 py-3.5 border-b border-border bg-secondary/30 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">

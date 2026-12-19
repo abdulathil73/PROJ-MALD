@@ -1412,18 +1412,19 @@ function LogisticsPage({
   return (
     <div className="space-y-4">
       {/* Top Navigation Bar with UI Mode Toggles, Currency & AI PDF Reader */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border p-3 rounded-lg shadow-sm">
-        <div className="flex items-center gap-3">
-          <span className="text-xs tabular-nums text-foreground font-bold pl-2 flex items-center gap-1.5">
-            Logistics Console ({pageTitle} — Upcoming Deliveries & Purchases)
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 bg-card border border-border p-3 rounded-lg shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+          <span className="text-xs tabular-nums text-foreground font-bold sm:pl-1 flex items-center gap-1.5 max-w-full">
+            Logistics Console ({pageTitle})
           </span>
           <button
             type="button"
             onClick={() => setViewMode("history")}
-            className="px-3 py-1 rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer bg-secondary hover:bg-secondary/80 text-foreground border border-border"
+            className="px-3 py-1.5 min-h-[36px] rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer bg-secondary hover:bg-secondary/80 text-foreground border border-border"
           >
-            <History size={14} />
-            Logistics History [Ctrl+V]
+            <History size={14} className="shrink-0" />
+            <span>Logistics History</span>
+            <span className="hidden sm:inline text-[10px] opacity-80">[Ctrl+V]</span>
           </button>
           {editingEntryId && (
             <span className="px-2 py-0.5 rounded-md text-[10px] tabular-nums font-bold bg-amber-500/15 text-amber-600 border border-amber-500/30">
@@ -1441,14 +1442,14 @@ function LogisticsPage({
             }
             setIsPdfModalOpen(true);
           }}
-          className="w-full sm:w-auto justify-center shrink-0 px-3.5 py-1.5 bg-primary text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer"
+          className="w-full sm:w-auto justify-center shrink-0 px-3.5 py-2 sm:py-1.5 min-h-[38px] sm:min-h-[34px] bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
         >
           <SlidersHorizontal size={14} className="shrink-0 text-yellow-300" />
           <span className="truncate">AI PDF Invoice Reader & Auto-Cart Filler</span>
         </button>
 
         {/* Currency Switcher Toggle */}
-        <div className="flex items-center gap-1.5 bg-secondary/50 p-1 rounded-lg border border-border shadow-inner">
+        <div className="flex flex-wrap items-center gap-1.5 bg-secondary/50 p-1 rounded-lg border border-border shadow-inner">
           <span className="text-[10px] tabular-nums text-muted-foreground uppercase px-1 font-bold">Currency:</span>
           <button
             type="button"
@@ -1456,9 +1457,9 @@ function LogisticsPage({
               setPurchaseCurrency("MVR");
               toast.info("Switched logistics currency to MVR (Rf)");
             }}
-            className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all cursor-pointer ${
+            className={`px-3 py-1 min-h-[32px] rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer ${
               purchaseCurrency === "MVR"
-                ? "bg-primary text-white shadow-md font-bold"
+                ? "bg-primary text-white shadow-sm font-bold"
                 : "text-muted-foreground hover:bg-secondary/70"
             }`}
           >
@@ -1470,9 +1471,9 @@ function LogisticsPage({
               setPurchaseCurrency("USD");
               toast.info("Switched logistics currency to USD ($)");
             }}
-            className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold transition-all cursor-pointer ${
+            className={`px-3 py-1 min-h-[32px] rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer ${
               purchaseCurrency === "USD"
-                ? "bg-blue-600 text-white shadow-md font-bold"
+                ? "bg-blue-600 text-white shadow-sm font-bold"
                 : "text-muted-foreground hover:bg-secondary/70"
             }`}
           >
@@ -1487,7 +1488,7 @@ function LogisticsPage({
 
       </div>
 
-      <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col bg-card border border-border rounded-lg shadow-sm p-3 pb-0 gap-2.5 font-sans text-foreground relative">
+      <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col bg-card border border-border rounded-lg shadow-sm p-2.5 sm:p-3 lg:pb-0 gap-2.5 font-sans text-foreground relative">
           {/* 1. TOP HEADER RIBBON: Supplier Vendor Account, Expected Delivery Date & Controls */}
           <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm relative z-40">
             <div className="flex flex-wrap items-end gap-2.5 sm:gap-3">
@@ -1633,7 +1634,7 @@ function LogisticsPage({
               </div>
 
               {/* Purchase Date */}
-              <div className="w-[calc(50%-0.35rem)] sm:w-36">
+              <div className="w-full min-[360px]:w-[calc(50%-0.375rem)] sm:w-36 min-w-0">
                 <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-1">
                   DATE [F2]
                 </span>
@@ -1708,7 +1709,7 @@ function LogisticsPage({
                 />
               </div>
               <div className="w-full lg:w-auto min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
                   <span className="text-[10px] tabular-nums text-muted-foreground font-bold whitespace-nowrap">DELIVERY STATUS</span>
                   <div className="flex flex-wrap gap-1 bg-background border border-border p-1 rounded-lg" role="radiogroup" aria-label="Delivery status">
                     {LOGISTICS_STAGES.map(st => (
@@ -1718,8 +1719,8 @@ function LogisticsPage({
                         role="radio"
                         aria-checked={logisticsStage === st.id}
                         onClick={() => setLogisticsStage(st.id)}
-                        className={`h-7 px-2.5 rounded-md text-[10px] tabular-nums font-bold uppercase whitespace-nowrap transition-all border cursor-pointer ${
-                          logisticsStage === st.id ? st.active + " shadow" : "bg-card text-muted-foreground border-border hover:bg-secondary"
+                        className={`min-h-[32px] sm:h-7 px-2.5 rounded-md text-[10px] tabular-nums font-bold uppercase whitespace-nowrap transition-colors border cursor-pointer ${
+                          logisticsStage === st.id ? st.active + " shadow-xs" : "bg-card text-muted-foreground border-border hover:bg-secondary"
                         }`}
                       >
                         {st.short}
@@ -1731,10 +1732,10 @@ function LogisticsPage({
             </div>
           </div>
 
-          {/* 2. Horizontal item input bar (expected delivery date instead of godown/packing) */}
-          <div className="bg-secondary/30 border border-border p-2 rounded-lg flex flex-wrap md:flex-nowrap items-end gap-2 shadow-sm flex-shrink-0 relative z-30">
+          {/* 2. Horizontal item input bar (Responsive Grid on Mobile/Tablet, Single Row on XL Desktop) */}
+          <div className="bg-secondary/30 border border-border p-2.5 sm:p-2 rounded-lg grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:flex xl:flex-nowrap items-end gap-2 shadow-sm flex-shrink-0 relative z-30">
             {/* Product Search */}
-            <div className="flex-1 min-w-[200px]">
+            <div className="col-span-2 sm:col-span-3 md:col-span-4 xl:flex-1 xl:min-w-[200px] min-w-0">
               <div className="flex items-center justify-between mb-0.5 gap-1.5 overflow-hidden">
                 <span className="text-[10px] tabular-nums font-bold text-foreground flex items-center gap-1 whitespace-nowrap shrink-0">
                   <Activity size={12} className="text-rose-500 shrink-0" /> SEARCH ITEM [CTRL+K]
@@ -1807,7 +1808,7 @@ function LogisticsPage({
             </div>
 
             {/* Expected Delivery Date (replaces Godown & Packing) */}
-            <div className="w-36 xl:w-44 shrink-0">
+            <div className="w-full xl:w-40 xl:shrink-0 min-w-0">
               <label className="block text-[10px] tabular-nums text-cyan-600 dark:text-cyan-400 mb-0.5 uppercase font-bold truncate">
                 ETA
               </label>
@@ -1827,13 +1828,14 @@ function LogisticsPage({
             </div>
 
             {/* Quantity */}
-            <div className="w-24 xl:w-28 shrink-0">
+            <div className="w-full xl:w-28 xl:shrink-0 min-w-0">
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">
                 Qty {activeProduct?.unit ? `(${activeProduct.unit})` : ""}
               </label>
               <input
                 ref={quantityInputRef}
                 type="number"
+                inputMode="decimal"
                 min="1"
                 value={quantity}
                 onChange={e => setQuantity(e.target.value)}
@@ -1850,18 +1852,18 @@ function LogisticsPage({
             </div>
 
             {/* Fixed GST % Badge */}
-            <div className="w-20 shrink-0">
+            <div className="w-full xl:w-24 xl:shrink-0 min-w-0">
               <label className="block text-[10px] tabular-nums text-primary mb-0.5 uppercase font-bold truncate">
                 GST %
               </label>
-              <div className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold flex items-center justify-between shadow-sm">
-                <span>{activeProduct ? activeProduct.gstPercent ?? 0 : gstPercent}%</span>
-                <span className="text-[9px] opacity-70 font-sans uppercase">Fixed</span>
+              <div className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold flex items-center justify-between gap-1 shadow-sm">
+                <span className="shrink-0">{activeProduct ? activeProduct.gstPercent ?? 0 : gstPercent}%</span>
+                <span className="text-[9px] opacity-75 font-sans uppercase shrink-0">Fixed</span>
               </div>
             </div>
 
             {/* Expiry */}
-            <div className="w-32 xl:w-36 shrink-0">
+            <div className="w-full xl:w-36 xl:shrink-0 min-w-0">
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">
                 Expiry
               </label>
@@ -1883,22 +1885,22 @@ function LogisticsPage({
             <button
               type="button"
               onClick={handleAddItem}
-              className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs tabular-nums font-bold shadow transition-all cursor-pointer shrink-0 whitespace-nowrap"
+              className="col-span-2 sm:col-span-3 md:col-span-4 xl:col-span-1 xl:w-auto px-3.5 py-2 min-h-[38px] bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs tabular-nums font-bold shadow-sm transition-colors cursor-pointer xl:shrink-0 whitespace-nowrap flex items-center justify-center"
             >
               + ADD LINE
             </button>
           </div>
 
           {/* 3. Cart items table (expected delivery date column) */}
-          <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden flex-1 flex flex-col">
-            <div className="px-4 py-2.5 bg-secondary/20 border-b border-border flex justify-between items-center">
-              <span className="text-[10px] tabular-nums text-muted-foreground font-bold">
+          <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden flex-1 flex flex-col min-h-[180px] lg:min-h-0">
+            <div className="px-3 sm:px-4 py-2.5 bg-secondary/20 border-b border-border flex justify-between items-center gap-2">
+              <span className="text-[10px] tabular-nums text-muted-foreground font-bold truncate">
                 Logistics Upcoming Purchase & Delivery Ledger
               </span>
-              <span className="text-[10px] tabular-nums text-muted-foreground">{cartItems.length} lines added</span>
+              <span className="text-[10px] tabular-nums text-muted-foreground shrink-0">{cartItems.length} lines added</span>
             </div>
 
-            <div className="overflow-x-auto flex-1 max-h-[300px]">
+            <div className="overflow-x-auto overscroll-x-contain flex-1 lg:max-h-[300px]">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
@@ -2014,8 +2016,8 @@ function LogisticsPage({
           </div>
 
           {/* 4. BOTTOM ACTION & SUMMARY BAR */}
-          {/* Pinned to the bottom of the screen so totals and Save stay visible while the item list scrolls. */}
-          <div className="border border-border p-3 sm:p-2.5 rounded-lg flex flex-wrap items-center justify-between gap-3 sm:gap-4 flex-shrink-0 sticky bottom-0 z-20 bg-card shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.18)]">
+          {/* Pinned at bottom on desktop (lg+); natural document flow on mobile/tablet to prevent overlap */}
+          <div className="border border-border p-3 sm:p-2.5 rounded-lg flex flex-wrap items-center justify-between gap-3 sm:gap-4 flex-shrink-0 lg:sticky lg:bottom-0 lg:z-20 bg-card lg:shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.18)]">
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 sm:gap-8">
               <div>
                 <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">
@@ -2040,7 +2042,7 @@ function LogisticsPage({
                   clearLogisticsForm();
                   toast.info("Cleared logistics sheet.");
                 }}
-                className="px-3.5 py-2 bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold transition-all cursor-pointer"
+                className="px-3.5 py-2.5 sm:py-2 min-h-[42px] sm:min-h-[38px] bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer"
               >
                 CLEAR SHEET
               </button>
@@ -2050,7 +2052,7 @@ function LogisticsPage({
                 data-shortcut="save"
                 onClick={handleSaveLogisticsPurchase}
                 disabled={submitting}
-                className="flex-1 sm:flex-initial justify-center px-4 sm:px-6 py-2.5 bg-rose-600 hover:bg-rose-700 text-white tabular-nums text-xs font-bold rounded-lg shadow-md flex items-center gap-2 transition-all transform active:scale-95 cursor-pointer btn-save-bill"
+                className="flex-1 sm:flex-initial justify-center px-4 sm:px-6 py-2.5 min-h-[42px] sm:min-h-[38px] bg-rose-600 hover:bg-rose-700 text-white tabular-nums text-xs font-bold rounded-lg shadow-sm flex items-center gap-2 transition-colors cursor-pointer btn-save-bill"
               >
                 <CircleCheck size={18} className="shrink-0" />{" "}
                 <span>{editingEntryId ? "UPDATE LOGISTICS SHIPMENT" : "SAVE LOGISTICS PURCHASE"}</span>{" "}

@@ -4616,7 +4616,7 @@ export default function MasterConsoleView({
                 {/* CREATE - EDIT - DELETE - DISPLAY Controls for UI 2 */}
                 <div className="space-y-1.5 border-b border-border pb-2.5">
                   <span className="text-[10px] tabular-nums text-muted-foreground font-bold block">ACTION MODE</span>
-                  <div className="grid grid-cols-4 gap-1.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                     {[
                       { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/10 hover:bg-blue-500/20" },
                       { id: "edit", label: "EDIT", color: "text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20" },
@@ -4864,7 +4864,7 @@ export default function MasterConsoleView({
 
             {/* Right Live Catalog Table Panel (60% - 7 cols) */}
             <div className="md:col-span-7 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-0 shadow-sm">
-              <div className="px-4 py-2.5 bg-secondary/40 border-b border-border flex items-center justify-between flex-shrink-0 gap-3">
+              <div className="px-3 sm:px-4 py-2.5 bg-secondary/40 border-b border-border flex flex-wrap items-center justify-between flex-shrink-0 gap-2 sm:gap-3">
                 <div className="flex items-center gap-2 shrink-0">
                   <Tag size={16} className="text-primary" />
                   <span className="text-xs tabular-nums font-black text-foreground">
@@ -4872,7 +4872,7 @@ export default function MasterConsoleView({
                   </span>
                 </div>
 
-                <div className="w-56">
+                <div className="w-full sm:w-56 min-w-0">
                   <input
                     type="text"
                     value={itemSearchQuery}
@@ -4883,7 +4883,7 @@ export default function MasterConsoleView({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-1.5">
+              <div className="flex-1 overflow-auto overscroll-x-contain p-1.5">
                 <table className="w-full text-left tabular-nums text-xs border-collapse">
                   <thead className="bg-secondary/50 text-muted-foreground text-[10px] uppercase border-b border-border sticky top-0 z-10">
                     <tr>
@@ -5489,7 +5489,7 @@ export default function MasterConsoleView({
                           {/* Salary Info */}
                           <div className="space-y-1 bg-primary/5 border border-primary/25 p-2.5 rounded-lg md:col-span-2">
                             <div className="font-bold text-primary mb-1 text-[9px] tabular-nums border-b border-primary/25">Compensation Details</div>
-                            <div className="grid grid-cols-4 gap-2 text-center text-xs tabular-nums font-semibold">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs tabular-nums font-semibold">
                               <div className="bg-secondary/20 p-1.5 rounded">
                                 <div className="text-[8px] text-muted-foreground uppercase">Basic</div>
                                 <div className="text-foreground">MVR {item.basicSalary ? item.basicSalary.toLocaleString("en-US") : "0"}</div>
@@ -6231,7 +6231,7 @@ export default function MasterConsoleView({
           </div>
           
           {/* CREATE-EDIT-DELETE-DISPLAY Options selectors */}
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {[
               { id: "create", label: "CREATE", color: "text-blue-500 bg-blue-500/5 hover:bg-blue-500/10" },
               { id: "edit", label: "EDIT", color: "text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20" },
@@ -6649,7 +6649,7 @@ export default function MasterConsoleView({
                 </div>
 
                 {/* Quick Item Search Input */}
-                <div className="w-56">
+                <div className="w-full sm:w-56 min-w-0">
                   <input
                     type="text"
                     value={itemSearchQuery}
@@ -6660,7 +6660,7 @@ export default function MasterConsoleView({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-1.5">
+              <div className="flex-1 overflow-auto overscroll-x-contain p-1.5">
                 <table className="w-full text-left tabular-nums text-xs border-collapse">
                   <thead className="bg-secondary/50 text-muted-foreground text-[10px] uppercase border-b border-border sticky top-0 z-10">
                     <tr>
@@ -7926,7 +7926,7 @@ export default function MasterConsoleView({
                         <span>Live Capacity Multiplier & Cost Difference Preview</span>
                         <span className="text-blue-600 dark:text-blue-400 font-bold">{packingForm.capacityKg || 0} {packingForm.capacityUnit || "kg"} Capacity</span>
                       </div>
-                      <div className="grid grid-cols-3 gap-2 text-center pt-1 font-mono">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center pt-1 font-mono">
                         <div className="bg-card p-2 rounded-lg border border-border">
                           <span className="text-[9px] text-muted-foreground uppercase block font-bold">Standard Purchase Cost</span>
                           <span className="text-xs font-bold text-foreground">MVR {((packingForm.capacityKg || 1) * 100).toLocaleString("en-US")}</span>

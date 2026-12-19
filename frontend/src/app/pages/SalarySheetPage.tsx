@@ -374,28 +374,28 @@ function SalarySheetPage({
       </div>
 
       {/* Disbursal Action & Filter Bar */}
-      <div className="bg-card border border-border rounded-lg p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="relative">
-            <Search size={14} className="absolute left-2.5 top-2.5 text-muted-foreground" />
+      <div className="bg-card border border-border rounded-lg p-3.5 sm:p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 flex-wrap w-full md:w-auto min-w-0">
+          <div className="relative w-full sm:w-60 min-w-0">
+            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               placeholder="Search staff in payroll..."
-              className="pl-8 pr-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 w-52 sm:w-60"
+              className="w-full pl-8 pr-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-teal-500"
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            <label className="text-[11px] font-bold text-muted-foreground uppercase">Disburse Via:</label>
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto min-w-0">
+            <label className="text-[11px] font-bold text-muted-foreground uppercase shrink-0">Disburse Via:</label>
             <select
               value={creditAccount}
               onChange={e => setCreditAccount(e.target.value)}
-              className="px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-teal-500"
+              className="w-full sm:w-auto sm:max-w-[260px] flex-1 min-w-0 px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-teal-500 truncate"
             >
               {disbursalLedgerOptions.length === 0 ? (
-                <option value="">-- No ledgers created in Master Data --</option>
+                <option value="">-- No ledgers in Master Data --</option>
               ) : (
                 disbursalLedgerOptions.map((acc) => (
                   <option key={acc} value={acc}>{acc}</option>
@@ -405,13 +405,13 @@ function SalarySheetPage({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
           <button
             type="button"
             onClick={handleExportCsv}
-            className="px-3.5 py-2 bg-secondary hover:bg-secondary/70 border border-border rounded-lg text-xs font-bold text-foreground transition-all flex items-center gap-1.5"
+            className="flex-1 sm:flex-initial justify-center px-3.5 py-2 min-h-[38px] bg-secondary hover:bg-secondary/70 border border-border rounded-lg text-xs font-bold text-foreground transition-colors flex items-center gap-1.5 cursor-pointer"
           >
-            <Download size={14} /> Export CSV
+            <Download size={14} className="shrink-0" /> Export CSV
           </button>
 
           <button
@@ -419,9 +419,9 @@ function SalarySheetPage({
             id="btn-post-salary"
             onClick={handlePostSalaryVoucher}
             disabled={submitting}
-            className="px-5 py-2 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold uppercase transition-all shadow-md flex items-center gap-2"
+            className="flex-1 sm:flex-initial justify-center px-4 sm:px-5 py-2 min-h-[38px] bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold uppercase transition-colors shadow-sm flex items-center gap-2 cursor-pointer"
           >
-            {submitting ? <RefreshCw size={14} className="animate-spin" /> : <CircleCheck size={14} />}
+            {submitting ? <RefreshCw size={14} className="animate-spin shrink-0" /> : <CircleCheck size={14} className="shrink-0" />}
             {submitting ? "Posting Voucher..." : "Post Disbursal Voucher"}
           </button>
         </div>

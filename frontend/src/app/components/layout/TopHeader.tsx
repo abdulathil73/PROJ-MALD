@@ -1,3 +1,4 @@
+import { memo } from "react";
 import {
   ArrowLeft, CreditCard, DollarSign, LogOut, Menu, Moon, Sun, User,
 } from "lucide-react";
@@ -100,7 +101,7 @@ function getPageTitle(page: string): string {
   }
 }
 
-export default function TopHeader({
+function TopHeader({
   page,
   previousPage,
   onGoBack,
@@ -124,113 +125,162 @@ export default function TopHeader({
       : PRECONFIGURED_COMPANIES.find(c => c && c.id === activeCompanyId) || PRECONFIGURED_COMPANIES[0];
   const branchDotColor = activeCompObj?.themeHex || "#7c3aed";
 
-  return (
-    <header className="min-h-[52px] sm:min-h-[56px] border-b border-border bg-card flex flex-wrap lg:flex-nowrap items-center px-3 sm:px-5 py-1.5 gap-x-2.5 gap-y-1.5 flex-shrink-0 justify-between no-print w-full max-w-full overflow-x-clip">
-      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-        <button
-          type="button"
-          className="lg:hidden inline-flex items-center justify-center min-w-[38px] min-h-[38px] -ml-1 text-muted-foreground hover:text-foreground hover:bg-secondary rounded-md transition-colors shrink-0 cursor-pointer"
-          onClick={() => setSidebarOpen(true)}
-          aria-label="Open navigation menu"
-          title="Open navigation menu"
-        >
-          <Menu size={20} aria-hidden="true" />
-        </button>
+  const showMobileSalesToggle = page === "sales" || page === "sales-billing";
+  const showMobilePurchaseToggle = page === "purchase" || page === "purchase-billing";
 
-        {onGoBack && (
+  return (
+    <header className="border-b border-border bg-card flex flex-col sm:flex-row sm:min-h-[56px] sm:items-center sm:justify-between px-3 sm:px-5 pt-[calc(0.375rem+env(safe-area-inset-top,0px))] pb-1.5 sm:py-1.5 gap-y-1.5 sm:gap-x-3 flex-shrink-0 no-print w-full max-w-full overflow-x-clip">
+      {/* Row 1 (Mobile) / Left Section (Tablet & Desktop): Menu, Back, Title, Payment Mode */}
+      <div className="flex items-center justify-between gap-2 min-w-0 sm:flex-1">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
           <button
             type="button"
-            onClick={onGoBack}
-            aria-label={
-              page === "dashboard"
-                ? "Back (Sign out confirmation)"
-                : `Back to ${getPageTitle(previousPage || "dashboard")}`
-            }
-            title={
-              page === "dashboard"
-                ? "Back (Sign out confirmation)"
-                : `Back to ${getPageTitle(previousPage || "dashboard")}`
-            }
-            className="inline-flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[36px] sm:min-h-[36px] border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground rounded-md transition-colors shrink-0 cursor-pointer"
+            className="lg:hidden inline-flex items-center justify-center min-w-[38px] min-h-[38px] -ml-1 text-muted-foreground hover:text-foreground hover:bg-secondary rounded-md transition-colors shrink-0 cursor-pointer"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Open navigation menu"
+            title="Open navigation menu"
           >
-            <ArrowLeft size={16} aria-hidden="true" />
+            <Menu size={20} aria-hidden="true" />
           </button>
-        )}
 
-        <h1 className="text-[15px] sm:text-base md:text-[17px] font-semibold text-foreground uppercase tracking-[0.04em] truncate">
-          {getPageTitle(page)}
-        </h1>
+          {onGoBack && (
+            <button
+              type="button"
+              onClick={onGoBack}
+              aria-label={
+                page === "dashboard"
+                  ? "Back (Sign out confirmation)"
+                  : `Back to ${getPageTitle(previousPage || "dashboard")}`
+              }
+              title={
+                page === "dashboard"
+                  ? "Back (Sign out confirmation)"
+                  : `Back to ${getPageTitle(previousPage || "dashboard")}`
+              }
+              className="inline-flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[36px] sm:min-h-[36px] border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground rounded-md transition-colors shrink-0 cursor-pointer"
+            >
+              <ArrowLeft size={16} aria-hidden="true" />
+            </button>
+          )}
 
-        {(page === "sales" || page === "sales-billing") && (
-          <div
-            className="hidden md:flex border border-border bg-secondary p-0.5 rounded-md gap-0.5 ml-2 shrink-0"
-            role="group"
-            aria-label="Sales payment mode"
+          <h1 className="text-[14px] sm:text-base md:text-[17px] font-semibold text-foreground uppercase tracking-[0.03em] truncate min-w-0 flex-1">
+            {getPageTitle(page)}
+          </h1>
+
+          {(page === "sales" || page === "sales-billing") && (
+            <div
+              className="hidden xl:flex border border-border bg-secondary p-0.5 rounded-md gap-0.5 ml-2 shrink-0"
+              role="group"
+              aria-label="Sales payment mode"
+            >
+              <button
+                type="button"
+                onClick={() => setSalesPaymentType("cash")}
+                aria-pressed={salesPaymentType !== "credit"}
+                className={`flex items-center gap-1.5 px-2.5 min-h-[30px] rounded text-xs font-medium transition-colors cursor-pointer ${
+                  salesPaymentType !== "credit"
+                    ? "bg-card text-foreground shadow-2xs border border-border/80"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <DollarSign size={12} aria-hidden="true" /> Cash
+              </button>
+              <button
+                type="button"
+                onClick={() => setSalesPaymentType("credit")}
+                aria-pressed={salesPaymentType === "credit"}
+                className={`flex items-center gap-1.5 px-2.5 min-h-[30px] rounded text-xs font-medium transition-colors cursor-pointer ${
+                  salesPaymentType === "credit"
+                    ? "bg-card text-foreground shadow-2xs border border-border/80"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <CreditCard size={12} aria-hidden="true" /> Credit
+              </button>
+            </div>
+          )}
+
+          {page === "purchase" && (
+            <div
+              className="hidden xl:flex border border-border bg-secondary p-0.5 rounded-md gap-0.5 ml-2 shrink-0"
+              role="group"
+              aria-label="Purchase payment mode"
+            >
+              <button
+                type="button"
+                onClick={() => setPurchasePaymentType("cash")}
+                aria-pressed={purchasePaymentType === "cash"}
+                className={`flex items-center gap-1.5 px-2.5 min-h-[30px] rounded text-xs font-medium transition-colors cursor-pointer ${
+                  purchasePaymentType === "cash"
+                    ? "bg-card text-foreground shadow-2xs border border-border/80"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <DollarSign size={12} aria-hidden="true" /> Cash
+              </button>
+              <button
+                type="button"
+                onClick={() => setPurchasePaymentType("credit")}
+                aria-pressed={purchasePaymentType === "credit"}
+                className={`flex items-center gap-1.5 px-2.5 min-h-[30px] rounded text-xs font-medium transition-colors cursor-pointer ${
+                  purchasePaymentType === "credit"
+                    ? "bg-card text-foreground shadow-2xs border border-border/80"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <CreditCard size={12} aria-hidden="true" /> Credit
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Mobile-only compact icon actions aligned right on Row 1 */}
+        <div className="flex sm:hidden items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsLoginModalOpen(true)}
+            aria-label={`Switch user account (current: ${currentUser?.employeeName || "System Admin"})`}
+            className="inline-flex items-center justify-center min-w-[34px] min-h-[34px] rounded-md bg-card hover:bg-secondary border border-border transition-colors cursor-pointer shrink-0"
+            title="Switch employee account"
           >
-            <button
-              type="button"
-              onClick={() => setSalesPaymentType("cash")}
-              aria-pressed={salesPaymentType !== "credit"}
-              className={`flex items-center gap-1.5 px-2.5 min-h-[30px] rounded text-xs font-medium transition-colors cursor-pointer ${
-                salesPaymentType !== "credit"
-                  ? "bg-card text-foreground shadow-2xs border border-border/80"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <DollarSign size={12} aria-hidden="true" /> Cash
-            </button>
-            <button
-              type="button"
-              onClick={() => setSalesPaymentType("credit")}
-              aria-pressed={salesPaymentType === "credit"}
-              className={`flex items-center gap-1.5 px-2.5 min-h-[30px] rounded text-xs font-medium transition-colors cursor-pointer ${
-                salesPaymentType === "credit"
-                  ? "bg-card text-foreground shadow-2xs border border-border/80"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <CreditCard size={12} aria-hidden="true" /> Credit
-            </button>
-          </div>
-        )}
+            <User size={14} className="text-muted-foreground" aria-hidden="true" />
+          </button>
 
-        {page === "purchase" && (
-          <div
-            className="hidden md:flex border border-border bg-secondary p-0.5 rounded-md gap-0.5 ml-2 shrink-0"
-            role="group"
-            aria-label="Purchase payment mode"
+          <button
+            type="button"
+            onClick={() => setDarkMode(!darkMode)}
+            aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+            aria-pressed={darkMode}
+            className="inline-flex items-center justify-center min-w-[34px] min-h-[34px] border border-border bg-card hover:bg-secondary rounded-md text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+            title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
           >
-            <button
-              type="button"
-              onClick={() => setPurchasePaymentType("cash")}
-              aria-pressed={purchasePaymentType === "cash"}
-              className={`flex items-center gap-1.5 px-2.5 min-h-[30px] rounded text-xs font-medium transition-colors cursor-pointer ${
-                purchasePaymentType === "cash"
-                  ? "bg-card text-foreground shadow-2xs border border-border/80"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <DollarSign size={12} aria-hidden="true" /> Cash
-            </button>
-            <button
-              type="button"
-              onClick={() => setPurchasePaymentType("credit")}
-              aria-pressed={purchasePaymentType === "credit"}
-              className={`flex items-center gap-1.5 px-2.5 min-h-[30px] rounded text-xs font-medium transition-colors cursor-pointer ${
-                purchasePaymentType === "credit"
-                  ? "bg-card text-foreground shadow-2xs border border-border/80"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <CreditCard size={12} aria-hidden="true" /> Credit
-            </button>
-          </div>
-        )}
+            {darkMode ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (onSignOut) {
+                onSignOut();
+              } else {
+                localStorage.removeItem("active_user_session");
+                setAppState("intro");
+                toast.info("Signed out.");
+              }
+            }}
+            aria-label="Sign out"
+            className="inline-flex items-center justify-center min-w-[34px] min-h-[34px] border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground rounded-md transition-colors cursor-pointer shrink-0"
+            title="Sign out"
+          >
+            <LogOut size={14} aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 max-w-full">
+      {/* Row 2 (Mobile <640px): Full-width readable Branch Switcher + Right Section (Tablet & Desktop >=640px) */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 w-full sm:w-auto max-w-full pt-1 border-t border-border/60 sm:pt-0 sm:border-t-0">
         {/* Active Company Switcher */}
-        <div className="flex items-center gap-2 bg-card border border-border hover:border-foreground/25 px-2 sm:px-2.5 min-h-[36px] rounded-md transition-colors max-w-[118px] sm:max-w-[235px]">
+        <div className="flex items-center gap-2 bg-card border border-border hover:border-foreground/25 px-2.5 min-h-[36px] rounded-md transition-colors flex-1 min-w-0 sm:flex-initial sm:max-w-[185px] lg:max-w-[235px]">
           <span
             className="w-2.5 h-2.5 rounded-full shrink-0"
             style={{ backgroundColor: branchDotColor }}
@@ -254,16 +304,57 @@ export default function TopHeader({
           </select>
         </div>
 
-        {/* Active User Account Profile */}
+        {(showMobileSalesToggle || showMobilePurchaseToggle) && (
+          <div
+            className="flex sm:hidden border border-border bg-secondary p-0.5 rounded-md gap-0.5 shrink-0"
+            role="group"
+            aria-label={showMobileSalesToggle ? "Sales payment mode" : "Purchase payment mode"}
+          >
+            <button
+              type="button"
+              onClick={() =>
+                showMobileSalesToggle ? setSalesPaymentType("cash") : setPurchasePaymentType("cash")
+              }
+              aria-pressed={
+                showMobileSalesToggle ? salesPaymentType !== "credit" : purchasePaymentType === "cash"
+              }
+              className={`px-2 min-h-[30px] rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+                (showMobileSalesToggle ? salesPaymentType !== "credit" : purchasePaymentType === "cash")
+                  ? "bg-card text-foreground shadow-2xs border border-border/80"
+                  : "text-muted-foreground"
+              }`}
+            >
+              Cash
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                showMobileSalesToggle ? setSalesPaymentType("credit") : setPurchasePaymentType("credit")
+              }
+              aria-pressed={
+                showMobileSalesToggle ? salesPaymentType === "credit" : purchasePaymentType === "credit"
+              }
+              className={`px-2 min-h-[30px] rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+                (showMobileSalesToggle ? salesPaymentType === "credit" : purchasePaymentType === "credit")
+                  ? "bg-card text-foreground shadow-2xs border border-border/80"
+                  : "text-muted-foreground"
+              }`}
+            >
+              Credit
+            </button>
+          </div>
+        )}
+
+        {/* Active User Account Profile (Tablet & Desktop) */}
         <button
           type="button"
           onClick={() => setIsLoginModalOpen(true)}
           aria-label={`Switch user account (current: ${currentUser?.employeeName || "System Admin"})`}
-          className="inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] px-2 sm:px-2.5 rounded-md bg-card hover:bg-secondary border border-border transition-colors text-xs cursor-pointer shrink-0"
+          className="hidden sm:inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] px-2 lg:px-2.5 rounded-md bg-card hover:bg-secondary border border-border transition-colors text-xs cursor-pointer shrink-0"
           title="Switch employee account"
         >
           <User size={14} className="text-muted-foreground shrink-0" aria-hidden="true" />
-          <span className="hidden sm:inline font-medium text-foreground truncate max-w-[120px]">
+          <span className="hidden lg:inline font-medium text-foreground truncate max-w-[120px]">
             {currentUser?.employeeName || "System Admin"}
           </span>
           <span className="hidden xl:inline px-1.5 py-0.5 rounded bg-secondary text-muted-foreground text-[10px] font-medium">
@@ -271,19 +362,19 @@ export default function TopHeader({
           </span>
         </button>
 
-        {/* Light/Dark Theme Toggle */}
+        {/* Light/Dark Theme Toggle (Tablet & Desktop) */}
         <button
           type="button"
           onClick={() => setDarkMode(!darkMode)}
           aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
           aria-pressed={darkMode}
-          className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] border border-border bg-card hover:bg-secondary rounded-md text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+          className="hidden sm:inline-flex items-center justify-center min-w-[36px] min-h-[36px] border border-border bg-card hover:bg-secondary rounded-md text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
           title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
         >
           {darkMode ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
         </button>
 
-        {/* Sign Out */}
+        {/* Sign Out (Tablet & Desktop) */}
         <button
           type="button"
           onClick={() => {
@@ -296,7 +387,7 @@ export default function TopHeader({
             }
           }}
           aria-label="Sign out"
-          className="inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] px-2 sm:px-2.5 border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground rounded-md text-xs font-medium transition-colors cursor-pointer shrink-0"
+          className="hidden sm:inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] px-2.5 border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground rounded-md text-xs font-medium transition-colors cursor-pointer shrink-0"
           title="Sign out"
         >
           <LogOut size={14} aria-hidden="true" />
@@ -310,3 +401,5 @@ export default function TopHeader({
     </header>
   );
 }
+
+export default memo(TopHeader);

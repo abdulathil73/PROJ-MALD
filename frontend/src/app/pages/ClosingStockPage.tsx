@@ -1482,29 +1482,29 @@ function ClosingStockPage({
           </div>
 
           {/* Filters Bar & Post Button */}
-          <div className="bg-card border border-border p-3.5 rounded-lg flex flex-col xl:flex-row justify-between items-start xl:items-end gap-3">
-            <div className="flex flex-wrap items-end gap-3 w-full xl:w-auto">
-              <div>
+          <div className="bg-card border border-border p-3.5 rounded-lg flex flex-col xl:flex-row justify-between items-stretch xl:items-end gap-3">
+            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:flex sm:flex-wrap items-end gap-2.5 sm:gap-3 w-full xl:w-auto min-w-0">
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-muted-foreground mb-1">
                   Reconciliation date
                 </label>
                 <DDMMYYYYDateInput
                   value={selectedDate}
                   onChange={setSelectedDate}
-                  wrapperClassName="w-40"
+                  wrapperClassName="w-full sm:w-40"
                   ariaLabel="Reconciliation date"
                   className="w-full px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs tabular-nums font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-muted-foreground mb-1">
                   Godown ({allGodowns.length})
                 </label>
                 <select
                   value={selectedGodown}
                   onChange={(e) => setSelectedGodown(e.target.value)}
-                  className="px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full sm:w-auto px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <option value="all">All godowns ({allGodowns.length})</option>
                   {allGodowns.map((g) => (
@@ -1515,12 +1515,12 @@ function ClosingStockPage({
                 </select>
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-muted-foreground mb-1">Category</label>
                 <select
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full sm:w-auto px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <option value="all">All categories</option>
                   {masterCategories.map((c) => (
@@ -1531,12 +1531,12 @@ function ClosingStockPage({
                 </select>
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-muted-foreground mb-1">Expiry status</label>
                 <select
                   value={expiryFilter}
                   onChange={(e) => setExpiryFilter(e.target.value as any)}
-                  className="px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full sm:w-auto px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <option value="all">All expiry status</option>
                   <option value="expired">Expired only</option>
@@ -1548,7 +1548,7 @@ function ClosingStockPage({
 
               <div
                 ref={productSearchWrapRef}
-                className="relative"
+                className="relative col-span-1 min-[360px]:col-span-2 sm:col-span-1 min-w-0"
                 {...(showProductSuggestions ? { "data-own-escape": "" } : {})}
               >
                 <label className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground mb-1">
@@ -1575,7 +1575,7 @@ function ClosingStockPage({
                     onKeyDown={handleProductSearchKeyDown}
                     placeholder="Type product name & press Enter..."
                     aria-label="Search and select product"
-                    className="pl-3 pr-7 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring w-60 sm:w-64"
+                    className="pl-3 pr-7 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring w-full sm:w-64"
                   />
                   {searchQuery && (
                     <button
@@ -1601,7 +1601,7 @@ function ClosingStockPage({
                   <ul
                     ref={productDropdownListRef}
                     role="listbox"
-                    className="absolute z-40 mt-1 left-0 w-72 sm:w-80 max-h-64 overflow-y-auto bg-card border border-border rounded-lg shadow-lg py-1 text-xs"
+                    className="absolute z-40 mt-1 left-0 right-0 sm:right-auto w-full sm:w-80 max-w-[calc(100vw-2rem)] max-h-64 overflow-y-auto overscroll-contain bg-card border border-border rounded-lg shadow-lg py-1 text-xs"
                   >
                     {filteredItems.slice(0, 40).map((it, idx) => {
                       const isHighlighted = idx === Math.min(productSuggestionIdx, Math.min(filteredItems.length, 40) - 1);

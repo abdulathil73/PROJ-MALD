@@ -94,13 +94,13 @@ function AddProductModal({ isOpen, onClose, onSave }: AddProductModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-[110] bg-[#0d1410]/55 flex items-center justify-center p-4">
-      <div className="bg-card border border-border rounded-lg shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        <div className="px-5 py-4 border-b border-border bg-secondary/20 flex justify-between items-center">
+    <div className="fixed inset-0 z-[110] bg-[#0d1410]/55 flex items-center justify-center p-3 sm:p-4 overscroll-contain">
+      <div className="bg-card border border-border rounded-lg shadow-xl w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-border bg-secondary/20 flex justify-between items-center shrink-0">
           <h3 className="font-semibold text-foreground font-serif text-sm">Register New Product</h3>
-          <button type="button" onClick={onClose} className="p-1.5 hover:bg-secondary rounded-lg text-muted-foreground"><X size={16} /></button>
+          <button type="button" onClick={onClose} aria-label="Close dialog" className="inline-flex items-center justify-center min-w-[34px] min-h-[34px] hover:bg-secondary rounded-lg text-muted-foreground cursor-pointer"><X size={16} /></button>
         </div>
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto overscroll-contain">
           <div>
             <label className="block font-mono text-muted-foreground mb-1">Product Name</label>
             <input
@@ -160,7 +160,7 @@ function AddProductModal({ isOpen, onClose, onSave }: AddProductModalProps) {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block font-mono text-muted-foreground mb-1">Buy Price (MVR)</label>
               <input

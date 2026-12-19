@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, memo } from "react";
 import { ChevronDown, ChevronRight, Database, FileText, Receipt, X } from "lucide-react";
 import { NAV_ITEMS } from "../../utils/appUtils";
 
@@ -73,7 +73,7 @@ function SubNavItem({
   );
 }
 
-export default function Sidebar({
+function Sidebar({
   page,
   setPage,
   sidebarOpen,
@@ -108,12 +108,12 @@ export default function Sidebar({
     <aside
       aria-label="Primary sidebar"
       className={`
-        fixed inset-y-0 left-0 z-[80] w-[276px] xl:w-[288px] max-w-[88vw] bg-sidebar border-r border-sidebar-border flex flex-col transition-transform duration-200 ease-out will-change-transform overscroll-contain
-        lg:static lg:z-auto lg:translate-x-0 lg:will-change-auto no-print shrink-0
-        ${sidebarOpen ? "translate-x-0 shadow-2xl lg:shadow-none" : "-translate-x-full pointer-events-none lg:pointer-events-auto"}
+        fixed inset-y-0 left-0 z-[80] w-[276px] xl:w-[288px] max-w-[88vw] bg-sidebar border-r border-sidebar-border flex flex-col transition-transform duration-[260ms] [transition-timing-function:var(--ease-drawer)] overscroll-contain
+        lg:static lg:z-auto lg:translate-x-0 no-print shrink-0
+        ${sidebarOpen ? "translate-x-0 shadow-2xl will-change-transform lg:shadow-none lg:will-change-auto" : "-translate-x-full pointer-events-none lg:pointer-events-auto"}
       `}
     >
-      <div className="h-[52px] sm:h-[56px] px-4 border-b border-sidebar-border flex items-center justify-between gap-2.5 shrink-0">
+      <div className="min-h-[52px] sm:min-h-[56px] pt-[env(safe-area-inset-top,0px)] px-4 border-b border-sidebar-border flex items-center justify-between gap-2.5 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <div
             className="w-8 h-8 rounded-md bg-primary flex items-center justify-center text-primary-foreground font-bold text-[13px] tracking-tight shrink-0"
@@ -211,8 +211,9 @@ export default function Sidebar({
                     onFocus={() => onPreloadPage?.("sales-billing")}
                     onClick={() => {
                       setSalesOpen((prev) => !prev);
-                      setPage("sales-billing");
-                      setSidebarOpen(false);
+                      if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+                        setPage("sales-billing");
+                      }
                     }}
                     className={navBtnClass(salesActive)}
                   >
@@ -312,8 +313,9 @@ export default function Sidebar({
                     onFocus={() => onPreloadPage?.("purchase-billing")}
                     onClick={() => {
                       setPurchaseSubOpen((prev) => !prev);
-                      setPage("purchase-billing");
-                      setSidebarOpen(false);
+                      if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+                        setPage("purchase-billing");
+                      }
                     }}
                     className={navBtnClass(purchaseActive)}
                   >
@@ -407,8 +409,9 @@ export default function Sidebar({
                       <div className="space-y-1">
                         <button
                           type="button"
+                          aria-expanded={masterAccountsOpen}
                           onClick={() => setMasterAccountsOpen((prev) => !prev)}
-                          className="w-full flex items-center justify-between px-3 py-1.5 min-h-[34px] rounded-md text-[13px] font-semibold uppercase tracking-[0.03em] text-foreground/90 hover:bg-sidebar-accent/70 cursor-pointer"
+                          className="w-full flex items-center justify-between px-3 py-1.5 min-h-[38px] lg:min-h-[34px] rounded-md text-[13px] font-semibold uppercase tracking-[0.03em] text-foreground/90 hover:bg-sidebar-accent/70 cursor-pointer"
                         >
                           <span>Accounts</span>
                           {masterAccountsOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
@@ -458,8 +461,9 @@ export default function Sidebar({
                       <div className="space-y-1">
                         <button
                           type="button"
+                          aria-expanded={masterInventoryOpen}
                           onClick={() => setMasterInventoryOpen((prev) => !prev)}
-                          className="w-full flex items-center justify-between px-3 py-1.5 min-h-[34px] rounded-md text-[13px] font-semibold uppercase tracking-[0.03em] text-foreground/90 hover:bg-sidebar-accent/70 cursor-pointer"
+                          className="w-full flex items-center justify-between px-3 py-1.5 min-h-[38px] lg:min-h-[34px] rounded-md text-[13px] font-semibold uppercase tracking-[0.03em] text-foreground/90 hover:bg-sidebar-accent/70 cursor-pointer"
                         >
                           <span>Inventory</span>
                           {masterInventoryOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
@@ -871,3 +875,5 @@ export default function Sidebar({
     </aside>
   );
 }
+
+export default memo(Sidebar);
