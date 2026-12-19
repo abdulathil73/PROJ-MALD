@@ -14,6 +14,11 @@ import {
 import {
   LogisticsVisualizer
 } from "../components/SharedWidgets";
+import {
+  computePeriodPhysicalAdjustmentVal,
+  computeStockValuationAsOfDate,
+  roundCurrency,
+} from "../utils/financialStatementsUtils";
 
 // ─── Dashboard Page ──────────────────────────────────────────────────────────
 
@@ -205,93 +210,41 @@ function DashboardPage({
       }
     });
 
-    // 2. Closing Stock Valuation (Linked directly with Stock Inventory Grand Total)
-    const closingVal = (products || []).reduce((acc, p) => acc + ((Number(p?.stock) || 0) * (Number(p?.buyPrice) || 0)), 0);
+    // 2. Closing Stock Valuation as of period endDate (respects historical dates & matches Reports P&L)
+    const closingSnap = computeStockValuationAsOfDate({
+      products,
+      entries,
+      asOfDate: selectedPeriod === "all_time" ? null : periodDates.endDate,
+      activeCompanyId,
+    });
+    const closingVal = closingSnap.totalValuation;
 
-    // 3. Opening Stock Valuation determination based on selected time condition
-    // For any period with a prior reference date, opening stock is yesterday's / prior period's closing stock
-    let openingVal = 0;
+    // 3. Opening Stock Valuation as of day before period start (all godowns, zero double-counting)
+    const openingVal =
+      selectedPeriod === "all_time" || !periodDates.dayBeforeStr
+        ? 0
+        : computeStockValuationAsOfDate({
+            products,
+            entries,
+            asOfDate: periodDates.dayBeforeStr,
+            activeCompanyId,
+          }).totalValuation;
 
-    if (selectedPeriod === "all_time") {
-      openingVal = 0;
-    } else {
-      let savedPriorRecordVal: number | null = null;
-      if (periodDates.dayBeforeStr) {
-        try {
-          const rawDaily = localStorage.getItem("daily_closing_stocks");
-          if (rawDaily) {
-            const parsedDaily = JSON.parse(rawDaily);
-            if (Array.isArray(parsedDaily)) {
-              // Direct match for yesterday's recorded snapshot (day before period)
-              const found = parsedDaily.find((r: any) =>
-                r && r.date === periodDates.dayBeforeStr &&
-                (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId)
-              );
-              if (found && Array.isArray(found.items)) {
-                savedPriorRecordVal = found.items.reduce((acc: number, item: any) =>
-                  acc + ((Number(item.physicalClosing ?? item.expectedClosing ?? 0)) * (Number(item.pricePerUnit || item.buyPrice || 0))), 0
-                );
-              }
-            }
-          }
-        } catch (e) {}
-      }
+    const physicalAdjVal = computePeriodPhysicalAdjustmentVal({
+      entries,
+      products,
+      startDate: periodDates.startDate,
+      endDate: periodDates.endDate,
+      periodPreset: selectedPeriod,
+    });
 
-      if (savedPriorRecordVal !== null && savedPriorRecordVal > 0) {
-        openingVal = savedPriorRecordVal;
-      } else {
-        // Standard Accounting Dynamic Derivation:
-        // Opening Stock Qty per product = currentStock - periodPurchases + periodSales
-        // Opening Stock Valuation = sum(Opening Qty * buyPrice)
-        let derivedOpeningVal = 0;
-        (products || []).forEach(p => {
-          if (!p) return;
-          const currentQty = Number(p.stock || 0);
-          const buyRate = Number(p.buyPrice || p.standardPurchaseCost || 0);
-          let pPurchased = 0;
-          let pSold = 0;
-          validInEntries.forEach(e => {
-            if (e.items && e.items.length > 0) {
-              e.items.forEach(i => {
-                if (i.productId === p.id) {
-                  const mult = getPackingMultiplier(i.packingType, p.unit);
-                  pPurchased += (Number(i.quantity) || 0) * mult;
-                }
-              });
-            } else if (e.productId === p.id) {
-              const mult = getPackingMultiplier(e.packingType, p.unit);
-              pPurchased += (Number(e.quantity) || 0) * mult;
-            }
-          });
-          validOutEntries.forEach(e => {
-            if (e.items && e.items.length > 0) {
-              e.items.forEach(i => {
-                if (i.productId === p.id) {
-                  const mult = getPackingMultiplier(i.packingType, p.unit);
-                  pSold += (Number(i.quantity) || 0) * mult;
-                }
-              });
-            } else if (e.productId === p.id) {
-              const mult = getPackingMultiplier(e.packingType, p.unit);
-              pSold += (Number(e.quantity) || 0) * mult;
-            }
-          });
-          const openQty = Math.max(0, currentQty - pPurchased + pSold);
-          derivedOpeningVal += openQty * buyRate;
-        });
-
-        openingVal = derivedOpeningVal > 0 ? derivedOpeningVal : Math.max(0, closingVal - totalPurchaseCost + cogsOfSoldGoods);
-      }
-    }
-
-    // Accounting & User formula: TOTAL CONSUMPTION (COGS) = OPENING STOCK + TOTAL PURCHASES - CLOSING STOCK
-    let calculatedConsumption = openingVal + totalPurchaseCost - closingVal;
-    if (calculatedConsumption < 0) {
-      calculatedConsumption = 0;
-    }
+    // Accounting formula: TOTAL CONSUMPTION (COGS) = OPENING STOCK + TOTAL PURCHASES + PHYSICAL ADJ - CLOSING STOCK
+    const calculatedConsumption = roundCurrency(
+      Math.max(0, openingVal + totalPurchaseCost + physicalAdjVal - closingVal)
+    );
 
     // NET PROFIT = TOTAL SALES - CONSUMPTION
-    const netProfit = totalRev - calculatedConsumption;
+    const netProfit = roundCurrency(totalRev - calculatedConsumption);
 
     return {
       revenue: totalRev,

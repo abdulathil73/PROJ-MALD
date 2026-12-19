@@ -28,6 +28,10 @@ import {
   computeMasterTrialBalance,
   useMasterLedgers,
 } from "../utils/masterLedgers";
+import {
+  computeBalanceSheetSummary,
+  computeTradingProfitAndLoss,
+} from "../utils/financialStatementsUtils";
 
 // ─── Cargo Spoilage Audit Report View ────────────────────────────────────────
 
@@ -930,360 +934,96 @@ function ReportsPage({
     };
   }, [entries, vouchers, customers, suppliers, startDate, endDate, periodPreset, masterLedgers]);
 
-  const plCalculated = useMemo(() => {
-    // 1. Gross Sales Billing Total (type === "out", excluding quotation) within date range
-    let salesRevenue = 0;
-    let salesCount = 0;
-    let salesQty = 0;
-
-    // 2. Gross Purchase Billing Total (type === "in", excluding purchase_order) within date range
-    let purchasesRevenue = 0;
-    let purchaseCount = 0;
-    let purchaseQty = 0;
-
-    const isEntryInPeriod = (entryDate: string) => {
-      if (!entryDate || periodPreset === "all_time") return true;
-      const iso = normalizeToISODate(entryDate);
-      if (startDate) {
-        const sIso = normalizeToISODate(startDate);
-        if (iso < sIso) return false;
+  const effectiveClosingRecordsForReports = useMemo<ClosingStockRecordLike[]>(() => {
+    if (reportClosingRecords.length > 0) return reportClosingRecords;
+    try {
+      const rawDaily =
+        (activeCompanyId && activeCompanyId !== "all"
+          ? localStorage.getItem(`company_${activeCompanyId}_daily_closing_stocks`)
+          : null) || localStorage.getItem("daily_closing_stocks");
+      if (rawDaily) {
+        const parsed = JSON.parse(rawDaily);
+        if (Array.isArray(parsed)) return parsed;
       }
-      if (endDate) {
-        const eIso = normalizeToISODate(endDate);
-        if (iso > eIso) return false;
-      }
-      return true;
-    };
+    } catch {}
+    return [];
+  }, [reportClosingRecords, activeCompanyId]);
 
-    (entries || []).forEach(e => {
-      if (!isFinancialEntry(e)) return;
-      if (!isEntryInPeriod(e.date)) return;
-
-      const amt = (typeof e.grandTotal === "number" && e.grandTotal > 0)
-        ? e.grandTotal
-        : (e.items && e.items.length > 0)
-          ? e.items.reduce((sum, item) => sum + (item.grandTotal || item.subTotal || ((item.quantity || 0) * (item.pricePerUnit || 0) * (1 + (item.gstPercent || 0)/100))), 0)
-          : (e.subTotal ? e.subTotal * (1 + (e.gstPercent || 12)/100) : (e.quantity || 0) * (e.pricePerUnit || 0) * (1 + (e.gstPercent || 12)/100));
-
-      const qty = e.items ? e.items.reduce((sum, item) => sum + (item.quantity || 0), 0) : (e.quantity || 0);
-
-      if (e.type === "out") {
-        salesRevenue += amt;
-        salesCount++;
-        salesQty += qty;
-      } else if (e.type === "in") {
-        const sub = (e.subType || "").toLowerCase();
-        const partner = (e.partner || "").toLowerCase();
-        const id = String(e.id || "");
-        const inv = String(e.invoiceNo || "").toUpperCase();
-        if (sub === "initial" || sub === "opening" || sub === "stock-transfer" || sub === "transfer" || sub === "grn") return;
-        if (partner.includes("initial") || partner.includes("opening") || partner.includes("sample")) return;
-        if (id.startsWith("sample") || id.startsWith("init") || ["e1", "e2", "e3", "e4", "1", "2", "3", "4"].includes(id)) return;
-        if (inv.startsWith("GRN") || inv.startsWith("DN") || inv.startsWith("DLN") || inv.startsWith("QTN") || inv.startsWith("PO")) return;
-
-        purchasesRevenue += amt;
-        purchaseCount++;
-        purchaseQty += qty;
-      }
-    });
-
-    if (salesRevenue === 0 && doubleEntryBalances.periodSales > 0) {
-      salesRevenue = doubleEntryBalances.periodSales;
-    }
-    if (purchasesRevenue === 0 && doubleEntryBalances.periodPurchases > 0) {
-      purchasesRevenue = doubleEntryBalances.periodPurchases;
-    }
-
-    // 3. Stock Movement Map & COGS of Sold Goods (Matches Dashboard Overview)
-    const prodQtyMap: Record<string, { purchased: number; sold: number }> = {};
-    const prodMap = new Map((products || []).map(p => [p?.id, p]));
-    let cogsOfSoldGoods = 0;
-
-    (entries || []).forEach(e => {
-      if (!isFinancialEntry(e)) return;
-      if (!isEntryInPeriod(e.date)) return;
-
-      if (e.items && e.items.length > 0) {
-        e.items.forEach((i: any) => {
-          if (!i || !i.productId) return;
-          if (!prodQtyMap[i.productId]) prodQtyMap[i.productId] = { purchased: 0, sold: 0 };
-          const p = prodMap.get(i.productId);
-          const packingMultiplier = getPackingMultiplier(i.packingType, p?.unit);
-          const effectiveQty = (Number(i.quantity) || 0) * (packingMultiplier || 1);
-
-          if (e.type === "in") {
-            const sub = (e.subType || "").toLowerCase();
-            const partner = (e.partner || "").toLowerCase();
-            const id = String(e.id || "");
-            const inv = String(e.invoiceNo || "").toUpperCase();
-            if (sub !== "initial" && sub !== "opening" && sub !== "stock-transfer" && sub !== "transfer" && sub !== "grn" &&
-                !partner.includes("initial") && !partner.includes("opening") && !partner.includes("sample") &&
-                !id.startsWith("sample") && !id.startsWith("init") && !["e1", "e2", "e3", "e4", "1", "2", "3", "4"].includes(id) &&
-                !inv.startsWith("GRN") && !inv.startsWith("DN") && !inv.startsWith("DLN") && !inv.startsWith("QTN") && !inv.startsWith("PO")) {
-              prodQtyMap[i.productId].purchased += (Number(i.quantity) || 0);
-            }
-          } else if (e.type === "out") {
-            prodQtyMap[i.productId].sold += (Number(i.quantity) || 0);
-            const buyRate = Number(p?.buyPrice || p?.standardPurchaseCost || i.costPrice || i.buyPrice || 0);
-            cogsOfSoldGoods += effectiveQty * buyRate;
-          }
-        });
-      } else if (e.productId) {
-        if (!prodQtyMap[e.productId]) prodQtyMap[e.productId] = { purchased: 0, sold: 0 };
-        const p = prodMap.get(e.productId);
-        const packingMultiplier = getPackingMultiplier(e.packingType, p?.unit);
-        const effectiveQty = (Number(e.quantity) || 0) * (packingMultiplier || 1);
-
-        if (e.type === "in") {
-          const sub = (e.subType || "").toLowerCase();
-          const partner = (e.partner || "").toLowerCase();
-          const id = String(e.id || "");
-          const inv = String(e.invoiceNo || "").toUpperCase();
-          if (sub !== "initial" && sub !== "opening" && sub !== "stock-transfer" && sub !== "transfer" && sub !== "grn" &&
-              !partner.includes("initial") && !partner.includes("opening") && !partner.includes("sample") &&
-              !id.startsWith("sample") && !id.startsWith("init") && !["e1", "e2", "e3", "e4", "1", "2", "3", "4"].includes(id) &&
-              !inv.startsWith("GRN") && !inv.startsWith("DN") && !inv.startsWith("DLN") && !inv.startsWith("QTN") && !inv.startsWith("PO")) {
-            prodQtyMap[e.productId].purchased += (Number(e.quantity) || 0);
-          }
-        } else if (e.type === "out") {
-          prodQtyMap[e.productId].sold += (Number(e.quantity) || 0);
-          const buyRate = Number(p?.buyPrice || p?.standardPurchaseCost || 0);
-          cogsOfSoldGoods += effectiveQty * buyRate;
-        }
-      }
-    });
-
-    // 4. Closing Stock Valuation (Matches Stock Inventory Grand Total & Dashboard Overview)
-    let closingStockValuation = 0;
-    let closingStockUnits = 0;
-    const closingItemsList: { name: string; qty: number; buyPrice: number; totalVal: number }[] = [];
-
-    (products || []).forEach(p => {
-      if (!p) return;
-      const currentQty = Number(p.stock || 0);
-      const buyRate = Number(p.buyPrice || p.standardPurchaseCost || 0);
-      const cVal = currentQty * buyRate;
-
-      closingStockUnits += currentQty;
-      closingStockValuation += cVal;
-
-      if (currentQty > 0) {
-        closingItemsList.push({ name: p.name, qty: currentQty, buyPrice: buyRate, totalVal: cVal });
-      }
-    });
-
-    // 5. Opening Stock Valuation (Identical to Dashboard Overview)
-    let openingStockValuation = 0;
-    let openingStockUnits = 0;
-    const openingItemsList: { name: string; qty: number; buyPrice: number; totalVal: number }[] = [];
-
-    if (periodPreset === "all_time") {
-      openingStockValuation = 0;
-      openingStockUnits = 0;
-    } else {
-      let savedPriorRecordVal: number | null = null;
-      let savedPriorUnits = 0;
-      let dayBeforeIso = "";
-
-      if (startDate) {
-        const parts = startDate.split("-");
-        if (parts.length === 3) {
-          const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-          d.setDate(d.getDate() - 1);
-          const y = d.getFullYear();
-          const m = String(d.getMonth() + 1).padStart(2, "0");
-          const dt = String(d.getDate()).padStart(2, "0");
-          dayBeforeIso = `${y}-${m}-${dt}`;
-        }
-      }
-
-      if (dayBeforeIso) {
-        try {
-          const rawDaily = localStorage.getItem("daily_closing_stocks");
-          if (rawDaily) {
-            const parsedDaily = JSON.parse(rawDaily);
-            if (Array.isArray(parsedDaily)) {
-              const found = parsedDaily.find((r: any) =>
-                r && r.date === dayBeforeIso &&
-                (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId)
-              );
-              if (found && Array.isArray(found.items)) {
-                savedPriorRecordVal = found.items.reduce((acc: number, item: any) =>
-                  acc + ((Number(item.physicalClosing ?? item.expectedClosing ?? 0)) * (Number(item.pricePerUnit || item.buyPrice || 0))), 0
-                );
-                savedPriorUnits = found.items.reduce((acc: number, item: any) =>
-                  acc + Number(item.physicalClosing ?? item.expectedClosing ?? 0), 0
-                );
-                found.items.forEach((item: any) => {
-                  const qty = Number(item.physicalClosing ?? item.expectedClosing ?? 0);
-                  const rate = Number(item.pricePerUnit || item.buyPrice || 0);
-                  if (qty > 0) {
-                    openingItemsList.push({
-                      name: item.productName || item.name || "Item",
-                      qty,
-                      buyPrice: rate,
-                      totalVal: qty * rate
-                    });
-                  }
-                });
-              }
-            }
-          }
-        } catch (e) {}
-      }
-
-      if (savedPriorRecordVal !== null && savedPriorRecordVal > 0) {
-        openingStockValuation = savedPriorRecordVal;
-        openingStockUnits = savedPriorUnits;
-        // Derive opening units & per-product item list backwards from stock and period transactions
-        (products || []).forEach(p => {
-          if (!p) return;
-          const currentQty = Number(p.stock || 0);
-          const buyRate = Number(p.buyPrice || p.standardPurchaseCost || 0);
-          const purchasedQty = prodQtyMap[p.id]?.purchased || 0;
-          const soldQty = prodQtyMap[p.id]?.sold || 0;
-          const openQty = Math.max(0, currentQty - purchasedQty + soldQty);
-          const oVal = openQty * buyRate;
-
-          openingStockUnits += openQty;
-          if (openQty > 0) {
-            openingItemsList.push({ name: p.name, qty: openQty, buyPrice: buyRate, totalVal: oVal });
-          }
-        });
-
-        const derivedOpeningVal = openingItemsList.reduce((acc, i) => acc + i.totalVal, 0);
-        const dynamicOpening = Math.max(0, closingStockValuation - purchasesRevenue + cogsOfSoldGoods);
-        openingStockValuation = derivedOpeningVal > 0 ? derivedOpeningVal : dynamicOpening;
-      }
-    }
-
-    // 6. Cost of Goods Sold (COGS / Consumption)
-    // Accounting & User formula: TOTAL CONSUMPTION (COGS) = OPENING STOCK + TOTAL PURCHASES - CLOSING STOCK
-    let calculatedConsumption = openingStockValuation + purchasesRevenue - closingStockValuation;
-    if (calculatedConsumption < 0) {
-      calculatedConsumption = 0;
-    }
-
-    const cogs = calculatedConsumption;
-
-    // 7. Gross Trading Profit = Sales Revenue - COGS
-    const grossProfit = salesRevenue - cogs;
-    const grossProfitMarginPct = salesRevenue > 0 ? (grossProfit / salesRevenue) * 100 : 0;
-
-    // 8. Indirect Operating Expenses
-    const operatingExpenses = 0;
-    const otherIncome = 0;
-    const totalIndirectExpenses = 0;
-
-    // 9. Net Operating Profit = Gross Profit + Other Income - Indirect Expenses
-    const netProfit = grossProfit + otherIncome - totalIndirectExpenses;
-    const netProfitMarginPct = salesRevenue > 0 ? (netProfit / salesRevenue) * 100 : 0;
-
-    return {
-      salesRevenue,
-      salesCount,
-      salesQty,
-      purchasesRevenue,
-      purchaseCount,
-      purchaseQty,
-      openingStockValuation,
-      openingStockUnits,
-      openingItemsList,
-      closingStockValuation,
-      closingStockUnits,
-      closingItemsList,
-      cogs,
-      grossProfit,
-      grossProfitMarginPct,
-      operatingExpenses,
-      otherIncome,
-      totalIndirectExpenses,
-      netProfit,
-      netProfitMarginPct
-    };
-  }, [entries, products, doubleEntryBalances, startDate, endDate, periodPreset, activeCompanyId]);
+  const plCalculated = useMemo(
+    () =>
+      computeTradingProfitAndLoss({
+        products,
+        entries,
+        closingRecords: effectiveClosingRecordsForReports,
+        activeCompanyId,
+        startDate,
+        endDate,
+        periodPreset,
+        doubleEntryPeriodSales: doubleEntryBalances.periodSales,
+        doubleEntryPeriodPurchases: doubleEntryBalances.periodPurchases,
+        doubleEntryPeriodOtherIncome: doubleEntryBalances.periodOtherIncome,
+        doubleEntryPeriodExpenses: doubleEntryBalances.periodExpenses,
+      }),
+    [
+      products,
+      entries,
+      effectiveClosingRecordsForReports,
+      activeCompanyId,
+      startDate,
+      endDate,
+      periodPreset,
+      doubleEntryBalances,
+    ]
+  );
 
   const bsCalculated = useMemo(() => {
-    // 1. Stock Valuation linked directly with plCalculated!
-    const stockValuation = plCalculated.closingStockValuation;
-    const closingUnits = plCalculated.closingStockUnits;
-    const closingItems = plCalculated.closingItemsList;
+    // 1. Trade Receivables / Debtors (Customer-by-customer breakdown)
+    const debtorList = (customers || [])
+      .map((c) => {
+        const key = (c?.name || "").trim();
+        const balance = (doubleEntryBalances?.customerBalances || {})[key] || { sales: 0, receipts: 0 };
+        const outstanding = Math.max(0, balance.sales - balance.receipts);
+        return { name: c?.name || "Customer", outstanding, phone: c?.phone || "", email: c?.email || "" };
+      })
+      .filter((c) => c.outstanding > 0);
 
-    // 2. Liquid Assets (Cash & Bank)
-    const cashBalance = doubleEntryBalances.pettyCash;
-    const bankBalance = doubleEntryBalances.hdfcBank;
+    const debtors =
+      debtorList.length > 0
+        ? debtorList.reduce((sum, d) => sum + d.outstanding, 0)
+        : Math.max(0, doubleEntryBalances.sundryDebtors);
 
-    // 3. Trade Receivables / Debtors (Customer-by-customer breakdown)
-    const debtorList = (customers || []).map(c => {
-      const key = (c?.name || "").trim();
-      const balance = (doubleEntryBalances?.customerBalances || {})[key] || { sales: 0, receipts: 0 };
-      const outstanding = Math.max(0, balance.sales - balance.receipts);
-      return { name: c?.name || "Customer", outstanding, phone: c?.phone || "", email: c?.email || "" };
-    }).filter(c => c.outstanding > 0);
+    // 2. Trade Payables / Creditors (Supplier-by-supplier breakdown)
+    const creditorList = (suppliers || [])
+      .map((s) => {
+        const key = (s?.name || "").trim();
+        const balance = (doubleEntryBalances?.supplierBalances || {})[key] || { purchases: 0, payments: 0 };
+        const outstanding = Math.max(0, balance.purchases - balance.payments);
+        return { name: s?.name || "Supplier", outstanding, phone: s?.phone || "", email: (s as any)?.email || "" };
+      })
+      .filter((s) => s.outstanding > 0);
 
-    const debtors = debtorList.length > 0
-      ? debtorList.reduce((sum, d) => sum + d.outstanding, 0)
-      : Math.max(0, doubleEntryBalances.sundryDebtors);
+    const creditors =
+      creditorList.length > 0
+        ? creditorList.reduce((sum, c) => sum + c.outstanding, 0)
+        : Math.max(0, doubleEntryBalances.sundryCreditors);
 
-    // 4. Non-Current Assets (Fixed assets, warehouse fittings)
-    const fixedAssets = 0;
-
-    // Total Assets
-    const currentAssets = stockValuation + cashBalance + bankBalance + debtors;
-    const totalAssets = currentAssets + fixedAssets;
-
-    // 5. Trade Payables / Creditors (Supplier-by-supplier breakdown)
-    const creditorList = (suppliers || []).map(s => {
-      const key = (s?.name || "").trim();
-      const balance = (doubleEntryBalances?.supplierBalances || {})[key] || { purchases: 0, payments: 0 };
-      const outstanding = Math.max(0, balance.purchases - balance.payments);
-      return { name: s?.name || "Supplier", outstanding, phone: s?.phone || "", email: (s as any)?.email || "" };
-    }).filter(s => s.outstanding > 0);
-
-    const creditors = creditorList.length > 0
-      ? creditorList.reduce((sum, c) => sum + c.outstanding, 0)
-      : Math.max(0, doubleEntryBalances.sundryCreditors);
-
-    const taxesPayable = 0;
-    const currentLiabilities = creditors + taxesPayable;
-
-    // 6. Capital & Equity (Direct P&L Link)
-    const capitalAccount = doubleEntryBalances.ownerCapital > 0
-      ? doubleEntryBalances.ownerCapital
-      : Math.max(0, totalAssets - currentLiabilities - plCalculated.netProfit);
-
-    const netProfitFromPl = plCalculated.netProfit; // DIRECT LINK TO P&L
-
-    // Retained Earnings balances out the equity:
-    // Total Equity = Owner Capital + Current Period Net Profit (P&L) + Retained Earnings
-    // Total Liabilities & Equity = Current Liabilities + Total Equity = Total Assets
-    const retainedEarnings = totalAssets - currentLiabilities - capitalAccount - netProfitFromPl;
-    const totalEquity = capitalAccount + netProfitFromPl + retainedEarnings;
-    const totalLiabilitiesAndEquity = currentLiabilities + totalEquity;
+    const summary = computeBalanceSheetSummary({
+      pl: plCalculated,
+      cashBalance: doubleEntryBalances.pettyCash,
+      bankBalance: doubleEntryBalances.hdfcBank,
+      debtors,
+      creditors,
+      ownerCapitalLedger: doubleEntryBalances.ownerCapital,
+      fixedAssets: 0,
+      taxesPayable: 0,
+    });
 
     return {
-      stockValuation,
-      closingUnits,
-      closingItems,
-      cashBalance,
-      bankBalance,
+      ...summary,
       debtorList,
-      debtors,
-      fixedAssets,
-      currentAssets,
-      totalAssets,
       creditorList,
-      creditors,
-      taxesPayable,
-      currentLiabilities,
-      capitalAccount,
-      netProfitFromPl,
-      retainedEarnings,
-      totalEquity,
-      totalLiabilitiesAndEquity,
-      isBalanced: Math.abs(totalAssets - totalLiabilitiesAndEquity) < 0.1,
     };
-  }, [products, doubleEntryBalances, plCalculated, customers, suppliers]);
+  }, [doubleEntryBalances, plCalculated, customers, suppliers]);
 
   const trialBalanceRows = useMemo(
     () =>
@@ -3028,9 +2768,30 @@ function ReportsPage({
                       </div>
                     </div>
 
+                    {Math.abs(plCalculated.physicalStockAdjustmentVal) > 0.005 && (
+                      <div className="flex justify-between items-center py-1.5 px-3 bg-primary/5 rounded-lg border border-primary/20 text-foreground font-semibold">
+                        <span className="flex items-center gap-2">
+                          <span className="px-1.5 py-0.5 bg-primary/15 text-primary rounded text-[10px] font-bold">
+                            {plCalculated.physicalStockAdjustmentVal >= 0 ? "+ ADD" : "- ADJ"}
+                          </span>
+                          Physical Stock Adjustments (Direct Count Entries)
+                        </span>
+                        <span className="font-bold tabular-nums">
+                          {plCalculated.physicalStockAdjustmentVal >= 0 ? "+ " : "- "}
+                          {fmt(Math.abs(plCalculated.physicalStockAdjustmentVal))}
+                        </span>
+                      </div>
+                    )}
+
                     <div className="flex justify-between py-1.5 px-3 bg-secondary/40 rounded-lg font-bold text-foreground">
                       <span>Subtotal: Total Goods Available for Sale</span>
-                      <span>{fmt(plCalculated.openingStockValuation + plCalculated.purchasesRevenue)}</span>
+                      <span>
+                        {fmt(
+                          plCalculated.openingStockValuation +
+                            plCalculated.purchasesRevenue +
+                            plCalculated.physicalStockAdjustmentVal
+                        )}
+                      </span>
                     </div>
 
                     {/* Closing Stock Line */}
@@ -3101,12 +2862,20 @@ function ReportsPage({
                           </thead>
                           <tbody className="divide-y divide-border/50">
                             {(() => {
-                              const incomeVouchers = (vouchers || []).filter(v => {
+                              const customerNamesSet = new Set(
+                                (customers || []).map((c) => (c?.name || "").toLowerCase().trim())
+                              );
+                              const incomeVouchers = (vouchers || []).filter((v) => {
                                 if (v.type !== "receipt") return false;
                                 if (periodPreset !== "all_time" && (startDate || endDate)) {
                                   if (!isDateWithinRange(v.date, startDate, endDate)) return false;
                                 }
-                                return true;
+                                const creditLower = (v.creditAccount || "").toLowerCase().trim();
+                                const isCustomerReceipt =
+                                  customerNamesSet.has(creditLower) ||
+                                  creditLower.includes("debtor") ||
+                                  creditLower.includes("customer");
+                                return !isCustomerReceipt;
                               });
 
                               if (incomeVouchers.length === 0) {
@@ -3184,12 +2953,20 @@ function ReportsPage({
                           </thead>
                           <tbody className="divide-y divide-border/50">
                             {(() => {
-                              const expenseVouchers = (vouchers || []).filter(v => {
+                              const supplierNamesSet = new Set(
+                                (suppliers || []).map((s) => (s?.name || "").toLowerCase().trim())
+                              );
+                              const expenseVouchers = (vouchers || []).filter((v) => {
                                 if (v.type !== "payment") return false;
                                 if (periodPreset !== "all_time" && (startDate || endDate)) {
                                   if (!isDateWithinRange(v.date, startDate, endDate)) return false;
                                 }
-                                return true;
+                                const debitLower = (v.debitAccount || "").toLowerCase().trim();
+                                const isSupplierPayment =
+                                  supplierNamesSet.has(debitLower) ||
+                                  debitLower.includes("creditor") ||
+                                  debitLower.includes("supplier");
+                                return !isSupplierPayment;
                               });
 
                               if (expenseVouchers.length === 0) {
@@ -3675,9 +3452,16 @@ function ReportsPage({
                         <span className="text-primary font-bold">{fmt(bsCalculated.totalEquity)}</span>
                       </div>
 
-                      <div className="flex justify-between py-1 px-1 text-muted-foreground border-b border-border/30">
-                        <span>Owner's Opening Capital Contribution</span>
-                        <span className="font-bold text-foreground">{fmt(bsCalculated.capitalAccount)}</span>
+                      <div className="flex justify-between items-start gap-2 py-1 px-1 text-muted-foreground border-b border-border/30">
+                        <div>
+                          <span>Owner's Opening Capital Contribution</span>
+                          {!bsCalculated.hasExplicitOwnerCapital && (
+                            <span className="block text-[10px] text-muted-foreground/80">
+                              Auto-derived from Opening Net Assets (add a Capital Ledger in Master Data to set manually)
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-bold text-foreground shrink-0">{fmt(bsCalculated.capitalAccount)}</span>
                       </div>
 
                       {/* DIRECT P&L LINK FOR NET PROFIT */}
