@@ -30,8 +30,8 @@ import {
   hasQtyExpressionOperator,
   normalizeExpiryDateList,
   normalizePhysicalGodownCode,
+  resolveAdditivePhysicalEntry,
   resolveClosingSavedExpiries,
-  resolvePhysicalClosingQuantities,
   resolveProductExpiryInfo,
   resolveSameDayItemOpeningStock,
   roundPhysicalQty,
@@ -51,6 +51,9 @@ interface DailyClosingStockItem {
   stockOut: number;
   expectedClosing: number;
   physicalClosing: number;
+  basePhysicalStock?: number;
+  pendingAddQty?: number;
+  targetGodownStock?: number;
   systemStock?: number;
   enteredPhysicalQty?: number;
   unitQty?: number | null;
@@ -479,6 +482,88 @@ function ClosingStockPage({
     return Math.max(0, currentStock - stockIn + stockOut);
   };
 
+  const getStoredPhysicalStockForDate = (productId: string, godownId: string, targetDateStr: string): number => {
+    if (!godownId || godownId === "all") {
+      if (allGodowns.length > 0) {
+        return roundPhysicalQty(
+          allGodowns.reduce((sum, g) => sum + getStoredPhysicalStockForDate(productId, g.code, targetDateStr), 0)
+        );
+      }
+      return 0;
+    }
+
+    // 1. Same-day closing record for this godown
+    const sameDayRecord = closingRecords.find(
+      (r) =>
+        r &&
+        r.date === targetDateStr &&
+        (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
+        matchesRecordGodown(r.godownId, godownId)
+    );
+    if (sameDayRecord && Array.isArray(sameDayRecord.items)) {
+      const sameDayItem = sameDayRecord.items.find((i) => i.productId === productId);
+      if (sameDayItem) {
+        if (sameDayItem.isDraft === true) {
+          if (typeof sameDayItem.basePhysicalStock === "number") {
+            return Math.max(0, roundPhysicalQty(sameDayItem.basePhysicalStock));
+          }
+          if (typeof sameDayItem.openingStock === "number") {
+            return Math.max(0, roundPhysicalQty(sameDayItem.openingStock));
+          }
+        } else if (typeof sameDayItem.physicalClosing === "number") {
+          return Math.max(0, roundPhysicalQty(sameDayItem.physicalClosing));
+        }
+      }
+    }
+
+    // 2. Most recent posted record prior to targetDateStr (handles yesterday & skipped days)
+    const priorRecords = closingRecords
+      .filter(
+        (r) =>
+          r &&
+          r.date &&
+          r.date < targetDateStr &&
+          (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
+          matchesRecordGodown(r.godownId, godownId)
+      )
+      .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+
+    for (const rec of priorRecords) {
+      if (!Array.isArray(rec.items)) continue;
+      const priorItem = rec.items.find((i) => i.productId === productId);
+      if (priorItem && priorItem.isDraft !== true && typeof priorItem.physicalClosing === "number") {
+        return Math.max(0, roundPhysicalQty(priorItem.physicalClosing));
+      }
+    }
+
+    // 3. Fallback: cumulative physical_adjustment stock entries for this product & godown up to targetDateStr
+    const targetNorm = normalizePhysicalGodownCode(godownId);
+    let physAdjNet = 0;
+    (entries || []).forEach((e) => {
+      if (!e) return;
+      const sub = String(e.subType || "").toLowerCase();
+      const idStr = String(e.id || "").toLowerCase();
+      if (sub !== "physical_adjustment" && sub !== "physical_stock" && !idStr.startsWith("phys_adj_")) return;
+      const eDate = e.date ? e.date.split("T")[0] : "";
+      if (targetDateStr && eDate && eDate > targetDateStr) return;
+      const coeff = e.type === "in" ? 1 : -1;
+      const list =
+        Array.isArray(e.items) && e.items.length > 0
+          ? e.items
+          : e.productId
+          ? [{ productId: e.productId, godown: e.godown, quantity: e.quantity || 0 }]
+          : [];
+      list.forEach((it: any) => {
+        if (it.productId !== productId) return;
+        const gNorm = normalizePhysicalGodownCode(it.godown || e.godown);
+        if (targetNorm && gNorm !== targetNorm) return;
+        physAdjNet += (Number(it.quantity) || 0) * coeff;
+      });
+    });
+
+    return Math.max(0, roundPhysicalQty(physAdjNet));
+  };
+
   // Inputs scoped by (companyId, date, godown, productId) so switching godown/date never leaks values
   const [qtyOverrides, setQtyOverrides] = useState<Record<string, PhysicalClosingQtyOverride>>({});
   const [editingCell, setEditingCell] = useState<{ key: string; field: "physical" | "unit"; raw: string; dirty?: boolean } | null>(null);
@@ -529,13 +614,15 @@ function ClosingStockPage({
       const prevItem = prevRecord?.items?.find((i) => i.productId === pId);
 
       const packInfo = getProductPackXMultiplier(prod);
-      const resolvedQty = resolvePhysicalClosingQuantities({
-        expectedClosing: expected,
+      const currentGodownStock = getProductStockForGodown(prod, selectedGodown);
+      const storedPhysicalStock = getStoredPhysicalStockForDate(pId, selectedGodown, selectedDate);
+      const resolvedQty = resolveAdditivePhysicalEntry({
+        storedPhysicalStock,
         packInfo,
         override: qtyOverrides[inputKey],
         savedItem,
       });
-      const physical = resolvedQty.effectivePhysicalClosing;
+      const physical = resolvedQty.totalPhysicalStock;
 
       const savedExpiryLookup = resolveClosingSavedExpiries({
         closingRecords,
@@ -580,8 +667,8 @@ function ClosingStockPage({
       const variance = roundPhysicalQty(physical - systemStock);
       const varianceVal = variance * pricePerUnit;
       const isPendingPost = Boolean(
-        savedItem?.isDraft ||
-          Object.prototype.hasOwnProperty.call(qtyOverrides, inputKey) ||
+        resolvedQty.hasPendingEntry ||
+          (savedItem?.isDraft && (Number(savedItem.pendingAddQty) || 0) > 0) ||
           hasManualExpiry
       );
       const expiryStatus = getExpiryBadgeStatus(expiryInfo.expiryDate, selectedDate);
@@ -595,12 +682,18 @@ function ClosingStockPage({
         stockIn,
         stockOut,
         expectedClosing: expected,
+        storedPhysicalStock: resolvedQty.storedPhysicalStock,
+        pendingAddQty: resolvedQty.pendingAddQty,
+        hasPendingQtyEntry: resolvedQty.hasPendingEntry,
+        currentGodownStock,
         physicalClosing: physical,
         physicalVal,
         systemStock,
         systemVal,
-        enteredPhysicalQty: resolvedQty.enteredPhysicalQty,
-        unitQty: resolvedQty.unitQty,
+        enteredPhysicalQty: resolvedQty.inputPhysicalQty ?? 0,
+        inputPhysicalQty: resolvedQty.inputPhysicalQty,
+        unitQty: resolvedQty.inputUnitQty,
+        inputUnitQty: resolvedQty.inputUnitQty,
         isUnitQtyActive: resolvedQty.isUnitQtyActive,
         packMultiplier: resolvedQty.packMultiplier,
         packSpec: resolvedQty.packSpec,
@@ -860,21 +953,25 @@ function ClosingStockPage({
         ? { multiplier: item.packMultiplier, spec: item.packSpec || "" }
         : null;
       const resolvedQty = options?.qtyOverride
-        ? resolvePhysicalClosingQuantities({
-            expectedClosing: item.expectedClosing,
+        ? resolveAdditivePhysicalEntry({
+            storedPhysicalStock: item.storedPhysicalStock,
             packInfo,
             override: options.qtyOverride,
           })
         : {
-            enteredPhysicalQty: item.enteredPhysicalQty,
-            unitQty: item.unitQty,
-            effectivePhysicalClosing: item.physicalClosing,
+            hasPendingEntry: item.hasPendingQtyEntry,
+            inputPhysicalQty: item.inputPhysicalQty,
+            inputUnitQty: item.inputUnitQty,
+            pendingAddQty: item.pendingAddQty,
+            storedPhysicalStock: item.storedPhysicalStock,
+            totalPhysicalStock: item.physicalClosing,
             isUnitQtyActive: item.isUnitQtyActive,
             packMultiplier: item.packMultiplier,
             packSpec: item.packSpec,
           };
 
-      const physicalClosing = resolvedQty.effectivePhysicalClosing;
+      const pendingAddQty = resolvedQty.pendingAddQty;
+      const physicalClosing = resolvedQty.totalPhysicalStock;
       const consumption = Math.max(0, item.openingStock + item.stockIn - physicalClosing);
       const consumptionVal = consumption * item.pricePerUnit;
       const variance = roundPhysicalQty(physicalClosing - item.systemStock);
@@ -883,11 +980,13 @@ function ClosingStockPage({
       const mergedBatchExpiries = normalizeExpiryDateList([...item.batchExpiries, ...validExpiries]);
 
       const sigKey = `${activeCompanyId}::${targetDate}::${normalizedTargetGodown}::${item.productId}`;
-      const sig = `${physicalClosing}|${resolvedQty.enteredPhysicalQty}|${resolvedQty.unitQty ?? ""}|${validExpiries.join(",")}`;
+      const sig = `${pendingAddQty}|${physicalClosing}|${resolvedQty.inputPhysicalQty ?? ""}|${resolvedQty.inputUnitQty ?? ""}|${validExpiries.join(",")}`;
       if (!options?.force && lastPersistedSigRef.current[sigKey] === sig) {
         if (!options?.silent) {
           toast.success(
-            `Saved entry for ${item.productName} (${physicalClosing} ${item.unit}) — click Post closing to store in ${getGodownLabel(normalizedTargetGodown)}.`
+            pendingAddQty > 0
+              ? `Saved +${fmtQty(pendingAddQty)} ${item.unit} for ${item.productName} — click Post closing to add to ${getGodownLabel(normalizedTargetGodown)}.`
+              : `Saved entry for ${item.productName} — click Post closing to update ${getGodownLabel(normalizedTargetGodown)}.`
           );
         }
         return;
@@ -903,10 +1002,12 @@ function ClosingStockPage({
         stockIn: item.stockIn,
         stockOut: item.stockOut,
         expectedClosing: item.expectedClosing,
+        basePhysicalStock: resolvedQty.storedPhysicalStock,
+        pendingAddQty,
         physicalClosing,
         systemStock: item.systemStock,
-        enteredPhysicalQty: resolvedQty.enteredPhysicalQty,
-        unitQty: resolvedQty.isUnitQtyActive ? resolvedQty.unitQty : undefined,
+        enteredPhysicalQty: resolvedQty.inputPhysicalQty ?? 0,
+        unitQty: resolvedQty.isUnitQtyActive ? (resolvedQty.inputUnitQty ?? 0) : undefined,
         packMultiplier: resolvedQty.packMultiplier ?? undefined,
         packSpec: resolvedQty.packSpec ?? undefined,
         consumption,
@@ -962,11 +1063,17 @@ function ClosingStockPage({
 
           if (!options?.silent) {
             toast.success(
-              `Saved entry for ${item.productName}: ${physicalClosing} ${item.unit}${
-                validExpiries.length > 0
-                  ? ` · ${validExpiries.length} expiry date${validExpiries.length > 1 ? "s" : ""}`
-                  : ""
-              } — click Post closing to store in ${getGodownLabel(normalizedTargetGodown)}.`
+              pendingAddQty > 0
+                ? `Saved +${fmtQty(pendingAddQty)} ${item.unit} for ${item.productName} (New physical stock: ${fmtQty(physicalClosing)} ${item.unit})${
+                    validExpiries.length > 0
+                      ? ` · ${validExpiries.length} expiry date${validExpiries.length > 1 ? "s" : ""}`
+                      : ""
+                  } — click Post closing to add to ${getGodownLabel(normalizedTargetGodown)}.`
+                : `Saved entry for ${item.productName}${
+                    validExpiries.length > 0
+                      ? ` · ${validExpiries.length} expiry date${validExpiries.length > 1 ? "s" : ""}`
+                      : ""
+                  } — click Post closing to update ${getGodownLabel(normalizedTargetGodown)}.`
             );
           }
         } catch (err: any) {
@@ -1009,14 +1116,23 @@ function ClosingStockPage({
       return;
     }
     const newOverrides: Record<string, PhysicalClosingQtyOverride> = {};
+    let filledCount = 0;
     filteredItems.forEach((item) => {
-      newOverrides[makeInputKey(item.productId)] = item.isUnitQtyActive
-        ? { source: "unit", value: item.expectedClosing }
-        : { source: "physical", value: item.expectedClosing };
+      const remainingToMatchExpected = roundPhysicalQty(item.expectedClosing - item.storedPhysicalStock);
+      if (remainingToMatchExpected > 0) {
+        filledCount += 1;
+        newOverrides[makeInputKey(item.productId)] = item.isUnitQtyActive
+          ? { source: "unit", value: remainingToMatchExpected }
+          : { source: "physical", value: remainingToMatchExpected };
+      }
     });
     setEditingCell(null);
+    if (filledCount === 0) {
+      toast.info("All visible products already meet or exceed expected stock.");
+      return;
+    }
     setQtyOverrides((prev) => ({ ...prev, ...newOverrides }));
-    toast.success("Filled physical closing stock to match calculated expected stock.");
+    toast.success(`Filled remaining expected stock difference for ${filledCount} product${filledCount > 1 ? "s" : ""}.`);
   };
 
   const handlePostClosingStock = async () => {
@@ -1041,10 +1157,13 @@ function ClosingStockPage({
 
       const recordId = `closing-${selectedDate}-${normalizedSelectedGodown}-${Date.now()}`;
       const itemsToSave: DailyClosingStockItem[] = reconciliationItems.map((item) => {
+        const addedQty = item.pendingAddQty;
+        const nextPhysicalStock = item.physicalClosing; // storedPhysicalStock + addedQty
+        const nextGodownStock = roundPhysicalQty(item.currentGodownStock + addedQty);
         const updatedBreakdown = { ...item.godownBreakdown };
-        updatedBreakdown[normalizedSelectedGodown] = item.physicalClosing;
-        // After clicking Post closing, the entered qty updates into that product row's Opening stock
-        const postedOpening = item.physicalClosing;
+        updatedBreakdown[normalizedSelectedGodown] = nextGodownStock;
+        // After clicking Post closing, stored physical stock updates into that product row's Opening stock
+        const postedOpening = nextPhysicalStock;
         return {
           productId: item.productId,
           productName: item.productName,
@@ -1054,11 +1173,14 @@ function ClosingStockPage({
           stockIn: item.stockIn,
           stockOut: item.stockOut,
           expectedClosing: postedOpening + item.stockIn - item.stockOut,
-          physicalClosing: item.physicalClosing,
-          // Preserve pre-post systemStock in the audit log so Physical - System = Variance in Closing Logs
+          basePhysicalStock: nextPhysicalStock,
+          pendingAddQty: 0,
+          physicalClosing: nextPhysicalStock,
+          targetGodownStock: nextGodownStock,
+          // Preserve systemStock (Purchase/Sales only) so Physical - System = Variance in Closing Logs
           systemStock: item.systemStock,
-          enteredPhysicalQty: item.enteredPhysicalQty,
-          unitQty: item.isUnitQtyActive ? item.unitQty : undefined,
+          enteredPhysicalQty: item.inputPhysicalQty ?? 0,
+          unitQty: item.isUnitQtyActive ? (item.inputUnitQty ?? undefined) : undefined,
           packMultiplier: item.packMultiplier ?? undefined,
           packSpec: item.packSpec ?? undefined,
           consumption: item.consumption,
@@ -1132,7 +1254,10 @@ function ClosingStockPage({
       // Optimistically reflect posted godown stocks while fresh server products refresh
       const nextOptimistic: Record<string, Record<string, number>> = {};
       itemsToSave.forEach((it) => {
-        nextOptimistic[it.productId] = { [normalizedSelectedGodown]: it.physicalClosing };
+        nextOptimistic[it.productId] = {
+          [normalizedSelectedGodown]:
+            typeof it.targetGodownStock === "number" ? it.targetGodownStock : it.physicalClosing,
+        };
       });
       setOptimisticGodownStocks(nextOptimistic);
 
@@ -1140,7 +1265,7 @@ function ClosingStockPage({
       setOptimisticGodownStocks({});
 
       toast.success(
-        `Posted closing stock to ${getGodownLabel(normalizedSelectedGodown)} for ${formatISOToDDMMYYYY(selectedDate) || selectedDate}. Selected godown stock & Opening balances updated.`
+        `Posted to ${getGodownLabel(normalizedSelectedGodown)} for ${formatISOToDDMMYYYY(selectedDate) || selectedDate}. Entered qty added to stock & stored as Physical stock; inputs cleared.`
       );
     } catch (err: any) {
       setOptimisticGodownStocks({});
@@ -1787,18 +1912,25 @@ function ClosingStockPage({
                                   autoComplete="off"
                                   disabled={isGodownEntryDisabled}
                                   aria-label={`Unit Qty for ${item.productName}`}
+                                  placeholder="0"
                                   title={
                                     selectedGodown === "all"
                                       ? "Select a specific godown above to enter and store stock"
-                                      : `${item.packSpec}: ${item.enteredPhysicalQty} × ${item.packMultiplier} = ${item.unitQty ?? 0} ${item.unit}. Supports + addition (e.g. 100+50).`
+                                      : `${item.packSpec}: enter Unit Qty to add (e.g. 100+50). Adds into stock & Physical stock on Post closing, then clears.`
                                   }
-                                  value={isEditingUnit ? editingCell.raw : String(item.unitQty ?? 0)}
+                                  value={
+                                    isEditingUnit
+                                      ? editingCell.raw
+                                      : item.inputUnitQty !== null
+                                      ? String(item.inputUnitQty)
+                                      : ""
+                                  }
                                   onFocus={(e) => {
                                     setActiveProductId(item.productId);
                                     setEditingCell({
                                       key: inputKey,
                                       field: "unit",
-                                      raw: String(item.unitQty ?? 0),
+                                      raw: item.inputUnitQty !== null ? String(item.inputUnitQty) : "",
                                       dirty: false,
                                     });
                                     e.currentTarget.select();
@@ -1915,18 +2047,25 @@ function ClosingStockPage({
                                 autoComplete="off"
                                 disabled={isGodownEntryDisabled}
                                 aria-label={`Physical closing for ${item.productName}`}
+                                placeholder="0"
                                 title={
                                   selectedGodown === "all"
                                     ? "Select a specific godown above to enter and store stock"
-                                    : `Enter qty or add with + (e.g. 20+20 → 40). Click Post closing to store in ${getGodownLabel(selectedGodown)}.`
+                                    : `Enter qty to add or use + (e.g. 20+20 → 40). Adds into ${getGodownLabel(selectedGodown)} & Physical stock on Post closing, then clears.`
                                 }
-                                value={isEditingPhysical ? editingCell.raw : String(item.enteredPhysicalQty)}
+                                value={
+                                  isEditingPhysical
+                                    ? editingCell.raw
+                                    : item.inputPhysicalQty !== null
+                                    ? String(item.inputPhysicalQty)
+                                    : ""
+                                }
                                 onFocus={(e) => {
                                   setActiveProductId(item.productId);
                                   setEditingCell({
                                     key: inputKey,
                                     field: "physical",
-                                    raw: String(item.enteredPhysicalQty),
+                                    raw: item.inputPhysicalQty !== null ? String(item.inputPhysicalQty) : "",
                                     dirty: false,
                                   });
                                   e.currentTarget.select();
@@ -2152,7 +2291,7 @@ function ClosingStockPage({
                             </div>
                           </td>
 
-                          {/* Physical stock column (entered effective stock qty + value) */}
+                          {/* Physical stock column (stored cumulative physical stock + pending add preview) */}
                           <td className="px-3 py-2.5 text-right tabular-nums text-foreground">
                             <div className="font-semibold text-primary">
                               {fmtQty(item.physicalClosing)} {item.unit}
@@ -2160,6 +2299,11 @@ function ClosingStockPage({
                             <span className="text-[11px] text-muted-foreground block">
                               {fmt(item.physicalVal)}
                             </span>
+                            {item.pendingAddQty > 0 && (
+                              <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                                +{fmtQty(item.pendingAddQty)} pending
+                              </span>
+                            )}
                           </td>
 
                           {/* System stock column (current live godown stock qty + value) */}
@@ -2237,13 +2381,19 @@ function ClosingStockPage({
                       {summaryMetrics.totalExpectedQty.toLocaleString()}
                     </td>
                     <td className="px-3 py-3 text-center tabular-nums text-primary">
-                      <div>{summaryMetrics.totalUnitQty.toLocaleString()}</div>
+                      <div>
+                        {summaryMetrics.totalUnitQty > 0
+                          ? `+${summaryMetrics.totalUnitQty.toLocaleString()}`
+                          : "—"}
+                      </div>
                       <span className="text-[10px] font-normal text-muted-foreground block">
-                        Total: {summaryMetrics.totalPhysicalQty.toLocaleString()}
+                        Pending add
                       </span>
                     </td>
                     <td className="px-3 py-3 text-center tabular-nums text-foreground">
-                      {summaryMetrics.totalEnteredPhysicalQty.toLocaleString()}
+                      {summaryMetrics.totalEnteredPhysicalQty > 0
+                        ? `+${summaryMetrics.totalEnteredPhysicalQty.toLocaleString()}`
+                        : "—"}
                     </td>
                     <td className="px-3 py-3 text-left text-[11px] font-medium text-muted-foreground tabular-nums">
                       {filteredItems.filter((i) => Boolean(i.expiryDate)).length} / {filteredItems.length} set

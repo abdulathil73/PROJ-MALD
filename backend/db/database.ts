@@ -1329,7 +1329,11 @@ export class Database {
         if (normalizeGodownKey(k) === targetGodown) currentExisting += Number(v || 0);
       }
       const currentEffective = currentComputed !== 0 ? currentComputed : currentExisting;
-      const targetQty = Math.max(0, round4(Number(it.physicalClosing || 0)));
+      const rawTarget =
+        (it as any).targetGodownStock !== undefined && (it as any).targetGodownStock !== null
+          ? Number((it as any).targetGodownStock)
+          : Number(it.physicalClosing || 0);
+      const targetQty = Math.max(0, round4(rawTarget));
       return Math.abs(targetQty - currentEffective) > 1e-6;
     });
 
@@ -1349,7 +1353,11 @@ export class Database {
       const prod: any = prodById.get(item.productId);
       if (!prod) continue;
 
-      const targetQty = Math.max(0, round4(Number(item.physicalClosing || 0)));
+      const rawTarget =
+        (item as any).targetGodownStock !== undefined && (item as any).targetGodownStock !== null
+          ? Number((item as any).targetGodownStock)
+          : Number(item.physicalClosing || 0);
+      const targetQty = Math.max(0, round4(rawTarget));
       const prodGMap = stockIndex.byProductGodown.get(item.productId);
       let entriesNetForGodown = 0;
       if (prodGMap) {

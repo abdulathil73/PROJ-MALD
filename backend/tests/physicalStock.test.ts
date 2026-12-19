@@ -23,6 +23,7 @@ import {
   normalizeExpiryDateList,
   normalizeExpiryToISO,
   normalizePhysicalGodownCode,
+  resolveAdditivePhysicalEntry,
   resolveClosingSavedExpiries,
   resolvePhysicalClosingQuantities,
   resolveProductExpiryInfo,
@@ -810,9 +811,14 @@ test("Physical stock workflow saves draft on Enter without updating godown, post
     "Frontend Post closing must pass syncGodownStock: true"
   );
   assert.ok(
-    pageSrc.includes("const postedOpening = item.physicalClosing;") &&
+    pageSrc.includes("const postedOpening = nextPhysicalStock;") &&
       pageSrc.includes("openingStock: postedOpening"),
-    "Post closing must update each product row's openingStock to its entered physicalClosing qty"
+    "Post closing must update each product row's openingStock to its stored physical stock"
+  );
+  assert.ok(
+    pageSrc.includes("resolveAdditivePhysicalEntry") &&
+      pageSrc.includes("targetGodownStock: nextGodownStock"),
+    "Physical stock entry must add entered qty into godown stock & stored physical stock and clear inputs after Post closing"
   );
 
   // Frontend table headers: Consumption & Closing value removed; replaced with Physical stock, System stock, and Variance last
@@ -1081,4 +1087,155 @@ test("resolveSameDayItemOpeningStock keeps pre-post Opening on drafts and shows 
     resolveSameDayItemOpeningStock({ openingStock: 0, physicalClosing: 0, isDraft: false }),
     0
   );
+});
+
+test("resolveAdditivePhysicalEntry keeps inputs empty after post, adds entered qty into stored Physical stock, and restores unposted drafts", () => {
+  const pack160 = extractPackXMultiplierFromText("AJINO MOTO-160X100G");
+  const pack50 = extractPackXMultiplierFromText("AJINOMOTO-50X350G");
+
+  // 1. Untouched or already-posted product -> BOTH Unit Qty & Physical closing inputs are EMPTY (null)
+  const initial = resolveAdditivePhysicalEntry({
+    storedPhysicalStock: 9660,
+    packInfo: pack160,
+    savedItem: { physicalClosing: 9660, pendingAddQty: 0, isDraft: false },
+  });
+  assert.equal(initial.hasPendingEntry, false);
+  assert.equal(initial.inputPhysicalQty, null);
+  assert.equal(initial.inputUnitQty, null);
+  assert.equal(initial.pendingAddQty, 0);
+  assert.equal(initial.storedPhysicalStock, 9660);
+  assert.equal(initial.totalPhysicalStock, 9660);
+
+  // 2. User enters 20+20 = 40 in Physical closing -> Unit Qty = 6400, adds +6400 onto stored 9660 = 16060
+  const enteredPhy = resolveAdditivePhysicalEntry({
+    storedPhysicalStock: 9660,
+    packInfo: pack160,
+    override: { source: "physical", value: evaluatePhysicalQtyExpression("20+20")! },
+  });
+  assert.equal(enteredPhy.hasPendingEntry, true);
+  assert.equal(enteredPhy.inputPhysicalQty, 40);
+  assert.equal(enteredPhy.inputUnitQty, 6400);
+  assert.equal(enteredPhy.pendingAddQty, 6400);
+  assert.equal(enteredPhy.totalPhysicalStock, 16060);
+
+  // 3. User enters 100+50 = 150 in Unit Qty on 50X350G -> Physical closing = 3, adds +150 onto stored 500 = 650
+  const enteredUnit = resolveAdditivePhysicalEntry({
+    storedPhysicalStock: 500,
+    packInfo: pack50,
+    override: { source: "unit", value: evaluatePhysicalQtyExpression("100+50")! },
+  });
+  assert.equal(enteredUnit.hasPendingEntry, true);
+  assert.equal(enteredUnit.inputUnitQty, 150);
+  assert.equal(enteredUnit.inputPhysicalQty, 3);
+  assert.equal(enteredUnit.pendingAddQty, 150);
+  assert.equal(enteredUnit.totalPhysicalStock, 650);
+
+  // 4. Reload while unposted draft exists -> restores entered draft values in input boxes
+  const restoredDraft = resolveAdditivePhysicalEntry({
+    storedPhysicalStock: 9660,
+    packInfo: pack160,
+    savedItem: {
+      basePhysicalStock: 9660,
+      pendingAddQty: 6400,
+      enteredPhysicalQty: 40,
+      unitQty: 6400,
+      physicalClosing: 16060,
+      isDraft: true,
+    },
+  });
+  assert.equal(restoredDraft.hasPendingEntry, true);
+  assert.equal(restoredDraft.inputPhysicalQty, 40);
+  assert.equal(restoredDraft.inputUnitQty, 6400);
+  assert.equal(restoredDraft.pendingAddQty, 6400);
+  assert.equal(restoredDraft.totalPhysicalStock, 16060);
+
+  // 5. After clicking Post closing -> inputs clear to EMPTY again while 16060 remains stored as Physical stock
+  const afterPost = resolveAdditivePhysicalEntry({
+    storedPhysicalStock: 16060,
+    packInfo: pack160,
+    savedItem: {
+      basePhysicalStock: 16060,
+      pendingAddQty: 0,
+      enteredPhysicalQty: 40,
+      unitQty: 6400,
+      physicalClosing: 16060,
+      isDraft: false,
+    },
+  });
+  assert.equal(afterPost.hasPendingEntry, false);
+  assert.equal(afterPost.inputPhysicalQty, null);
+  assert.equal(afterPost.inputUnitQty, null);
+  assert.equal(afterPost.pendingAddQty, 0);
+  assert.equal(afterPost.storedPhysicalStock, 16060);
+  assert.equal(afterPost.totalPhysicalStock, 16060);
+});
+
+test("Database.syncPhysicalStockItemsToGodown honors additive targetGodownStock on top of existing Purchase/Sales stock", async () => {
+  const db = new PGlite();
+  try {
+    const schemaSql = fs.readFileSync(path.join(process.cwd(), "backend/db/schema.sql"), "utf8");
+    await db.exec(schemaSql);
+
+    await db.query(
+      `INSERT INTO products (id, name, category, unit, buy_price, sell_price, godown_stocks, stock)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      ["p_almond", "ALMOND-1KG", "DRY FRUITS", "KG", 100, 130, JSON.stringify({ CGD: 70 }), 70]
+    );
+    await db.query(
+      `INSERT INTO stock_entries (id, product_id, godown, type, quantity, price_per_unit, date, partner, note, sub_type, delivery_status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      ["e_pur_1", "p_almond", "CGD", "in", 70, 100, "2026-12-19", "Supplier", "Purchase", "billing", "delivered"]
+    );
+
+    const clientLike: any = {
+      query: (sql: string, params?: any[]) => db.query(sql, params),
+    };
+
+    // First physical post adds +50 KG onto existing 70 KG -> CGD becomes 120 KG, stored physical = 50 KG
+    await db.exec("BEGIN");
+    const sync1 = await Database.syncPhysicalStockItemsToGodown(clientLike, {
+      date: "2026-12-19",
+      godownId: "CGD",
+      items: [
+        {
+          productId: "p_almond",
+          productName: "ALMOND-1KG",
+          unit: "KG",
+          physicalClosing: 50,
+          targetGodownStock: 120,
+          pricePerUnit: 100,
+        } as any,
+      ],
+    });
+    await db.exec("COMMIT");
+    assert.equal(sync1[0].godownStocks.CGD, 120);
+
+    // Second physical post on same day adds +30 KG -> CGD becomes 150 KG, stored physical = 80 KG
+    await db.exec("BEGIN");
+    const sync2 = await Database.syncPhysicalStockItemsToGodown(clientLike, {
+      date: "2026-12-19",
+      godownId: "CGD",
+      items: [
+        {
+          productId: "p_almond",
+          productName: "ALMOND-1KG",
+          unit: "KG",
+          physicalClosing: 80,
+          targetGodownStock: 150,
+          pricePerUnit: 100,
+        } as any,
+      ],
+    });
+    await db.exec("COMMIT");
+    assert.equal(sync2[0].godownStocks.CGD, 150);
+
+    const { rows: adjRows } = await db.query(
+      `SELECT id, type, quantity FROM stock_entries WHERE sub_type = 'physical_adjustment'`
+    );
+    assert.equal(adjRows.length, 1);
+    assert.equal(adjRows[0].type, "in");
+    assert.equal(Number(adjRows[0].quantity), 80); // 70 (purchase) + 80 (physical) = 150
+  } finally {
+    await db.close();
+  }
 });

@@ -1093,3 +1093,142 @@ export function resolveSameDayItemOpeningStock(item: {
   }
   return typeof item.openingStock === "number" ? item.openingStock : 0;
 }
+
+export interface ResolvedAdditivePhysicalEntry {
+  hasPendingEntry: boolean;
+  /** Number to display in the Physical closing input box (null => empty box) */
+  inputPhysicalQty: number | null;
+  /** Number to display in the Unit Qty input box (null => empty box or inactive) */
+  inputUnitQty: number | null;
+  /** Base-unit qty entered by user that will be ADDED to stock & physical stock on Post closing */
+  pendingAddQty: number;
+  /** Already posted/stored physical stock prior to this pending entry */
+  storedPhysicalStock: number;
+  /** Total physical stock (storedPhysicalStock + pendingAddQty) */
+  totalPhysicalStock: number;
+  isUnitQtyActive: boolean;
+  packMultiplier: number | null;
+  packSpec: string | null;
+}
+
+/**
+ * Resolves additive Physical Stock entry inputs so that:
+ * - Unit Qty and Physical closing boxes start EMPTY (null) when no pending entry is typed/drafted.
+ * - Entering a value (e.g. 20+20 -> 40, or Unit Qty 100+50 -> 150) adds onto `storedPhysicalStock`.
+ * - Once posted (`isDraft: false` & override cleared), both input boxes clear back to EMPTY while
+ *   the accumulated value remains stored as `storedPhysicalStock` (Physical stock).
+ */
+export function resolveAdditivePhysicalEntry(params: {
+  storedPhysicalStock: number;
+  packInfo: PackDimensionMultiplier | null;
+  override?: PhysicalClosingQtyOverride;
+  savedItem?: {
+    physicalClosing?: number;
+    enteredPhysicalQty?: number;
+    unitQty?: number | null;
+    pendingAddQty?: number;
+    basePhysicalStock?: number;
+    isDraft?: boolean;
+  } | null;
+}): ResolvedAdditivePhysicalEntry {
+  const { packInfo, override, savedItem } = params;
+  const storedPhysicalStock = Math.max(0, roundPhysicalQty(Number(params.storedPhysicalStock) || 0));
+  const isUnitQtyActive = Boolean(packInfo);
+  const packMultiplier = packInfo ? packInfo.multiplier : null;
+  const packSpec = packInfo ? packInfo.spec : null;
+
+  if (override !== undefined) {
+    const resolved = resolvePhysicalClosingQuantities({
+      expectedClosing: 0,
+      packInfo,
+      override,
+    });
+    const pendingAddQty = Math.max(0, roundPhysicalQty(resolved.effectivePhysicalClosing));
+    if (pendingAddQty <= 0) {
+      return {
+        hasPendingEntry: false,
+        inputPhysicalQty: null,
+        inputUnitQty: null,
+        pendingAddQty: 0,
+        storedPhysicalStock,
+        totalPhysicalStock: storedPhysicalStock,
+        isUnitQtyActive,
+        packMultiplier,
+        packSpec,
+      };
+    }
+    return {
+      hasPendingEntry: true,
+      inputPhysicalQty: resolved.enteredPhysicalQty,
+      inputUnitQty: isUnitQtyActive ? resolved.unitQty : null,
+      pendingAddQty,
+      storedPhysicalStock,
+      totalPhysicalStock: roundPhysicalQty(storedPhysicalStock + pendingAddQty),
+      isUnitQtyActive,
+      packMultiplier,
+      packSpec,
+    };
+  }
+
+  // Restore unposted draft entry across reloads (before Post closing is clicked)
+  if (savedItem?.isDraft === true) {
+    const draftBase =
+      typeof savedItem.basePhysicalStock === "number"
+        ? Math.max(0, roundPhysicalQty(savedItem.basePhysicalStock))
+        : storedPhysicalStock;
+    const rawDraftAdd =
+      typeof savedItem.pendingAddQty === "number"
+        ? savedItem.pendingAddQty
+        : typeof savedItem.physicalClosing === "number"
+        ? savedItem.physicalClosing - draftBase
+        : 0;
+    const pendingAddQty = Math.max(0, roundPhysicalQty(rawDraftAdd));
+    if (pendingAddQty > 0) {
+      if (packInfo) {
+        const inputUnitQty =
+          typeof savedItem.unitQty === "number" && savedItem.unitQty > 0
+            ? roundPhysicalQty(savedItem.unitQty)
+            : pendingAddQty;
+        const inputPhysicalQty =
+          typeof savedItem.enteredPhysicalQty === "number" && savedItem.enteredPhysicalQty > 0
+            ? roundPhysicalQty(savedItem.enteredPhysicalQty)
+            : roundPhysicalQty(inputUnitQty / packInfo.multiplier);
+        return {
+          hasPendingEntry: true,
+          inputPhysicalQty,
+          inputUnitQty,
+          pendingAddQty,
+          storedPhysicalStock,
+          totalPhysicalStock: roundPhysicalQty(storedPhysicalStock + pendingAddQty),
+          isUnitQtyActive: true,
+          packMultiplier: packInfo.multiplier,
+          packSpec: packInfo.spec,
+        };
+      }
+      return {
+        hasPendingEntry: true,
+        inputPhysicalQty: pendingAddQty,
+        inputUnitQty: null,
+        pendingAddQty,
+        storedPhysicalStock,
+        totalPhysicalStock: roundPhysicalQty(storedPhysicalStock + pendingAddQty),
+        isUnitQtyActive: false,
+        packMultiplier: null,
+        packSpec: null,
+      };
+    }
+  }
+
+  // Posted or untouched row: inputs stay EMPTY, showing stored Physical stock
+  return {
+    hasPendingEntry: false,
+    inputPhysicalQty: null,
+    inputUnitQty: null,
+    pendingAddQty: 0,
+    storedPhysicalStock,
+    totalPhysicalStock: storedPhysicalStock,
+    isUnitQtyActive,
+    packMultiplier,
+    packSpec,
+  };
+}
