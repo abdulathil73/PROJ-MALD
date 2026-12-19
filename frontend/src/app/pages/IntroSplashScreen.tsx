@@ -1,7 +1,4 @@
 import { useState, useEffect, useMemo } from "react";
-import {
-  Sparkles
-} from "lucide-react";
 
 // ─── Entry Animations & Login Screens ────────────────────────────────────────
 
@@ -177,12 +174,17 @@ function IntroSplashScreen({ onFinish }: { onFinish: () => void }) {
         🥑
       </div>
 
-      {/* Center Logo branding */}
+      {/* Center Company Branding */}
       <div className="relative mb-6 flex flex-col items-center">
-        <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-300 via-teal-400 to-emerald-500 flex items-center justify-center shadow-md shadow-emerald-200/50 animate-bounce duration-[1800ms]">
-          <Sparkles size={28} className="text-white animate-pulse" />
+        <div
+          className="relative z-10 w-16 h-16 rounded-2xl bg-[#1F543D] border border-emerald-900/20 flex items-center justify-center shadow-md shadow-emerald-950/20 animate-bounce duration-[1800ms]"
+          aria-hidden="true"
+        >
+          <span className="text-white font-extrabold text-2xl tracking-tight font-sans select-none">
+            RJ
+          </span>
         </div>
-        <div className="absolute -inset-1 rounded-2xl bg-gradient-to-br from-emerald-300 to-teal-400 blur opacity-30 animate-pulse" />
+        <div className="absolute -inset-1 rounded-2xl bg-[#1F543D]/35 blur opacity-40 animate-pulse" aria-hidden="true" />
       </div>
 
       <h1 className="text-xl sm:text-3xl font-extrabold tracking-[0.14em] sm:tracking-[0.2em] text-emerald-800 font-serif mb-2 text-center select-none">

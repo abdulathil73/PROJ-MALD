@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
-  Sparkles, RefreshCw, Lock, User
+  RefreshCw, Lock, User
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -91,8 +91,13 @@ function LoginPage({ onLogin, embedded = false }: { onLogin: (user: any) => void
   const loginCard = (
     <div className="bg-white/90 border border-emerald-100 rounded-3xl shadow-xl shadow-emerald-700/5 overflow-hidden backdrop-blur-md w-full p-6 sm:p-8 space-y-6 flex flex-col items-center">
       <div className="flex flex-col items-center text-center w-full">
-        <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center mb-3 shadow-md shadow-emerald-200/50">
-          <Sparkles size={24} className="text-white" aria-hidden="true" />
+        <div
+          className="w-12 h-12 rounded-xl bg-[#1F543D] border border-emerald-900/20 flex items-center justify-center mb-3 shadow-md shadow-emerald-950/15"
+          aria-hidden="true"
+        >
+          <span className="text-white font-extrabold text-lg tracking-tight font-sans select-none">
+            RJ
+          </span>
         </div>
         <h2 className="text-xl font-bold font-serif text-emerald-900 tracking-wider">Merchant Portal Login</h2>
         <p className="text-[10px] font-mono text-emerald-700/80 mt-1 uppercase tracking-widest">Nuts, Spices & Produce Ledger</p>
