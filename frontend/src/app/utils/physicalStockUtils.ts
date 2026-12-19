@@ -1232,3 +1232,254 @@ export function resolveAdditivePhysicalEntry(params: {
     packSpec,
   };
 }
+
+export type PhysicalBatchFocusStep =
+  | { kind: "unit"; batchIndex: number }
+  | { kind: "physical"; batchIndex: number }
+  | { kind: "expiry"; batchIndex: number }
+  | { kind: "commit_and_product" };
+
+/**
+ * Batch-aware Enter-key focus flow for Physical Stock when a product has 1 or more
+ * paired (Unit Qty, Physical closing, Expiry Date) batch rows:
+ *   Product -> Batch 0: Unit Qty (if active) -> Physical closing -> Expiry Date
+ *           -> Batch 1: Unit Qty (if active) -> Physical closing -> Expiry Date
+ *           -> ... -> Save draft & return to Product.
+ */
+export function getNextPhysicalBatchFocusStep(params: {
+  current: "product" | "unit" | "physical" | "expiry";
+  isUnitQtyActive: boolean;
+  batchIndex?: number;
+  batchCount?: number;
+}): PhysicalBatchFocusStep {
+  const { current, isUnitQtyActive, batchIndex = 0, batchCount = 1 } = params;
+  if (current === "product") {
+    return isUnitQtyActive
+      ? { kind: "unit", batchIndex: 0 }
+      : { kind: "physical", batchIndex: 0 };
+  }
+  if (current === "unit") {
+    return { kind: "physical", batchIndex };
+  }
+  if (current === "physical") {
+    return { kind: "expiry", batchIndex };
+  }
+  const totalBatches = Math.max(1, batchCount);
+  if (batchIndex + 1 < totalBatches) {
+    return isUnitQtyActive
+      ? { kind: "unit", batchIndex: batchIndex + 1 }
+      : { kind: "physical", batchIndex: batchIndex + 1 };
+  }
+  return { kind: "commit_and_product" };
+}
+
+export interface PhysicalExpiryBatchSaved {
+  expiryDate?: string;
+  enteredPhysicalQty?: number;
+  unitQty?: number | null;
+  effectiveQty?: number;
+}
+
+export interface ResolvedPhysicalBatchSlot {
+  index: number;
+  expiryDate: string;
+  inputPhysicalQty: number | null;
+  inputUnitQty: number | null;
+  effectiveQty: number;
+  hasQtyEntry: boolean;
+}
+
+export interface ResolvedAdditivePhysicalBatches {
+  batches: ResolvedPhysicalBatchSlot[];
+  hasPendingEntry: boolean;
+  totalEnteredPhysicalQty: number;
+  totalInputUnitQty: number | null;
+  totalPendingAddQty: number;
+  storedPhysicalStock: number;
+  totalPhysicalStock: number;
+  isUnitQtyActive: boolean;
+  packMultiplier: number | null;
+  packSpec: string | null;
+}
+
+/**
+ * Resolves paired (Unit Qty, Physical closing, Expiry Date) batch rows for a product.
+ * Clicking "+" to add a new expiry date creates a new batch row with its own blank
+ * Unit Qty and Physical closing boxes, while summing all batches into `totalPendingAddQty`
+ * and `totalPhysicalStock = storedPhysicalStock + totalPendingAddQty`.
+ */
+export function resolveAdditivePhysicalBatches(params: {
+  storedPhysicalStock: number;
+  packInfo: PackDimensionMultiplier | null;
+  displayExpirySlots: string[];
+  hasManualExpiryOverride?: boolean;
+  batchQtyOverrides?: Record<number, PhysicalClosingQtyOverride | null>;
+  savedItem?: {
+    physicalClosing?: number;
+    enteredPhysicalQty?: number;
+    unitQty?: number | null;
+    pendingAddQty?: number;
+    basePhysicalStock?: number;
+    isDraft?: boolean;
+    expiryBatches?: PhysicalExpiryBatchSaved[];
+  } | null;
+}): ResolvedAdditivePhysicalBatches {
+  const { packInfo, batchQtyOverrides, savedItem, hasManualExpiryOverride } = params;
+  const storedPhysicalStock = Math.max(0, roundPhysicalQty(Number(params.storedPhysicalStock) || 0));
+  const isUnitQtyActive = Boolean(packInfo);
+  const packMultiplier = packInfo ? packInfo.multiplier : null;
+  const packSpec = packInfo ? packInfo.spec : null;
+
+  const isDraft = savedItem?.isDraft === true;
+  const savedDraftBatches =
+    isDraft && Array.isArray(savedItem?.expiryBatches) && savedItem.expiryBatches.length > 0
+      ? savedItem.expiryBatches
+      : null;
+
+  const baseSlots =
+    Array.isArray(params.displayExpirySlots) && params.displayExpirySlots.length > 0
+      ? params.displayExpirySlots
+      : [""];
+  const overrideIndices = batchQtyOverrides ? Object.keys(batchQtyOverrides).map(Number).filter(Number.isFinite) : [];
+  const maxOverrideLen = overrideIndices.length > 0 ? Math.max(...overrideIndices) + 1 : 0;
+
+  // When the user explicitly added/removed expiry rows in this session, their live slots are authoritative.
+  // Otherwise, on reload of an unposted multi-batch draft, preserve savedDraftBatches' exact slot order so
+  // each batch's expiry date stays paired 1-to-1 with its saved Unit Qty / Physical closing (even if unsorted).
+  const useSavedDraftOrder = !hasManualExpiryOverride && Boolean(savedDraftBatches);
+  const slotCount = hasManualExpiryOverride
+    ? Math.max(1, baseSlots.length)
+    : Math.max(
+        1,
+        useSavedDraftOrder ? savedDraftBatches!.length : baseSlots.length,
+        maxOverrideLen
+      );
+
+  // Legacy single-slot draft fallback (pre-multi-batch draft records in DB)
+  const legacySlot0 =
+    isDraft && !savedDraftBatches
+      ? resolveAdditivePhysicalEntry({
+          storedPhysicalStock,
+          packInfo,
+          savedItem,
+        })
+      : null;
+
+  const batches: ResolvedPhysicalBatchSlot[] = [];
+
+  for (let idx = 0; idx < slotCount; idx++) {
+    const expiryDate = useSavedDraftOrder
+      ? normalizeExpiryToISO(savedDraftBatches?.[idx]?.expiryDate) || ""
+      : idx < baseSlots.length
+      ? baseSlots[idx] || ""
+      : normalizeExpiryToISO(savedDraftBatches?.[idx]?.expiryDate) || "";
+
+    const hasExplicitOverride =
+      Boolean(batchQtyOverrides) && Object.prototype.hasOwnProperty.call(batchQtyOverrides, idx);
+    const slotOverride = hasExplicitOverride ? batchQtyOverrides![idx] : undefined;
+
+    if (hasExplicitOverride) {
+      if (!slotOverride || slotOverride.value <= 0) {
+        batches.push({
+          index: idx,
+          expiryDate,
+          inputPhysicalQty: null,
+          inputUnitQty: null,
+          effectiveQty: 0,
+          hasQtyEntry: false,
+        });
+      } else {
+        const res = resolvePhysicalClosingQuantities({
+          expectedClosing: 0,
+          packInfo,
+          override: slotOverride,
+        });
+        const eff = Math.max(0, roundPhysicalQty(res.effectivePhysicalClosing));
+        batches.push({
+          index: idx,
+          expiryDate,
+          inputPhysicalQty: eff > 0 ? res.enteredPhysicalQty : null,
+          inputUnitQty: isUnitQtyActive && eff > 0 ? res.unitQty : null,
+          effectiveQty: eff,
+          hasQtyEntry: eff > 0,
+        });
+      }
+      continue;
+    }
+
+    if (savedDraftBatches && idx < savedDraftBatches.length) {
+      const sb = savedDraftBatches[idx];
+      const eff = Math.max(0, roundPhysicalQty(Number(sb?.effectiveQty || 0)));
+      if (eff > 0) {
+        if (packInfo) {
+          const uQty =
+            typeof sb.unitQty === "number" && sb.unitQty > 0 ? roundPhysicalQty(sb.unitQty) : eff;
+          const pQty =
+            typeof sb.enteredPhysicalQty === "number" && sb.enteredPhysicalQty > 0
+              ? roundPhysicalQty(sb.enteredPhysicalQty)
+              : roundPhysicalQty(uQty / packInfo.multiplier);
+          batches.push({
+            index: idx,
+            expiryDate,
+            inputPhysicalQty: pQty,
+            inputUnitQty: uQty,
+            effectiveQty: eff,
+            hasQtyEntry: true,
+          });
+        } else {
+          batches.push({
+            index: idx,
+            expiryDate,
+            inputPhysicalQty: eff,
+            inputUnitQty: null,
+            effectiveQty: eff,
+            hasQtyEntry: true,
+          });
+        }
+        continue;
+      }
+    } else if (legacySlot0 && idx === 0 && legacySlot0.hasPendingEntry) {
+      batches.push({
+        index: 0,
+        expiryDate,
+        inputPhysicalQty: legacySlot0.inputPhysicalQty,
+        inputUnitQty: legacySlot0.inputUnitQty,
+        effectiveQty: legacySlot0.pendingAddQty,
+        hasQtyEntry: true,
+      });
+      continue;
+    }
+
+    batches.push({
+      index: idx,
+      expiryDate,
+      inputPhysicalQty: null,
+      inputUnitQty: null,
+      effectiveQty: 0,
+      hasQtyEntry: false,
+    });
+  }
+
+  const totalPendingAddQty = roundPhysicalQty(
+    batches.reduce((sum, b) => sum + b.effectiveQty, 0)
+  );
+  const totalEnteredPhysicalQty = roundPhysicalQty(
+    batches.reduce((sum, b) => sum + (b.inputPhysicalQty ?? 0), 0)
+  );
+  const totalInputUnitQty = isUnitQtyActive
+    ? roundPhysicalQty(batches.reduce((sum, b) => sum + (b.inputUnitQty ?? 0), 0))
+    : null;
+
+  return {
+    batches,
+    hasPendingEntry: totalPendingAddQty > 0,
+    totalEnteredPhysicalQty,
+    totalInputUnitQty,
+    totalPendingAddQty,
+    storedPhysicalStock,
+    totalPhysicalStock: roundPhysicalQty(storedPhysicalStock + totalPendingAddQty),
+    isUnitQtyActive,
+    packMultiplier,
+    packSpec,
+  };
+}

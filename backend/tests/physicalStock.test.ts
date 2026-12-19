@@ -14,6 +14,7 @@ import {
   formatGodownOptionLabel,
   formatISOToDDMMYYYY,
   getExpiryBadgeStatus,
+  getNextPhysicalBatchFocusStep,
   getNextPhysicalStockFocusStep,
   getProductGodownBreakdown,
   getProductPackXMultiplier,
@@ -23,6 +24,7 @@ import {
   normalizeExpiryDateList,
   normalizeExpiryToISO,
   normalizePhysicalGodownCode,
+  resolveAdditivePhysicalBatches,
   resolveAdditivePhysicalEntry,
   resolveClosingSavedExpiries,
   resolvePhysicalClosingQuantities,
@@ -816,9 +818,11 @@ test("Physical stock workflow saves draft on Enter without updating godown, post
     "Post closing must update each product row's openingStock to its stored physical stock"
   );
   assert.ok(
-    pageSrc.includes("resolveAdditivePhysicalEntry") &&
-      pageSrc.includes("targetGodownStock: nextGodownStock"),
-    "Physical stock entry must add entered qty into godown stock & stored physical stock and clear inputs after Post closing"
+    pageSrc.includes("resolveAdditivePhysicalBatches") &&
+      pageSrc.includes("getNextPhysicalBatchFocusStep") &&
+      pageSrc.includes("targetGodownStock: nextGodownStock") &&
+      pageSrc.includes("expiryBatches"),
+    "Physical stock entry must pair Unit Qty & Physical closing per expiry date, add entered qty into godown stock & stored physical stock, and clear inputs after Post closing"
   );
 
   // Frontend table headers: Consumption & Closing value removed; replaced with Physical stock, System stock, and Variance last
@@ -1238,4 +1242,195 @@ test("Database.syncPhysicalStockItemsToGodown honors additive targetGodownStock 
   } finally {
     await db.close();
   }
+});
+
+test("getNextPhysicalBatchFocusStep walks Unit Qty -> Physical closing -> Expiry across multiple expiry batches before returning to Product", () => {
+  // NxM pack with 2 expiry batches:
+  // Product -> batch 0 unit -> batch 0 physical -> batch 0 expiry -> batch 1 unit -> batch 1 physical -> batch 1 expiry -> commit_and_product
+  assert.deepEqual(
+    getNextPhysicalBatchFocusStep({ current: "product", isUnitQtyActive: true, batchCount: 2 }),
+    { kind: "unit", batchIndex: 0 }
+  );
+  assert.deepEqual(
+    getNextPhysicalBatchFocusStep({ current: "unit", isUnitQtyActive: true, batchIndex: 0, batchCount: 2 }),
+    { kind: "physical", batchIndex: 0 }
+  );
+  assert.deepEqual(
+    getNextPhysicalBatchFocusStep({ current: "physical", isUnitQtyActive: true, batchIndex: 0, batchCount: 2 }),
+    { kind: "expiry", batchIndex: 0 }
+  );
+  assert.deepEqual(
+    getNextPhysicalBatchFocusStep({ current: "expiry", isUnitQtyActive: true, batchIndex: 0, batchCount: 2 }),
+    { kind: "unit", batchIndex: 1 }
+  );
+  assert.deepEqual(
+    getNextPhysicalBatchFocusStep({ current: "unit", isUnitQtyActive: true, batchIndex: 1, batchCount: 2 }),
+    { kind: "physical", batchIndex: 1 }
+  );
+  assert.deepEqual(
+    getNextPhysicalBatchFocusStep({ current: "physical", isUnitQtyActive: true, batchIndex: 1, batchCount: 2 }),
+    { kind: "expiry", batchIndex: 1 }
+  );
+  assert.deepEqual(
+    getNextPhysicalBatchFocusStep({ current: "expiry", isUnitQtyActive: true, batchIndex: 1, batchCount: 2 }),
+    { kind: "commit_and_product" }
+  );
+
+  // Non-X product with 2 expiry batches skips Unit Qty:
+  // Product -> batch 0 physical -> batch 0 expiry -> batch 1 physical -> batch 1 expiry -> commit_and_product
+  assert.deepEqual(
+    getNextPhysicalBatchFocusStep({ current: "product", isUnitQtyActive: false, batchCount: 2 }),
+    { kind: "physical", batchIndex: 0 }
+  );
+  assert.deepEqual(
+    getNextPhysicalBatchFocusStep({ current: "physical", isUnitQtyActive: false, batchIndex: 0, batchCount: 2 }),
+    { kind: "expiry", batchIndex: 0 }
+  );
+  assert.deepEqual(
+    getNextPhysicalBatchFocusStep({ current: "expiry", isUnitQtyActive: false, batchIndex: 0, batchCount: 2 }),
+    { kind: "physical", batchIndex: 1 }
+  );
+  assert.deepEqual(
+    getNextPhysicalBatchFocusStep({ current: "expiry", isUnitQtyActive: false, batchIndex: 1, batchCount: 2 }),
+    { kind: "commit_and_product" }
+  );
+});
+
+test("resolveAdditivePhysicalBatches creates paired Unit Qty & Physical closing inputs per expiry date, sums across batches, restores unsorted drafts, and clears on post", () => {
+  const pack160 = extractPackXMultiplierFromText("AJINO MOTO-160X100G");
+
+  // 1. User enters 20 cartons on Batch 0 (2026-12-25) and clicks "+" to add a 2nd expiry date ("")
+  const afterAddSlot = resolveAdditivePhysicalBatches({
+    storedPhysicalStock: 1000,
+    packInfo: pack160,
+    displayExpirySlots: ["2026-12-25", ""],
+    hasManualExpiryOverride: true,
+    batchQtyOverrides: {
+      0: { source: "physical", value: 20 },
+    },
+  });
+  assert.equal(afterAddSlot.batches.length, 2);
+  assert.equal(afterAddSlot.batches[0].expiryDate, "2026-12-25");
+  assert.equal(afterAddSlot.batches[0].inputPhysicalQty, 20);
+  assert.equal(afterAddSlot.batches[0].inputUnitQty, 3200);
+  assert.equal(afterAddSlot.batches[0].effectiveQty, 3200);
+  // New 2nd expiry date gets its own empty Physical closing & Unit Qty inputs
+  assert.equal(afterAddSlot.batches[1].expiryDate, "");
+  assert.equal(afterAddSlot.batches[1].inputPhysicalQty, null);
+  assert.equal(afterAddSlot.batches[1].inputUnitQty, null);
+  assert.equal(afterAddSlot.batches[1].effectiveQty, 0);
+  assert.equal(afterAddSlot.totalPendingAddQty, 3200);
+  assert.equal(afterAddSlot.totalPhysicalStock, 4200);
+
+  // 2. User fills Batch 1 with 5+5 = 10 cartons (or Unit Qty 1600) and expiry 2026-06-15 -> sums cleanly across both batches
+  const twoBatchesFilled = resolveAdditivePhysicalBatches({
+    storedPhysicalStock: 1000,
+    packInfo: pack160,
+    displayExpirySlots: ["2026-12-25", "2026-06-15"],
+    hasManualExpiryOverride: true,
+    batchQtyOverrides: {
+      0: { source: "physical", value: evaluatePhysicalQtyExpression("10+10")! },
+      1: { source: "physical", value: evaluatePhysicalQtyExpression("5+5")! },
+    },
+  });
+  assert.equal(twoBatchesFilled.batches[0].inputPhysicalQty, 20);
+  assert.equal(twoBatchesFilled.batches[0].inputUnitQty, 3200);
+  assert.equal(twoBatchesFilled.batches[1].inputPhysicalQty, 10);
+  assert.equal(twoBatchesFilled.batches[1].inputUnitQty, 1600);
+  assert.equal(twoBatchesFilled.totalEnteredPhysicalQty, 30);
+  assert.equal(twoBatchesFilled.totalInputUnitQty, 4800);
+  assert.equal(twoBatchesFilled.totalPendingAddQty, 4800);
+  assert.equal(twoBatchesFilled.totalPhysicalStock, 5800);
+
+  // 3. Reloading an unposted draft preserves exact unsorted expiry-to-qty pairing from savedItem.expiryBatches
+  const reloadedDraft = resolveAdditivePhysicalBatches({
+    storedPhysicalStock: 1000,
+    packInfo: pack160,
+    // Even if expiryInfo sorted dates chronologically ["2026-06-15", "2026-12-25"],
+    // savedItem.expiryBatches preserves each batch's exact paired date & qty!
+    displayExpirySlots: ["2026-06-15", "2026-12-25"],
+    hasManualExpiryOverride: false,
+    savedItem: {
+      isDraft: true,
+      pendingAddQty: 4800,
+      expiryBatches: [
+        { expiryDate: "2026-12-25", enteredPhysicalQty: 20, unitQty: 3200, effectiveQty: 3200 },
+        { expiryDate: "2026-06-15", enteredPhysicalQty: 10, unitQty: 1600, effectiveQty: 1600 },
+      ],
+    },
+  });
+  assert.equal(reloadedDraft.batches.length, 2);
+  assert.equal(reloadedDraft.batches[0].expiryDate, "2026-12-25");
+  assert.equal(reloadedDraft.batches[0].inputPhysicalQty, 20);
+  assert.equal(reloadedDraft.batches[0].inputUnitQty, 3200);
+  assert.equal(reloadedDraft.batches[1].expiryDate, "2026-06-15");
+  assert.equal(reloadedDraft.batches[1].inputPhysicalQty, 10);
+  assert.equal(reloadedDraft.batches[1].inputUnitQty, 1600);
+  assert.equal(reloadedDraft.totalPendingAddQty, 4800);
+
+  // 4. Removing Batch 1 locally immediately shrinks batches to 1 even before savedItem.expiryBatches updates from server
+  const afterRemove = resolveAdditivePhysicalBatches({
+    storedPhysicalStock: 1000,
+    packInfo: pack160,
+    displayExpirySlots: ["2026-12-25"],
+    hasManualExpiryOverride: true,
+    batchQtyOverrides: {
+      0: { source: "unit", value: 3200 },
+    },
+    savedItem: {
+      isDraft: true,
+      pendingAddQty: 4800,
+      expiryBatches: [
+        { expiryDate: "2026-12-25", enteredPhysicalQty: 20, unitQty: 3200, effectiveQty: 3200 },
+        { expiryDate: "2026-06-15", enteredPhysicalQty: 10, unitQty: 1600, effectiveQty: 1600 },
+      ],
+    },
+  });
+  assert.equal(afterRemove.batches.length, 1);
+  assert.equal(afterRemove.batches[0].expiryDate, "2026-12-25");
+  assert.equal(afterRemove.totalPendingAddQty, 3200);
+  assert.equal(afterRemove.totalPhysicalStock, 4200);
+
+  // 5. Legacy single-slot draft (saved without expiryBatches) still restores cleanly into slot 0
+  const legacyDraft = resolveAdditivePhysicalBatches({
+    storedPhysicalStock: 500,
+    packInfo: pack160,
+    displayExpirySlots: ["2027-01-10"],
+    savedItem: {
+      isDraft: true,
+      basePhysicalStock: 500,
+      pendingAddQty: 3200,
+      enteredPhysicalQty: 20,
+      unitQty: 3200,
+      physicalClosing: 3700,
+    },
+  });
+  assert.equal(legacyDraft.batches.length, 1);
+  assert.equal(legacyDraft.batches[0].inputPhysicalQty, 20);
+  assert.equal(legacyDraft.batches[0].inputUnitQty, 3200);
+  assert.equal(legacyDraft.totalPendingAddQty, 3200);
+
+  // 6. Once posted (isDraft: false), all expiry rows clear their Unit Qty & Physical closing back to empty (null)
+  const afterPost = resolveAdditivePhysicalBatches({
+    storedPhysicalStock: 5800,
+    packInfo: pack160,
+    displayExpirySlots: ["2026-06-15", "2026-12-25"],
+    savedItem: {
+      isDraft: false,
+      pendingAddQty: 0,
+      physicalClosing: 5800,
+      expiryBatches: [
+        { expiryDate: "2026-12-25", enteredPhysicalQty: 20, unitQty: 3200, effectiveQty: 3200 },
+        { expiryDate: "2026-06-15", enteredPhysicalQty: 10, unitQty: 1600, effectiveQty: 1600 },
+      ],
+    },
+  });
+  assert.equal(afterPost.batches.length, 2);
+  assert.equal(afterPost.hasPendingEntry, false);
+  assert.equal(afterPost.batches[0].inputPhysicalQty, null);
+  assert.equal(afterPost.batches[0].inputUnitQty, null);
+  assert.equal(afterPost.batches[1].inputPhysicalQty, null);
+  assert.equal(afterPost.batches[1].inputUnitQty, null);
+  assert.equal(afterPost.totalPendingAddQty, 0);
+  assert.equal(afterPost.totalPhysicalStock, 5800);
 });

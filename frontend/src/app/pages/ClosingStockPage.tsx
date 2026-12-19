@@ -22,7 +22,7 @@ import {
   formatGodownOptionLabel,
   formatISOToDDMMYYYY,
   getExpiryBadgeStatus,
-  getNextPhysicalStockFocusStep,
+  getNextPhysicalBatchFocusStep,
   getProductGodownBreakdown,
   getProductPackXMultiplier,
   getProductStockForGodown,
@@ -30,12 +30,13 @@ import {
   hasQtyExpressionOperator,
   normalizeExpiryDateList,
   normalizePhysicalGodownCode,
-  resolveAdditivePhysicalEntry,
+  resolveAdditivePhysicalBatches,
   resolveClosingSavedExpiries,
   resolveProductExpiryInfo,
   resolveSameDayItemOpeningStock,
   roundPhysicalQty,
   type PhysicalClosingQtyOverride,
+  type PhysicalExpiryBatchSaved,
   type PhysicalGodownInfo,
 } from "../utils/physicalStockUtils";
 
@@ -66,6 +67,7 @@ interface DailyClosingStockItem {
   pricePerUnit: number;
   expiryDate?: string;
   expiryDates?: string[];
+  expiryBatches?: PhysicalExpiryBatchSaved[];
   batchExpiries?: string[];
   godownBreakdown?: Record<string, number>;
   isDraft?: boolean;
@@ -564,9 +566,17 @@ function ClosingStockPage({
     return Math.max(0, roundPhysicalQty(physAdjNet));
   };
 
-  // Inputs scoped by (companyId, date, godown, productId) so switching godown/date never leaks values
-  const [qtyOverrides, setQtyOverrides] = useState<Record<string, PhysicalClosingQtyOverride>>({});
-  const [editingCell, setEditingCell] = useState<{ key: string; field: "physical" | "unit"; raw: string; dirty?: boolean } | null>(null);
+  // Inputs scoped by (companyId, date, godown, productId) and per-expiry batch index
+  const [qtyOverrides, setQtyOverrides] = useState<
+    Record<string, Record<number, PhysicalClosingQtyOverride | null>>
+  >({});
+  const [editingCell, setEditingCell] = useState<{
+    key: string;
+    batchIdx: number;
+    field: "physical" | "unit";
+    raw: string;
+    dirty?: boolean;
+  } | null>(null);
   const [expiryInputs, setExpiryInputs] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
@@ -616,13 +626,6 @@ function ClosingStockPage({
       const packInfo = getProductPackXMultiplier(prod);
       const currentGodownStock = getProductStockForGodown(prod, selectedGodown);
       const storedPhysicalStock = getStoredPhysicalStockForDate(pId, selectedGodown, selectedDate);
-      const resolvedQty = resolveAdditivePhysicalEntry({
-        storedPhysicalStock,
-        packInfo,
-        override: qtyOverrides[inputKey],
-        savedItem,
-      });
-      const physical = resolvedQty.totalPhysicalStock;
 
       const savedExpiryLookup = resolveClosingSavedExpiries({
         closingRecords,
@@ -652,6 +655,16 @@ function ClosingStockPage({
         extraBatchExpiries: savedExpiryLookup.savedCrossGodownExpiries,
       });
 
+      const resolvedBatches = resolveAdditivePhysicalBatches({
+        storedPhysicalStock,
+        packInfo,
+        displayExpirySlots: expiryInfo.displayExpirySlots,
+        hasManualExpiryOverride: hasManualExpiry,
+        batchQtyOverrides: qtyOverrides[inputKey],
+        savedItem,
+      });
+      const physical = resolvedBatches.totalPhysicalStock;
+
       const godownBreakdownList = getProductGodownBreakdown(prod, allGodowns);
       const godownBreakdown: Record<string, number> = {};
       godownBreakdownList.forEach((g) => {
@@ -667,7 +680,7 @@ function ClosingStockPage({
       const variance = roundPhysicalQty(physical - systemStock);
       const varianceVal = variance * pricePerUnit;
       const isPendingPost = Boolean(
-        resolvedQty.hasPendingEntry ||
+        resolvedBatches.hasPendingEntry ||
           (savedItem?.isDraft && (Number(savedItem.pendingAddQty) || 0) > 0) ||
           hasManualExpiry
       );
@@ -682,21 +695,22 @@ function ClosingStockPage({
         stockIn,
         stockOut,
         expectedClosing: expected,
-        storedPhysicalStock: resolvedQty.storedPhysicalStock,
-        pendingAddQty: resolvedQty.pendingAddQty,
-        hasPendingQtyEntry: resolvedQty.hasPendingEntry,
+        storedPhysicalStock: resolvedBatches.storedPhysicalStock,
+        pendingAddQty: resolvedBatches.totalPendingAddQty,
+        hasPendingQtyEntry: resolvedBatches.hasPendingEntry,
         currentGodownStock,
         physicalClosing: physical,
         physicalVal,
         systemStock,
         systemVal,
-        enteredPhysicalQty: resolvedQty.inputPhysicalQty ?? 0,
-        inputPhysicalQty: resolvedQty.inputPhysicalQty,
-        unitQty: resolvedQty.inputUnitQty,
-        inputUnitQty: resolvedQty.inputUnitQty,
-        isUnitQtyActive: resolvedQty.isUnitQtyActive,
-        packMultiplier: resolvedQty.packMultiplier,
-        packSpec: resolvedQty.packSpec,
+        batches: resolvedBatches.batches,
+        enteredPhysicalQty: resolvedBatches.totalEnteredPhysicalQty,
+        inputPhysicalQty: resolvedBatches.hasPendingEntry ? resolvedBatches.totalEnteredPhysicalQty : null,
+        unitQty: resolvedBatches.totalInputUnitQty,
+        inputUnitQty: resolvedBatches.hasPendingEntry ? resolvedBatches.totalInputUnitQty : null,
+        isUnitQtyActive: resolvedBatches.isUnitQtyActive,
+        packMultiplier: resolvedBatches.packMultiplier,
+        packSpec: resolvedBatches.packSpec,
         consumption,
         consumptionVal,
         variance,
@@ -705,7 +719,7 @@ function ClosingStockPage({
         isPendingPost,
         expiryDate: expiryInfo.expiryDate,
         expiryDates: expiryInfo.expiryDates,
-        displayExpirySlots: expiryInfo.displayExpirySlots,
+        displayExpirySlots: resolvedBatches.batches.map((b) => b.expiryDate),
         batchExpiries: expiryInfo.batchExpiries,
         expiryStatus,
         godownBreakdown,
@@ -843,14 +857,17 @@ function ClosingStockPage({
 
       requestAnimationFrame(() => {
         rowRefs.current[target.productId]?.scrollIntoView({ block: "nearest" });
-        const firstStep = getNextPhysicalStockFocusStep({
+        const firstStep = getNextPhysicalBatchFocusStep({
           current: "product",
           isUnitQtyActive: target.isUnitQtyActive,
+          batchCount: target.batches.length,
         });
         const firstEl =
           firstStep.kind === "unit"
-            ? unitInputRefs.current[target.productId]
-            : physicalInputRefs.current[target.productId];
+            ? unitInputRefs.current[`${target.productId}::${firstStep.batchIndex}`]
+            : firstStep.kind === "physical"
+            ? physicalInputRefs.current[`${target.productId}::${firstStep.batchIndex}`]
+            : null;
         if (firstEl) {
           focusElementAndSelect(firstEl);
         }
@@ -908,13 +925,17 @@ function ClosingStockPage({
     (item: (typeof reconciliationItems)[number], baseSlotsOverride?: string[]) => {
       if (activeCompanyId === "all" || selectedGodown === "all") return;
       const inputKey = makeInputKey(item.productId);
-      const currentSlots = baseSlotsOverride ? [...baseSlotsOverride] : [...item.displayExpirySlots];
+      const currentSlots = baseSlotsOverride ? [...baseSlotsOverride] : item.batches.map((b) => b.expiryDate);
       const nextSlots = [...currentSlots, ""];
       const newIdx = nextSlots.length - 1;
       setExpiryInputs((prev) => ({ ...prev, [inputKey]: nextSlots }));
       setActiveProductId(item.productId);
+      // Focus the new batch's Unit Qty (if active) or Physical closing so the user can enter qty & expiry for the new batch
       requestAnimationFrame(() => {
-        focusElementAndSelect(expiryInputRefs.current[`${item.productId}::${newIdx}`]);
+        const nextEl = item.isUnitQtyActive
+          ? unitInputRefs.current[`${item.productId}::${newIdx}`]
+          : physicalInputRefs.current[`${item.productId}::${newIdx}`];
+        focusElementAndSelect(nextEl || expiryInputRefs.current[`${item.productId}::${newIdx}`]);
       });
     },
     [activeCompanyId, selectedDate, selectedGodown, focusElementAndSelect]
@@ -925,7 +946,8 @@ function ClosingStockPage({
       item: (typeof reconciliationItems)[number],
       validExpiries: string[],
       options?: {
-        qtyOverride?: PhysicalClosingQtyOverride;
+        batchOverridesOverride?: Record<number, PhysicalClosingQtyOverride | null>;
+        expirySlotsOverride?: string[];
         silent?: boolean;
         force?: boolean;
       }
@@ -949,38 +971,54 @@ function ClosingStockPage({
         return;
       }
 
+      const inputKey = `${activeCompanyId}::${targetDate}::${targetGodown}::${item.productId}`;
       const packInfo = item.packMultiplier
         ? { multiplier: item.packMultiplier, spec: item.packSpec || "" }
         : null;
-      const resolvedQty = options?.qtyOverride
-        ? resolveAdditivePhysicalEntry({
-            storedPhysicalStock: item.storedPhysicalStock,
-            packInfo,
-            override: options.qtyOverride,
-          })
-        : {
-            hasPendingEntry: item.hasPendingQtyEntry,
-            inputPhysicalQty: item.inputPhysicalQty,
-            inputUnitQty: item.inputUnitQty,
-            pendingAddQty: item.pendingAddQty,
-            storedPhysicalStock: item.storedPhysicalStock,
-            totalPhysicalStock: item.physicalClosing,
-            isUnitQtyActive: item.isUnitQtyActive,
-            packMultiplier: item.packMultiplier,
-            packSpec: item.packSpec,
-          };
+      const activeSlots = options?.expirySlotsOverride ?? item.displayExpirySlots;
+      const existingBatchMap: Record<number, PhysicalClosingQtyOverride | null> = {};
+      item.batches.forEach((b) => {
+        if (b.hasQtyEntry) {
+          existingBatchMap[b.index] =
+            item.isUnitQtyActive && b.inputUnitQty !== null
+              ? { source: "unit", value: b.inputUnitQty }
+              : { source: "physical", value: b.inputPhysicalQty ?? 0 };
+        }
+      });
+      const effectiveBatchOverrides =
+        options?.batchOverridesOverride ??
+        (Object.prototype.hasOwnProperty.call(qtyOverrides, inputKey)
+          ? { ...existingBatchMap, ...qtyOverrides[inputKey] }
+          : existingBatchMap);
 
-      const pendingAddQty = resolvedQty.pendingAddQty;
-      const physicalClosing = resolvedQty.totalPhysicalStock;
+      const resolvedBatches = resolveAdditivePhysicalBatches({
+        storedPhysicalStock: item.storedPhysicalStock,
+        packInfo,
+        displayExpirySlots: activeSlots,
+        hasManualExpiryOverride: true,
+        batchQtyOverrides: effectiveBatchOverrides,
+      });
+
+      const pendingAddQty = resolvedBatches.totalPendingAddQty;
+      const physicalClosing = resolvedBatches.totalPhysicalStock;
       const consumption = Math.max(0, item.openingStock + item.stockIn - physicalClosing);
       const consumptionVal = consumption * item.pricePerUnit;
       const variance = roundPhysicalQty(physicalClosing - item.systemStock);
       const varianceVal = variance * item.pricePerUnit;
       const primaryExpiry = validExpiries[0] || undefined;
       const mergedBatchExpiries = normalizeExpiryDateList([...item.batchExpiries, ...validExpiries]);
+      const savedExpiryBatches: PhysicalExpiryBatchSaved[] = resolvedBatches.batches.map((b) => ({
+        expiryDate: b.expiryDate || undefined,
+        enteredPhysicalQty: b.inputPhysicalQty ?? 0,
+        unitQty: resolvedBatches.isUnitQtyActive ? (b.inputUnitQty ?? 0) : undefined,
+        effectiveQty: b.effectiveQty,
+      }));
 
       const sigKey = `${activeCompanyId}::${targetDate}::${normalizedTargetGodown}::${item.productId}`;
-      const sig = `${pendingAddQty}|${physicalClosing}|${resolvedQty.inputPhysicalQty ?? ""}|${resolvedQty.inputUnitQty ?? ""}|${validExpiries.join(",")}`;
+      const batchSig = savedExpiryBatches
+        .map((b) => `${b.expiryDate || ""}:${b.enteredPhysicalQty ?? 0}:${b.unitQty ?? ""}:${b.effectiveQty ?? 0}`)
+        .join(";");
+      const sig = `${pendingAddQty}|${physicalClosing}|${validExpiries.join(",")}|${batchSig}`;
       if (!options?.force && lastPersistedSigRef.current[sigKey] === sig) {
         if (!options?.silent) {
           toast.success(
@@ -1002,14 +1040,14 @@ function ClosingStockPage({
         stockIn: item.stockIn,
         stockOut: item.stockOut,
         expectedClosing: item.expectedClosing,
-        basePhysicalStock: resolvedQty.storedPhysicalStock,
+        basePhysicalStock: resolvedBatches.storedPhysicalStock,
         pendingAddQty,
         physicalClosing,
         systemStock: item.systemStock,
-        enteredPhysicalQty: resolvedQty.inputPhysicalQty ?? 0,
-        unitQty: resolvedQty.isUnitQtyActive ? (resolvedQty.inputUnitQty ?? 0) : undefined,
-        packMultiplier: resolvedQty.packMultiplier ?? undefined,
-        packSpec: resolvedQty.packSpec ?? undefined,
+        enteredPhysicalQty: resolvedBatches.totalEnteredPhysicalQty,
+        unitQty: resolvedBatches.isUnitQtyActive ? (resolvedBatches.totalInputUnitQty ?? 0) : undefined,
+        packMultiplier: resolvedBatches.packMultiplier ?? undefined,
+        packSpec: resolvedBatches.packSpec ?? undefined,
         consumption,
         consumptionVal,
         variance,
@@ -1017,6 +1055,7 @@ function ClosingStockPage({
         pricePerUnit: item.pricePerUnit,
         expiryDate: primaryExpiry,
         expiryDates: validExpiries.length > 0 ? validExpiries : undefined,
+        expiryBatches: savedExpiryBatches,
         batchExpiries: mergedBatchExpiries.length > 0 ? mergedBatchExpiries : undefined,
         godownBreakdown: { ...item.godownBreakdown },
         isDraft: true,
@@ -1090,22 +1129,51 @@ function ClosingStockPage({
 
       saveChainRef.current = saveChainRef.current.then(runSave, runSave);
     },
-    [activeCompanyId, selectedDate, selectedGodown]
+    [activeCompanyId, selectedDate, selectedGodown, qtyOverrides]
   );
 
   const handleRemoveExpirySlot = useCallback(
     (item: (typeof reconciliationItems)[number], slotIdx: number) => {
       if (activeCompanyId === "all" || selectedGodown === "all") return;
       const inputKey = makeInputKey(item.productId);
-      const nextSlots = [...item.displayExpirySlots];
+      const nextSlots = item.batches.map((b) => b.expiryDate);
       nextSlots.splice(slotIdx, 1);
       const cleanedSlots = nextSlots.length > 0 ? nextSlots : [""];
+
+      // Rebuild per-batch overrides after removing slotIdx so remaining batches keep their exact paired qty
+      const nextBatchOverrides: Record<number, PhysicalClosingQtyOverride | null> = {};
+      let targetIdx = 0;
+      item.batches.forEach((b, oldIdx) => {
+        if (oldIdx === slotIdx) return;
+        if (b.hasQtyEntry) {
+          nextBatchOverrides[targetIdx] =
+            item.isUnitQtyActive && b.inputUnitQty !== null
+              ? { source: "unit", value: b.inputUnitQty }
+              : { source: "physical", value: b.inputPhysicalQty ?? 0 };
+        } else {
+          nextBatchOverrides[targetIdx] = null;
+        }
+        targetIdx += 1;
+      });
+      if (targetIdx === 0) {
+        nextBatchOverrides[0] = null;
+      }
+
+      setEditingCell((prev) => (prev && prev.key === inputKey ? null : prev));
       setExpiryInputs((prev) => ({
         ...prev,
         [inputKey]: cleanedSlots,
       }));
+      setQtyOverrides((prev) => ({
+        ...prev,
+        [inputKey]: nextBatchOverrides,
+      }));
       const validExpiries = normalizeExpiryDateList(cleanedSlots);
-      handleCommitProductEntry(item, validExpiries, { silent: true });
+      handleCommitProductEntry(item, validExpiries, {
+        batchOverridesOverride: nextBatchOverrides,
+        expirySlotsOverride: cleanedSlots,
+        silent: true,
+      });
     },
     [activeCompanyId, selectedDate, selectedGodown, handleCommitProductEntry]
   );
@@ -1115,15 +1183,17 @@ function ClosingStockPage({
       toast.warning("All Companies view is read-only. Switch to a specific company branch to auto-fill or reconcile stock.");
       return;
     }
-    const newOverrides: Record<string, PhysicalClosingQtyOverride> = {};
+    const newOverrides: Record<string, Record<number, PhysicalClosingQtyOverride | null>> = {};
     let filledCount = 0;
     filteredItems.forEach((item) => {
       const remainingToMatchExpected = roundPhysicalQty(item.expectedClosing - item.storedPhysicalStock);
       if (remainingToMatchExpected > 0) {
         filledCount += 1;
-        newOverrides[makeInputKey(item.productId)] = item.isUnitQtyActive
-          ? { source: "unit", value: remainingToMatchExpected }
-          : { source: "physical", value: remainingToMatchExpected };
+        newOverrides[makeInputKey(item.productId)] = {
+          0: item.isUnitQtyActive
+            ? { source: "unit", value: remainingToMatchExpected }
+            : { source: "physical", value: remainingToMatchExpected },
+        };
       }
     });
     setEditingCell(null);
@@ -1190,6 +1260,17 @@ function ClosingStockPage({
           pricePerUnit: item.pricePerUnit,
           expiryDate: item.expiryDate || undefined,
           expiryDates: item.expiryDates.length > 0 ? item.expiryDates : undefined,
+          expiryBatches:
+            item.batches.some((b) => b.effectiveQty > 0 || Boolean(b.expiryDate))
+              ? item.batches
+                  .filter((b) => b.effectiveQty > 0 || Boolean(b.expiryDate))
+                  .map((b) => ({
+                    expiryDate: b.expiryDate || undefined,
+                    enteredPhysicalQty: b.inputPhysicalQty ?? 0,
+                    unitQty: item.isUnitQtyActive ? (b.inputUnitQty ?? 0) : undefined,
+                    effectiveQty: b.effectiveQty,
+                  }))
+              : undefined,
           batchExpiries: item.batchExpiries.length > 0 ? item.batchExpiries : undefined,
           godownBreakdown: updatedBreakdown,
           isDraft: false,
@@ -1236,7 +1317,7 @@ function ClosingStockPage({
       // Clear local draft overrides for this (company, date, godown) now that everything is posted
       const scopePrefix = `${activeCompanyId}::${selectedDate}::${selectedGodown}::`;
       setQtyOverrides((prev) => {
-        const next: Record<string, PhysicalClosingQtyOverride> = {};
+        const next: Record<string, Record<number, PhysicalClosingQtyOverride | null>> = {};
         for (const [k, v] of Object.entries(prev)) {
           if (!k.startsWith(scopePrefix)) next[k] = v;
         }
@@ -1742,7 +1823,7 @@ function ClosingStockPage({
                   </span>
                 </div>
                 <span className="text-[10.5px] text-muted-foreground">
-                  Tip: Click <strong className="text-foreground">+</strong> or press <kbd className="px-1 py-0.2 rounded bg-secondary border border-border font-mono text-[10px]">Shift+Enter</kbd> in Expiry Date to add multiple expiry dates
+                  Tip: Click <strong className="text-foreground">+</strong> or press <kbd className="px-1 py-0.2 rounded bg-secondary border border-border font-mono text-[10px]">Shift+Enter</kbd> in Expiry Date to add a new expiry date with its own Unit Qty &amp; Physical closing
                 </span>
               </div>
             )}
@@ -1802,6 +1883,20 @@ function ClosingStockPage({
                         isEditingUnit && hasQtyExpressionOperator(editingCell.raw)
                           ? evaluatePhysicalQtyExpression(editingCell.raw)
                           : null;
+                      const buildCurrentBatchOverrides = (): Record<number, PhysicalClosingQtyOverride | null> => {
+                        const map: Record<number, PhysicalClosingQtyOverride | null> = {};
+                        item.batches.forEach((b) => {
+                          if (b.hasQtyEntry) {
+                            map[b.index] =
+                              item.isUnitQtyActive && b.inputUnitQty !== null
+                                ? { source: "unit", value: b.inputUnitQty }
+                                : { source: "physical", value: b.inputPhysicalQty ?? 0 };
+                          } else {
+                            map[b.index] = null;
+                          }
+                        });
+                        return map;
+                      };
                       const visibleGodowns =
                         selectedGodown === "all"
                           ? item.godownBreakdownList
@@ -1901,147 +1996,173 @@ function ClosingStockPage({
                             {item.expectedClosing} {item.unit}
                           </td>
 
-                          {/* Unit Qty Input (active only for NxM packing types like 60X100, 40X150, 20X200) */}
+                          {/* Unit Qty Inputs (paired 1-to-1 with each Expiry Date batch row; active for NxM packs) */}
                           <td className="px-3 py-2.5 text-center">
-                            {item.isUnitQtyActive ? (
-                              <div className="inline-flex flex-col items-center gap-0.5">
-                                <input
-                                  ref={(el) => {
-                                    unitInputRefs.current[item.productId] = el;
-                                  }}
-                                  type="text"
-                                  autoComplete="off"
-                                  disabled={isGodownEntryDisabled}
-                                  aria-label={`Unit Qty for ${item.productName}`}
-                                  placeholder=""
-                                  title={
-                                    selectedGodown === "all"
-                                      ? "Select a specific godown above to enter and store stock"
-                                      : `${item.packSpec}: enter Unit Qty to add (e.g. 100+50). Adds into stock & Physical stock on Post closing, then clears.`
-                                  }
-                                  value={
-                                    isEditingUnit
-                                      ? editingCell.raw
-                                      : item.inputUnitQty !== null
-                                      ? String(item.inputUnitQty)
-                                      : ""
-                                  }
-                                  onFocus={(e) => {
-                                    setActiveProductId(item.productId);
-                                    setEditingCell({
-                                      key: inputKey,
-                                      field: "unit",
-                                      raw: item.inputUnitQty !== null ? String(item.inputUnitQty) : "",
-                                      dirty: false,
-                                    });
-                                    e.currentTarget.select();
-                                  }}
-                                  onChange={(e) => {
-                                    const raw = e.target.value;
-                                    setEditingCell({ key: inputKey, field: "unit", raw, dirty: true });
-                                    if (!raw.trim()) {
-                                      setQtyOverrides((prev) => ({
-                                        ...prev,
-                                        [inputKey]: { source: "unit", value: 0 },
-                                      }));
-                                      return;
-                                    }
-                                    const evaluated = evaluatePhysicalQtyExpression(raw);
-                                    if (evaluated !== null) {
-                                      setQtyOverrides((prev) => ({
-                                        ...prev,
-                                        [inputKey]: { source: "unit", value: evaluated },
-                                      }));
-                                    }
-                                  }}
-                                  onBlur={() => {
-                                    const wasDirty = Boolean(isEditingUnit && editingCell?.dirty);
-                                    const rawVal = isEditingUnit ? editingCell.raw : "";
-                                    setEditingCell((prev) =>
-                                      prev && prev.key === inputKey && prev.field === "unit" ? null : prev
-                                    );
-                                    if (wasDirty) {
-                                      const trimmed = rawVal.trim();
-                                      if (!trimmed) {
-                                        setQtyOverrides((prev) => {
-                                          const next = { ...prev };
-                                          delete next[inputKey];
-                                          return next;
-                                        });
-                                        if (item.hasPendingQtyEntry || item.isPendingPost) {
-                                          handleCommitProductEntry(item, item.expiryDates, {
-                                            qtyOverride: { source: "unit", value: 0 },
-                                            silent: true,
-                                          });
-                                        }
-                                        return;
+                            <div className="inline-flex flex-col items-center gap-1.5">
+                              {item.batches.map((batch) => {
+                                const bIdx = batch.index;
+                                const isEditingThisUnit = isEditingUnit && editingCell?.batchIdx === bIdx;
+                                if (!item.isUnitQtyActive) {
+                                  return (
+                                    <div key={`${item.productId}-unit-dis-${bIdx}`} className="h-8 flex items-center justify-center">
+                                      <input
+                                        type="text"
+                                        disabled
+                                        readOnly
+                                        tabIndex={-1}
+                                        value="—"
+                                        aria-label={`Unit Qty inactive for ${item.productName}`}
+                                        title="Active only for X-pack products (e.g. 60X100, 40X150). Uses Physical closing qty directly."
+                                        className="w-24 px-2 py-1 bg-secondary/40 border border-border/60 rounded-md text-center text-xs text-muted-foreground opacity-55 cursor-not-allowed"
+                                      />
+                                    </div>
+                                  );
+                                }
+                                return (
+                                  <div key={`${item.productId}-unit-${bIdx}`} className="h-8 flex items-center justify-center">
+                                    <input
+                                      ref={(el) => {
+                                        unitInputRefs.current[`${item.productId}::${bIdx}`] = el;
+                                      }}
+                                      type="text"
+                                      autoComplete="off"
+                                      disabled={isGodownEntryDisabled}
+                                      aria-label={`Unit Qty batch ${bIdx + 1} for ${item.productName}`}
+                                      placeholder=""
+                                      title={
+                                        selectedGodown === "all"
+                                          ? "Select a specific godown above to enter and store stock"
+                                          : `${item.packSpec} (Expiry #${bIdx + 1}): enter Unit Qty to add (e.g. 100+50). Adds into stock & Physical stock on Post closing, then clears.`
                                       }
-                                      const evaluated = evaluatePhysicalQtyExpression(rawVal);
-                                      const finalVal = evaluated !== null ? evaluated : 0;
-                                      const nextOverride: PhysicalClosingQtyOverride = {
-                                        source: "unit",
-                                        value: finalVal,
-                                      };
-                                      setQtyOverrides((prev) => ({ ...prev, [inputKey]: nextOverride }));
-                                      handleCommitProductEntry(item, item.expiryDates, {
-                                        qtyOverride: nextOverride,
-                                        silent: finalVal <= 0,
-                                      });
-                                    }
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter") {
-                                      e.preventDefault();
-                                      if (isEditingUnit && editingCell?.dirty) {
-                                        const trimmed = editingCell.raw.trim();
-                                        if (!trimmed) {
-                                          setQtyOverrides((prev) => {
-                                            const next = { ...prev };
-                                            delete next[inputKey];
-                                            return next;
-                                          });
-                                          if (item.hasPendingQtyEntry || item.isPendingPost) {
-                                            handleCommitProductEntry(item, item.expiryDates, {
-                                              qtyOverride: { source: "unit", value: 0 },
-                                              silent: true,
-                                            });
-                                          }
-                                        } else {
-                                          const evaluated = evaluatePhysicalQtyExpression(editingCell.raw);
-                                          const finalVal = evaluated !== null ? evaluated : 0;
-                                          const nextOverride: PhysicalClosingQtyOverride = {
-                                            source: "unit",
-                                            value: finalVal,
-                                          };
+                                      value={
+                                        isEditingThisUnit
+                                          ? editingCell.raw
+                                          : batch.inputUnitQty !== null
+                                          ? String(batch.inputUnitQty)
+                                          : ""
+                                      }
+                                      onFocus={(e) => {
+                                        setActiveProductId(item.productId);
+                                        setEditingCell({
+                                          key: inputKey,
+                                          batchIdx: bIdx,
+                                          field: "unit",
+                                          raw: batch.inputUnitQty !== null ? String(batch.inputUnitQty) : "",
+                                          dirty: false,
+                                        });
+                                        e.currentTarget.select();
+                                      }}
+                                      onChange={(e) => {
+                                        const raw = e.target.value;
+                                        setEditingCell({ key: inputKey, batchIdx: bIdx, field: "unit", raw, dirty: true });
+                                        if (!raw.trim()) {
                                           setQtyOverrides((prev) => ({
                                             ...prev,
-                                            [inputKey]: nextOverride,
+                                            [inputKey]: { ...(prev[inputKey] || {}), [bIdx]: null },
                                           }));
+                                          return;
+                                        }
+                                        const evaluated = evaluatePhysicalQtyExpression(raw);
+                                        if (evaluated !== null) {
+                                          setQtyOverrides((prev) => ({
+                                            ...prev,
+                                            [inputKey]: {
+                                              ...(prev[inputKey] || {}),
+                                              [bIdx]: { source: "unit", value: evaluated },
+                                            },
+                                          }));
+                                        }
+                                      }}
+                                      onBlur={() => {
+                                        const wasDirty = Boolean(isEditingThisUnit && editingCell?.dirty);
+                                        const rawVal = isEditingThisUnit ? editingCell.raw : "";
+                                        setEditingCell((prev) =>
+                                          prev && prev.key === inputKey && prev.batchIdx === bIdx && prev.field === "unit"
+                                            ? null
+                                            : prev
+                                        );
+                                        if (wasDirty) {
+                                          const trimmed = rawVal.trim();
+                                          const nextMap = buildCurrentBatchOverrides();
+                                          if (!trimmed) {
+                                            nextMap[bIdx] = null;
+                                            setQtyOverrides((prev) => ({
+                                              ...prev,
+                                              [inputKey]: nextMap,
+                                            }));
+                                            if (item.hasPendingQtyEntry || item.isPendingPost) {
+                                              handleCommitProductEntry(item, item.expiryDates, {
+                                                batchOverridesOverride: nextMap,
+                                                silent: true,
+                                              });
+                                            }
+                                            return;
+                                          }
+                                          const evaluated = evaluatePhysicalQtyExpression(rawVal);
+                                          const finalVal = evaluated !== null ? evaluated : 0;
+                                          nextMap[bIdx] = finalVal > 0 ? { source: "unit", value: finalVal } : null;
+                                          setQtyOverrides((prev) => ({ ...prev, [inputKey]: nextMap }));
                                           handleCommitProductEntry(item, item.expiryDates, {
-                                            qtyOverride: nextOverride,
-                                            silent: true,
+                                            batchOverridesOverride: nextMap,
+                                            silent: finalVal <= 0,
                                           });
                                         }
-                                      }
-                                      setEditingCell(null);
-                                      const nextStep = getNextPhysicalStockFocusStep({
-                                        current: "unit",
-                                        isUnitQtyActive: item.isUnitQtyActive,
-                                      });
-                                      requestAnimationFrame(() => {
-                                        if (nextStep.kind === "physical") {
-                                          focusElementAndSelect(physicalInputRefs.current[item.productId]);
-                                        } else if (nextStep.kind === "expiry") {
-                                          focusElementAndSelect(expiryInputRefs.current[`${item.productId}::${nextStep.index}`]);
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          if (isEditingThisUnit && editingCell?.dirty) {
+                                            const trimmed = editingCell.raw.trim();
+                                            const nextMap = buildCurrentBatchOverrides();
+                                            if (!trimmed) {
+                                              nextMap[bIdx] = null;
+                                              setQtyOverrides((prev) => ({ ...prev, [inputKey]: nextMap }));
+                                              if (item.hasPendingQtyEntry || item.isPendingPost) {
+                                                handleCommitProductEntry(item, item.expiryDates, {
+                                                  batchOverridesOverride: nextMap,
+                                                  silent: true,
+                                                });
+                                              }
+                                            } else {
+                                              const evaluated = evaluatePhysicalQtyExpression(editingCell.raw);
+                                              const finalVal = evaluated !== null ? evaluated : 0;
+                                              nextMap[bIdx] = finalVal > 0 ? { source: "unit", value: finalVal } : null;
+                                              setQtyOverrides((prev) => ({ ...prev, [inputKey]: nextMap }));
+                                              handleCommitProductEntry(item, item.expiryDates, {
+                                                batchOverridesOverride: nextMap,
+                                                silent: true,
+                                              });
+                                            }
+                                          }
+                                          setEditingCell(null);
+                                          const nextStep = getNextPhysicalBatchFocusStep({
+                                            current: "unit",
+                                            isUnitQtyActive: item.isUnitQtyActive,
+                                            batchIndex: bIdx,
+                                            batchCount: item.batches.length,
+                                          });
+                                          requestAnimationFrame(() => {
+                                            if (nextStep.kind === "physical") {
+                                              focusElementAndSelect(
+                                                physicalInputRefs.current[`${item.productId}::${nextStep.batchIndex}`]
+                                              );
+                                            } else if (nextStep.kind === "expiry") {
+                                              focusElementAndSelect(
+                                                expiryInputRefs.current[`${item.productId}::${nextStep.batchIndex}`]
+                                              );
+                                            }
+                                          });
                                         }
-                                      });
-                                    }
-                                  }}
-                                  className={`w-24 px-2 py-1 bg-input-background border border-primary/40 rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-primary focus:outline-none focus:ring-2 focus:ring-ring ${
-                                    isGodownEntryDisabled ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""
-                                  }`}
-                                />
-                                {unitFormulaPreview !== null ? (
+                                      }}
+                                      className={`w-24 px-2 py-1 bg-input-background border border-primary/40 rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-primary focus:outline-none focus:ring-2 focus:ring-ring ${
+                                        isGodownEntryDisabled ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""
+                                      }`}
+                                    />
+                                  </div>
+                                );
+                              })}
+                              {item.isUnitQtyActive && (
+                                unitFormulaPreview !== null ? (
                                   <span className="text-[10px] font-mono font-semibold text-primary tabular-nums leading-tight">
                                     = {unitFormulaPreview}
                                   </span>
@@ -2050,179 +2171,187 @@ function ClosingStockPage({
                                     className="text-[10px] text-muted-foreground tabular-nums leading-tight"
                                     title={`Multiplies Physical closing by ${item.packMultiplier} (${item.packSpec})`}
                                   >
-                                    ×{item.packMultiplier} {item.unit}
+                                    {item.batches.length > 1 && item.pendingAddQty > 0
+                                      ? `Total: +${fmtQty(item.pendingAddQty)} ${item.unit}`
+                                      : `×${item.packMultiplier} ${item.unit}`}
                                   </span>
-                                )}
-                              </div>
-                            ) : (
-                              <input
-                                type="text"
-                                disabled
-                                readOnly
-                                tabIndex={-1}
-                                value="—"
-                                aria-label={`Unit Qty inactive for ${item.productName}`}
-                                title="Active only for X-pack products (e.g. 60X100, 40X150). Uses Physical closing qty directly."
-                                className="w-24 px-2 py-1 bg-secondary/40 border border-border/60 rounded-md text-center text-xs text-muted-foreground opacity-55 cursor-not-allowed"
-                              />
-                            )}
-                          </td>
-
-                          <td className="px-3 py-2.5 text-center">
-                            <div className="inline-flex flex-col items-center gap-0.5">
-                              <input
-                                ref={(el) => {
-                                  physicalInputRefs.current[item.productId] = el;
-                                }}
-                                type="text"
-                                autoComplete="off"
-                                disabled={isGodownEntryDisabled}
-                                aria-label={`Physical closing for ${item.productName}`}
-                                placeholder=""
-                                title={
-                                  selectedGodown === "all"
-                                    ? "Select a specific godown above to enter and store stock"
-                                    : `Enter qty to add or use + (e.g. 20+20 → 40). Adds into ${getGodownLabel(selectedGodown)} & Physical stock on Post closing, then clears.`
-                                }
-                                value={
-                                  isEditingPhysical
-                                    ? editingCell.raw
-                                    : item.inputPhysicalQty !== null
-                                    ? String(item.inputPhysicalQty)
-                                    : ""
-                                }
-                                onFocus={(e) => {
-                                  setActiveProductId(item.productId);
-                                  setEditingCell({
-                                    key: inputKey,
-                                    field: "physical",
-                                    raw: item.inputPhysicalQty !== null ? String(item.inputPhysicalQty) : "",
-                                    dirty: false,
-                                  });
-                                  e.currentTarget.select();
-                                }}
-                                onChange={(e) => {
-                                  const raw = e.target.value;
-                                  setEditingCell({ key: inputKey, field: "physical", raw, dirty: true });
-                                  if (!raw.trim()) {
-                                    setQtyOverrides((prev) => ({
-                                      ...prev,
-                                      [inputKey]: { source: "physical", value: 0 },
-                                    }));
-                                    return;
-                                  }
-                                  const evaluated = evaluatePhysicalQtyExpression(raw);
-                                  if (evaluated !== null) {
-                                    setQtyOverrides((prev) => ({
-                                      ...prev,
-                                      [inputKey]: { source: "physical", value: evaluated },
-                                    }));
-                                  }
-                                }}
-                                onBlur={() => {
-                                  const wasDirty = Boolean(isEditingPhysical && editingCell?.dirty);
-                                  const rawVal = isEditingPhysical ? editingCell.raw : "";
-                                  setEditingCell((prev) =>
-                                    prev && prev.key === inputKey && prev.field === "physical" ? null : prev
-                                  );
-                                  if (wasDirty) {
-                                    const trimmed = rawVal.trim();
-                                    if (!trimmed) {
-                                      setQtyOverrides((prev) => {
-                                        const next = { ...prev };
-                                        delete next[inputKey];
-                                        return next;
-                                      });
-                                      if (item.hasPendingQtyEntry || item.isPendingPost) {
-                                        handleCommitProductEntry(item, item.expiryDates, {
-                                          qtyOverride: { source: "physical", value: 0 },
-                                          silent: true,
-                                        });
-                                      }
-                                      return;
-                                    }
-                                    const evaluated = evaluatePhysicalQtyExpression(rawVal);
-                                    const finalVal = evaluated !== null ? evaluated : 0;
-                                    const nextOverride: PhysicalClosingQtyOverride = {
-                                      source: "physical",
-                                      value: finalVal,
-                                    };
-                                    setQtyOverrides((prev) => ({ ...prev, [inputKey]: nextOverride }));
-                                    handleCommitProductEntry(item, item.expiryDates, {
-                                      qtyOverride: nextOverride,
-                                      silent: finalVal <= 0,
-                                    });
-                                  }
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    if (isEditingPhysical && editingCell?.dirty) {
-                                      const trimmed = editingCell.raw.trim();
-                                      if (!trimmed) {
-                                        setQtyOverrides((prev) => {
-                                          const next = { ...prev };
-                                          delete next[inputKey];
-                                          return next;
-                                        });
-                                        if (item.hasPendingQtyEntry || item.isPendingPost) {
-                                          handleCommitProductEntry(item, item.expiryDates, {
-                                            qtyOverride: { source: "physical", value: 0 },
-                                            silent: true,
-                                          });
-                                        }
-                                      } else {
-                                        const evaluated = evaluatePhysicalQtyExpression(editingCell.raw);
-                                        const finalVal = evaluated !== null ? evaluated : 0;
-                                        const nextOverride: PhysicalClosingQtyOverride = {
-                                          source: "physical",
-                                          value: finalVal,
-                                        };
-                                        setQtyOverrides((prev) => ({
-                                          ...prev,
-                                          [inputKey]: nextOverride,
-                                        }));
-                                        handleCommitProductEntry(item, item.expiryDates, {
-                                          qtyOverride: nextOverride,
-                                          silent: true,
-                                        });
-                                      }
-                                    }
-                                    setEditingCell(null);
-                                    const nextStep = getNextPhysicalStockFocusStep({
-                                      current: "physical",
-                                      isUnitQtyActive: item.isUnitQtyActive,
-                                    });
-                                    requestAnimationFrame(() => {
-                                      if (nextStep.kind === "unit") {
-                                        focusElementAndSelect(unitInputRefs.current[item.productId]);
-                                      } else if (nextStep.kind === "expiry") {
-                                        focusElementAndSelect(expiryInputRefs.current[`${item.productId}::${nextStep.index}`]);
-                                      }
-                                    });
-                                  }
-                                }}
-                                className={`w-24 px-2 py-1 bg-input-background border border-border rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
-                                  isGodownEntryDisabled ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""
-                                }`}
-                              />
-                              {physicalFormulaPreview !== null && (
-                                <span className="text-[10px] font-mono font-semibold text-primary tabular-nums leading-tight">
-                                  = {physicalFormulaPreview}
-                                </span>
+                                )
                               )}
                             </div>
                           </td>
 
-                          {/* Multiple Expiry Date Inputs + Status Badge */}
+                          {/* Physical closing Inputs (paired 1-to-1 with each Expiry Date batch row) */}
+                          <td className="px-3 py-2.5 text-center">
+                            <div className="inline-flex flex-col items-center gap-1.5">
+                              {item.batches.map((batch) => {
+                                const bIdx = batch.index;
+                                const isEditingThisPhysical = isEditingPhysical && editingCell?.batchIdx === bIdx;
+                                return (
+                                  <div key={`${item.productId}-phy-${bIdx}`} className="h-8 flex items-center justify-center">
+                                    <input
+                                      ref={(el) => {
+                                        physicalInputRefs.current[`${item.productId}::${bIdx}`] = el;
+                                      }}
+                                      type="text"
+                                      autoComplete="off"
+                                      disabled={isGodownEntryDisabled}
+                                      aria-label={`Physical closing batch ${bIdx + 1} for ${item.productName}`}
+                                      placeholder=""
+                                      title={
+                                        selectedGodown === "all"
+                                          ? "Select a specific godown above to enter and store stock"
+                                          : `Expiry #${bIdx + 1}: enter qty to add or use + (e.g. 20+20 → 40). Adds into ${getGodownLabel(selectedGodown)} & Physical stock on Post closing, then clears.`
+                                      }
+                                      value={
+                                        isEditingThisPhysical
+                                          ? editingCell.raw
+                                          : batch.inputPhysicalQty !== null
+                                          ? String(batch.inputPhysicalQty)
+                                          : ""
+                                      }
+                                      onFocus={(e) => {
+                                        setActiveProductId(item.productId);
+                                        setEditingCell({
+                                          key: inputKey,
+                                          batchIdx: bIdx,
+                                          field: "physical",
+                                          raw: batch.inputPhysicalQty !== null ? String(batch.inputPhysicalQty) : "",
+                                          dirty: false,
+                                        });
+                                        e.currentTarget.select();
+                                      }}
+                                      onChange={(e) => {
+                                        const raw = e.target.value;
+                                        setEditingCell({ key: inputKey, batchIdx: bIdx, field: "physical", raw, dirty: true });
+                                        if (!raw.trim()) {
+                                          setQtyOverrides((prev) => ({
+                                            ...prev,
+                                            [inputKey]: { ...(prev[inputKey] || {}), [bIdx]: null },
+                                          }));
+                                          return;
+                                        }
+                                        const evaluated = evaluatePhysicalQtyExpression(raw);
+                                        if (evaluated !== null) {
+                                          setQtyOverrides((prev) => ({
+                                            ...prev,
+                                            [inputKey]: {
+                                              ...(prev[inputKey] || {}),
+                                              [bIdx]: { source: "physical", value: evaluated },
+                                            },
+                                          }));
+                                        }
+                                      }}
+                                      onBlur={() => {
+                                        const wasDirty = Boolean(isEditingThisPhysical && editingCell?.dirty);
+                                        const rawVal = isEditingThisPhysical ? editingCell.raw : "";
+                                        setEditingCell((prev) =>
+                                          prev && prev.key === inputKey && prev.batchIdx === bIdx && prev.field === "physical"
+                                            ? null
+                                            : prev
+                                        );
+                                        if (wasDirty) {
+                                          const trimmed = rawVal.trim();
+                                          const nextMap = buildCurrentBatchOverrides();
+                                          if (!trimmed) {
+                                            nextMap[bIdx] = null;
+                                            setQtyOverrides((prev) => ({ ...prev, [inputKey]: nextMap }));
+                                            if (item.hasPendingQtyEntry || item.isPendingPost) {
+                                              handleCommitProductEntry(item, item.expiryDates, {
+                                                batchOverridesOverride: nextMap,
+                                                silent: true,
+                                              });
+                                            }
+                                            return;
+                                          }
+                                          const evaluated = evaluatePhysicalQtyExpression(rawVal);
+                                          const finalVal = evaluated !== null ? evaluated : 0;
+                                          nextMap[bIdx] = finalVal > 0 ? { source: "physical", value: finalVal } : null;
+                                          setQtyOverrides((prev) => ({ ...prev, [inputKey]: nextMap }));
+                                          handleCommitProductEntry(item, item.expiryDates, {
+                                            batchOverridesOverride: nextMap,
+                                            silent: finalVal <= 0,
+                                          });
+                                        }
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          if (isEditingThisPhysical && editingCell?.dirty) {
+                                            const trimmed = editingCell.raw.trim();
+                                            const nextMap = buildCurrentBatchOverrides();
+                                            if (!trimmed) {
+                                              nextMap[bIdx] = null;
+                                              setQtyOverrides((prev) => ({ ...prev, [inputKey]: nextMap }));
+                                              if (item.hasPendingQtyEntry || item.isPendingPost) {
+                                                handleCommitProductEntry(item, item.expiryDates, {
+                                                  batchOverridesOverride: nextMap,
+                                                  silent: true,
+                                                });
+                                              }
+                                            } else {
+                                              const evaluated = evaluatePhysicalQtyExpression(editingCell.raw);
+                                              const finalVal = evaluated !== null ? evaluated : 0;
+                                              nextMap[bIdx] = finalVal > 0 ? { source: "physical", value: finalVal } : null;
+                                              setQtyOverrides((prev) => ({ ...prev, [inputKey]: nextMap }));
+                                              handleCommitProductEntry(item, item.expiryDates, {
+                                                batchOverridesOverride: nextMap,
+                                                silent: true,
+                                              });
+                                            }
+                                          }
+                                          setEditingCell(null);
+                                          const nextStep = getNextPhysicalBatchFocusStep({
+                                            current: "physical",
+                                            isUnitQtyActive: item.isUnitQtyActive,
+                                            batchIndex: bIdx,
+                                            batchCount: item.batches.length,
+                                          });
+                                          requestAnimationFrame(() => {
+                                            if (nextStep.kind === "unit") {
+                                              focusElementAndSelect(
+                                                unitInputRefs.current[`${item.productId}::${nextStep.batchIndex}`]
+                                              );
+                                            } else if (nextStep.kind === "expiry") {
+                                              focusElementAndSelect(
+                                                expiryInputRefs.current[`${item.productId}::${nextStep.batchIndex}`]
+                                              );
+                                            }
+                                          });
+                                        }
+                                      }}
+                                      className={`w-24 px-2 py-1 bg-input-background border border-border rounded-md text-center tabular-nums font-semibold text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
+                                        isGodownEntryDisabled ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""
+                                      }`}
+                                    />
+                                  </div>
+                                );
+                              })}
+                              {physicalFormulaPreview !== null ? (
+                                <span className="text-[10px] font-mono font-semibold text-primary tabular-nums leading-tight">
+                                  = {physicalFormulaPreview}
+                                </span>
+                              ) : (
+                                item.batches.length > 1 &&
+                                item.enteredPhysicalQty > 0 && (
+                                  <span className="text-[10px] text-muted-foreground tabular-nums leading-tight">
+                                    Total: +{fmtQty(item.enteredPhysicalQty)}
+                                  </span>
+                                )
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Multiple Expiry Date Inputs (paired 1-to-1 with Unit Qty & Physical closing) + Status Badge */}
                           <td className="px-3 py-2.5">
                             <div className="space-y-1.5">
-                              <div className="space-y-1">
-                                {item.displayExpirySlots.map((slotVal, slotIdx) => {
+                              <div className="space-y-1.5">
+                                {item.batches.map((batch) => {
+                                  const slotIdx = batch.index;
+                                  const slotVal = batch.expiryDate;
                                   const slotStatus = getExpiryBadgeStatus(slotVal, selectedDate);
-                                  const isLastSlot = slotIdx === item.displayExpirySlots.length - 1;
+                                  const isLastSlot = slotIdx === item.batches.length - 1;
                                   return (
-                                    <div key={`${item.productId}-exp-${slotIdx}`} className="flex items-center gap-1">
+                                    <div key={`${item.productId}-exp-${slotIdx}`} className="h-8 flex items-center gap-1">
                                       <DDMMYYYYDateInput
                                         inputRef={(el: HTMLInputElement | null) => {
                                           expiryInputRefs.current[`${item.productId}::${slotIdx}`] = el;
@@ -2234,18 +2363,19 @@ function ClosingStockPage({
                                         ariaLabel={`Expiry date ${slotIdx + 1} for ${item.productName}`}
                                         onFocus={() => setActiveProductId(item.productId)}
                                         onChange={(val) => {
-                                          const nextSlots = [...item.displayExpirySlots];
+                                          const nextSlots = item.batches.map((b) => b.expiryDate);
                                           nextSlots[slotIdx] = val;
                                           setExpiryInputs((prev) => ({ ...prev, [inputKey]: nextSlots }));
                                           if (!isGodownEntryDisabled && val !== (slotVal || "")) {
                                             handleCommitProductEntry(item, normalizeExpiryDateList(nextSlots), {
+                                              expirySlotsOverride: nextSlots,
                                               silent: true,
                                             });
                                           }
                                         }}
                                         onEnterCommit={(committedIso, e) => {
                                           e.preventDefault();
-                                          const nextSlots = [...item.displayExpirySlots];
+                                          const nextSlots = item.batches.map((b) => b.expiryDate);
                                           nextSlots[slotIdx] = committedIso;
                                           setExpiryInputs((prev) => ({ ...prev, [inputKey]: nextSlots }));
 
@@ -2254,28 +2384,29 @@ function ClosingStockPage({
                                             return;
                                           }
 
-                                          const nextStep = getNextPhysicalStockFocusStep({
+                                          const nextStep = getNextPhysicalBatchFocusStep({
                                             current: "expiry",
                                             isUnitQtyActive: item.isUnitQtyActive,
-                                            expiryIndex: slotIdx,
-                                            expirySlotCount: nextSlots.length,
+                                            batchIndex: slotIdx,
+                                            batchCount: nextSlots.length,
                                           });
 
-                                          if (nextStep.kind === "expiry") {
+                                          if (nextStep.kind === "unit" || nextStep.kind === "physical") {
                                             requestAnimationFrame(() => {
-                                              focusElementAndSelect(
-                                                expiryInputRefs.current[`${item.productId}::${nextStep.index}`]
-                                              );
+                                              const nextEl =
+                                                nextStep.kind === "unit"
+                                                  ? unitInputRefs.current[`${item.productId}::${nextStep.batchIndex}`]
+                                                  : physicalInputRefs.current[`${item.productId}::${nextStep.batchIndex}`];
+                                              focusElementAndSelect(nextEl);
                                             });
                                             return;
                                           }
 
                                           const validExpiries = normalizeExpiryDateList(nextSlots);
-                                          setExpiryInputs((prev) => ({
-                                            ...prev,
-                                            [inputKey]: validExpiries.length > 0 ? validExpiries : [""],
-                                          }));
-                                          handleCommitProductEntry(item, validExpiries, { silent: false });
+                                          handleCommitProductEntry(item, validExpiries, {
+                                            expirySlotsOverride: nextSlots,
+                                            silent: false,
+                                          });
                                           focusProductSearch();
                                         }}
                                         className={`w-full px-2 py-1 bg-input-background border rounded-md text-xs tabular-nums font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
@@ -2286,13 +2417,13 @@ function ClosingStockPage({
                                             : "border-border"
                                         } ${isGodownEntryDisabled ? "opacity-60 cursor-not-allowed bg-secondary/40" : ""}`}
                                       />
-                                      {item.displayExpirySlots.length > 1 && !isGodownEntryDisabled && (
+                                      {item.batches.length > 1 && !isGodownEntryDisabled && (
                                         <button
                                           type="button"
                                           tabIndex={-1}
                                           onClick={() => handleRemoveExpirySlot(item, slotIdx)}
-                                          title="Remove this expiry date box"
-                                          aria-label={`Remove expiry date ${slotIdx + 1} for ${item.productName}`}
+                                          title="Remove this expiry date & its Unit Qty / Physical closing row"
+                                          aria-label={`Remove expiry batch ${slotIdx + 1} for ${item.productName}`}
                                           className="w-6 h-6 shrink-0 inline-flex items-center justify-center rounded border border-border bg-card hover:bg-destructive/10 hover:text-destructive hover:border-destructive/40 text-muted-foreground transition-colors cursor-pointer"
                                         >
                                           <X size={12} />
@@ -2303,7 +2434,7 @@ function ClosingStockPage({
                                           type="button"
                                           tabIndex={-1}
                                           onClick={() => handleAddExpirySlot(item)}
-                                          title="Add another expiry date box (Shift+Enter)"
+                                          title="Add new expiry date with its own Unit Qty & Physical closing (Shift+Enter)"
                                           aria-label={`Add another expiry date for ${item.productName}`}
                                           className="w-6 h-6 shrink-0 inline-flex items-center justify-center rounded border border-primary/35 bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary transition-colors cursor-pointer"
                                         >
@@ -2639,6 +2770,34 @@ function ClosingStockPage({
                                   </td>
                                   <td className="px-2.5 py-1.5">
                                     {(() => {
+                                      const batchesWithData = Array.isArray(it.expiryBatches)
+                                        ? it.expiryBatches.filter((b) => Boolean(b?.expiryDate) || (b?.effectiveQty || 0) > 0)
+                                        : [];
+                                      if (batchesWithData.length > 0 && batchesWithData.some((b) => Boolean(b.expiryDate))) {
+                                        return (
+                                          <div className="flex flex-wrap gap-1">
+                                            {batchesWithData.map((b, bIdx) => {
+                                              if (!b.expiryDate) return null;
+                                              const st = getExpiryBadgeStatus(b.expiryDate, rec.date);
+                                              return (
+                                                <span
+                                                  key={`${b.expiryDate}-${bIdx}`}
+                                                  className={`inline-block px-1.5 py-0.2 rounded border text-[10px] font-medium ${
+                                                    st.status === "expired"
+                                                      ? "bg-destructive/15 text-destructive border-destructive/30"
+                                                      : st.status === "soon"
+                                                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                                                      : "bg-primary/10 text-primary border-primary/25"
+                                                  }`}
+                                                >
+                                                  {formatISOToDDMMYYYY(b.expiryDate)}
+                                                  {(b.effectiveQty || 0) > 0 ? ` (${fmtQty(b.effectiveQty!)})` : ""}
+                                                </span>
+                                              );
+                                            })}
+                                          </div>
+                                        );
+                                      }
                                       const logExpiries = normalizeExpiryDateList([
                                         ...(Array.isArray(it.expiryDates) ? it.expiryDates : []),
                                         it.expiryDate,
