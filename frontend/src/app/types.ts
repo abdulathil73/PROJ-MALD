@@ -17,6 +17,8 @@ export interface CompanyBranch {
   godowns: string[];
   address: string;
   phone: string;
+  fax?: string;
+  email?: string;
   gstNo: string;
   colorName?: string;
   rgb?: [number, number, number];
@@ -117,6 +119,8 @@ export interface Customer {
   name: string;
   address: string;
   phone: string;
+  whatsappNumber?: string;
+  viberNumber?: string;
   gstNo: string;
   email?: string;
   creditLimitDays?: number;

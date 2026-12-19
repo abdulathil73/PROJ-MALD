@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { Upload, FileText, X, CircleCheck, AlertTriangle, Loader2, SlidersHorizontal, Download, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import type { CompanyBranch } from "../types";
+import { PRECONFIGURED_COMPANIES } from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "./SharedWidgets";
 import {
   type MasterFormType,
@@ -51,6 +52,11 @@ export function MasterFormUploadModal({
   const [modelMeta, setModelMeta] = useState<string>("");
   const [saving, setSaving] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [fallbackCompanyId, setFallbackCompanyId] = useState<string>(
+    company?.id || PRECONFIGURED_COMPANIES[0]?.id || "city_sales"
+  );
+  const targetCompany =
+    company || PRECONFIGURED_COMPANIES.find((c) => c.id === fallbackCompanyId) || PRECONFIGURED_COMPANIES[0];
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -313,41 +319,55 @@ export function MasterFormUploadModal({
                 </span>
                 {formType === "customer" ? (
                   <div className="flex flex-wrap items-center gap-2">
+                    {!company && (
+                      <select
+                        aria-label="Select company for credit form"
+                        value={targetCompany.id}
+                        onChange={(e) => setFallbackCompanyId(e.target.value)}
+                        className="px-2 py-1.5 rounded-lg bg-background border border-border text-xs font-semibold text-foreground"
+                      >
+                        {PRECONFIGURED_COMPANIES.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <button
                       type="button"
-                      onClick={() => downloadBlankDigitalFormHtml("customer", company, "cash")}
+                      onClick={() => downloadBlankDigitalFormHtml("customer", targetCompany, "cash")}
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/15 text-blue-600 dark:text-blue-400 hover:bg-blue-500/25 font-bold transition-colors cursor-pointer"
                     >
                       <Download size={14} /> Cash Digital Form
                     </button>
                     <button
                       type="button"
-                      onClick={() => downloadBlankDigitalFormHtml("customer", company, "credit")}
+                      onClick={() => downloadBlankDigitalFormHtml("customer", targetCompany, "credit")}
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-400 hover:bg-amber-500/25 font-bold transition-colors cursor-pointer"
                     >
-                      <Download size={14} /> Credit Digital Form
+                      <Download size={14} /> Credit Application (.html)
                     </button>
                     <button
                       type="button"
-                      onClick={() => downloadBlankMasterFormPdf("customer", company, "credit")}
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-muted hover:bg-muted/80 text-muted-foreground font-semibold transition-colors cursor-pointer"
-                      title="Download printable blank PDF instead"
+                      onClick={() => downloadBlankMasterFormPdf("customer", targetCompany, "credit")}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-600/10 hover:bg-amber-600/20 text-amber-800 dark:text-amber-300 border border-amber-600/30 font-semibold transition-colors cursor-pointer"
+                      title={`Download printable 3-page Credit Application PDF for ${targetCompany.name}`}
                     >
-                      PDF
+                      Credit PDF
                     </button>
                   </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => downloadBlankDigitalFormHtml(formType, company)}
+                      onClick={() => downloadBlankDigitalFormHtml(formType, targetCompany)}
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 font-bold transition-colors cursor-pointer"
                     >
                       <Download size={14} /> Download Digital Form
                     </button>
                     <button
                       type="button"
-                      onClick={() => downloadBlankMasterFormPdf(formType, company)}
+                      onClick={() => downloadBlankMasterFormPdf(formType, targetCompany)}
                       className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-muted hover:bg-muted/80 text-muted-foreground font-semibold transition-colors cursor-pointer"
                       title="Download printable blank PDF instead"
                     >
@@ -454,6 +474,46 @@ export function MasterFormUploadModal({
                     );
                   })()}
 
+                  {formType === "customer" && formData.creditApplication && (
+                    <div className="p-3 rounded-lg bg-muted/30 border border-border/70 text-[11px] space-y-1">
+                      <div className="font-bold text-foreground uppercase tracking-wide">
+                        Credit Application Details Attached
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+                        {formData.creditApplication.organizationType && (
+                          <span>
+                            Org: <strong className="text-foreground">{formData.creditApplication.organizationType}</strong>
+                          </span>
+                        )}
+                        {formData.creditApplication.dateEstablished && (
+                          <span>
+                            Est.: <strong className="text-foreground">{formData.creditApplication.dateEstablished}</strong>
+                          </span>
+                        )}
+                        {formData.creditApplication.bankName && (
+                          <span>
+                            Bank: <strong className="text-foreground">{formData.creditApplication.bankName}</strong>
+                          </span>
+                        )}
+                        {(formData.creditApplication.authorizedPerson1 || formData.creditApplication.authorizedPerson2) && (
+                          <span>
+                            Authorized:{" "}
+                            <strong className="text-foreground">
+                              {[formData.creditApplication.authorizedPerson1, formData.creditApplication.authorizedPerson2]
+                                .filter(Boolean)
+                                .join(", ")}
+                            </strong>
+                          </span>
+                        )}
+                        {formData.creditApplication.approvedBy && (
+                          <span>
+                            Approved By: <strong className="text-foreground">{formData.creditApplication.approvedBy}</strong>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="sm:col-span-2">
                     <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
@@ -466,17 +526,55 @@ export function MasterFormUploadModal({
                       className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
-                      Phone / Mobile
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.phone || ""}
-                      onChange={(e) => updateField("phone", e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
-                    />
-                  </div>
+                  {formType === "customer" ? (
+                    <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
+                          Contact Number
+                        </label>
+                        <input
+                          type="tel"
+                          value={formData.phone || ""}
+                          onChange={(e) => updateField("phone", e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
+                          WhatsApp Number
+                        </label>
+                        <input
+                          type="tel"
+                          value={formData.whatsappNumber || ""}
+                          onChange={(e) => updateField("whatsappNumber", e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
+                          Viber Number
+                        </label>
+                        <input
+                          type="tel"
+                          value={formData.viberNumber || ""}
+                          onChange={(e) => updateField("viberNumber", e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
+                        Phone / Mobile
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.phone || ""}
+                        onChange={(e) => updateField("phone", e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       Email

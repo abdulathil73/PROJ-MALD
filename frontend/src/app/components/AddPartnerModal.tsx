@@ -12,7 +12,18 @@ import {
 interface AddPartnerModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (partner: { name: string; address: string; phone: string; gstNo: string; currency?: "USD" | "MVR" | string; creditLimitDays?: number; creditLimitAmount?: number }) => Promise<boolean>;
+  onSave: (partner: {
+    name: string;
+    address: string;
+    email?: string;
+    phone: string;
+    whatsappNumber?: string;
+    viberNumber?: string;
+    gstNo: string;
+    currency?: "USD" | "MVR" | string;
+    creditLimitDays?: number;
+    creditLimitAmount?: number;
+  }) => Promise<boolean>;
   type: "Customer" | "Supplier";
 }
 
@@ -21,6 +32,8 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
   const [address, setAddress] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [whatsappNumber, setWhatsappNumber] = useState("");
+  const [viberNumber, setViberNumber] = useState("");
   const [gstNo, setGstNo] = useState("");
   const [currency, setCurrency] = useState<"USD" | "MVR">("MVR");
   const [creditLimitDays, setCreditLimitDays] = useState<string>("");
@@ -31,6 +44,8 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
   const addressRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
+  const whatsappRef = useRef<HTMLInputElement>(null);
+  const viberRef = useRef<HTMLInputElement>(null);
   const gstNoRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -90,6 +105,12 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
       address: address.trim() || "N/A",
       email: email.trim(),
       phone: phone.trim(),
+      ...(type === "Customer"
+        ? {
+            whatsappNumber: whatsappNumber.trim() || undefined,
+            viberNumber: viberNumber.trim() || undefined,
+          }
+        : {}),
       gstNo: gstNo.trim().toUpperCase(),
       currency: type === "Supplier" ? currency : undefined,
       creditLimitDays: creditLimitDays === "" ? undefined : parseOptionalCreditDays(creditLimitDays),
@@ -102,6 +123,8 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
       setAddress("");
       setEmail("");
       setPhone("");
+      setWhatsappNumber("");
+      setViberNumber("");
       setGstNo("");
       setCurrency("MVR");
       setCreditLimitDays("");
@@ -151,29 +174,85 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
               className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-mono text-muted-foreground mb-1">Phone Number *</label>
-              <input
-                ref={phoneRef}
-                type="text" value={phone} onChange={e => setPhone(e.target.value)}
-                onKeyDown={e => handleKeyDown(e, gstNoRef)}
-                placeholder="10-digit mobile or tel"
-                required
-                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
-              />
+          {type === "Customer" ? (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block font-mono text-muted-foreground mb-1">Contact Number *</label>
+                  <input
+                    ref={phoneRef}
+                    type="tel"
+                    value={phone}
+                    onChange={e => setPhone(e.target.value)}
+                    onKeyDown={e => handleKeyDown(e, whatsappRef)}
+                    placeholder="+960 777 0000"
+                    required
+                    className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-mono text-muted-foreground mb-1">WhatsApp Number</label>
+                  <input
+                    ref={whatsappRef}
+                    type="tel"
+                    value={whatsappNumber}
+                    onChange={e => setWhatsappNumber(e.target.value)}
+                    onKeyDown={e => handleKeyDown(e, viberRef)}
+                    placeholder="+960 777 0000"
+                    className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-mono text-muted-foreground mb-1">Viber Number</label>
+                  <input
+                    ref={viberRef}
+                    type="tel"
+                    value={viberNumber}
+                    onChange={e => setViberNumber(e.target.value)}
+                    onKeyDown={e => handleKeyDown(e, gstNoRef)}
+                    placeholder="+960 777 0000"
+                    className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-mono text-muted-foreground mb-1">GSTIN Number *</label>
+                <input
+                  ref={gstNoRef}
+                  type="text"
+                  value={gstNo}
+                  onChange={e => setGstNo(e.target.value)}
+                  placeholder="15-digit GSTIN"
+                  required
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
+                />
+              </div>
+            </>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-mono text-muted-foreground mb-1">Phone Number *</label>
+                <input
+                  ref={phoneRef}
+                  type="text" value={phone} onChange={e => setPhone(e.target.value)}
+                  onKeyDown={e => handleKeyDown(e, gstNoRef)}
+                  placeholder="10-digit mobile or tel"
+                  required
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-mono text-muted-foreground mb-1">GSTIN Number *</label>
+                <input
+                  ref={gstNoRef}
+                  type="text" value={gstNo} onChange={e => setGstNo(e.target.value)}
+                  placeholder="15-digit GSTIN"
+                  required
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block font-mono text-muted-foreground mb-1">GSTIN Number *</label>
-              <input
-                ref={gstNoRef}
-                type="text" value={gstNo} onChange={e => setGstNo(e.target.value)}
-                placeholder="15-digit GSTIN"
-                required
-                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
-              />
-            </div>
-          </div>
+          )}
           {type === "Supplier" && (
             <div className="bg-primary/5 p-2.5 rounded-lg border border-primary/25 space-y-1.5">
               <label className="block tabular-nums text-[10px] text-primary font-bold uppercase">

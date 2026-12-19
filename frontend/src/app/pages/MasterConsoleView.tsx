@@ -13,7 +13,11 @@ import { isRemovedProduct } from "../utils/storageBootstrap";
 import { PRECONFIGURED_COMPANIES, formatDDMMYYYY } from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 import { MasterFormUploadModal } from "../components/MasterFormUploadModal";
-import { downloadBlankDigitalFormHtml, type MasterFormType } from "../utils/masterFormUtils";
+import {
+  downloadBlankDigitalFormHtml,
+  downloadBlankMasterFormPdf,
+  type MasterFormType,
+} from "../utils/masterFormUtils";
 import { ACCESS_MODES, computeAccessWindow, formatAccessDate, getAccessState, toDateInput, type AccessMode } from "../utils/userAccess";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { notifyMasterLedgersUpdated } from "../utils/masterLedgers";
@@ -46,6 +50,8 @@ interface Customer {
   name: string;
   email?: string;
   phone?: string;
+  whatsappNumber?: string;
+  viberNumber?: string;
   /** Viber user id, used by automatic credit reminders (customer must subscribe to the company Viber bot). */
   viberId?: string;
   address?: string;
@@ -414,9 +420,17 @@ export default function MasterConsoleView({
   }, [serverUsers]);
   const [isEmployeeCreationOpen, setIsEmployeeCreationOpen] = useState(false);
   const [formUploadModalType, setFormUploadModalType] = useState<MasterFormType | null>(null);
+  const [formCompanyOverrideId, setFormCompanyOverrideId] = useState<string>(PRECONFIGURED_COMPANIES[0]?.id || "city_sales");
   const activeCompanyBranch = useMemo(
     () => PRECONFIGURED_COMPANIES.find((c) => c.id === activeCompanyId) || null,
     [activeCompanyId]
+  );
+  const effectiveFormCompany = useMemo(
+    () =>
+      activeCompanyBranch ||
+      PRECONFIGURED_COMPANIES.find((c) => c.id === formCompanyOverrideId) ||
+      PRECONFIGURED_COMPANIES[0],
+    [activeCompanyBranch, formCompanyOverrideId]
   );
   const [masterUiMode, setMasterUiMode] = useState<"ui_5" | "ui_4" | "ui_3" | "ui_2" | "standard">("standard");
   const itemsUiMode = "standard";
@@ -889,7 +903,7 @@ export default function MasterConsoleView({
     creditLimitAmount?: CreditLimitFieldValue;
   };
 
-  const [customerForm, setCustomerForm] = useDraftState<CustomerFormState>(`${__draftScope}.customerForm`, { name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: "", creditLimitAmount: "" }, { paused: Boolean(selectedId) });
+  const [customerForm, setCustomerForm] = useDraftState<CustomerFormState>(`${__draftScope}.customerForm`, { name: "", email: "", phone: "", whatsappNumber: "", viberNumber: "", address: "", gstNo: "", creditLimitDays: "", creditLimitAmount: "" }, { paused: Boolean(selectedId) });
   const [addressLine1, setAddressLine1] = useState("");
   const [addressLine2, setAddressLine2] = useState("");
   const [addressLine3, setAddressLine3] = useState("");
@@ -1092,6 +1106,8 @@ export default function MasterConsoleView({
           name: found.name,
           email: found.email || "",
           phone: found.phone || "",
+          whatsappNumber: found.whatsappNumber || "",
+          viberNumber: found.viberNumber || "",
           address: found.address || "",
           gstNo: found.gstNo || "",
           viberId: found.viberId || "",
@@ -1393,7 +1409,7 @@ export default function MasterConsoleView({
         const ok = await onAddCustomer(customerPayload);
         if (ok) {
           toast.success(`Customer "${customerForm.name}" added to backend!`);
-          setCustomerForm({ name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: "", creditLimitAmount: "" });
+          setCustomerForm({ name: "", email: "", phone: "", whatsappNumber: "", viberNumber: "", address: "", gstNo: "", viberId: "", creditLimitDays: "", creditLimitAmount: "" });
           setAddressLine1("");
           setAddressLine2("");
           setAddressLine3("");
@@ -1669,7 +1685,7 @@ export default function MasterConsoleView({
           });
           if (ok) {
             toast.success(`Customer "${customerForm.name}" updated!`);
-            setCustomerForm({ name: "", email: "", phone: "", address: "", gstNo: "", creditLimitDays: "", creditLimitAmount: "" });
+            setCustomerForm({ name: "", email: "", phone: "", whatsappNumber: "", viberNumber: "", address: "", gstNo: "", viberId: "", creditLimitDays: "", creditLimitAmount: "" });
             setAddressLine1("");
             setAddressLine2("");
             setAddressLine3("");
@@ -1882,11 +1898,14 @@ export default function MasterConsoleView({
       const ok = await onAddCustomer({
         name: String(data.name || "").trim(),
         phone: String(data.phone || "").trim(),
+        whatsappNumber: String(data.whatsappNumber || "").trim() || undefined,
+        viberNumber: String(data.viberNumber || "").trim() || undefined,
         email: String(data.email || "").trim(),
         address: String(data.address || "").trim(),
         gstNo: String(data.gstNo || "").trim(),
         creditLimitDays: isCredit ? Number(data.creditLimitDays) || 0 : 0,
         creditLimitAmount: isCredit ? Number(data.creditLimitAmount) || 0 : 0,
+        ...(data.creditApplication ? { creditApplication: data.creditApplication } : {}),
       });
       return Boolean(ok);
     }
@@ -2186,25 +2205,56 @@ export default function MasterConsoleView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {activeCompanyId === "all" && (
+                <select
+                  aria-label="Select company for blank form"
+                  value={effectiveFormCompany.id}
+                  onChange={(e) => setFormCompanyOverrideId(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs font-semibold text-foreground"
+                >
+                  {PRECONFIGURED_COMPANIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
               {([
                 { key: "customer-cash", label: "New Customer", type: "customer", variant: "cash", tone: "bg-blue-500/15 text-blue-600 dark:text-blue-400 hover:bg-blue-500/25 border-blue-500/30" },
-                { key: "customer-credit", label: "Customer Credit", type: "customer", variant: "credit", tone: "bg-amber-500/15 text-amber-700 dark:text-amber-400 hover:bg-amber-500/25 border-amber-500/30" },
+                { key: "customer-credit", label: "Credit Application", type: "customer", variant: "credit", tone: "bg-amber-500/15 text-amber-700 dark:text-amber-400 hover:bg-amber-500/25 border-amber-500/30" },
                 { key: "supplier", label: "New Supplier", type: "supplier", variant: undefined, tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/25 border-emerald-500/30" },
                 { key: "user", label: "New User", type: "user", variant: undefined, tone: "bg-violet-500/15 text-violet-700 dark:text-violet-400 hover:bg-violet-500/25 border-violet-500/30" },
               ] as { key: string; label: string; type: MasterFormType; variant?: "cash" | "credit"; tone: string }[]).map((f) => (
                 <button
                   key={f.key}
                   type="button"
-                  title={`Download a blank ${f.label} form (.html) to fill in and upload`}
+                  title={`Download a blank ${f.label} form (.html) for ${effectiveFormCompany.name}`}
                   onClick={() => {
-                    downloadBlankDigitalFormHtml(f.type, activeCompanyBranch, f.variant);
-                    toast.success(`Downloaded blank ${f.label} form (.html)`);
+                    downloadBlankDigitalFormHtml(f.type, effectiveFormCompany, f.variant);
+                    toast.success(`Downloaded ${effectiveFormCompany.name} — ${f.label} form (.html)`);
                   }}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs tabular-nums font-bold transition-colors cursor-pointer ${f.tone}`}
                 >
                   <Download size={14} /> {f.label}
                 </button>
               ))}
+
+              <button
+                type="button"
+                title={`Download official 3-page printable Credit Application Form PDF for ${effectiveFormCompany.name}`}
+                onClick={async () => {
+                  try {
+                    await downloadBlankMasterFormPdf("customer", effectiveFormCompany, "credit");
+                    toast.success(`Downloaded ${effectiveFormCompany.name} — Credit Application Form (PDF)`);
+                  } catch (err: any) {
+                    toast.error(`Failed to generate Credit Application PDF: ${err?.message || "Unknown error"}`);
+                  }
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-600/35 bg-amber-600/10 text-amber-800 dark:text-amber-300 hover:bg-amber-600/20 text-xs tabular-nums font-bold transition-colors cursor-pointer"
+              >
+                <FileText size={14} /> Credit PDF
+              </button>
 
               {activeCompanyId !== "all" && (
                 <button
@@ -6350,7 +6400,9 @@ export default function MasterConsoleView({
                           <div><span className="text-muted-foreground">CUSTOMER ID:</span> <span className="font-bold">{item.id}</span></div>
                           <div><span className="text-muted-foreground">FULL NAME:</span> <span className="text-foreground font-bold">{item.name}</span></div>
                           <div><span className="text-muted-foreground">EMAIL ADDRESS:</span> <span className="text-foreground">{item.email || "N/A"}</span></div>
-                          <div><span className="text-muted-foreground">MOBILE PHONE:</span> <span className="text-foreground">{item.phone || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">CONTACT NUMBER:</span> <span className="text-foreground">{item.phone || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">WHATSAPP NUMBER:</span> <span className="text-foreground">{item.whatsappNumber || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">VIBER NUMBER:</span> <span className="text-foreground">{item.viberNumber || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">GST NO:</span> <span className="text-primary font-bold">{item.gstNo || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">CREDIT LIMIT (DAYS):</span> <span className="text-amber-500 font-bold">{item.creditLimitDays ? `${item.creditLimitDays} Days` : "No limit"}</span></div>
                           <div><span className="text-muted-foreground">CREDIT LIMIT (AMOUNT):</span> <span className="text-primary font-bold">{item.creditLimitAmount ? `MVR ${new Intl.NumberFormat("en-US").format(item.creditLimitAmount)}` : "No limit"}</span></div>
@@ -6367,7 +6419,9 @@ export default function MasterConsoleView({
                           <div><span className="text-muted-foreground">SUPPLIER NAME:</span> <span className="text-foreground font-bold">{item.name}</span></div>
                           <div><span className="text-muted-foreground">BILLING & PURCHASE CURRENCY:</span> <span className="text-primary font-bold">{item.currency === "USD" ? "$ USD (US Dollar)" : "Rf MVR (Maldivian Rufiyaa)"}</span></div>
                           <div><span className="text-muted-foreground">EMAIL ADDRESS:</span> <span className="text-foreground">{(item as any).email || "N/A"}</span></div>
-                          <div><span className="text-muted-foreground">MOBILE PHONE:</span> <span className="text-foreground">{item.phone || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">CONTACT NUMBER:</span> <span className="text-foreground">{item.phone || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">WHATSAPP NUMBER:</span> <span className="text-foreground">{item.whatsappNumber || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">VIBER NUMBER:</span> <span className="text-foreground">{item.viberNumber || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">GST NO:</span> <span className="text-primary font-bold">{item.gstNo || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">CREDIT LIMIT (DAYS):</span> <span className="font-bold text-amber-500">{item.creditLimitDays ? `${item.creditLimitDays} Days` : "None (0)"}</span></div>
                           <div><span className="text-muted-foreground">CREDIT LIMIT (AMOUNT):</span> <span className="font-bold text-primary">{item.creditLimitAmount ? `${item.currency === "USD" ? "$" : "Rf"} ${item.creditLimitAmount.toLocaleString()}` : "No Limit"}</span></div>
@@ -7149,15 +7203,37 @@ export default function MasterConsoleView({
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring"
                       />
                     </div>
-                    <div>
-                      <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Customer Contact Phone</label>
-                      <input
-                        type="text"
-                        placeholder="+960-XXX-XXXX"
-                        value={customerForm.phone}
-                        onChange={e => setCustomerForm(prev => ({ ...prev, phone: e.target.value }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
-                      />
+                    <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Contact Number</label>
+                        <input
+                          type="tel"
+                          placeholder="+960-XXX-XXXX"
+                          value={customerForm.phone || ""}
+                          onChange={e => setCustomerForm(prev => ({ ...prev, phone: e.target.value }))}
+                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">WhatsApp Number</label>
+                        <input
+                          type="tel"
+                          placeholder="+960-XXX-XXXX"
+                          value={customerForm.whatsappNumber || ""}
+                          onChange={e => setCustomerForm(prev => ({ ...prev, whatsappNumber: e.target.value }))}
+                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Viber Number</label>
+                        <input
+                          type="tel"
+                          placeholder="+960-XXX-XXXX"
+                          value={customerForm.viberNumber || ""}
+                          onChange={e => setCustomerForm(prev => ({ ...prev, viberNumber: e.target.value }))}
+                          className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
+                        />
+                      </div>
                     </div>
                     <div>
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Viber ID (optional, for reminders)</label>
@@ -8076,7 +8152,15 @@ export default function MasterConsoleView({
                 {customers.map(c => (
                   <tr key={c.id} className="hover:bg-secondary/30 transition-colors">
                     <td className="py-3 px-4 font-bold text-foreground">{c.name}</td>
-                    <td className="py-3 px-4 text-muted-foreground">{c.phone || "N/A"}</td>
+                    <td className="py-3 px-4 text-muted-foreground">
+                      <div>{c.phone || "N/A"}</div>
+                      {(c.whatsappNumber || c.viberNumber) && (
+                        <div className="text-[10px] text-muted-foreground/80 space-x-2 mt-0.5">
+                          {c.whatsappNumber && <span>WA: {c.whatsappNumber}</span>}
+                          {c.viberNumber && <span>Viber: {c.viberNumber}</span>}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3 px-4 font-semibold text-muted-foreground">{c.gstNo || "N/A"}</td>
                     <td className="py-3 px-4 text-left font-bold text-amber-500 font-mono">
                       {c.creditLimitDays !== undefined && c.creditLimitDays !== null ? `${c.creditLimitDays} Days` : "0 Days"}

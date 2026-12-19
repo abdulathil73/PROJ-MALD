@@ -1,5 +1,18 @@
 import type jsPDF from "jspdf";
 import type { CompanyBranch } from "../types";
+import {
+  buildCreditApplicationHtml,
+  buildCreditApplicationPdfDoc,
+  downloadCreditApplicationPdf,
+  resolveCreditFormCompanyProfile,
+} from "./creditApplicationForm";
+
+export {
+  buildCreditApplicationHtml,
+  buildCreditApplicationPdfDoc,
+  downloadCreditApplicationPdf,
+  resolveCreditFormCompanyProfile,
+};
 
 export type MasterFormType = "customer" | "supplier" | "user";
 export type CustomerFormVariant = "credit" | "cash";
@@ -13,7 +26,9 @@ interface FormFieldSpec {
 
 const CUSTOMER_CASH_FIELDS: FormFieldSpec[] = [
   { label: "Company / Customer Name *", hint: "Full legal or business name" },
-  { label: "Phone / Mobile *", hint: "e.g. +960 777 0000", halfWidth: true },
+  { label: "Contact Number *", hint: "e.g. +960 777 0000", halfWidth: true },
+  { label: "WhatsApp Number", hint: "e.g. +960 777 0000", halfWidth: true },
+  { label: "Viber Number", hint: "e.g. +960 777 0000", halfWidth: true },
   { label: "Email Address", hint: "For invoices & receipts", halfWidth: true },
   { label: "Full Address *", hint: "Street, Island / City, Postal Code", tall: true },
   { label: "GST / TIN No", hint: "Tax registration number", halfWidth: true },
@@ -84,6 +99,11 @@ export async function downloadBlankMasterFormPdf(
   company?: CompanyBranch | null,
   customerVariant: CustomerFormVariant = "credit"
 ): Promise<void> {
+  if (formType === "customer" && customerVariant === "credit") {
+    await downloadCreditApplicationPdf(company);
+    return;
+  }
+
   const { default: JsPDF } = await import("jspdf");
   const doc = new JsPDF({ unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
@@ -345,7 +365,13 @@ export function parseCsvMasterForm(
   if (formType === "customer" || formType === "supplier") {
     return {
       name: pick("name", "customername", "suppliername", "companyname", "companycustomername", "companysuppliername"),
-      phone: pick("phone", "mobile", "phonemobile", "phonenumber", "contact"),
+      phone: pick("contactnumber", "phone", "mobile", "phonemobile", "phonenumber", "contact"),
+      ...(formType === "customer"
+        ? {
+            whatsappNumber: pick("whatsappnumber", "whatsapp", "whatsappno", "wa"),
+            viberNumber: pick("vibernumber", "viber", "viberno"),
+          }
+        : {}),
       email: pick("email", "emailaddress"),
       address: pick("address", "fulladdress"),
       gstNo: pick("gstno", "gst", "tin", "gsttinno", "taxid"),
@@ -436,11 +462,25 @@ function getDigitalFormSections(
           },
           {
             key: "phone",
-            question: "What is the Phone / Mobile Number?",
-            helper: "Include country code if applicable (e.g. +960 777 0000).",
+            question: "Contact Number",
+            helper: "Primary phone / mobile number (e.g. +960 777 0000).",
             type: "tel",
             placeholder: "e.g. +960 777 0000",
             required: true,
+          },
+          {
+            key: "whatsappNumber",
+            question: "WhatsApp Number",
+            helper: "WhatsApp contact number for invoices & updates (e.g. +960 777 0000).",
+            type: "tel",
+            placeholder: "e.g. +960 777 0000",
+          },
+          {
+            key: "viberNumber",
+            question: "Viber Number",
+            helper: "Viber contact number for bills & notifications (e.g. +960 777 0000).",
+            type: "tel",
+            placeholder: "e.g. +960 777 0000",
           },
           {
             key: "email",
@@ -643,15 +683,17 @@ function getDigitalFormSections(
 }
 
 /**
- * Downloads a self-contained, offline-ready, Google-Forms-style interactive HTML digital form.
- * The recipient opens it in any browser, answers the questions, clicks "Save & Download Filled Form",
- * and the saved .html file can be uploaded directly into Master Console to create the record instantly.
+ * Builds the self-contained interactive HTML for any blank Master Form (Customer, Supplier, Employee).
  */
-export function downloadBlankDigitalFormHtml(
+export function buildBlankDigitalFormHtml(
   formType: MasterFormType,
   company?: CompanyBranch | null,
   customerVariant: CustomerFormVariant = "credit"
-): void {
+): string {
+  if (formType === "customer" && customerVariant === "credit") {
+    return buildCreditApplicationHtml(company);
+  }
+
   const companyName = company?.name || "RJ GROUP TRADING";
   const companyCode = (company?.code || "RJGOC").toUpperCase();
   const companyId = company?.id || "";
@@ -1232,11 +1274,29 @@ export function downloadBlankDigitalFormHtml(
 </body>
 </html>`;
 
+  return html;
+}
+
+/**
+ * Downloads a self-contained, offline-ready interactive HTML digital form.
+ */
+export function downloadBlankDigitalFormHtml(
+  formType: MasterFormType,
+  company?: CompanyBranch | null,
+  customerVariant: CustomerFormVariant = "credit"
+): void {
+  const html = buildBlankDigitalFormHtml(formType, company, customerVariant);
+  const companyCode = (company?.code || "RJGOC").toUpperCase();
+  const profile =
+    formType === "customer" && customerVariant === "credit"
+      ? resolveCreditFormCompanyProfile(company)
+      : null;
+
   const fileNames: Record<MasterFormType, string> = {
     customer:
       customerVariant === "cash"
         ? `${companyCode}_Digital_Customer_Form_Cash.html`
-        : `${companyCode}_Digital_Customer_Form_Credit.html`,
+        : `${profile?.code || companyCode}_Credit_Application_Form.html`,
     supplier: `${companyCode}_Digital_Supplier_Form.html`,
     user: `${companyCode}_Digital_Employee_Form.html`,
   };
@@ -1297,11 +1357,28 @@ export function parseDigitalFormFile(
       });
       if (foundAny) {
         if (expectedFormType === "customer") {
-          const cashRadio = doc.querySelector('input[name="accountType"][value="cash"]');
-          const isCash = cashRadio?.hasAttribute("checked");
-          data.isCreditCustomer = isCash
-            ? false
-            : (Number(data.creditLimitDays) || 0) > 0 || (Number(data.creditLimitAmount) || 0) > 0;
+          const isOfficialCreditApp = Boolean(doc.getElementById("creditApplicationForm"));
+          if (isOfficialCreditApp) {
+            const orgChecked = doc.querySelector('input[name="organizationType"][checked]');
+            const appFields: Record<string, any> = {
+              ...data,
+              organizationType: orgChecked?.getAttribute("value") || "",
+            };
+            data.address = data.registeredAddress || data.businessAddress || data.billingAddress || "";
+            data.phone = data.phone || data.billingPhone || data.accountContactPhone || "";
+            data.email = data.email || data.billingEmail || data.accountContactEmail || "";
+            data.gstNo = data.registrationNumber || "";
+            data.isCreditCustomer = true;
+            data.creditLimitDays = Number(data.approvedCreditPeriod) > 0 ? Number(data.approvedCreditPeriod) : Number(data.creditLimitDays) || 0;
+            data.creditLimitAmount = Number(data.approvedCreditLimit) > 0 ? Number(data.approvedCreditLimit) : Number(data.creditLimitAmount) || 0;
+            data.creditApplication = appFields;
+          } else {
+            const cashRadio = doc.querySelector('input[name="accountType"][value="cash"]');
+            const isCash = cashRadio?.hasAttribute("checked");
+            data.isCreditCustomer = isCash
+              ? false
+              : (Number(data.creditLimitDays) || 0) > 0 || (Number(data.creditLimitAmount) || 0) > 0;
+          }
         }
         payload = { formType: expectedFormType, data };
       }
@@ -1330,19 +1407,42 @@ export function parseDigitalFormFile(
   const num = (k: string) => Math.max(0, Number(d?.[k] || 0) || 0);
 
   if (expectedFormType === "customer") {
-    const days = Math.round(num("creditLimitDays"));
-    const amt = num("creditLimitAmount");
+    const app = d?.creditApplication && typeof d.creditApplication === "object" ? d.creditApplication : null;
+    const appStr = (k: string) => String(app?.[k] ?? "").trim();
+    const appNum = (k: string) => Math.max(0, Number(String(app?.[k] ?? "").replace(/[^0-9.\-]/g, "")) || 0);
+
+    const approvedDays = Math.round(num("approvedCreditPeriod") || appNum("approvedCreditPeriod"));
+    const approvedAmt = num("approvedCreditLimit") || appNum("approvedCreditLimit");
+    const requestedDays = Math.round(num("creditLimitDays") || appNum("creditLimitDays"));
+    const requestedAmt = num("creditLimitAmount") || appNum("creditLimitAmount");
+    const days = approvedDays > 0 ? approvedDays : requestedDays;
+    const amt = approvedAmt > 0 ? approvedAmt : requestedAmt;
     const isCredit =
-      typeof d?.isCreditCustomer === "boolean" ? d.isCreditCustomer : days > 0 || amt > 0;
+      payload?.formTemplate === "credit-application-v1"
+        ? true
+        : typeof d?.isCreditCustomer === "boolean"
+        ? d.isCreditCustomer
+        : days > 0 || amt > 0;
+
     return {
-      name: str("name"),
-      phone: str("phone"),
-      email: str("email"),
-      address: str("address"),
-      gstNo: str("gstNo"),
+      name: str("name") || appStr("name"),
+      phone: str("phone") || appStr("phone") || appStr("billingPhone") || appStr("accountContactPhone"),
+      whatsappNumber: str("whatsappNumber") || appStr("whatsappNumber"),
+      viberNumber: str("viberNumber") || appStr("viberNumber"),
+      email: str("email") || appStr("email") || appStr("billingEmail") || appStr("accountContactEmail"),
+      address:
+        str("address") ||
+        str("registeredAddress") ||
+        str("businessAddress") ||
+        str("billingAddress") ||
+        appStr("registeredAddress") ||
+        appStr("businessAddress") ||
+        appStr("billingAddress"),
+      gstNo: str("gstNo") || str("registrationNumber") || appStr("registrationNumber"),
       isCreditCustomer: isCredit,
       creditLimitDays: isCredit ? days : 0,
       creditLimitAmount: isCredit ? amt : 0,
+      ...(app ? { creditApplication: app } : {}),
     };
   }
 

@@ -30,21 +30,23 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 
 function buildPrompt(formType: MasterFormType): string {
   if (formType === "customer") {
-    return `You are an expert ERP data-entry parser. Read the uploaded Customer Registration Form (typed or handwritten) and extract all available fields into a single strict JSON object with these exact keys:
+    return `You are an expert ERP data-entry parser. Read the uploaded Customer Registration Form or Credit Application Form / Credit Term Agreement (typed or handwritten) and extract all available fields into a single strict JSON object with these exact keys:
 {
-  "name": "string (full customer or company name)",
-  "phone": "string",
-  "email": "string",
-  "address": "string",
-  "gstNo": "string (GST / TIN / Tax Registration number)",
+  "name": "string (Applicant/Company's Name or full customer name)",
+  "phone": "string (Contact Number / primary Telephone / Phone / Mobile)",
+  "whatsappNumber": "string (WhatsApp Number if listed, else empty)",
+  "viberNumber": "string (Viber Number if listed, else empty)",
+  "email": "string (primary E-Mail / Email Address)",
+  "address": "string (Registered Address, or Business Address / Billing Address / Full Address)",
+  "gstNo": "string (Registration Number / GST / TIN / Tax Registration number)",
   "isCreditCustomer": boolean,
-  "creditLimitDays": number (integer days, 0 if cash/non-credit customer or not provided),
-  "creditLimitAmount": number (numeric amount, 0 if cash/non-credit customer or not provided)
+  "creditLimitDays": number (integer days — prefer Approved Credit Period in USE ONLY section if filled, otherwise Credit Period (No of Days); 0 if cash/non-credit customer or not provided),
+  "creditLimitAmount": number (numeric MVR amount — prefer Approved Credit Limit in USE ONLY section if filled, otherwise Credit Limit MVR; 0 if cash/non-credit customer or not provided)
 }
 Rules for Credit vs Cash/Non-Credit detection (VERY IMPORTANT):
 - Check the form header and account type stamp carefully:
   - If the form says "CASH / NO CREDIT", "NON-CREDIT CUSTOMER", "CREDIT FACILITY: NOT REQUESTED", or has NO credit limit days/amount fields filled in, set "isCreditCustomer": false, "creditLimitDays": 0, and "creditLimitAmount": 0.
-  - If the form says "CREDIT FACILITY" / "CREDIT CUSTOMER" OR has positive numeric values written for Credit Limit Days or Credit Limit Amount, set "isCreditCustomer": true and extract the exact numbers.
+  - If the form is a "Credit Application Form" / "Credit Term Agreement" / "CREDIT FACILITY" / "CREDIT CUSTOMER" OR has positive numeric values written for Credit Period / Credit Limit Days or Credit Limit Amount, set "isCreditCustomer": true and extract the exact numbers.
 - Return ONLY valid JSON (no markdown fences, no commentary).
 - Leave unknown string fields as "" and unknown numbers as 0.
 - Do not invent values not present in the form.`;
@@ -135,6 +137,8 @@ function sanitizeParsed(formType: MasterFormType, raw: Record<string, any>): Rec
     return {
       name: str("name"),
       phone: str("phone"),
+      whatsappNumber: str("whatsappNumber"),
+      viberNumber: str("viberNumber"),
       email: str("email"),
       address: str("address"),
       gstNo: str("gstNo"),
@@ -215,15 +219,39 @@ function fallbackTextParse(formType: MasterFormType, text: string): Record<strin
   };
 
   if (formType === "customer" || formType === "supplier") {
+    const isCreditApplication = /credit\s+application\s+fo(?:rm|am)|credit\s+term\s+agreement/i.test(text);
+    const approvedDays = grab(["Approved Credit Period", "Approved Credit Days"]);
+    const approvedAmt = grab(["Approved Credit Limit"]);
     return sanitizeParsed(formType, {
-      name: grab(["Company / Customer Name", "Company / Supplier Name", "Customer Name", "Supplier Name", "Vendor Name", "Full Name", "Name"]),
-      phone: grab(["Phone / Mobile", "Phone Number", "Phone", "Mobile", "Contact"]),
-      email: grab(["Email Address", "Email", "E-mail"]),
-      address: grab(["Full Address", "Address", "Location"]),
-      gstNo: grab(["GST / TIN No", "GST No", "GSTIN", "TIN", "Tax ID"]),
+      name: grab([
+        "Applicant/Company's Name",
+        "Applicant/Company’s Name",
+        "Company / Customer Name",
+        "Company / Supplier Name",
+        "Customer Name",
+        "Supplier Name",
+        "Vendor Name",
+        "Full Name",
+        "Name",
+      ]),
+      phone: grab(["Contact Number", "Telephone", "Phone / Mobile", "Phone Number", "Phone", "Mobile", "Contact"]),
+      ...(formType === "customer"
+        ? {
+            whatsappNumber: grab(["WhatsApp Number", "WhatsApp No", "WhatsApp"]),
+            viberNumber: grab(["Viber Number", "Viber No", "Viber"]),
+          }
+        : {}),
+      email: grab(["E-Mail", "Email Address", "Email"]),
+      address: grab(["Registered Address", "Business Address", "Billing Address", "Full Address", "Address", "Location"]),
+      gstNo: grab(["Registration Number", "GST / TIN No", "GST No", "GSTIN", "TIN", "Tax ID"]),
       currency: grab(["Currency", "Billing Currency"]) || "MVR",
-      creditLimitDays: grab(["Credit Limit Days", "Credit Days", "Payment Terms"]),
-      creditLimitAmount: grab(["Credit Limit Amount", "Credit Limit", "Max Credit"]),
+      ...(formType === "customer" && isCreditApplication ? { isCreditCustomer: true } : {}),
+      creditLimitDays:
+        approvedDays ||
+        grab(["Credit Period \\(No of Days\\)", "Credit Period", "Credit Limit Days", "Credit Days", "Payment Terms"]),
+      creditLimitAmount:
+        approvedAmt ||
+        grab(["Credit Limit\\s*:\\s*MVR", "Credit Limit Amount", "Credit Limit", "Max Credit"]),
     });
   }
 
