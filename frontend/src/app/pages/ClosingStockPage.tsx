@@ -1227,8 +1227,9 @@ function ClosingStockPage({
 
       const recordId = `closing-${selectedDate}-${normalizedSelectedGodown}-${Date.now()}`;
       const itemsToSave: DailyClosingStockItem[] = reconciliationItems.map((item) => {
-        const addedQty = item.pendingAddQty;
-        const nextPhysicalStock = item.physicalClosing; // storedPhysicalStock + addedQty
+        // Physical stock is strictly add-only (never deducts/reduces godown stock)
+        const addedQty = Math.max(0, item.pendingAddQty);
+        const nextPhysicalStock = roundPhysicalQty(item.storedPhysicalStock + addedQty);
         const nextGodownStock = roundPhysicalQty(item.currentGodownStock + addedQty);
         const updatedBreakdown = { ...item.godownBreakdown };
         updatedBreakdown[normalizedSelectedGodown] = nextGodownStock;

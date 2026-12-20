@@ -718,9 +718,9 @@ test("Database.syncPhysicalStockItemsToGodown updates selected godown stock, pre
     ]);
     assert.equal(idx.byProductGodown.get("p_ajino")?.get("CGD"), 8000);
 
-    // 3. Day 2 (2026-12-18): user recounts CGD to 5000 -> inserts net -3000 adjustment, CGD becomes 5000, CGP remains 50
+    // 3. Day 2 (2026-12-18): Physical stock is strictly add-only (NEVER creates outward "out" entries or reduces stock)
     await db.exec("BEGIN");
-    const syncDay2 = await Database.syncPhysicalStockItemsToGodown(clientLike, {
+    const syncDay2Lower = await Database.syncPhysicalStockItemsToGodown(clientLike, {
       date: "2026-12-18",
       godownId: "CGD",
       items: [
@@ -735,16 +735,44 @@ test("Database.syncPhysicalStockItemsToGodown updates selected godown stock, pre
     });
     await db.exec("COMMIT");
 
-    assert.equal(syncDay2[0].godownStocks.CGD, 5000);
-    assert.equal(syncDay2[0].godownStocks.CGP, 50);
-    assert.equal(syncDay2[0].stock, 5050);
+    // Must NOT reduce CGD from 8000 to 5000 and must NOT insert any type='out' entry
+    assert.equal(syncDay2Lower[0].godownStocks.CGD, 8000);
+    assert.equal(syncDay2Lower[0].godownStocks.CGP, 50);
+    assert.equal(syncDay2Lower[0].stock, 8050);
+
+    const { rows: afterLowerRows } = await db.query(
+      `SELECT id, godown, type, quantity, sub_type FROM stock_entries ORDER BY seq_order ASC`
+    );
+    assert.equal(afterLowerRows.length, 1);
+    assert.equal(afterLowerRows.some((r: any) => r.type === "out"), false);
+
+    // 4. Day 2 (2026-12-18): Adding +2000 (target 10000) inserts a clean type='in' entry of 2000
+    await db.exec("BEGIN");
+    const syncDay2Add = await Database.syncPhysicalStockItemsToGodown(clientLike, {
+      date: "2026-12-18",
+      godownId: "CGD",
+      items: [
+        {
+          productId: "p_ajino",
+          productName: "AJINO MOTO-160X100G",
+          unit: "PKT",
+          physicalClosing: 10000,
+          pricePerUnit: 10,
+        },
+      ],
+    });
+    await db.exec("COMMIT");
+
+    assert.equal(syncDay2Add[0].godownStocks.CGD, 10000);
+    assert.equal(syncDay2Add[0].godownStocks.CGP, 50);
+    assert.equal(syncDay2Add[0].stock, 10050);
 
     const { rows: allAdjRows } = await db.query(
       `SELECT id, godown, type, quantity, sub_type FROM stock_entries ORDER BY seq_order ASC`
     );
     assert.equal(allAdjRows.length, 2);
-    assert.equal(allAdjRows[1].type, "out");
-    assert.equal(Number(allAdjRows[1].quantity), 3000);
+    assert.equal(allAdjRows[1].type, "in");
+    assert.equal(Number(allAdjRows[1].quantity), 2000);
 
     const idxDay2 = buildStockIndexFromEntries(
       allAdjRows.map((r: any) => ({
@@ -760,7 +788,8 @@ test("Database.syncPhysicalStockItemsToGodown updates selected godown stock, pre
         note: "",
       }))
     );
-    assert.equal(idxDay2.byProductGodown.get("p_ajino")?.get("CGD"), 5000);
+    assert.equal(idxDay2.byProductGodown.get("p_ajino")?.get("CGD"), 10000);
+    assert.equal(idxDay2.godownTotals.get("CGD")?.totalOut, 0);
   } finally {
     await db.close();
   }

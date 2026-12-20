@@ -1334,7 +1334,8 @@ export class Database {
           ? Number((it as any).targetGodownStock)
           : Number(it.physicalClosing || 0);
       const targetQty = Math.max(0, round4(rawTarget));
-      return Math.abs(targetQty - currentEffective) > 1e-6;
+      // Physical stock is strictly add-only (never reduces/deducts stock as outwards)
+      return targetQty > currentEffective + 1e-6;
     });
 
     if (itemsToProcess.length === 0) return [];
@@ -1367,6 +1368,7 @@ export class Database {
       }
 
       const delta = round4(targetQty - entriesNetForGodown);
+      const effectiveTargetQty = delta > 1e-6 ? targetQty : Math.max(0, round4(entriesNetForGodown));
       const rawExpiries = [
         ...(Array.isArray(item.expiryDates) ? item.expiryDates : []),
         ...(item.expiryDate ? [item.expiryDate] : []),
@@ -1376,20 +1378,21 @@ export class Database {
       const validExpiries = Array.from(new Set(rawExpiries)).sort();
       const primaryExpiry = validExpiries[0] || undefined;
 
-      if (Math.abs(delta) > 1e-6) {
+      // Physical stock is ONLY for adding stock (type: "in"), NEVER for outward deductions ("out")
+      if (delta > 1e-6) {
         const adjId = makeAdjId(item.productId);
         const unitCost = Number(item.pricePerUnit ?? prod.buyPrice ?? 0);
         const adjEntry: StockEntry = {
           id: adjId,
           productId: item.productId,
           godown: targetGodown,
-          type: delta > 0 ? "in" : "out",
-          quantity: Math.abs(delta),
+          type: "in",
+          quantity: delta,
           pricePerUnit: unitCost,
           date: params.date,
           expiryDate: primaryExpiry,
           partner: "Physical Stock Reconciliation",
-          note: `Physical stock count (${targetGodown}: ${targetQty} ${item.unit || prod.unit || ""}${
+          note: `Physical stock count (${targetGodown}: ${effectiveTargetQty} ${item.unit || prod.unit || ""}${
             validExpiries.length > 0 ? ` | Exp: ${validExpiries.join(", ")}` : ""
           })`,
           subType: "physical_adjustment",
@@ -1408,7 +1411,7 @@ export class Database {
             {
               productId: item.productId,
               godown: targetGodown,
-              quantity: Math.abs(delta),
+              quantity: delta,
               pricePerUnit: unitCost,
               gstPercent: 0,
               subTotal: 0,
@@ -1440,7 +1443,7 @@ export class Database {
           }
         }
       }
-      nextGodownStocks[targetGodown] = targetQty;
+      nextGodownStocks[targetGodown] = effectiveTargetQty;
       const totalStock = round4(
         Object.values(nextGodownStocks).reduce((sum, val) => sum + Number(val || 0), 0)
       );

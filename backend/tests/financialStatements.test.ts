@@ -4,10 +4,12 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   computeBalanceSheetSummary,
+  computeGodownMovementStats,
   computePostedClosingSnapshotOnDate,
   computeStockValuationAsOfDate,
   computeTradingProfitAndLoss,
 } from "../../frontend/src/app/utils/financialStatementsUtils.ts";
+import { buildStockIndexFromEntries } from "../db/mappers.ts";
 import type { Product, StockEntry } from "../../frontend/src/app/types.ts";
 import type { ClosingStockRecordLike } from "../../frontend/src/app/utils/physicalStockUtils.ts";
 
@@ -435,5 +437,133 @@ test("ReportsPage and DashboardPage use shared financialStatementsUtils with no 
 
   assert.ok(dashboardSrc.includes("computeStockValuationAsOfDate"));
   assert.ok(dashboardSrc.includes("computePeriodPhysicalAdjustmentVal"));
+  assert.ok(dashboardSrc.includes("computeGodownMovementStats"));
   assert.equal(dashboardSrc.includes("savedPriorRecordVal"), false);
+});
+
+test("computeGodownMovementStats and buildStockIndexFromEntries NEVER report Physical Stock entries as Outbound qty", () => {
+  const products: Product[] = [
+    {
+      id: "p_chilli",
+      name: "CHILLI POWDER-300X100G- SAKTHI",
+      category: "MASALA",
+      unit: "PKT",
+      buyPrice: 6.27,
+      sellPrice: 8,
+      isPerishable: false,
+      expiryDays: 365,
+      stock: 2100,
+      godownStocks: { CGU: 2100, CGD: 0 },
+    },
+  ];
+
+  // Reproduces the legacy 18/12 (+3000) and 19/12 (-900 physical_adjustment out) entries
+  const physOnlyEntries: StockEntry[] = [
+    {
+      id: "phys_adj_2026-12-18_CGU_p_chilli",
+      productId: "p_chilli",
+      godown: "CGU",
+      type: "in",
+      subType: "physical_adjustment",
+      quantity: 3000,
+      pricePerUnit: 6.27,
+      date: "2026-12-18",
+      partner: "Physical Stock Reconciliation",
+      note: "",
+      invoiceNo: "PHY-261218-CGU",
+    },
+    {
+      id: "phys_adj_2026-12-19_CGU_p_chilli",
+      productId: "p_chilli",
+      godown: "CGU",
+      type: "out",
+      subType: "physical_adjustment",
+      quantity: 900,
+      pricePerUnit: 6.27,
+      date: "2026-12-19",
+      partner: "Physical Stock Reconciliation",
+      note: "",
+      invoiceNo: "PHY-261219-CGU",
+    },
+  ];
+
+  const stats = computeGodownMovementStats({
+    godowns: [
+      { key: "CGU", displayName: "Godown CGU" },
+      { key: "CGD", displayName: "Godown CGD" },
+    ],
+    products,
+    entries: physOnlyEntries,
+  });
+
+  // CGU must show Out = 0 (never 900 from physical_adjustment) and In = 2100 (net stock added)
+  assert.equal(stats[0].out, 0);
+  assert.equal(stats[0].in, 2100);
+  assert.equal(stats[0].stock, 2100);
+
+  // Backend buildStockIndexFromEntries().godownTotals must also show totalOut = 0
+  const backendIdx = buildStockIndexFromEntries(physOnlyEntries);
+  assert.equal(backendIdx.godownTotals.get("CGU")?.totalOut, 0);
+  assert.equal(backendIdx.godownTotals.get("CGU")?.totalIn, 2100);
+
+  // Real Sales & Stock Transfers DO show cleanly in Outbound (without double-counting linked DN)
+  const mixedEntries: StockEntry[] = [
+    ...physOnlyEntries,
+    {
+      id: "sal_1",
+      productId: "p_chilli",
+      godown: "CGU",
+      type: "out",
+      subType: "billing",
+      quantity: 100,
+      pricePerUnit: 8,
+      date: "2026-12-20",
+      partner: "Customer A",
+      note: "Sale",
+      invoiceNo: "INV-001",
+      deliveryStatus: "delivered",
+    },
+    {
+      id: "entry_dn_1",
+      productId: "p_chilli",
+      godown: "CGU",
+      type: "out",
+      subType: "delivery_note",
+      quantity: 100,
+      pricePerUnit: 8,
+      date: "2026-12-20",
+      partner: "Customer A",
+      note: "Auto-generated DN",
+      invoiceNo: "DN-INV-001",
+      deliveryStatus: "delivered",
+    },
+    {
+      id: "tr_1",
+      productId: "p_chilli",
+      godown: "CGU",
+      type: "out",
+      subType: "stock_transfer",
+      quantity: 50,
+      pricePerUnit: 6.27,
+      date: "2026-12-20",
+      partner: "Internal Transfer",
+      note: "CGU -> CGD",
+      targetGodown: "CGD",
+    } as any,
+  ];
+
+  const mixedStats = computeGodownMovementStats({
+    godowns: [
+      { key: "CGU", displayName: "Godown CGU" },
+      { key: "CGD", displayName: "Godown CGD" },
+    ],
+    products,
+    entries: mixedEntries,
+  });
+
+  // CGU Out = 100 (Sale/DN counted once) + 50 (Transfer out) = 150 (NOT +900!)
+  assert.equal(mixedStats[0].out, 150);
+  // CGD In = 50 (Transfer in from CGU)
+  assert.equal(mixedStats[1].in, 50);
+  assert.equal(mixedStats[1].out, 0);
 });

@@ -655,3 +655,147 @@ export function computeBalanceSheetSummary(params: {
     isBalanced: Math.abs(totalAssets - totalLiabilitiesAndEquity) < 0.05,
   };
 }
+
+export interface GodownMovementRow {
+  godownKey: string;
+  godown: string;
+  in: number;
+  out: number;
+  stock: number;
+}
+
+/**
+ * Computes Inbound vs Outbound quantities per godown for the Dashboard Stock Movements chart:
+ * - Physical Stock entries (`physical_adjustment` / `physical_stock`) are strictly treated as
+ *   stock-in additions and NEVER counted as Outbound (`out`), even if legacy overwrite entries exist.
+ * - Real Sales, Delivery Notes, Debit Notes, and Transfers Out are counted in Outbound (`out`).
+ * - Skips cancelled documents, Quotations, POs, Logistics, and deduplicates linked GRN/DN pairs.
+ */
+export function computeGodownMovementStats(params: {
+  godowns: Array<{ key: string; displayName: string }>;
+  products?: Product[] | null;
+  entries?: StockEntry[] | null;
+}): GodownMovementRow[] {
+  const { godowns, products, entries } = params;
+  const entryList = Array.isArray(entries) ? entries : [];
+  const productList = Array.isArray(products) ? products : [];
+
+  const linkedBases = new Set<string>();
+  for (const e of entryList) {
+    if (!e || isCancelledEntry(e)) continue;
+    const inv = String(e.invoiceNo || "").trim();
+    if (inv.startsWith("DN-")) linkedBases.add(inv.slice(3));
+    if (inv.startsWith("GRN-")) linkedBases.add(inv.slice(4));
+  }
+
+  const realInByGodown = new Map<string, number>();
+  const realOutByGodown = new Map<string, number>();
+  const physNetByGodown = new Map<string, number>();
+
+  const bump = (map: Map<string, number>, rawGodown: string | undefined, delta: number) => {
+    const code = normalizePhysicalGodownCode(rawGodown);
+    if (!code || code === "ALL" || !Number.isFinite(delta) || Math.abs(delta) < 1e-9) return;
+    map.set(code, roundQty((map.get(code) || 0) + delta));
+  };
+
+  for (const e of entryList) {
+    if (!e || isCancelledEntry(e)) continue;
+    const sub = String(e.subType || "").toLowerCase().trim();
+    if (
+      sub === "quotation" ||
+      sub === "sales-quotation" ||
+      sub === "purchase_order" ||
+      sub === "po" ||
+      sub === "logistics"
+    ) {
+      continue;
+    }
+
+    const isPhysAdj = isPhysicalAdjustmentEntry(e);
+    const isTransfer = isStockTransferEntry(e);
+    const isGRN = sub === "grn" || sub === "purchase-grn" || sub === "purchase_grn";
+    const isDN = sub === "delivery_note" || sub === "sales-delivery" || sub === "dn";
+    const isBilling = sub === "billing" || !sub;
+    const anyE = e as any;
+
+    if (isBilling) {
+      if (anyE.deliveryNoteNo || anyE.grnNo || anyE.pulledGrnId || anyE.isFromGrn) continue;
+      if (e.invoiceNo && linkedBases.has(String(e.invoiceNo).trim())) continue;
+      if (e.deliveryStatus && e.deliveryStatus !== "delivered") continue;
+    }
+
+    const recordLine = (rawGodown: string | undefined, qty: number, targetGodown?: string) => {
+      if (!Number.isFinite(qty) || qty <= 0) return;
+      if (isPhysAdj) {
+        // Physical stock only contributes to net stock-in additions, NEVER Outbound
+        bump(physNetByGodown, rawGodown, e.type === "in" ? qty : -qty);
+        return;
+      }
+      if (isTransfer) {
+        if (e.type === "out") {
+          bump(realOutByGodown, rawGodown, qty);
+          if (targetGodown) bump(realInByGodown, targetGodown, qty);
+        } else {
+          bump(realInByGodown, rawGodown, qty);
+        }
+        return;
+      }
+      if (e.type === "in") bump(realInByGodown, rawGodown, qty);
+      else bump(realOutByGodown, rawGodown, qty);
+    };
+
+    if (Array.isArray(e.items) && e.items.length > 0) {
+      for (const item of e.items) {
+        if (!item) continue;
+        if (isGRN || isDN) {
+          const itemDelivered =
+            item.deliveryStatus === "delivered" ||
+            (!item.deliveryStatus && e.deliveryStatus === "delivered");
+          if (!itemDelivered) continue;
+        }
+        recordLine(
+          item.godown || e.godown,
+          Number(item.quantity) || 0,
+          (item as any).targetGodown || anyE.targetGodown
+        );
+      }
+    } else if (e.godown) {
+      if ((isGRN || isDN) && e.deliveryStatus !== "delivered") continue;
+      recordLine(e.godown, Number(e.quantity) || 0, anyE.targetGodown);
+    }
+  }
+
+  return godowns.map(({ key, displayName }) => {
+    const code = normalizePhysicalGodownCode(key);
+    const totalIn = roundQty(
+      (realInByGodown.get(code) || 0) + Math.max(0, physNetByGodown.get(code) || 0)
+    );
+    const totalOut = roundQty(realOutByGodown.get(code) || 0);
+
+    let godownStock = 0;
+    for (const p of productList) {
+      if (!p) continue;
+      let matchStock = 0;
+      if (p.godownStocks && typeof p.godownStocks === "object") {
+        for (const [k, val] of Object.entries(p.godownStocks)) {
+          if (normalizePhysicalGodownCode(k) === code) {
+            matchStock += Number(val) || 0;
+          }
+        }
+      }
+      if (matchStock === 0 && p.godown && normalizePhysicalGodownCode(p.godown) === code) {
+        matchStock = Number(p.stock) || 0;
+      }
+      godownStock += matchStock;
+    }
+    const cleanStock = roundQty(godownStock);
+
+    return {
+      godownKey: key,
+      godown: displayName,
+      in: totalIn > 0 ? totalIn : cleanStock,
+      out: totalOut,
+      stock: cleanStock,
+    };
+  });
+}

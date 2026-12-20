@@ -337,7 +337,7 @@ export function buildStockIndexFromEntries(entries: StockEntry[]): StockIndex {
     if (inv.startsWith("GRN-")) linkedBases.add(inv.slice(4));
   }
 
-  const recordGodownStat = (g: string, productId: string, qty: number, type: string) => {
+  const recordGodownStat = (g: string, productId: string, qty: number, type: string, subType?: string) => {
     if (!g) return;
     entryGodowns.add(g);
     let stat = godownTotals.get(g);
@@ -346,6 +346,13 @@ export function buildStockIndexFromEntries(entries: StockEntry[]): StockIndex {
       godownTotals.set(g, stat);
     }
     if (productId) stat.uniqueProductIds.add(productId);
+    const sub = String(subType || "").toLowerCase().trim();
+    const isPhysAdj = sub === "physical_adjustment" || sub === "physical_stock";
+    if (isPhysAdj) {
+      // Physical stock is only for stock-in additions, never reported as outbound dispatches
+      stat.totalIn = Math.max(0, stat.totalIn + (type === "in" ? qty : -qty));
+      return;
+    }
     if (type === "in") stat.totalIn += qty;
     else stat.totalOut += qty;
   };
@@ -365,15 +372,19 @@ export function buildStockIndexFromEntries(entries: StockEntry[]): StockIndex {
 
   for (const e of entries) {
     if (e.godown) entryGodowns.add(e.godown);
-    if (e.items && e.items.length > 0) {
-      for (const item of e.items) {
-        if (item.godown) {
-          entryGodowns.add(item.godown);
-          recordGodownStat(item.godown, item.productId, item.quantity || 0, e.type);
+    const statSkip =
+      e.subType === "quotation" || e.subType === "purchase_order" || e.subType === "logistics";
+    if (!statSkip) {
+      if (e.items && e.items.length > 0) {
+        for (const item of e.items) {
+          if (item.godown) {
+            entryGodowns.add(item.godown);
+            recordGodownStat(item.godown, item.productId, item.quantity || 0, e.type, e.subType);
+          }
         }
+      } else if (e.godown) {
+        recordGodownStat(e.godown, e.productId, e.quantity || 0, e.type, e.subType);
       }
-    } else if (e.godown) {
-      recordGodownStat(e.godown, e.productId, e.quantity || 0, e.type);
     }
 
     if (e.subType === "quotation" || e.subType === "purchase_order" || e.subType === "logistics") continue;

@@ -15,6 +15,7 @@ import {
   LogisticsVisualizer
 } from "../components/SharedWidgets";
 import {
+  computeGodownMovementStats,
   computePeriodPhysicalAdjustmentVal,
   computeStockValuationAsOfDate,
   roundCurrency,
@@ -271,11 +272,8 @@ function DashboardPage({
       ? activeGodownKeys 
       : ["CGD", "CGP", "CGU", "CSD", "CSU"];
 
-    return masterGodownsList.map(gKey => {
+    const godowns = masterGodownsList.map((gKey) => {
       const gClean = String(gKey).trim();
-      const gLower = gClean.toLowerCase();
-
-      // Get metadata display name if available
       let displayName = gClean;
       try {
         const metaSaved = localStorage.getItem(`company_${activeCompanyId}_godowns_metadata`);
@@ -289,64 +287,13 @@ function DashboardPage({
       if (!displayName || displayName === gClean) {
         displayName = gClean.toUpperCase().startsWith("GODOWN") ? gClean : `Godown ${gClean}`;
       }
+      return { key: gClean, displayName };
+    });
 
-      const dNameLower = displayName.toLowerCase();
-
-      let totalIn = 0;
-      let totalOut = 0;
-
-      (entries || []).forEach(e => {
-        if (!e) return;
-        if (e.items && Array.isArray(e.items)) {
-          e.items.forEach(i => {
-            if (!i || !i.godown) return;
-            const iG = String(i.godown).trim().toLowerCase();
-            if (iG === gLower || iG === dNameLower || iG === `godown ${gLower}`) {
-              if (e.type === "in") totalIn += Number(i.quantity) || 0;
-              else totalOut += Number(i.quantity) || 0;
-            }
-          });
-        } else if (e.godown) {
-          const eG = String(e.godown).trim().toLowerCase();
-          if (eG === gLower || eG === dNameLower || eG === `godown ${gLower}`) {
-            if (e.type === "in") totalIn += Number(e.quantity) || 0;
-            else totalOut += Number(e.quantity) || 0;
-          }
-        }
-      });
-
-      // Stock quantity matching Godown Hub exactly
-      const godownStock = (products || []).reduce((sum, p) => {
-        if (!p) return sum;
-        let matchStock = 0;
-        if (p.godownStocks && typeof p.godownStocks === "object") {
-          Object.entries(p.godownStocks).forEach(([k, val]) => {
-            const kLower = String(k).trim().toLowerCase();
-            if (kLower === gLower || kLower === dNameLower || kLower === `godown ${gLower}`) {
-              matchStock += Number(val) || 0;
-            }
-          });
-        }
-        if (matchStock === 0 && p.godown) {
-          const pG = String(p.godown).trim().toLowerCase();
-          if (pG === gLower || pG === dNameLower || pG === `godown ${gLower}`) {
-            matchStock = Number(p.stock) || 0;
-          }
-        }
-        return sum + matchStock;
-      }, 0);
-
-      const finalIn = totalIn > 0 ? totalIn : godownStock;
-      const finalOut = totalOut;
-      const finalStock = godownStock;
-
-      return {
-        godownKey: gClean,
-        godown: displayName,
-        in: finalIn,
-        out: finalOut,
-        stock: finalStock
-      };
+    return computeGodownMovementStats({
+      godowns,
+      products,
+      entries,
     });
   }, [entries, products, activeCompanyId]);
 
