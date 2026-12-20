@@ -385,7 +385,7 @@ function DashboardPage({
       </div>
 
       {/* Executive Overview Layout */}
-      <div className="min-h-0 lg:h-[calc(100dvh-8.8rem)] flex flex-col lg:overflow-hidden space-y-3 text-foreground">
+      <div className="min-h-0 lg:min-h-[calc(100dvh-8.8rem)] flex flex-col space-y-3 text-foreground">
         {/* 5-Metric Financial Summary Strip */}
         {(() => {
           const profitMarginPct = revenue > 0 ? (profit / revenue) * 100 : 0;
@@ -493,7 +493,7 @@ function DashboardPage({
         <div className="flex flex-col gap-3 flex-1 min-h-0">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 shrink-0">
             {/* Stock by Category */}
-            <div className="lg:col-span-4 bg-card border border-border rounded-lg p-3.5 flex flex-col h-56 min-h-0">
+            <div className="lg:col-span-4 bg-card border border-border rounded-lg p-3.5 flex flex-col min-h-[272px] lg:h-[280px]">
               <div className="flex items-center justify-between mb-2 shrink-0 border-b border-border pb-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <PieChartIcon className="text-muted-foreground shrink-0" size={15} />
@@ -512,53 +512,65 @@ function DashboardPage({
                 </button>
               </div>
 
-              <div className="w-full flex-1 min-h-0">
+              <div className="w-full flex-1 min-h-0 flex flex-col">
                 {categoryData.length === 0 ? (
                   <div className="w-full h-full flex flex-col items-center justify-center text-center px-3">
                     <p className="text-xs font-medium text-muted-foreground">No active stock categories</p>
                     <p className="text-[11px] text-muted-foreground/75 mt-0.5">Record a purchase bill or opening stock entry to populate category ratios.</p>
                   </div>
                 ) : (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart margin={{ top: 2, bottom: 2, left: 2, right: 2 }}>
-                      <Pie
-                        data={categoryData}
-                        cx="50%"
-                        cy="38%"
-                        innerRadius={26}
-                        outerRadius={46}
-                        paddingAngle={1}
-                        dataKey="value"
-                        stroke="none"
-                      >
-                        {categoryData.map((entry, index) => (
-                          <Cell key={index} fill={entry.color} stroke="none" />
-                        ))}
-                      </Pie>
-                      <Legend
-                        verticalAlign="bottom"
-                        align="center"
-                        iconSize={7}
-                        wrapperStyle={{ paddingTop: "4px", fontSize: "10px", maxHeight: "52px", overflowY: "auto" }}
-                        formatter={(val) => <span className="text-[10px] text-muted-foreground font-medium">{val}</span>}
-                      />
-                      <Tooltip
-                        contentStyle={{ backgroundColor: "var(--card)", fontFamily: "var(--font-ui)", fontSize: 11, borderRadius: 6, border: "1px solid var(--border)", color: "var(--foreground)" }}
-                        formatter={(val: any, name: any, item: any) => [
-                          item?.payload?.realStock !== undefined
-                            ? `${item.payload.realStock.toLocaleString()} units`
-                            : `${val} units`,
-                          name
-                        ]}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
+                  <>
+                    <div className="w-full h-[150px] shrink-0">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart margin={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                          <Pie
+                            data={categoryData}
+                            cx="50%"
+                            cy="50%"
+                            innerRadius="42%"
+                            outerRadius="86%"
+                            paddingAngle={categoryData.length > 1 ? 1.5 : 0}
+                            dataKey="value"
+                            stroke="none"
+                          >
+                            {categoryData.map((entry, index) => (
+                              <Cell key={index} fill={entry.color} stroke="none" />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            contentStyle={{ backgroundColor: "var(--card)", fontFamily: "var(--font-ui)", fontSize: 11, borderRadius: 6, border: "1px solid var(--border)", color: "var(--foreground)" }}
+                            formatter={(val: any, name: any, item: any) => [
+                              item?.payload?.realStock !== undefined
+                                ? `${item.payload.realStock.toLocaleString()} units`
+                                : `${val} units`,
+                              name
+                            ]}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <div className="mt-1.5 pt-1.5 border-t border-border/50 flex-1 min-h-0 overflow-y-auto flex flex-wrap items-start justify-center content-start gap-x-2.5 gap-y-1 px-1">
+                      {categoryData.map((c, idx) => (
+                        <span
+                          key={idx}
+                          title={`${c.name}: ${c.realStock.toLocaleString()} units`}
+                          className="inline-flex items-center gap-1 text-[10px] text-muted-foreground font-medium leading-tight"
+                        >
+                          <span
+                            className="w-2 h-2 rounded-xs shrink-0"
+                            style={{ backgroundColor: c.color }}
+                          />
+                          <span className="truncate max-w-[115px]">{c.name}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </>
                 )}
               </div>
             </div>
 
             {/* Godown Stock Movements */}
-            <div className="lg:col-span-8 bg-card border border-border rounded-lg p-3.5 flex flex-col h-56 min-h-0">
+            <div className="lg:col-span-8 bg-card border border-border rounded-lg p-3.5 flex flex-col min-h-[272px] lg:h-[280px]">
               <div className="flex items-center justify-between mb-2 shrink-0 border-b border-border pb-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <Layers className="text-muted-foreground shrink-0" size={15} />
@@ -688,31 +700,26 @@ function DashboardPage({
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    <div className="w-full h-[380px] sm:h-[440px]">
+                    <div className="w-full h-[360px] sm:h-[420px]">
                       <ResponsiveContainer width="100%" height="100%">
-                        <PieChart margin={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                        <PieChart margin={{ top: 24, bottom: 24, left: 24, right: 24 }}>
                           <Pie
                             data={categoryData}
                             cx="50%"
-                            cy="45%"
-                            innerRadius={80}
-                            outerRadius={150}
+                            cy="50%"
+                            innerRadius="42%"
+                            outerRadius="72%"
                             paddingAngle={categoryData.length > 1 ? 2 : 0}
                             dataKey="value"
                             stroke="none"
-                            label={({ name, percent }) => `${name} (${(percent * 100).toFixed(1)}%)`}
+                            label={({ name, percent }) =>
+                              percent >= 0.03 ? `${name} (${(percent * 100).toFixed(1)}%)` : ""
+                            }
                           >
                             {categoryData.map((entry, index) => (
                               <Cell key={index} fill={entry.color} stroke="none" />
                             ))}
                           </Pie>
-                          <Legend
-                            verticalAlign="bottom"
-                            align="center"
-                            iconSize={10}
-                            wrapperStyle={{ paddingTop: "12px", fontSize: "12px" }}
-                            formatter={(val) => <span className="text-xs text-foreground font-medium">{val}</span>}
-                          />
                           <Tooltip
                             contentStyle={{ backgroundColor: "var(--card)", fontFamily: "var(--font-ui)", fontSize: 12, borderRadius: 6, border: "1px solid var(--border)", color: "var(--foreground)" }}
                             formatter={(val: any, name: any, item: any) => [
