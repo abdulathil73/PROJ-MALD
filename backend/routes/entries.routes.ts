@@ -14,9 +14,16 @@ router.get("/", async (_req, res) => {
 
 router.delete("/:id", async (req, res) => {
   try {
-    const deleted = await Database.deleteEntry(req.params.id);
-    if (deleted) {
-      res.json({ success: true, message: "Entry deleted successfully" });
+    const result = await Database.deleteEntryCascade(req.params.id);
+    if (result.deleted) {
+      res.json({
+        success: true,
+        message: "Entry deleted successfully",
+        deletedIds: result.deletedIds,
+        deletedInvoiceNos: result.deletedInvoiceNos,
+        deletedVouchersCount: result.deletedVouchersCount,
+        updatedProductIds: result.updatedProductIds,
+      });
     } else {
       res.status(404).json({ error: "Entry not found" });
     }

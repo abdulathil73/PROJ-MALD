@@ -1554,7 +1554,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       currencyRate: purchaseCurrency === "USD" ? usdToMvrRate : 1,
       deliveryStatus: (transactionType === "billing" || transactionType === "grn") ? deliveryStatus : undefined,
       pulledGrnId: selectedPullGrnId || pulledGrn?.id || undefined,
-      pulledPoId: selectedPullPoId || undefined,
+      pulledPoId: selectedPullPoId || (pulledGrn as any)?.pulledPoId || undefined,
       isFromGrn,
     };
 
@@ -2022,7 +2022,15 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                   ev.stopPropagation();
                                   ev.preventDefault();
                                   const refNo = e.invoiceNo || `BILL-${e.id.slice(0, 6)}`;
-                                  if (window.confirm(`Are you sure you want to completely delete record ${refNo} from the system?`)) {
+                                  const isLinkedPurchaseBill =
+                                    transactionType === "billing" &&
+                                    Boolean(e.grnNo || e.poNo || (e as any).pulledGrnId || (e as any).pulledPoId || (e as any).isFromGrn);
+                                  const confirmMsg = isLinkedPurchaseBill
+                                    ? `Are you sure you want to completely delete Purchase Bill ${refNo} along with its linked GRN and Purchase Order from the system and all reports?`
+                                    : transactionType === "billing"
+                                    ? `Are you sure you want to completely delete Purchase Bill ${refNo} (and its linked GRN) from the system and all reports?`
+                                    : `Are you sure you want to completely delete record ${refNo} from the system?`;
+                                  if (window.confirm(confirmMsg)) {
                                     if (onDeleteEntry) {
                                       await onDeleteEntry(e.id);
                                     }

@@ -21,6 +21,7 @@ import {
   rowToSpoilage,
   rowToUser,
   buildStockIndexFromEntries,
+  collectPurchaseCascadeDeleteEntries,
   computeStockFromEntries,
   computeServerHeldStock,
   getServerPackingMultiplier,
@@ -551,12 +552,215 @@ export class Database {
     return fetchEntriesWithChildren(pool);
   }
 
-  static async deleteEntry(idOrInvoiceNo: string): Promise<boolean> {
-    const res = await pool.query(
-      `DELETE FROM stock_entries WHERE id = $1 OR invoice_no = $1`,
-      [idOrInvoiceNo]
+  static async deleteEntryCascadeWithClient(
+    client: pg.PoolClient | { query: (sql: string, params?: any[]) => Promise<{ rows: any[]; rowCount?: number | null }> },
+    idOrInvoiceNo: string
+  ): Promise<{
+    deleted: boolean;
+    deletedIds: string[];
+    deletedInvoiceNos: string[];
+    deletedVouchersCount: number;
+    updatedProductIds: string[];
+  }> {
+    const round4 = (n: number) => Math.round(n * 10000) / 10000;
+    const normalizeGodownKey = (raw?: string | null): string =>
+      String(raw ?? "").trim().replace(/^Godown\s+/i, "").trim().toUpperCase();
+
+    const allEntries = await fetchEntriesWithChildren(client as any);
+    const entriesToDelete = collectPurchaseCascadeDeleteEntries(allEntries, idOrInvoiceNo);
+    if (entriesToDelete.length === 0) {
+      return {
+        deleted: false,
+        deletedIds: [],
+        deletedInvoiceNos: [],
+        deletedVouchersCount: 0,
+        updatedProductIds: [],
+      };
+    }
+
+    const deletedIdSet = new Set(entriesToDelete.map((e) => e.id));
+    const deletedIds = Array.from(deletedIdSet);
+    const deletedInvoiceNos = Array.from(
+      new Set(entriesToDelete.map((e) => String(e.invoiceNo || "").trim()).filter(Boolean))
     );
-    return (res.rowCount || 0) > 0;
+
+    const remainingEntries = allEntries.filter((e) => !deletedIdSet.has(e.id));
+    const beforeIndex = buildStockIndexFromEntries(allEntries);
+    const afterIndex = buildStockIndexFromEntries(remainingEntries);
+
+    // 1. Delete Purchase Bill + linked GRN(s) + linked Purchase Order(s) (invoice_items & entry_payments cascade)
+    await client.query(`DELETE FROM stock_entries WHERE id = ANY($1::text[])`, [deletedIds]);
+
+    // 2. Delete any vouchers directly referencing the deleted Purchase Bill / GRN / PO numbers or IDs
+    const voucherRefTargets = Array.from(
+      new Set(
+        [...deletedIds, ...deletedInvoiceNos]
+          .map((r) => String(r || "").replace(/^#/, "").trim().toLowerCase())
+          .filter(Boolean)
+      )
+    );
+    let deletedVouchersCount = 0;
+    if (voucherRefTargets.length > 0) {
+      const vRes = await client.query(
+        `DELETE FROM vouchers
+         WHERE REGEXP_REPLACE(LOWER(TRIM(COALESCE(reference_no, ''))), '^#', '') = ANY($1::text[])`,
+        [voucherRefTargets]
+      );
+      deletedVouchersCount = Number(vRes.rowCount || 0);
+    }
+
+    // 3. Revert affected product stocks in `products` table so zero phantom stock remains in inventory or reports
+    const affectedProductIds = new Set<string>();
+    for (const e of entriesToDelete) {
+      if (Array.isArray(e.items) && e.items.length > 0) {
+        for (const it of e.items) {
+          if (it?.productId) affectedProductIds.add(it.productId);
+        }
+      } else if (e.productId) {
+        affectedProductIds.add(e.productId);
+      }
+    }
+
+    const updatedProductIds: string[] = [];
+    if (affectedProductIds.size > 0) {
+      const prodIdsArr = Array.from(affectedProductIds);
+      const prodRes = await client.query(`SELECT * FROM products WHERE id = ANY($1::text[])`, [prodIdsArr]);
+      for (const row of prodRes.rows) {
+        const prod = rowToProduct(row);
+        const existingG: Record<string, number> =
+          prod.godownStocks && typeof prod.godownStocks === "object" ? { ...prod.godownStocks } : {};
+
+        const beforeMap = beforeIndex.byProductGodown.get(prod.id);
+        const afterMap = afterIndex.byProductGodown.get(prod.id);
+
+        // Collect all normalized godowns touched by before/after/existing for this product
+        const normToDisplayKey = new Map<string, string>();
+        for (const k of Object.keys(existingG)) {
+          const nk = normalizeGodownKey(k);
+          if (nk) normToDisplayKey.set(nk, k);
+        }
+        if (beforeMap) {
+          for (const k of beforeMap.keys()) {
+            const nk = normalizeGodownKey(k);
+            if (nk && !normToDisplayKey.has(nk)) normToDisplayKey.set(nk, k);
+          }
+        }
+        if (afterMap) {
+          for (const k of afterMap.keys()) {
+            const nk = normalizeGodownKey(k);
+            if (nk && !normToDisplayKey.has(nk)) normToDisplayKey.set(nk, k);
+          }
+        }
+
+        const sumMapByNorm = (m?: Map<string, number>) => {
+          const acc = new Map<string, number>();
+          if (!m) return acc;
+          for (const [k, v] of m.entries()) {
+            const nk = normalizeGodownKey(k);
+            if (nk) acc.set(nk, round4((acc.get(nk) || 0) + Number(v || 0)));
+          }
+          return acc;
+        };
+
+        const beforeNorm = sumMapByNorm(beforeMap);
+        const afterNorm = sumMapByNorm(afterMap);
+
+        // Also compute packed effective delta from deleted stock-affecting entries (deduplicated identically
+        // to buildStockIndexFromEntries so a Purchase Bill + its linked GRN never double-subtract stock)
+        const deletedLinkedBases = new Set<string>();
+        for (const e of allEntries) {
+          const inv = String(e.invoiceNo || "").trim();
+          if (inv.startsWith("DN-")) deletedLinkedBases.add(inv.slice(3));
+          if (inv.startsWith("GRN-")) deletedLinkedBases.add(inv.slice(4));
+        }
+        const effectiveRemovedByNorm = new Map<string, number>();
+        for (const e of entriesToDelete) {
+          const sub = String(e.subType || "").toLowerCase().trim();
+          if (sub === "quotation" || sub === "purchase_order" || sub === "logistics") continue;
+          const isGRN = sub === "grn" || sub === "purchase-grn" || sub === "purchase_grn";
+          const isDN = sub === "delivery_note" || sub === "sales-delivery";
+          const isBilling = sub === "billing" || !sub;
+          const anyE = e as any;
+          if (isBilling) {
+            if (anyE.deliveryNoteNo || anyE.grnNo || anyE.pulledGrnId || anyE.isFromGrn) continue;
+            if (e.invoiceNo && deletedLinkedBases.has(String(e.invoiceNo).trim())) continue;
+            if (e.deliveryStatus && e.deliveryStatus !== "delivered") continue;
+          }
+          const coeff = e.type === "in" ? 1 : -1;
+          const items = Array.isArray(e.items) && e.items.length > 0 ? e.items : e.productId ? [e as any] : [];
+          for (const it of items) {
+            if (!it || it.productId !== prod.id) continue;
+            if (isGRN || isDN) {
+              const itemDelivered =
+                it.deliveryStatus === "delivered" || (!it.deliveryStatus && e.deliveryStatus === "delivered");
+              if (!itemDelivered) continue;
+            }
+            const nk = normalizeGodownKey(it.godown || e.godown);
+            if (!nk) continue;
+            const mult = getServerPackingMultiplier((it as any).packingType, prod.unit);
+            const eff = (Number(it.quantity) || 0) * mult * coeff;
+            if (Math.abs(eff) > 1e-9) {
+              effectiveRemovedByNorm.set(nk, round4((effectiveRemovedByNorm.get(nk) || 0) + eff));
+            }
+          }
+        }
+
+        let changed = false;
+        const nextGodownStocks: Record<string, number> = { ...existingG };
+
+        for (const [nk, displayKey] of normToDisplayKey.entries()) {
+          const bVal = beforeNorm.get(nk) || 0;
+          const aVal = afterNorm.get(nk) || 0;
+          const rawRemovedDelta = round4(bVal - aVal);
+          if (Math.abs(rawRemovedDelta) < 1e-6) continue;
+
+          changed = true;
+          const prevExisting = Number(existingG[displayKey] || 0);
+          if (Math.abs(aVal) > 1e-6) {
+            nextGodownStocks[displayKey] = Math.max(0, round4(aVal));
+          } else {
+            const effDelta = effectiveRemovedByNorm.get(nk) || rawRemovedDelta;
+            const deduct =
+              Math.sign(rawRemovedDelta) * Math.max(Math.abs(rawRemovedDelta), Math.abs(effDelta));
+            nextGodownStocks[displayKey] = Math.max(0, round4(prevExisting - deduct));
+          }
+        }
+
+        if (changed) {
+          const totalStock = round4(
+            Object.values(nextGodownStocks).reduce((sum, v) => sum + Number(v || 0), 0)
+          );
+          await client.query(
+            `UPDATE products SET godown_stocks = $2, stock = $3 WHERE id = $1`,
+            [prod.id, JSON.stringify(nextGodownStocks), totalStock]
+          );
+          updatedProductIds.push(prod.id);
+        }
+      }
+    }
+
+    return {
+      deleted: true,
+      deletedIds,
+      deletedInvoiceNos,
+      deletedVouchersCount,
+      updatedProductIds,
+    };
+  }
+
+  static async deleteEntryCascade(idOrInvoiceNo: string): Promise<{
+    deleted: boolean;
+    deletedIds: string[];
+    deletedInvoiceNos: string[];
+    deletedVouchersCount: number;
+    updatedProductIds: string[];
+  }> {
+    return withTransaction(async (client) => this.deleteEntryCascadeWithClient(client, idOrInvoiceNo));
+  }
+
+  static async deleteEntry(idOrInvoiceNo: string): Promise<boolean> {
+    const result = await this.deleteEntryCascade(idOrInvoiceNo);
+    return result.deleted;
   }
 
   static async applyPaymentToEntryByRef(referenceNo: string, amount: number): Promise<boolean> {

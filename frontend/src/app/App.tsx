@@ -1033,16 +1033,58 @@ export default function App() {
         headers: { "X-Company-Id": activeCompanyId }
       });
       if (response.ok) {
-        toast.success("🗑️ Record completely removed from system!");
-        setEntries(prev => prev.filter(e => e.id !== id && e.invoiceNo !== id));
+        const resData = await response.json().catch(() => ({} as any));
+        const deletedIds = new Set<string>(
+          Array.isArray(resData?.deletedIds) && resData.deletedIds.length > 0 ? resData.deletedIds : [id]
+        );
+        const deletedInvoiceNos = new Set<string>(
+          (Array.isArray(resData?.deletedInvoiceNos) ? resData.deletedInvoiceNos : [])
+            .map((x: any) => String(x || "").trim().toLowerCase())
+            .filter(Boolean)
+        );
+        const deletedIdLower = new Set<string>(
+          Array.from(deletedIds).map((x) => String(x || "").trim().toLowerCase()).filter(Boolean)
+        );
+        const isDeletedEntry = (e: StockEntry) => {
+          const eId = String(e?.id || "").trim().toLowerCase();
+          const eInv = String(e?.invoiceNo || "").trim().toLowerCase();
+          return (
+            deletedIds.has(e?.id) ||
+            deletedIdLower.has(eId) ||
+            (eInv && (deletedInvoiceNos.has(eInv) || deletedIdLower.has(eInv)))
+          );
+        };
+
+        const removedRefsLabel = Array.isArray(resData?.deletedInvoiceNos) && resData.deletedInvoiceNos.length > 1
+          ? ` (${resData.deletedInvoiceNos.join(", ")})`
+          : "";
+        toast.success(`🗑️ Deleted${removedRefsLabel} completely from system & all reports!`);
+
+        setEntries(prev => prev.filter(e => !isDeletedEntry(e)));
         const keyEntries = `company_${activeCompanyId}_stock_entries`;
         const currentLocal = localStorage.getItem(keyEntries);
         if (currentLocal) {
           try {
             const parsed: StockEntry[] = JSON.parse(currentLocal);
-            const filtered = parsed.filter(e => e.id !== id && e.invoiceNo !== id);
+            const filtered = parsed.filter(e => !isDeletedEntry(e));
             localStorage.setItem(keyEntries, JSON.stringify(filtered));
           } catch(err) {}
+        }
+        // Also prune any vouchers referencing the deleted Purchase Bill / GRN / PO
+        if (deletedInvoiceNos.size > 0 || deletedIdLower.size > 0) {
+          const isDeletedVoucherRef = (v: Voucher) => {
+            const ref = String(v?.referenceNo || "").replace(/^#/, "").trim().toLowerCase();
+            return Boolean(ref && (deletedInvoiceNos.has(ref) || deletedIdLower.has(ref)));
+          };
+          setVouchers(prev => prev.filter(v => !isDeletedVoucherRef(v)));
+          const keyVouchers = `company_${activeCompanyId}_vouchers`;
+          const localVouchers = localStorage.getItem(keyVouchers);
+          if (localVouchers) {
+            try {
+              const parsedV: Voucher[] = JSON.parse(localVouchers);
+              localStorage.setItem(keyVouchers, JSON.stringify(parsedV.filter(v => !isDeletedVoucherRef(v))));
+            } catch {}
+          }
         }
         await loadData();
         return true;
@@ -2612,6 +2654,8 @@ export default function App() {
             body: JSON.stringify({
               isBilled: true,
               billedInvoiceNo: newEntry.invoiceNo,
+              ...((e as any).isFulfilled ? { isFulfilled: true } : {}),
+              ...((e as any).fulfilledInGRN ? { fulfilledInGRN: (e as any).fulfilledInGRN } : {}),
               ...(e.quotationStatus ? { quotationStatus: e.quotationStatus } : {}),
             })
           }).catch(() => {});

@@ -537,3 +537,202 @@ export function computeServerHeldStock(
 
   return { heldByKey, refsByKey };
 }
+
+function normEntryRef(val?: string | null): string {
+  return String(val || "").replace(/^#/, "").trim().toLowerCase();
+}
+
+export function isServerPurchaseOrderEntry(e?: StockEntry | null): boolean {
+  if (!e || e.type !== "in") return false;
+  const sub = String(e.subType || "").toLowerCase().trim();
+  const inv = String(e.invoiceNo || "").trim().toUpperCase();
+  return sub === "purchase_order" || sub === "po" || inv.startsWith("PO-") || inv.startsWith("PO");
+}
+
+export function isServerPurchaseGrnEntry(e?: StockEntry | null): boolean {
+  if (!e || e.type !== "in") return false;
+  const sub = String(e.subType || "").toLowerCase().trim();
+  const inv = String(e.invoiceNo || "").trim().toUpperCase();
+  const idStr = String(e.id || "").trim().toLowerCase();
+  return (
+    sub === "grn" ||
+    sub === "purchase-grn" ||
+    sub === "purchase_grn" ||
+    inv.startsWith("GRN-") ||
+    inv.startsWith("GRN") ||
+    idStr.startsWith("entry_grn_")
+  );
+}
+
+export function isServerPurchaseBillEntry(e?: StockEntry | null): boolean {
+  if (!e || e.type !== "in") return false;
+  if (isServerPurchaseOrderEntry(e) || isServerPurchaseGrnEntry(e)) return false;
+  const sub = String(e.subType || "").toLowerCase().trim();
+  return sub === "billing" || sub === "purchase" || !sub;
+}
+
+function buildEntryIdentityRefs(e: StockEntry): Set<string> {
+  const refs = new Set<string>();
+  const idNorm = normEntryRef(e.id);
+  const invNorm = normEntryRef(e.invoiceNo);
+  if (idNorm) refs.add(idNorm);
+  if (invNorm) refs.add(invNorm);
+  if (idNorm && idNorm.length >= 6) {
+    const short6 = idNorm.slice(0, 6);
+    if (isServerPurchaseOrderEntry(e)) refs.add(`po-${short6}`);
+    else if (isServerPurchaseGrnEntry(e)) refs.add(`grn-${short6}`);
+    else if (isServerPurchaseBillEntry(e)) {
+      refs.add(`bill-${short6}`);
+      refs.add(`pur-${short6}`);
+    }
+  }
+  return refs;
+}
+
+function setsIntersect(a: Set<string>, b: Set<string>): boolean {
+  for (const v of a) {
+    if (v && b.has(v)) return true;
+  }
+  return false;
+}
+
+function extractGrnRefsFromEntry(e: StockEntry): Set<string> {
+  const refs = new Set<string>();
+  const anyE = e as any;
+  const add = (raw?: string | null) => {
+    const n = normEntryRef(raw);
+    if (n) refs.add(n);
+  };
+  add(anyE.pulledGrnId);
+  add(anyE.grnNo);
+  const invNorm = normEntryRef(e.invoiceNo);
+  if (invNorm) refs.add(`grn-${invNorm}`);
+  const note = String(e.note || "");
+  const noteMatch = note.match(/(?:Goods Receipt Note|Goods Receive Note|GRN)\s*#?([A-Za-z0-9\/\-\.]+)/i);
+  if (noteMatch?.[1]) add(noteMatch[1]);
+  return refs;
+}
+
+function extractPoRefsFromEntry(e: StockEntry): Set<string> {
+  const refs = new Set<string>();
+  const anyE = e as any;
+  const add = (raw?: string | null) => {
+    const n = normEntryRef(raw);
+    if (n) refs.add(n);
+  };
+  add(anyE.pulledPoId);
+  add(anyE.poNo);
+  const note = String(e.note || "");
+  const noteMatch = note.match(/(?:Purchase Order|PO)\s*#?([A-Za-z0-9\/\-\.]+)/i);
+  if (noteMatch?.[1]) add(noteMatch[1]);
+  return refs;
+}
+
+/**
+ * Resolves all `stock_entries` rows to delete when removing `idOrInvoiceNo`.
+ * When deleting a Purchase Bill (`PUR-...`), cascades cleanly across the entire
+ * linked procurement chain: Purchase Bill + linked GRN(s) (pulled or auto-generated)
+ * + linked Purchase Order(s) (pulled directly or via the GRN), while never touching
+ * unrelated bills, GRNs, or POs.
+ */
+export function collectPurchaseCascadeDeleteEntries(
+  allEntries: StockEntry[],
+  idOrInvoiceNo: string
+): StockEntry[] {
+  const list = Array.isArray(allEntries) ? allEntries : [];
+  const targetNorm = normEntryRef(idOrInvoiceNo);
+  if (!targetNorm) return [];
+
+  const target = list.find(
+    (e) => e && (normEntryRef(e.id) === targetNorm || normEntryRef(e.invoiceNo) === targetNorm)
+  );
+  if (!target) return [];
+
+  const selected = new Map<string, StockEntry>();
+  selected.set(target.id, target);
+
+  if (!isServerPurchaseBillEntry(target)) {
+    return Array.from(selected.values());
+  }
+
+  const billRefs = buildEntryIdentityRefs(target);
+  const billInvNorm = normEntryRef(target.invoiceNo);
+  const billGrnRefs = extractGrnRefsFromEntry(target);
+
+  // 1. Collect all GRNs linked to this Purchase Bill (pulled GRN or auto-generated GRN)
+  const matchedGrns: StockEntry[] = [];
+  for (const e of list) {
+    if (!e || selected.has(e.id) || !isServerPurchaseGrnEntry(e)) continue;
+    const gRefs = buildEntryIdentityRefs(e);
+    const gBilledNorm = normEntryRef(e.billedInvoiceNo);
+    const gNoteLower = String(e.note || "").toLowerCase();
+    const noteMatchesBill =
+      Boolean(billInvNorm) &&
+      (gNoteLower.includes(`purchase bill #${billInvNorm}`) ||
+        gNoteLower.includes(`purchase bill ${billInvNorm}`));
+
+    if (
+      setsIntersect(billGrnRefs, gRefs) ||
+      (gBilledNorm && billRefs.has(gBilledNorm)) ||
+      noteMatchesBill
+    ) {
+      selected.set(e.id, e);
+      matchedGrns.push(e);
+    }
+  }
+
+  // 2. Collect all Purchase Orders linked to this Purchase Bill directly OR via any matched GRN
+  const sourceDocsForPo = [target, ...matchedGrns];
+  const allPoRefsFromChain = new Set<string>();
+  const allSourceIdentityRefs = new Set<string>();
+  for (const src of sourceDocsForPo) {
+    for (const r of extractPoRefsFromEntry(src)) allPoRefsFromChain.add(r);
+    for (const r of buildEntryIdentityRefs(src)) allSourceIdentityRefs.add(r);
+  }
+
+  const matchedPos: StockEntry[] = [];
+  for (const e of list) {
+    if (!e || selected.has(e.id) || !isServerPurchaseOrderEntry(e)) continue;
+    const poRefs = buildEntryIdentityRefs(e);
+    const poBilledNorm = normEntryRef(e.billedInvoiceNo);
+    const poFulfilledGrnNorm = normEntryRef((e as any).fulfilledInGRN);
+
+    if (
+      setsIntersect(allPoRefsFromChain, poRefs) ||
+      (poBilledNorm && allSourceIdentityRefs.has(poBilledNorm)) ||
+      (poFulfilledGrnNorm && allSourceIdentityRefs.has(poFulfilledGrnNorm))
+    ) {
+      selected.set(e.id, e);
+      matchedPos.push(e);
+    }
+  }
+
+  // 3. Closure: if a matched PO also had a GRN created for it (not billed to some other Purchase Bill), remove that GRN too
+  if (matchedPos.length > 0) {
+    const matchedPoIdentityRefs = new Set<string>();
+    const matchedPoFulfilledRefs = new Set<string>();
+    for (const po of matchedPos) {
+      for (const r of buildEntryIdentityRefs(po)) matchedPoIdentityRefs.add(r);
+      const fg = normEntryRef((po as any).fulfilledInGRN);
+      if (fg) matchedPoFulfilledRefs.add(fg);
+    }
+
+    for (const e of list) {
+      if (!e || selected.has(e.id) || !isServerPurchaseGrnEntry(e)) continue;
+      const gBilledNorm = normEntryRef(e.billedInvoiceNo);
+      // Never delete a GRN explicitly billed to a DIFFERENT Purchase Bill
+      if (gBilledNorm && !billRefs.has(gBilledNorm)) continue;
+
+      const gRefs = buildEntryIdentityRefs(e);
+      const gPoRefs = extractPoRefsFromEntry(e);
+      if (
+        setsIntersect(gPoRefs, matchedPoIdentityRefs) ||
+        setsIntersect(gRefs, matchedPoFulfilledRefs)
+      ) {
+        selected.set(e.id, e);
+      }
+    }
+  }
+
+  return Array.from(selected.values());
+}
