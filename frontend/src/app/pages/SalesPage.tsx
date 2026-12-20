@@ -48,8 +48,9 @@ import FloatingVoiceBillingWidget from "../components/FloatingVoiceBillingWidget
 import ViberShareInvoiceModal from "../components/ViberShareInvoiceModal";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 
-function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
+function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
+  onUpdateEntry?: (id: string, updates: Partial<StockEntry> & Record<string, any>) => Promise<StockEntry | null>;
   onDeleteEntry?: (id: string) => Promise<boolean>;
   onCancelQuotation?: (quotationId: string) => Promise<boolean>;
   onUpdateDeliveryStatus?: (id: string, status: "delivered" | "not_delivered" | "", targetGodown?: string, targetProductId?: string, targetItemIndex?: number) => void;
@@ -854,6 +855,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [splitPaymentInputs, setSplitPaymentInputs] = useDraftState<SplitPaymentInputs>(`${__draftScope}.splitPaymentInputs`, {
     ...EMPTY_SPLIT_PAYMENT_INPUTS,
   });
+  // In-place editing state so editing a posted bill updates that exact bill instead of creating a duplicate
+  const [editingEntryId, setEditingEntryId] = useDraftState<string>(`${__draftScope}.editingEntryId`, "");
+  const [editingInvoiceNo, setEditingInvoiceNo] = useDraftState<string>(`${__draftScope}.editingInvoiceNo`, "");
   const splitPayments = useMemo(
     () => parseSplitPaymentInputs(splitPaymentInputs),
     [splitPaymentInputs]
@@ -912,6 +916,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // Clear all Sales form fields to ensure a completely clean form for new entries
   const clearSalesForm = () => {
     if (setActiveEditRecord) setActiveEditRecord(null);
+    setEditingEntryId("");
+    setEditingInvoiceNo("");
     setCartItems([]);
     setProductId("");
     setProductSearch("");
@@ -1000,17 +1006,32 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       setHoldStock(activeEditRecord.holdStock !== false);
     }
     if (transactionType === "billing" && isQtn) {
+      setEditingEntryId("");
+      setEditingInvoiceNo("");
       setSelectedPullQuotationId(activeEditRecord.id || activeEditRecord.invoiceNo);
       setSelectedPullDeliveryNoteId("");
       setSelectedPullDeliveryNoteNo("");
       setNote(`Converted from Quotation #${refStr}`);
     } else if (transactionType === "billing" && isDn) {
+      setEditingEntryId("");
+      setEditingInvoiceNo("");
       setSelectedPullDeliveryNoteId(activeEditRecord.id);
       setSelectedPullDeliveryNoteNo(activeEditRecord.invoiceNo || "");
       setSelectedPullQuotationId("");
       setNote(`Converted from Delivery Note #${refStr}`);
     } else {
-      setNote(activeEditRecord.note ? `Re-opened: ${activeEditRecord.note}` : `Re-opened Sales Record #${refStr}`);
+      // Editing an existing record in-place: preserve its exact id, invoiceNo, and linked references
+      setEditingEntryId(activeEditRecord.id || "");
+      setEditingInvoiceNo(activeEditRecord.invoiceNo || refStr);
+      if (activeEditRecord.dueDate) setDueDate(activeEditRecord.dueDate);
+      setSelectedPullQuotationId((activeEditRecord as any).pulledQuotationId || activeEditRecord.quotationNo || "");
+      setSelectedPullDeliveryNoteId("");
+      setSelectedPullDeliveryNoteNo(activeEditRecord.deliveryNoteNo || "");
+      if (transactionType === "stock_transfer") {
+        if ((activeEditRecord as any).fromGodown) setGodown((activeEditRecord as any).fromGodown);
+        if ((activeEditRecord as any).targetGodown) setTransferToGodown((activeEditRecord as any).targetGodown);
+      }
+      setNote(activeEditRecord.note || "");
     }
 
     setViewMode("new");
@@ -1805,6 +1826,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       return;
     }
 
+    const editingEntryRecord = editingEntryId
+      ? (entries || []).find((e) => e && e.id === editingEntryId)
+      : undefined;
+
     // Validate out of stock & quotation held stock for outbound Sales features (and Quotations with Hold Stock enabled)
     const shouldEnforceBillStock =
       transactionType !== "credit_note" &&
@@ -1824,6 +1849,46 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         aggregatedReq.set(key, { prod, godown: itemGodown, reqQty: (prev?.reqQty || 0) + reqQty });
       }
 
+      // If editing an existing record that already deducted or held stock, credit back its own prior qty
+      // so editing price/customer/qty on an existing invoice is not falsely blocked by its own deduction
+      const ownPriorCreditByKey = new Map<string, number>();
+      if (editingEntryRecord) {
+        const isEditQuotationHeld =
+          transactionType === "quotation" && Boolean((editingEntryRecord as any).holdStock);
+        const linkedAutoDnDelivered =
+          transactionType === "billing" &&
+          Boolean(editingEntryRecord.invoiceNo) &&
+          (entries || []).some((d) => {
+            if (!d || d.id === editingEntryRecord.id || d.type !== "out") return false;
+            const dInv = String(d.invoiceNo || "").trim().toLowerCase();
+            const bInv = String(editingEntryRecord.invoiceNo || "").trim().toLowerCase();
+            return (dInv === `dn-${bInv}` || String(d.billedInvoiceNo || "").trim().toLowerCase() === bInv) &&
+              d.deliveryStatus === "delivered";
+          });
+        const alreadyDeductedStock =
+          isEditQuotationHeld ||
+          editingEntryRecord.deliveryStatus === "delivered" ||
+          transactionType === "stock_transfer" ||
+          linkedAutoDnDelivered;
+        if (alreadyDeductedStock) {
+          const priorItems =
+            editingEntryRecord.items && editingEntryRecord.items.length > 0
+              ? editingEntryRecord.items
+              : editingEntryRecord.productId
+              ? [editingEntryRecord as any]
+              : [];
+          for (const pit of priorItems) {
+            if (!pit?.productId) continue;
+            const p = products.find((x) => x && x.id === pit.productId);
+            const gKey = normalizeHoldGodown(pit.godown, fallbackGdn).toUpperCase();
+            const mult = getPackingMultiplier(pit.packingType, p?.unit);
+            const pq = (Number(pit.quantity) || 0) * mult;
+            const k = `${pit.productId}::${gKey}`;
+            ownPriorCreditByKey.set(k, (ownPriorCreditByKey.get(k) || 0) + pq);
+          }
+        }
+      }
+
       for (const { prod, godown: itemGodown, reqQty } of aggregatedReq.values()) {
         const gStocks = prod.godownStocks || {};
         const matchedKey = Object.keys(gStocks).find(
@@ -1836,7 +1901,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             ? 0
             : Number(prod.stock || 0);
         const heldQty = heldStockSummary.getHeldQty(prod.id, itemGodown);
-        const availableUnheld = Math.max(0, gStock - heldQty);
+        const ownCredit = ownPriorCreditByKey.get(`${prod.id}::${itemGodown.toUpperCase()}`) || 0;
+        const availableUnheld = Math.max(0, gStock - heldQty + ownCredit);
 
         if (availableUnheld <= 0 || availableUnheld + 1e-6 < reqQty) {
           if (heldQty > 0) {
@@ -1876,13 +1942,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         targetGodown: transferToGodown,
       };
 
-      const entry = await onAddEntry(payload);
+      const entry =
+        editingEntryId && onUpdateEntry
+          ? await onUpdateEntry(editingEntryId, payload)
+          : await onAddEntry(payload);
       setSubmitting(false);
       if (entry) {
-        toast.success(`Transferred ${cartItems.reduce((s, i) => s + i.quantity, 0)} units from Godown #${godown} to Godown #${transferToGodown}!`);
-        setCartItems([]);
-        setNote("");
-        setSalesPerson("");
+        if (!editingEntryId) {
+          toast.success(`Transferred ${cartItems.reduce((s, i) => s + i.quantity, 0)} units from Godown #${godown} to Godown #${transferToGodown}!`);
+        }
+        clearSalesForm();
       }
       return;
     }
@@ -1914,11 +1983,17 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
 
     setSubmitting(true);
-    const pulledQtn = quotationEntries.find(q => q && (q.id === selectedPullQuotationId || q.invoiceNo === selectedPullQuotationId));
+    const pulledQtn =
+      quotationEntries.find(q => q && (q.id === selectedPullQuotationId || q.invoiceNo === selectedPullQuotationId)) ||
+      (selectedPullQuotationId ? (entries || []).find(q => q && (q.id === selectedPullQuotationId || q.invoiceNo === selectedPullQuotationId)) : undefined);
     const pulledDN = (entries || []).find(d => d && (d.id === selectedPullDeliveryNoteId || d.invoiceNo === selectedPullDeliveryNoteId || d.invoiceNo === selectedPullDeliveryNoteNo));
 
-    const quotationNoStr = pulledQtn ? (pulledQtn.invoiceNo || `QTN-${pulledQtn.id.slice(0, 6)}`) : undefined;
-    const deliveryNoteNoStr = pulledDN ? (pulledDN.invoiceNo || `DN-${pulledDN.id.slice(0, 6)}`) : (selectedPullDeliveryNoteNo || undefined);
+    const quotationNoStr = pulledQtn
+      ? (pulledQtn.invoiceNo || `QTN-${pulledQtn.id.slice(0, 6)}`)
+      : (editingEntryRecord?.quotationNo || undefined);
+    const deliveryNoteNoStr = pulledDN
+      ? (pulledDN.invoiceNo || `DN-${pulledDN.id.slice(0, 6)}`)
+      : (selectedPullDeliveryNoteNo || editingEntryRecord?.deliveryNoteNo || undefined);
 
     const payload = {
       type: (transactionType === "credit_note" ? "in" : "out") as const,
@@ -1949,7 +2024,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       grandTotal: invoiceTotals.grandTotal,
     };
 
-    const entry = await onAddEntry(payload);
+    const entry =
+      editingEntryId && onUpdateEntry
+        ? await onUpdateEntry(editingEntryId, payload)
+        : await onAddEntry(payload);
     setSubmitting(false);
     if (entry) {
       // Stay on the entry form: the invoice popup overlays this page and the form is ready for the next entry.
@@ -2087,18 +2165,24 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     const itemsCount = e.items?.length || (e.quantity ? 1 : 0);
                     const dnFormattedNo = e.invoiceNo ? (e.invoiceNo.startsWith("DN") ? e.invoiceNo : `DN-${e.invoiceNo.replace(/^(INV|DLN|QTN)-?/, "")}`) : `DN-${e.id.slice(0, 6)}`;
                     const handleSelectEntryForEdit = () => {
+                      const refStr = e.invoiceNo || `INV-${e.id.slice(0, 6)}`;
+                      setEditingEntryId(e.id || "");
+                      setEditingInvoiceNo(refStr);
                       if (e.items && e.items.length > 0) {
-                        setCartItems(e.items);
+                        setCartItems(e.items.map(it => ({
+                          ...it,
+                          godown: (!it.godown || it.godown === "1" || it.godown === "Godown 1") ? (companyGodownsList[0] || "A") : it.godown
+                        })));
                       } else if (e.productId && e.quantity) {
                         const subVal = (e.quantity || 0) * (e.pricePerUnit || 0);
                         setCartItems([{
                           productId: e.productId,
-                          godown: e.godown || "A",
+                          godown: (!e.godown || e.godown === "1" || e.godown === "Godown 1") ? (companyGodownsList[0] || "A") : e.godown,
                           quantity: e.quantity,
                           pricePerUnit: e.pricePerUnit || 0,
-                          gstPercent: 12,
+                          gstPercent: e.gstPercent || 12,
                           subTotal: subVal,
-                          grandTotal: subVal * 1.12,
+                          grandTotal: e.grandTotal || subVal * 1.12,
                         }]);
                       }
                       const matchedCust = customers.find(c => c.name.toLowerCase().trim() === (e.partner || "").toLowerCase().trim());
@@ -2106,12 +2190,32 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         setSelectedCustomerId(matchedCust.id);
                         setCustomerSearch(matchedCust.name);
                       } else if (e.partner) {
+                        setSelectedCustomerId("");
                         setCustomerSearch(e.partner);
                       }
+                      setSalesPerson(e.salesPerson || "");
                       if (e.date) setDate(e.date);
-                      if (e.note) setNote(`Editing History Record #${e.invoiceNo || e.id.slice(0, 6)}: ${e.note}`);
+                      if (e.dueDate) setDueDate(e.dueDate);
+                      if (transactionType === "billing") {
+                        const hydrated = hydrateCashBillingPaymentState(e);
+                        setPaymentType(hydrated.billingMode);
+                        setSplitPaymentInputs(hydrated.splitInputs);
+                      } else if (e.paymentType) {
+                        setPaymentType(e.paymentType === "credit" ? "credit" : "cash");
+                      }
+                      if (transactionType === "quotation") {
+                        setHoldStock((e as any).holdStock !== false);
+                      }
+                      if (transactionType === "stock_transfer") {
+                        if ((e as any).fromGodown) setGodown((e as any).fromGodown);
+                        if ((e as any).targetGodown) setTransferToGodown((e as any).targetGodown);
+                      }
+                      setSelectedPullQuotationId((e as any).pulledQuotationId || e.quotationNo || "");
+                      setSelectedPullDeliveryNoteId("");
+                      setSelectedPullDeliveryNoteNo(e.deliveryNoteNo || "");
+                      setNote(e.note || "");
                       setViewMode("new");
-                      toast.success(`Re-opened Sales Record #${e.invoiceNo || e.id.slice(0, 6)} in Editable Console!`);
+                      toast.success(`Editing #${refStr} — saving will update this record in place.`);
                     };
 
                     return (
@@ -2601,6 +2705,18 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           <span className="text-xs tabular-nums text-muted-foreground font-semibold hidden md:inline">
             Active POS Console ({pageTitle})
           </span>
+          {editingEntryId && (
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-xs font-bold">
+              <span>Editing #{editingInvoiceNo || editingEntryId.slice(0, 8)}</span>
+              <button
+                type="button"
+                onClick={() => { clearSalesForm(); toast.info("Exited edit mode — ready for a new invoice."); }}
+                className="ml-1 px-1.5 py-0.5 rounded bg-card hover:bg-secondary text-foreground border border-border text-[10px] font-semibold cursor-pointer"
+              >
+                Cancel Edit
+              </button>
+            </div>
+          )}
         </div>
 
 
@@ -3722,7 +3838,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 disabled={submitting}
                 className="flex-1 sm:flex-initial justify-center px-4 sm:px-6 py-2.5 min-h-[42px] sm:min-h-[38px] bg-primary hover:bg-primary/90 text-white tabular-nums text-xs font-bold rounded-lg shadow-sm flex items-center gap-2 transition-colors cursor-pointer"
               >
-                <CircleCheck size={18} className="shrink-0" /> <span>{transactionType === "stock_transfer" ? "EXECUTE STOCK TRANSFER" : "SAVE & EXECUTE INVOICE"}</span> <span className="hidden sm:inline text-[9px] opacity-90 tabular-nums bg-[#0d1410]/30 px-1.5 py-0.5 rounded text-white">[CTRL + ENTER]</span>
+                <CircleCheck size={18} className="shrink-0" />{" "}
+                <span>
+                  {editingEntryId
+                    ? `UPDATE #${editingInvoiceNo || "INVOICE"}`
+                    : transactionType === "stock_transfer"
+                    ? "EXECUTE STOCK TRANSFER"
+                    : "SAVE & EXECUTE INVOICE"}
+                </span>{" "}
+                <span className="hidden sm:inline text-[9px] opacity-90 tabular-nums bg-[#0d1410]/30 px-1.5 py-0.5 rounded text-white">[CTRL + ENTER]</span>
               </button>
             </div>
 

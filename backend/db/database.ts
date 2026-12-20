@@ -794,39 +794,33 @@ export class Database {
     });
   }
 
-  static async updateEntry(idOrInvoiceNo: string, updates: Partial<StockEntry>): Promise<StockEntry | null> {
-    return withTransaction(async (client) => {
-      const q = String(idOrInvoiceNo).toLowerCase().trim();
-      const qStripped = q.replace(/^(inv|bill|pur|dn|grn|qtn)-/i, "").trim();
+  static async updateEntryWithClient(
+    client: pg.PoolClient | { query: (sql: string, params?: any[]) => Promise<{ rows: any[]; rowCount?: number | null }> },
+    idOrInvoiceNo: string,
+    updates: Partial<StockEntry>
+  ): Promise<StockEntry | null> {
+    const round4 = (n: number) => Math.round(n * 10000) / 10000;
+    const normalizeGodownKey = (raw?: string | null): string =>
+      String(raw ?? "").trim().replace(/^Godown\s+/i, "").trim().toUpperCase();
+    const normRef = (val?: string | null): string =>
+      String(val || "").replace(/^#/, "").trim().toLowerCase();
 
-      const { rows: entryRows } = await client.query(
-        `SELECT * FROM stock_entries
-         WHERE LOWER(TRIM(id)) = $1
-            OR LOWER(TRIM(COALESCE(invoice_no, ''))) = $1
-            OR REGEXP_REPLACE(LOWER(TRIM(COALESCE(invoice_no, ''))), '^(inv|bill|pur|dn|grn|qtn)-', '') = $2
-         ORDER BY seq_order ASC
-         LIMIT 1`,
-        [q, qStripped]
-      );
-      if (entryRows.length === 0) return null;
+    const allEntriesBefore = await fetchEntriesWithChildren(client as any);
+    const q = normRef(idOrInvoiceNo);
+    const qStripped = q.replace(/^(inv|bill|pur|dn|grn|qtn|po)-/i, "").trim();
 
-      const entryRow = entryRows[0];
-      const [itemRes, payRes] = await Promise.all([
-        updates.items
-          ? Promise.resolve({ rows: [] as any[] })
-          : client.query(`SELECT * FROM invoice_items WHERE entry_id = $1 ORDER BY id ASC`, [entryRow.id]),
-        updates.payments
-          ? Promise.resolve({ rows: [] as any[] })
-          : client.query(`SELECT * FROM entry_payments WHERE entry_id = $1 ORDER BY id ASC`, [entryRow.id]),
-      ]);
+    // Exact id match first, then exact invoiceNo, then stripped prefix fallback (prevents updating wrong doc!)
+    const target =
+      allEntriesBefore.find((e) => normRef(e.id) === q) ||
+      allEntriesBefore.find((e) => normRef(e.invoiceNo) === q) ||
+      allEntriesBefore.find((e) => {
+        const inv = normRef(e.invoiceNo);
+        return Boolean(qStripped && inv && inv.replace(/^(inv|bill|pur|dn|grn|qtn|po)-/i, "").trim() === qStripped);
+      });
 
-      const target = rowToEntry(
-        entryRow,
-        itemRes.rows.map(rowToItem),
-        payRes.rows.map((r) => ({ method: r.method, amount: Number(r.amount || 0) }))
-      );
+    if (!target) return null;
 
-      const updated: StockEntry = { ...target, ...updates };
+    const persistEntryUpdate = async (entryToSave: StockEntry, replaceItems: boolean, replacePayments: boolean) => {
       await client.query(
         `UPDATE stock_entries SET
           product_id = $2, godown = $3, type = $4, quantity = $5, price_per_unit = $6,
@@ -838,49 +832,287 @@ export class Database {
           paid_amount = $26, is_paid = $27, extra = $28
         WHERE id = $1`,
         [
-          updated.id,
-          updated.productId || "",
-          updated.godown || "",
-          updated.type,
-          Number(updated.quantity || 0),
-          Number(updated.pricePerUnit || 0),
-          updated.date,
-          updated.dueDate || null,
-          updated.expiryDate || null,
-          updated.partner || "",
-          updated.note || "",
-          updated.subType || null,
-          updated.paymentType || "cash",
-          updated.partnerAddress || "",
-          updated.partnerPhone || "",
-          updated.partnerGST || "",
-          Number(updated.gstPercent || 0),
-          Number(updated.subTotal || 0),
-          Number(updated.grandTotal || 0),
-          updated.invoiceNo || null,
-          updated.deliveryStatus || "not_delivered",
-          JSON.stringify(updated.godownDeliveryStatus || {}),
-          JSON.stringify(updated.productDeliveryStatus || {}),
-          updated.billedInvoiceNo || null,
-          updated.isBilled !== undefined ? Boolean(updated.isBilled) : null,
-          Number((updated as any).paidAmount || 0),
-          Boolean((updated as any).isPaid),
-          JSON.stringify(pickExtra(updated as any, ENTRY_KNOWN_KEYS)),
+          entryToSave.id,
+          entryToSave.productId || "",
+          entryToSave.godown || "",
+          entryToSave.type,
+          Number(entryToSave.quantity || 0),
+          Number(entryToSave.pricePerUnit || 0),
+          entryToSave.date,
+          entryToSave.dueDate || null,
+          entryToSave.expiryDate || null,
+          entryToSave.partner || "",
+          entryToSave.note || "",
+          entryToSave.subType || null,
+          entryToSave.paymentType || "cash",
+          entryToSave.partnerAddress || "",
+          entryToSave.partnerPhone || "",
+          entryToSave.partnerGST || "",
+          Number(entryToSave.gstPercent || 0),
+          Number(entryToSave.subTotal || 0),
+          Number(entryToSave.grandTotal || 0),
+          entryToSave.invoiceNo || null,
+          entryToSave.deliveryStatus || "not_delivered",
+          JSON.stringify(entryToSave.godownDeliveryStatus || {}),
+          JSON.stringify(entryToSave.productDeliveryStatus || {}),
+          entryToSave.billedInvoiceNo || null,
+          entryToSave.isBilled !== undefined ? Boolean(entryToSave.isBilled) : null,
+          Number((entryToSave as any).paidAmount || 0),
+          Boolean((entryToSave as any).isPaid),
+          JSON.stringify(pickExtra(entryToSave as any, ENTRY_KNOWN_KEYS)),
         ]
       );
 
-      if (updates.items) {
-        await client.query(`DELETE FROM invoice_items WHERE entry_id = $1`, [updated.id]);
-        await batchInsertInvoiceItems(client, updated.id, updates.items);
+      if (replaceItems && Array.isArray(entryToSave.items)) {
+        await client.query(`DELETE FROM invoice_items WHERE entry_id = $1`, [entryToSave.id]);
+        await batchInsertInvoiceItems(client as any, entryToSave.id, entryToSave.items);
       }
-
-      if (updates.payments) {
-        await client.query(`DELETE FROM entry_payments WHERE entry_id = $1`, [updated.id]);
-        await batchInsertEntryPayments(client, updated.id, updates.payments);
+      if (replacePayments && Array.isArray(entryToSave.payments)) {
+        await client.query(`DELETE FROM entry_payments WHERE entry_id = $1`, [entryToSave.id]);
+        await batchInsertEntryPayments(client as any, entryToSave.id, entryToSave.payments);
       }
+    };
 
-      return updated;
-    });
+    const updated: StockEntry = {
+      ...target,
+      ...updates,
+      // Always preserve primary identity so editing never spawns or renumbers a bill
+      id: target.id,
+      invoiceNo: target.invoiceNo || updates.invoiceNo,
+    };
+
+    // Recompute summary header fields whenever items are edited
+    if (Array.isArray(updates.items) && updates.items.length > 0) {
+      const items = updates.items;
+      const firstItem = items[0];
+      const computedSub = round4(items.reduce((sum, i) => sum + Number(i.subTotal || 0), 0));
+      const computedGrand = round4(items.reduce((sum, i) => sum + Number(i.grandTotal || 0), 0));
+      updated.items = items;
+      updated.productId = firstItem.productId || updated.productId;
+      updated.godown = firstItem.godown || updated.godown;
+      updated.quantity = Number(firstItem.quantity || 0);
+      updated.pricePerUnit = Number(firstItem.pricePerUnit || 0);
+      updated.gstPercent = Number(firstItem.gstPercent || 0);
+      updated.expiryDate = firstItem.expiryDate ?? updated.expiryDate;
+      updated.subTotal =
+        updates.subTotal !== undefined && Number(updates.subTotal) > 0 ? Number(updates.subTotal) : computedSub;
+      updated.grandTotal =
+        updates.grandTotal !== undefined && Number(updates.grandTotal) > 0 ? Number(updates.grandTotal) : computedGrand;
+    }
+
+    // Recompute payment status cleanly when payments are updated on a billing invoice
+    if (Array.isArray(updates.payments) && updates.paidAmount === undefined) {
+      const subLower = String(updated.subType || "").toLowerCase();
+      if (subLower === "billing" || !subLower) {
+        const validPays = updates.payments.filter((p) => p && Number(p.amount) > 0);
+        const nonCreditPaid = validPays
+          .filter((p) => String(p.method || "").toLowerCase() !== "credit")
+          .reduce((s, p) => s + Number(p.amount || 0), 0);
+        const creditPart = validPays
+          .filter((p) => String(p.method || "").toLowerCase() === "credit")
+          .reduce((s, p) => s + Number(p.amount || 0), 0);
+        if (creditPart <= 0.01) {
+          (updated as any).paidAmount = round4(nonCreditPaid);
+          (updated as any).isPaid = Number(updated.grandTotal || 0) <= 0 || nonCreditPaid >= Number(updated.grandTotal || 0) - 0.05;
+        } else {
+          const existingPaid = Number((target as any).paidAmount || 0);
+          (updated as any).paidAmount = Math.max(existingPaid, round4(nonCreditPaid));
+          (updated as any).isPaid = Number((updated as any).paidAmount) >= Number(updated.grandTotal || 0) - 0.05;
+        }
+      }
+    }
+
+    await persistEntryUpdate(updated, Array.isArray(updates.items), Array.isArray(updates.payments));
+
+    // When a Sales Bill or Purchase Bill's items are edited, also keep its linked GRN / Delivery Note in sync
+    // so stock quantities & GRN/DN history match the edited bill with zero duplicate rows.
+    const syncedSiblings: StockEntry[] = [];
+    if (Array.isArray(updates.items) && updates.items.length > 0) {
+      const subLower = String(updated.subType || "").toLowerCase();
+      const isBill = subLower === "billing" || !subLower;
+      const billInvNorm = normRef(updated.invoiceNo);
+      const anyUpd = updated as any;
+
+      if (isBill && updated.type === "in") {
+        const grnTargetRefs = new Set<string>(
+          [
+            normRef(anyUpd.pulledGrnId),
+            normRef(anyUpd.grnNo),
+            billInvNorm ? `grn-${billInvNorm}` : "",
+          ].filter(Boolean)
+        );
+        for (const e of allEntriesBefore) {
+          if (!e || e.id === updated.id || e.type !== "in") continue;
+          const eSub = String(e.subType || "").toLowerCase();
+          const isGrn =
+            eSub === "grn" ||
+            eSub === "purchase-grn" ||
+            eSub === "purchase_grn" ||
+            String(e.id || "").toLowerCase().startsWith("entry_grn_") ||
+            String(e.invoiceNo || "").toUpperCase().startsWith("GRN");
+          if (!isGrn) continue;
+          const matchesGrn =
+            grnTargetRefs.has(normRef(e.id)) ||
+            grnTargetRefs.has(normRef(e.invoiceNo)) ||
+            (billInvNorm && normRef(e.billedInvoiceNo) === billInvNorm);
+          if (!matchesGrn) continue;
+
+          const syncedGrn: StockEntry = {
+            ...e,
+            productId: updated.productId,
+            godown: updated.godown,
+            quantity: updated.quantity,
+            pricePerUnit: updated.pricePerUnit,
+            gstPercent: updated.gstPercent,
+            expiryDate: updated.expiryDate,
+            date: updated.date,
+            partner: updated.partner,
+            partnerAddress: updated.partnerAddress,
+            partnerPhone: updated.partnerPhone,
+            partnerGST: updated.partnerGST,
+            subTotal: updated.subTotal,
+            grandTotal: updated.grandTotal,
+            items: updated.items.map((it) => ({
+              ...it,
+              deliveryStatus: it.deliveryStatus || e.deliveryStatus || updated.deliveryStatus,
+            })),
+            ...(updates.deliveryStatus ? { deliveryStatus: updates.deliveryStatus } : {}),
+          };
+          await persistEntryUpdate(syncedGrn, true, false);
+          syncedSiblings.push(syncedGrn);
+        }
+      } else if (isBill && updated.type === "out") {
+        const dnTargetRefs = new Set<string>(
+          [
+            normRef(anyUpd.deliveryNoteNo),
+            billInvNorm ? `dn-${billInvNorm}` : "",
+          ].filter(Boolean)
+        );
+        for (const e of allEntriesBefore) {
+          if (!e || e.id === updated.id || e.type !== "out") continue;
+          const eSub = String(e.subType || "").toLowerCase();
+          const isDn =
+            eSub === "delivery_note" ||
+            eSub === "sales-delivery" ||
+            String(e.id || "").toLowerCase().startsWith("entry_dn_") ||
+            String(e.invoiceNo || "").toUpperCase().startsWith("DN-");
+          if (!isDn) continue;
+          const matchesDn =
+            dnTargetRefs.has(normRef(e.id)) ||
+            dnTargetRefs.has(normRef(e.invoiceNo)) ||
+            (billInvNorm && normRef(e.billedInvoiceNo) === billInvNorm);
+          if (!matchesDn) continue;
+
+          const syncedDn: StockEntry = {
+            ...e,
+            productId: updated.productId,
+            godown: updated.godown,
+            quantity: updated.quantity,
+            pricePerUnit: updated.pricePerUnit,
+            gstPercent: updated.gstPercent,
+            date: updated.date,
+            partner: updated.partner,
+            partnerAddress: updated.partnerAddress,
+            partnerPhone: updated.partnerPhone,
+            partnerGST: updated.partnerGST,
+            subTotal: updated.subTotal,
+            grandTotal: updated.grandTotal,
+            items: updated.items.map((it) => ({
+              ...it,
+              deliveryStatus: it.deliveryStatus || e.deliveryStatus || updated.deliveryStatus,
+            })),
+            ...(updates.deliveryStatus ? { deliveryStatus: updates.deliveryStatus } : {}),
+          };
+          await persistEntryUpdate(syncedDn, true, false);
+          syncedSiblings.push(syncedDn);
+        }
+      }
+    }
+
+    // Recompute affected product stocks in `products` table when items or delivery status changed
+    if (Array.isArray(updates.items) || updates.deliveryStatus !== undefined) {
+      const updatedById = new Map<string, StockEntry>([[updated.id, updated]]);
+      syncedSiblings.forEach((s) => updatedById.set(s.id, s));
+      const allEntriesAfter = allEntriesBefore.map((e) => updatedById.get(e.id) || e);
+
+      const beforeIndex = buildStockIndexFromEntries(allEntriesBefore);
+      const afterIndex = buildStockIndexFromEntries(allEntriesAfter);
+
+      const affectedProductIds = new Set<string>();
+      const collectProductIds = (e?: StockEntry | null) => {
+        if (!e) return;
+        if (Array.isArray(e.items) && e.items.length > 0) {
+          e.items.forEach((it) => { if (it?.productId) affectedProductIds.add(it.productId); });
+        } else if (e.productId) {
+          affectedProductIds.add(e.productId);
+        }
+      };
+      collectProductIds(target);
+      collectProductIds(updated);
+      syncedSiblings.forEach(collectProductIds);
+
+      if (affectedProductIds.size > 0) {
+        const prodRes = await client.query(`SELECT * FROM products WHERE id = ANY($1::text[])`, [
+          Array.from(affectedProductIds),
+        ]);
+        const sumByNorm = (m?: Map<string, number>) => {
+          const acc = new Map<string, number>();
+          if (!m) return acc;
+          for (const [k, v] of m.entries()) {
+            const nk = normalizeGodownKey(k);
+            if (nk) acc.set(nk, round4((acc.get(nk) || 0) + Number(v || 0)));
+          }
+          return acc;
+        };
+
+        for (const row of prodRes.rows) {
+          const prod = rowToProduct(row);
+          const existingG: Record<string, number> =
+            prod.godownStocks && typeof prod.godownStocks === "object" ? { ...prod.godownStocks } : {};
+          const bNorm = sumByNorm(beforeIndex.byProductGodown.get(prod.id));
+          const aNorm = sumByNorm(afterIndex.byProductGodown.get(prod.id));
+
+          const normToKey = new Map<string, string>();
+          for (const k of Object.keys(existingG)) {
+            const nk = normalizeGodownKey(k);
+            if (nk) normToKey.set(nk, k);
+          }
+          for (const nk of new Set([...bNorm.keys(), ...aNorm.keys()])) {
+            if (!normToKey.has(nk)) normToKey.set(nk, nk);
+          }
+
+          let changed = false;
+          const nextG: Record<string, number> = { ...existingG };
+          for (const [nk, displayKey] of normToKey.entries()) {
+            const bVal = bNorm.get(nk) || 0;
+            const aVal = aNorm.get(nk) || 0;
+            const diff = round4(aVal - bVal);
+            if (Math.abs(diff) < 1e-6) continue;
+            changed = true;
+            if (Math.abs(aVal) > 1e-6) {
+              nextG[displayKey] = Math.max(0, round4(aVal));
+            } else {
+              nextG[displayKey] = Math.max(0, round4(Number(existingG[displayKey] || 0) + diff));
+            }
+          }
+
+          if (changed) {
+            const totalStock = round4(Object.values(nextG).reduce((s, v) => s + Number(v || 0), 0));
+            await client.query(`UPDATE products SET godown_stocks = $2, stock = $3 WHERE id = $1`, [
+              prod.id,
+              JSON.stringify(nextG),
+              totalStock,
+            ]);
+          }
+        }
+      }
+    }
+
+    return updated;
+  }
+
+  static async updateEntry(idOrInvoiceNo: string, updates: Partial<StockEntry>): Promise<StockEntry | null> {
+    return withTransaction(async (client) => this.updateEntryWithClient(client, idOrInvoiceNo, updates));
   }
 
   static async cancelQuotation(idOrInvoiceNo: string): Promise<StockEntry | null> {

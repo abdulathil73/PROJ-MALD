@@ -19,8 +19,9 @@ import { getFirstCreatedLedgerName } from "../utils/masterLedgers";
 
 // ─── Purchase Billing Dashboard (Split Screen & Popup Details Flow) ────────────
 
-function PurchasePage({ products = [], suppliers = [], customers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onDeleteEntry, onAddSupplier, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", activeEditRecord, setActiveEditRecord, onViewInvoice, onUpdateDeliveryStatus, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
+function PurchasePage({ products = [], suppliers = [], customers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onAddSupplier, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", activeEditRecord, setActiveEditRecord, onViewInvoice, onUpdateDeliveryStatus, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
+  onUpdateEntry?: (id: string, updates: Partial<StockEntry> & Record<string, any>) => Promise<StockEntry | null>;
   onDeleteEntry?: (id: string) => Promise<boolean>;
   onUpdateDeliveryStatus?: (id: string, status: "delivered" | "not_delivered" | "", targetGodown?: string, targetProductId?: string, targetItemIndex?: number) => void;
   onViewInvoice?: (invoice: StockEntry) => void;
@@ -294,6 +295,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const [selectedPullPoId, setSelectedPullPoId] = useDraftState(`${__draftScope}.selectedPullPoId`, "");
   const [selectedPullGrnId, setSelectedPullGrnId] = useDraftState(`${__draftScope}.selectedPullGrnId`, "");
   const [selectedPullGrnNo, setSelectedPullGrnNo] = useDraftState(`${__draftScope}.selectedPullGrnNo`, "");
+  // In-place editing state so editing a posted bill updates that exact bill instead of creating a duplicate
+  const [editingEntryId, setEditingEntryId] = useDraftState<string>(`${__draftScope}.editingEntryId`, "");
+  const [editingInvoiceNo, setEditingInvoiceNo] = useDraftState<string>(`${__draftScope}.editingInvoiceNo`, "");
 
 
 
@@ -722,6 +726,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   // Clear all Purchase form fields to ensure a completely clean form for new entries
   const clearPurchaseForm = () => {
     if (setActiveEditRecord) setActiveEditRecord(null);
+    setEditingEntryId("");
+    setEditingInvoiceNo("");
     setCartItems([]);
     setProductId("");
     setProductSearch("");
@@ -809,22 +815,51 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     const isGrn = activeEditRecord.subType === "grn" || (activeEditRecord.invoiceNo && activeEditRecord.invoiceNo.startsWith("GRN"));
     const refStr = activeEditRecord.invoiceNo || (activeEditRecord.id ? `BILL-${activeEditRecord.id.slice(0, 6)}` : "");
     if (transactionType === "grn" && isPo) {
+      setEditingEntryId("");
+      setEditingInvoiceNo("");
       setSelectedPullPoId(activeEditRecord.id);
       setSelectedPullGrnId("");
       setSelectedPullGrnNo("");
       setNote(`Received against Purchase Order #${refStr}`);
     } else if (transactionType === "billing" && isPo) {
+      setEditingEntryId("");
+      setEditingInvoiceNo("");
       setSelectedPullPoId(activeEditRecord.id);
       setSelectedPullGrnId("");
       setSelectedPullGrnNo("");
       setNote(`Converted from Purchase Order #${refStr}`);
     } else if (transactionType === "billing" && isGrn) {
+      setEditingEntryId("");
+      setEditingInvoiceNo("");
       setSelectedPullGrnId(activeEditRecord.id);
       setSelectedPullGrnNo(activeEditRecord.invoiceNo || "");
       setSelectedPullPoId("");
       setNote(`Invoiced from GRN #${refStr}`);
     } else {
-      setNote(activeEditRecord.note ? `Re-opened: ${activeEditRecord.note}` : `Re-opened Purchase Record #${refStr}`);
+      // Editing an existing record in-place: preserve its exact id, invoiceNo, and linked references
+      setEditingEntryId(activeEditRecord.id || "");
+      setEditingInvoiceNo(activeEditRecord.invoiceNo || refStr);
+      if (activeEditRecord.dueDate) setDueDate(activeEditRecord.dueDate);
+      if ((activeEditRecord as any).supplierInvoiceNo) setSupplierInvoiceNo(String((activeEditRecord as any).supplierInvoiceNo));
+      else setSupplierInvoiceNo("");
+      setSelectedPullPoId((activeEditRecord as any).pulledPoId || "");
+      setSelectedPullGrnId((activeEditRecord as any).pulledGrnId || "");
+      setSelectedPullGrnNo(activeEditRecord.grnNo || "");
+      if (Array.isArray(activeEditRecord.payments) && activeEditRecord.payments.length > 1) {
+        const nextSplit = { cash: 0, card: 0, transfer: 0, credit: 0 };
+        activeEditRecord.payments.forEach((p: any) => {
+          const m = String(p?.method || "").toLowerCase();
+          if (m === "cash" || m === "card" || m === "transfer" || m === "credit") {
+            nextSplit[m] += Number(p.amount || 0);
+          }
+        });
+        setSplitPayments(nextSplit);
+        setIsSplitPayment(true);
+      } else {
+        setSplitPayments({ cash: 0, card: 0, transfer: 0, credit: 0 });
+        setIsSplitPayment(false);
+      }
+      setNote(activeEditRecord.note || "");
     }
 
     setViewMode("new");
@@ -1488,6 +1523,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     if (cleanSuppInv && transactionType === "billing") {
       const dup = (entries || []).find((e) => {
         if (!e || e.type !== "in") return false;
+        if (editingEntryId && e.id === editingEntryId) return false;
         if ((e.partner || "").trim().toLowerCase() !== partnerName.toLowerCase()) return false;
         const eSuppInv = String((e as any).supplierInvoiceNo || "").trim().toLowerCase();
         const eInvNo = String(e.invoiceNo || "").trim().toLowerCase();
@@ -1519,16 +1555,25 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     }
 
     setSubmitting(true);
-    const pulledPo = poEntries.find(p => p && p.id === selectedPullPoId);
+    const editingEntryRecord = editingEntryId
+      ? (entries || []).find((e) => e && e.id === editingEntryId)
+      : undefined;
+    const pulledPo =
+      poEntries.find(p => p && p.id === selectedPullPoId) ||
+      (selectedPullPoId ? (entries || []).find(p => p && p.id === selectedPullPoId) : undefined);
     const pulledGrn = (entries || []).find(g => g && (
       (selectedPullGrnId && (g.id === selectedPullGrnId || g.invoiceNo === selectedPullGrnId)) ||
       (selectedPullGrnNo && (g.invoiceNo === selectedPullGrnNo || g.invoiceNo === selectedPullGrnNo.replace(/^#/, "")))
     ));
 
-    const poNoStr = pulledPo ? (pulledPo.invoiceNo || `PO-${pulledPo.id.slice(0, 6)}`) : (pulledGrn?.poNo || undefined);
-    const rawGrnNo = pulledGrn ? (pulledGrn.invoiceNo || `GRN-${pulledGrn.id.slice(0, 6)}`) : (selectedPullGrnNo || undefined);
+    const poNoStr = pulledPo
+      ? (pulledPo.invoiceNo || `PO-${pulledPo.id.slice(0, 6)}`)
+      : (pulledGrn?.poNo || editingEntryRecord?.poNo || undefined);
+    const rawGrnNo = pulledGrn
+      ? (pulledGrn.invoiceNo || `GRN-${pulledGrn.id.slice(0, 6)}`)
+      : (selectedPullGrnNo || editingEntryRecord?.grnNo || undefined);
     const grnNoStr = rawGrnNo ? rawGrnNo.replace(/^#/, "").trim() : undefined;
-    const isFromGrn = !!(selectedPullGrnId || selectedPullGrnNo || pulledGrn || (note && note.toLowerCase().includes("grn")));
+    const isFromGrn = !!(selectedPullGrnId || selectedPullGrnNo || pulledGrn || (editingEntryRecord as any)?.isFromGrn || (note && note.toLowerCase().includes("grn")));
 
     const payload = {
       type: (transactionType === "debit_note" ? "out" : "in") as const,
@@ -1556,9 +1601,14 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       pulledGrnId: selectedPullGrnId || pulledGrn?.id || undefined,
       pulledPoId: selectedPullPoId || (pulledGrn as any)?.pulledPoId || undefined,
       isFromGrn,
+      subTotal: invoiceTotals.subTotal,
+      grandTotal: invoiceTotals.grandTotal,
     };
 
-    const entry = await onAddEntry(payload);
+    const entry =
+      editingEntryId && onUpdateEntry
+        ? await onUpdateEntry(editingEntryId, payload)
+        : await onAddEntry(payload);
     setSubmitting(false);
     if (entry) {
       // Stay on the entry form: the invoice popup overlays this page and the form is ready for the next entry.
@@ -1686,18 +1736,24 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                     const itemsCount = e.items?.length || (e.quantity ? 1 : 0);
                     const grnFormattedNo = e.invoiceNo ? (e.invoiceNo.startsWith("GRN") ? e.invoiceNo : `GRN-${e.invoiceNo.replace(/^(BILL|INV|PO|GRN)-?/, "")}`) : `GRN-${e.id.slice(0, 6)}`;
                     const handleSelectEntryForEdit = () => {
+                      const refStr = e.invoiceNo || `BILL-${e.id.slice(0, 6)}`;
+                      setEditingEntryId(e.id || "");
+                      setEditingInvoiceNo(refStr);
                       if (e.items && e.items.length > 0) {
-                        setCartItems(e.items);
+                        setCartItems(e.items.map(it => ({
+                          ...it,
+                          godown: (!it.godown || it.godown === "1" || it.godown === "Godown 1") ? (companyGodownsList[0] || "A") : it.godown
+                        })));
                       } else if (e.productId && e.quantity) {
                         const subVal = (e.quantity || 0) * (e.pricePerUnit || 0);
                         setCartItems([{
                           productId: e.productId,
-                          godown: e.godown || "A",
+                          godown: (!e.godown || e.godown === "1" || e.godown === "Godown 1") ? (companyGodownsList[0] || "A") : e.godown,
                           quantity: e.quantity,
                           pricePerUnit: e.pricePerUnit || 0,
-                          gstPercent: 12,
+                          gstPercent: e.gstPercent || 12,
                           subTotal: subVal,
-                          grandTotal: subVal * 1.12,
+                          grandTotal: e.grandTotal || subVal * 1.12,
                         }]);
                       }
                       const matchedSupp = suppliers.find(s => s.name.toLowerCase().trim() === (e.partner || "").toLowerCase().trim());
@@ -1710,6 +1766,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           setPurchaseCurrency("MVR");
                         }
                       } else if (e.partner) {
+                        setSelectedSupplierId("");
                         setSupplierSearch(e.partner);
                         if (e.currency === "USD") {
                           setPurchaseCurrency("USD");
@@ -1718,10 +1775,38 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                         }
                       }
                       if (e.currencyRate) setUsdToMvrRate(e.currencyRate);
+                      if ((e as any).purchasePerson) setPurchasePerson((e as any).purchasePerson);
+                      else if (e.salesPerson) setPurchasePerson(e.salesPerson);
+                      else setPurchasePerson("");
                       if (e.date) setDate(e.date);
-                      if (e.note) setNote(`Editing History Record #${e.invoiceNo || e.id.slice(0, 6)}: ${e.note}`);
+                      if (e.dueDate) setDueDate(e.dueDate);
+                      setSupplierInvoiceNo(String((e as any).supplierInvoiceNo || ""));
+                      if (e.paymentType) setPaymentType(e.paymentType === "credit" ? "credit" : "cash");
+                      if (e.deliveryStatus) {
+                        setDeliveryStatus(e.deliveryStatus === "not_delivered" ? "not_delivered" : "delivered");
+                      } else {
+                        setDeliveryStatus("delivered");
+                      }
+                      setSelectedPullPoId((e as any).pulledPoId || "");
+                      setSelectedPullGrnId((e as any).pulledGrnId || "");
+                      setSelectedPullGrnNo(e.grnNo || "");
+                      if (Array.isArray(e.payments) && e.payments.length > 1) {
+                        const nextSplit = { cash: 0, card: 0, transfer: 0, credit: 0 };
+                        e.payments.forEach((p: any) => {
+                          const m = String(p?.method || "").toLowerCase();
+                          if (m === "cash" || m === "card" || m === "transfer" || m === "credit") {
+                            nextSplit[m] += Number(p.amount || 0);
+                          }
+                        });
+                        setSplitPayments(nextSplit);
+                        setIsSplitPayment(true);
+                      } else {
+                        setSplitPayments({ cash: 0, card: 0, transfer: 0, credit: 0 });
+                        setIsSplitPayment(false);
+                      }
+                      setNote(e.note || "");
                       setViewMode("new");
-                      toast.success(`Re-opened Purchase Record #${e.invoiceNo || e.id.slice(0, 6)} in Editable Console!`);
+                      toast.success(`Editing #${refStr} — saving will update this record in place.`);
                     };
 
                     return (
@@ -2121,6 +2206,18 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           <span className="text-xs tabular-nums text-foreground font-bold sm:pl-1 truncate max-w-full">
             Purchase POS Console ({pageTitle})
           </span>
+          {editingEntryId && (
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-xs font-bold">
+              <span>Editing #{editingInvoiceNo || editingEntryId.slice(0, 8)}</span>
+              <button
+                type="button"
+                onClick={() => { clearPurchaseForm(); toast.info("Exited edit mode — ready for a new bill."); }}
+                className="ml-1 px-1.5 py-0.5 rounded bg-card hover:bg-secondary text-foreground border border-border text-[10px] font-semibold cursor-pointer"
+              >
+                Cancel Edit
+              </button>
+            </div>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -3173,7 +3270,13 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 disabled={submitting}
                 className="flex-1 sm:flex-initial justify-center px-4 sm:px-6 py-2.5 min-h-[42px] sm:min-h-[38px] bg-rose-600 hover:bg-rose-700 text-white tabular-nums text-xs font-bold rounded-lg shadow-sm flex items-center gap-2 transition-colors cursor-pointer"
               >
-                <CircleCheck size={18} className="shrink-0" /> <span>SAVE & EXECUTE PURCHASE VOUCHER</span> <span className="hidden sm:inline text-[9px] opacity-90 tabular-nums bg-[#0d1410]/30 px-1.5 py-0.5 rounded text-white">[CTRL + ENTER]</span>
+                <CircleCheck size={18} className="shrink-0" />{" "}
+                <span>
+                  {editingEntryId
+                    ? `UPDATE #${editingInvoiceNo || "RECORD"}`
+                    : "SAVE & EXECUTE PURCHASE VOUCHER"}
+                </span>{" "}
+                <span className="hidden sm:inline text-[9px] opacity-90 tabular-nums bg-[#0d1410]/30 px-1.5 py-0.5 rounded text-white">[CTRL + ENTER]</span>
               </button>
             </div>
           </div>
