@@ -1095,11 +1095,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
         setGodown(selected);
         setShowGodownSuggestions(false);
         if (unitInputRef.current) unitInputRef.current.focus();
-        else if (packingTypeInputRef.current) packingTypeInputRef.current.focus();
         else quantityInputRef.current?.focus();
       } else {
         if (unitInputRef.current) unitInputRef.current.focus();
-        else if (packingTypeInputRef.current) packingTypeInputRef.current.focus();
         else quantityInputRef.current?.focus();
       }
     } else if (e.key === "Escape") {
@@ -1300,7 +1298,6 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       } else {
         if (godownInputRef.current) godownInputRef.current.focus();
         else if (unitInputRef.current) unitInputRef.current.focus();
-        else if (packingTypeInputRef.current) packingTypeInputRef.current.focus();
         else if (quantityInputRef.current) quantityInputRef.current.focus();
       }
     } else if (e.key === "Escape") {
@@ -1355,7 +1352,6 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     // Focus godown selector next
     setTimeout(() => {
       if (godownInputRef.current) godownInputRef.current.focus();
-      else if (packingTypeInputRef.current) packingTypeInputRef.current.focus();
       else if (quantityInputRef.current) quantityInputRef.current.focus();
     }, 50);
   };
@@ -2877,8 +2873,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           onClick={() => {
                             setGodown(g as Godown);
                             setShowGodownSuggestions(false);
-                            if (packingTypeInputRef.current) packingTypeInputRef.current.focus();
-                            else if (unitInputRef.current) unitInputRef.current.focus();
+                            if (unitInputRef.current) unitInputRef.current.focus();
                             else quantityInputRef.current?.focus();
                           }}
                           className={`w-full text-left px-3 py-2 hover:bg-secondary/70 flex items-center justify-between gap-2 transition-colors cursor-pointer ${
@@ -2890,83 +2885,6 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           {stockText && (
                             <span className="text-[10px] tabular-nums font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 shrink-0">
                               {stockText}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Packing Type Navigable Dropdown */}
-            <div className="w-full xl:w-28 xl:shrink-0 min-w-0 relative">
-              <div className="flex items-center justify-between mb-0.5">
-                <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold truncate">Packing</label>
-                {packingType && activeProduct && (
-                  <span className="text-[9px] tabular-nums text-rose-600 dark:text-rose-400 font-bold">
-                    MVR {getProductRecordedBuyPrice(activeProduct, packingType)}
-                  </span>
-                )}
-              </div>
-              <div className="relative">
-                <input
-                  ref={packingTypeInputRef}
-                  type="text"
-                  value={packingType}
-                  onChange={e => {
-                    const val = e.target.value;
-                    setPackingType(val);
-                    setShowPackingSuggestions(true);
-                    if (activeProduct) {
-                      const newBuy = getProductRecordedBuyPrice(activeProduct, val);
-                      if (newBuy > 0) setRate(String(newBuy));
-                    }
-                  }}
-                  onFocus={() => setShowPackingSuggestions(true)}
-                  onBlur={() => setTimeout(() => setShowPackingSuggestions(false), 200)}
-                  onKeyDown={handlePackingTypeKeyDown}
-                  placeholder={activeProduct?.unit ? `Unit: ${activeProduct.unit}` : "Packing..."}
-                  className="w-full pl-2.5 pr-7 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-xs"
-                />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onMouseDown={e => e.preventDefault()}
-                  onClick={() => {
-                    setShowPackingSuggestions(!showPackingSuggestions);
-                    if (!showPackingSuggestions && packingTypeInputRef.current) packingTypeInputRef.current.focus();
-                  }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-rose-500 transition-colors cursor-pointer"
-                  title="Toggle Packing Options"
-                >
-                  <ChevronDown className="w-4 h-4" />
-                </button>
-                {showPackingSuggestions && filteredPackingTypes.length > 0 && (
-                  <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 tabular-nums text-xs divide-y divide-border/40 min-w-[170px]">
-                    {filteredPackingTypes.map((pt, idx) => {
-                      const isHighlighted = idx === packingSuggestionIdx;
-                      const ptCost = activeProduct ? getProductRecordedBuyPrice(activeProduct, pt) : 0;
-                      return (
-                        <button
-                          key={pt}
-                          type="button"
-                          onMouseDown={e => e.preventDefault()}
-                          onClick={() => {
-                            handleSelectPackingType(pt);
-                            setShowPackingSuggestions(false);
-                            quantityInputRef.current?.focus();
-                          }}
-                          className={`w-full text-left px-3 py-2 hover:bg-secondary/70 flex items-center justify-between gap-1 transition-colors cursor-pointer ${
-                            isHighlighted ? 'bg-primary/20 font-extrabold text-primary' : 'text-foreground'
-                          }`}
-                          data-active={isHighlighted}
-                        >
-                          <span className="font-bold truncate">{pt}</span>
-                          {ptCost > 0 && (
-                            <span className="text-[10px] tabular-nums font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 shrink-0">
-                              MVR {ptCost}
                             </span>
                           )}
                         </button>
