@@ -935,7 +935,7 @@ function PurchaseSpoilagePage({
                   <thead>
                     <tr className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
                       <th className="p-3 w-10">#</th>
-                      <th className="p-3">Product Description</th>
+                      <th className="p-3 min-w-[200px]">Product Description</th>
                       <th className="p-3">Godown Hub</th>
                       <th className="p-3 text-right">Spoiled Qty</th>
                       <th className="p-3 text-right">Unit Buy Rate</th>

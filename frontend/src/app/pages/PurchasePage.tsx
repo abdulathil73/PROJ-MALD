@@ -505,6 +505,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
         const taxVal = subVal * (itemGst / 100);
         return {
           ...it,
+          productName: it.productName || prod?.name,
           godown: (!it.godown || it.godown === "1" || it.godown === "Godown 1") ? (companyGodownsList[0] || "A") : it.godown,
           pricePerUnit: rateVal,
           gstPercent: itemGst,
@@ -522,6 +523,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       const taxVal = subVal * (itemGst / 100);
       const singleItem: InvoiceItem = {
         productId: po.productId,
+        productName: prod?.name,
         godown: (!po.godown || po.godown === "1" || po.godown === "Godown 1") ? (companyGodownsList[0] || "A") : po.godown,
         quantity: qtyVal,
         pricePerUnit: rateVal,
@@ -593,6 +595,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
         const taxVal = subVal * (itemGst / 100);
         return {
           ...it,
+          productName: it.productName || prod?.name,
           godown: (!it.godown || it.godown === "1" || it.godown === "Godown 1") ? (companyGodownsList[0] || "A") : it.godown,
           pricePerUnit: rateVal,
           gstPercent: itemGst,
@@ -610,6 +613,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       const taxVal = subVal * (itemGst / 100);
       const singleItem: InvoiceItem = {
         productId: grn.productId,
+        productName: prod?.name,
         godown: (!grn.godown || grn.godown === "1" || grn.godown === "Godown 1") ? (companyGodownsList[0] || "A") : grn.godown,
         quantity: qtyVal,
         pricePerUnit: rateVal,
@@ -762,15 +766,20 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     if (!isMatchingType) return;
 
     if (activeEditRecord.items && activeEditRecord.items.length > 0) {
-      setCartItems(activeEditRecord.items.map(it => ({
-        ...it,
-        godown: (!it.godown || it.godown === "1" || it.godown === "Godown 1") ? (companyGodownsList[0] || "A") : it.godown
-      })));
+      setCartItems(activeEditRecord.items.map(it => {
+        const prod = products.find(p => p && p.id === it.productId);
+        return {
+          ...it,
+          productName: it.productName || prod?.name,
+          godown: (!it.godown || it.godown === "1" || it.godown === "Godown 1") ? (companyGodownsList[0] || "A") : it.godown
+        };
+      }));
     } else if (activeEditRecord.productId && activeEditRecord.quantity) {
       const prod = products.find(p => p && p.id === activeEditRecord.productId);
       const subVal = (activeEditRecord.quantity || 0) * (activeEditRecord.pricePerUnit || prod?.buyPrice || 100);
       setCartItems([{
         productId: activeEditRecord.productId,
+        productName: prod?.name,
         godown: (!activeEditRecord.godown || activeEditRecord.godown === "1" || activeEditRecord.godown === "Godown 1") ? (companyGodownsList[0] || "A") : activeEditRecord.godown,
         quantity: activeEditRecord.quantity,
         pricePerUnit: activeEditRecord.pricePerUnit || prod?.buyPrice || 100,
@@ -1405,6 +1414,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     const chosenGodown = (!godown || godown === "1" || godown === "Godown 1") ? (companyGodownsList[0] || "A") : godown;
     const newItem: InvoiceItem = {
       productId,
+      productName: activeProduct?.name,
       godown: chosenGodown,
       quantity: qtyVal,
       pricePerUnit: rateVal,
@@ -1444,6 +1454,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       if (updates.productId) {
         const prod = products.find(p => p && p.id === updates.productId);
         if (prod) {
+          item.productName = prod.name;
           if (updates.pricePerUnit === undefined) item.pricePerUnit = prod.buyPrice;
           item.gstPercent = prod.gstPercent ?? 0;
         }
@@ -1741,14 +1752,20 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       setEditingEntryId(e.id || "");
                       setEditingInvoiceNo(refStr);
                       if (e.items && e.items.length > 0) {
-                        setCartItems(e.items.map(it => ({
-                          ...it,
-                          godown: (!it.godown || it.godown === "1" || it.godown === "Godown 1") ? (companyGodownsList[0] || "A") : it.godown
-                        })));
+                        setCartItems(e.items.map(it => {
+                          const prod = products.find(p => p && p.id === it.productId);
+                          return {
+                            ...it,
+                            productName: it.productName || prod?.name,
+                            godown: (!it.godown || it.godown === "1" || it.godown === "Godown 1") ? (companyGodownsList[0] || "A") : it.godown
+                          };
+                        }));
                       } else if (e.productId && e.quantity) {
+                        const prod = products.find(p => p && p.id === e.productId);
                         const subVal = (e.quantity || 0) * (e.pricePerUnit || 0);
                         setCartItems([{
                           productId: e.productId,
+                          productName: prod?.name,
                           godown: (!e.godown || e.godown === "1" || e.godown === "Godown 1") ? (companyGodownsList[0] || "A") : e.godown,
                           quantity: e.quantity,
                           pricePerUnit: e.pricePerUnit || 0,
@@ -2299,7 +2316,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
       </div>
 
-      <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col bg-card border border-border rounded-lg shadow-sm p-2.5 sm:p-3 lg:pb-0 gap-2.5 font-sans text-foreground relative">
+      <div className="flex flex-col bg-card border border-border rounded-lg shadow-sm p-2.5 sm:p-3 gap-2.5 font-sans text-foreground relative">
           
           {/* 1. TOP HEADER RIBBON: Supplier Vendor Account & Acquisition Controls */}
           <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm relative z-40">
@@ -3001,49 +3018,60 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           </div>
 
           {/* 3. CART ITEMS TABLE */}
-          <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden flex-1 flex flex-col min-h-[180px] lg:min-h-0">
-            <div className="px-3 sm:px-4 py-2.5 bg-secondary/20 border-b border-border flex justify-between items-center gap-2">
-              <span className="text-[10px] tabular-nums text-muted-foreground font-bold truncate">Purchase Items Acquisition Ledger</span>
-              <span className="text-[10px] tabular-nums text-muted-foreground shrink-0">{cartItems.length} lines added</span>
+          <div className="bg-card border border-border rounded-lg shadow-sm flex flex-col min-h-[220px]">
+            <div className="px-3 sm:px-4 py-2 bg-secondary/30 border-b border-border flex justify-between items-center gap-2 shrink-0 rounded-t-lg">
+              <span className="text-xs tabular-nums text-foreground font-bold truncate">Purchase Items Acquisition Ledger</span>
+              <span className="text-xs tabular-nums font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/20 shrink-0">
+                {cartItems.length} {cartItems.length === 1 ? "line" : "lines"} added
+              </span>
             </div>
             
-            <div className="overflow-x-auto overscroll-x-contain flex-1 lg:max-h-[300px]">
+            <div className="overflow-x-auto overscroll-x-contain">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
-                    <th className="px-4 py-2 text-center w-12">SI No</th>
-                    <th className="px-4 py-2">Item Description</th>
-                    <th className="px-4 py-2 text-center">Godown</th>
-                    <th className="px-4 py-2 text-center">Packing</th>
-                    <th className="px-4 py-2 text-center">Expiry Date</th>
-                    <th className="px-4 py-2 text-right">Quantity</th>
-                    {transactionType !== "grn" && <th className="px-4 py-2 text-right">Rate</th>}
-                    {transactionType !== "grn" && <th className="px-4 py-2 text-center">GST %</th>}
-                    {transactionType !== "grn" && <th className="px-4 py-2 text-right">Total ({purchaseCurrency})</th>}
-                    <th className="px-4 py-2 text-center w-16">Action</th>
+                  <tr className="bg-secondary/40 border-b border-border text-[10px] uppercase font-bold tabular-nums text-muted-foreground">
+                    <th className="px-3 py-2 text-center w-12">SI No</th>
+                    <th className="px-3 py-2 min-w-[240px]">Item Description</th>
+                    <th className="px-3 py-2 text-center whitespace-nowrap">Godown</th>
+                    <th className="px-3 py-2 text-center whitespace-nowrap">Packing</th>
+                    <th className="px-3 py-2 text-center whitespace-nowrap">Expiry Date</th>
+                    <th className="px-3 py-2 text-right whitespace-nowrap">Quantity</th>
+                    {transactionType !== "grn" && <th className="px-3 py-2 text-right whitespace-nowrap">Rate</th>}
+                    {transactionType !== "grn" && <th className="px-3 py-2 text-center whitespace-nowrap">GST %</th>}
+                    {transactionType !== "grn" && <th className="px-3 py-2 text-right whitespace-nowrap">Total ({purchaseCurrency})</th>}
+                    <th className="px-3 py-2 text-center w-16">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
                   {cartItems.length === 0 ? (
                     <tr>
-                      <td colSpan={transactionType === "grn" ? 7 : 10} className="px-4 py-8 text-center text-muted-foreground italic bg-secondary/5">
+                      <td colSpan={transactionType === "grn" ? 7 : 10} className="px-4 py-10 text-center text-muted-foreground italic bg-secondary/5">
                         No items in purchase ledger. Use the input row above to add products.
                       </td>
                     </tr>
                   ) : (
                     cartItems.map((item, idx) => {
-                      const prod = products.find(p => p && p.id === item.productId);
+                      const prod = products.find(p => p && p.id === item.productId)
+                        || (item.productName ? products.find(p => p && p.name.toLowerCase().trim() === item.productName!.toLowerCase().trim()) : undefined);
+                      const effectiveProductId = prod?.id || item.productId || "";
+                      const fallbackProductLabel = item.productName || prod?.name || item.productId || "Unknown Product";
                       return (
-                        <tr key={idx} className="hover:bg-secondary/10 transition-colors">
-                          <td className="px-2 py-1.5 text-center font-mono font-bold text-muted-foreground">{idx + 1}</td>
-                          <td className="px-2 py-1.5">
+                        <tr key={idx} className="hover:bg-secondary/20 transition-colors">
+                          <td className="px-2 py-2 text-center font-mono font-bold text-muted-foreground">{idx + 1}</td>
+                          <td className="px-2 py-2 min-w-[240px]">
                             <select
-                              value={item.productId}
+                              value={effectiveProductId}
+                              title={prod ? `${prod.name} (${prod.category})` : fallbackProductLabel}
                               onChange={e => handleUpdateCartItem(idx, { productId: e.target.value })}
-                              className="w-full bg-transparent font-semibold text-foreground text-xs focus:bg-background border border-transparent hover:border-border rounded px-1 py-0.5 cursor-pointer"
+                              className="w-full min-w-[220px] bg-secondary/25 font-bold text-foreground text-xs focus:bg-background border border-border/60 hover:border-border rounded px-2 py-1 cursor-pointer"
                             >
+                              {!prod && (
+                                <option value={effectiveProductId} className="bg-card text-foreground">
+                                  {fallbackProductLabel}
+                                </option>
+                              )}
                               {products.map(p => (
-                                <option key={p.id} value={p.id}>{p.name} ({p.category})</option>
+                                <option key={p.id} value={p.id} className="bg-card text-foreground">{p.name} ({p.category})</option>
                               ))}
                             </select>
                           </td>
@@ -3146,8 +3174,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           </div>
 
           {/* 4. BOTTOM ACTION & SUMMARY BAR */}
-          {/* Pinned at bottom on desktop (lg+); natural document flow on mobile/tablet to prevent overlapping inputs; lg:pr-[188px] clears floating Voice Bill trigger */}
-          <div className="border border-border p-3 sm:p-2.5 lg:pr-[188px] rounded-lg flex flex-wrap items-center justify-between gap-3 sm:gap-4 flex-shrink-0 lg:sticky lg:bottom-0 lg:z-20 bg-card lg:shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.18)]">
+          {/* Natural document flow below the cart table so cart rows are never overlapped; lg:pr-[188px] clears floating Voice Bill trigger */}
+          <div className="border border-border p-3 sm:p-2.5 lg:pr-[188px] rounded-lg flex flex-wrap items-center justify-between gap-3 sm:gap-4 flex-shrink-0 bg-card">
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 sm:gap-8">
               <div>
                 <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">ITEMS ACQUIRED</span>

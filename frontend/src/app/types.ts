@@ -141,6 +141,7 @@ export interface Supplier {
 
 export interface InvoiceItem {
   productId: string;
+  productName?: string;
   godown: Godown;
   quantity: number;
   pricePerUnit: number;
