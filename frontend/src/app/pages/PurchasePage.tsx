@@ -1593,7 +1593,12 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       supplierInvoiceNo: cleanSuppInv || undefined,
       currency: purchaseCurrency,
       currencyRate: purchaseCurrency === "USD" ? usdToMvrRate : 1,
-      deliveryStatus: (transactionType === "billing" || transactionType === "grn") ? deliveryStatus : undefined,
+      deliveryStatus:
+        transactionType === "grn"
+          ? deliveryStatus
+          : transactionType === "billing"
+          ? (pulledGrn?.deliveryStatus || editingEntryRecord?.deliveryStatus || "delivered")
+          : undefined,
       pulledGrnId: selectedPullGrnId || pulledGrn?.id || undefined,
       pulledPoId: selectedPullPoId || (pulledGrn as any)?.pulledPoId || undefined,
       isFromGrn,
@@ -2596,8 +2601,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 </div>
               </div>
 
-              {/* Goods Delivery Status (DELIVERED / NOT DELIVERED) */}
-              {(transactionType === "billing" || transactionType === "grn") && (
+              {/* Goods Delivery Status (DELIVERED / NOT DELIVERED) — shown in GRN only */}
+              {transactionType === "grn" && (
                 <div className="w-full sm:w-56">
                   <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">
                     DELIVERY STATUS
