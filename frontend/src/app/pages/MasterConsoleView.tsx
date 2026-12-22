@@ -588,26 +588,25 @@ export default function MasterConsoleView({
     };
   }, [activeCompanyId]);
 
-  // Tab controller state inside parent pages
-  const [activeSubTab, setActiveSubTab] = useState("");
+  // Tab controller state inside parent pages (synchronously synced to `page` so switching tabs never flashes a stale frame)
+  const [subTabOverride, setSubTabOverride] = useState<{ forPage: string; tab: string } | null>(null);
+  const setActiveSubTab = (tab: string) => setSubTabOverride({ forPage: page, tab });
 
-  useEffect(() => {
-    if (page === "master-accounts") {
-      setActiveSubTab("groups");
-    } else if (page.startsWith("master-accounts-")) {
-      setActiveSubTab(page.replace("master-accounts-", ""));
-    } else if (page === "master-inventory") {
-      setActiveSubTab("items");
-    } else if (page.startsWith("master-inventory-")) {
-      setActiveSubTab(page.replace("master-inventory-", ""));
-    } else if (page === "master-users") {
-      setActiveSubTab("status");
-    } else if (page.startsWith("master-users-")) {
-      setActiveSubTab(page.replace("master-users-", ""));
-    } else if (page === "master-godowns" || page.startsWith("master-godowns-")) {
-      setActiveSubTab("godowns");
-    }
+  const defaultSubTabForPage = useMemo(() => {
+    if (page === "master-accounts") return "groups";
+    if (page.startsWith("master-accounts-")) return page.replace("master-accounts-", "");
+    if (page === "master-inventory") return "items";
+    if (page.startsWith("master-inventory-")) return page.replace("master-inventory-", "");
+    if (page === "master-users") return "status";
+    if (page.startsWith("master-users-")) return page.replace("master-users-", "");
+    if (page === "master-godowns" || page.startsWith("master-godowns-")) return "godowns";
+    return "";
   }, [page]);
+
+  const activeSubTab =
+    subTabOverride && subTabOverride.forPage === page
+      ? subTabOverride.tab
+      : defaultSubTabForPage;
 
   const effectiveSubPage = useMemo(() => {
     if (page === "master-accounts") return `master-accounts-${activeSubTab || "groups"}`;
@@ -620,45 +619,52 @@ export default function MasterConsoleView({
     return page;
   }, [page, activeSubTab]);
 
-  // Auto-focus first input when switching master sub-tabs
+  // Auto-focus first input cleanly in one frame when switching master sub-tabs (desktop fine-pointer only)
   useEffect(() => {
-    const focusFirst = () => {
+    if (typeof window !== "undefined" && !window.matchMedia("(min-width: 1024px) and (pointer: fine)").matches) {
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
       const mainEl = document.querySelector("main") || document.body;
-      if (!mainEl) return false;
+      if (!mainEl) return;
+      const scopeEl = mainEl.querySelector("form") || mainEl;
 
-      let targets = Array.from(mainEl.querySelectorAll<HTMLElement>(
-        'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
-      ));
+      const pickFirstVisible = (nodes: HTMLElement[]) => {
+        for (const el of nodes) {
+          const rect = el.getBoundingClientRect();
+          const style = window.getComputedStyle(el);
+          const isVisible =
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== "none" &&
+            style.visibility !== "hidden";
+          if (isVisible) return el;
+        }
+        return null;
+      };
 
-      if (targets.length === 0) {
-        targets = Array.from(mainEl.querySelectorAll<HTMLElement>(
-          'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]), select:not([disabled]), textarea:not([disabled])'
-        ));
-      }
+      const marked = Array.from(
+        scopeEl.querySelectorAll<HTMLElement>('[data-first-field]:not([disabled]):not([readonly])')
+      );
+      const editable = Array.from(
+        scopeEl.querySelectorAll<HTMLElement>(
+          'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]):not([readonly]), textarea:not([disabled]):not([readonly])'
+        )
+      );
 
-      for (const el of targets) {
-        const rect = el.getBoundingClientRect();
-        const style = window.getComputedStyle(el);
-        const isVisible = rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden";
-        if (isVisible) {
-          el.focus();
-          if ("select" in el && typeof (el as any).select === "function" && (el as HTMLInputElement).type === "text") {
-            try { (el as HTMLInputElement).select(); } catch (e) {}
-          }
-          return true;
+      const target = pickFirstVisible(marked) || pickFirstVisible(editable);
+      if (target && document.activeElement !== target) {
+        target.focus({ preventScroll: true });
+        if ("select" in target && typeof (target as any).select === "function" && (target as HTMLInputElement).type === "text" && (target as HTMLInputElement).value) {
+          try { (target as HTMLInputElement).select(); } catch (e) {}
         }
       }
-      return false;
-    };
-
-    const t1 = setTimeout(focusFirst, 50);
-    const t2 = setTimeout(focusFirst, 150);
+    });
 
     return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
+      window.cancelAnimationFrame(rafId);
     };
-  }, [page, activeSubTab, effectiveSubPage]);
+  }, [effectiveSubPage]);
 
   const [activeAction, setActiveAction] = useState<"create" | "edit" | "delete" | "display">("create");
   const [selectedId, setSelectedId] = useState("");
@@ -1083,24 +1089,11 @@ export default function MasterConsoleView({
     return [...startsWith, ...includes];
   }, [activeInventoryProducts, inventoryLookupQuery]);
 
-  // Reset selected ID and focus first input when sub-page changes
+  // Reset selected ID when sub-page changes (focus is handled cleanly in one frame above)
   useEffect(() => {
     setSelectedId("");
     setInventoryLookupQuery("");
     setActiveAction("create");
-    const timer = setTimeout(() => {
-      const focusable = document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
-        "input:not([type='hidden']):not([disabled]), select:not([disabled]), textarea:not([disabled])"
-      );
-      for (let i = 0; i < focusable.length; i++) {
-        const el = focusable[i];
-        if (el.offsetWidth > 0 && el.offsetHeight > 0 && getComputedStyle(el).visibility !== "hidden") {
-          el.focus();
-          break;
-        }
-      }
-    }, 120);
-    return () => clearTimeout(timer);
   }, [effectiveSubPage]);
 
   // Load details into forms when selected ID changes in Edit mode

@@ -487,6 +487,7 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
     onFocus,
     onBlur,
     onClick,
+    ...restProps
   },
   forwardedRef
 ) {
@@ -640,6 +641,14 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
 
   const effectivePlaceholder = placeholder || emptyOption?.label || "Type to search…";
 
+  const dataAttrs = useMemo(() => {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(restProps)) {
+      if (k.startsWith("data-")) out[k] = v;
+    }
+    return out;
+  }, [restProps]);
+
   return (
     <div
       ref={wrapRef}
@@ -647,6 +656,7 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
       {...(open ? { "data-own-escape": "" } : {})}
     >
       <input
+        {...dataAttrs}
         ref={innerInputRef}
         id={id}
         name={name}

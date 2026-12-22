@@ -173,15 +173,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       let notified = false;
       const focusFirstInput = () => {
         if (transactionType === "stock_transfer") {
-          const target = dateInputRef.current || salesPersonInputRef.current;
+          const target = sourceGodownInputRef.current || dateInputRef.current || salesPersonInputRef.current;
           if (target && document.activeElement !== target) {
-            target.focus();
+            target.focus({ preventScroll: true });
           }
         } else {
           if (partnerInputRef.current) {
             if (document.activeElement !== partnerInputRef.current) {
               suppressPartnerOpenOnFocusRef.current = true;
-              partnerInputRef.current.focus();
+              partnerInputRef.current.focus({ preventScroll: true });
               partnerInputRef.current.select();
               suppressPartnerOpenOnFocusRef.current = false;
             }
@@ -193,15 +193,14 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               });
             }
           } else if (productSearchRef.current && document.activeElement !== productSearchRef.current) {
-            productSearchRef.current.focus();
+            productSearchRef.current.focus({ preventScroll: true });
           }
         }
       };
 
-      focusFirstInput();
-      const t1 = setTimeout(focusFirstInput, 60);
+      const rafId = typeof window !== "undefined" ? window.requestAnimationFrame(focusFirstInput) : 0;
       return () => {
-        clearTimeout(t1);
+        if (typeof window !== "undefined") window.cancelAnimationFrame(rafId);
       };
     }
   }, [viewMode, transactionType, isInvoiceOpen]);
@@ -268,20 +267,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     return d.toISOString().split("T")[0];
   });
   const [note, setNote] = useDraftState(`${__draftScope}.note`, "");
-
-  // Automatically focus first input field (Customer or Item search) on navigation / transaction type switch
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (partnerInputRef.current) {
-        partnerInputRef.current.focus();
-      } else if (productSearchRef.current) {
-        productSearchRef.current.focus();
-      }
-    }, 100);
-    return () => clearTimeout(timer);
-  }, [transactionType]);
-
-
 
   const salesHistoryEntries = useMemo(() => {
     return (entries || [])
@@ -878,6 +863,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   // Focus Refs
   const categoryInputRef = useRef<HTMLInputElement>(null);
+  const sourceGodownInputRef = useRef<HTMLInputElement>(null);
+  const destGodownInputRef = useRef<HTMLInputElement>(null);
   const partnerInputRef = useRef<HTMLInputElement>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
   const salesPersonInputRef = useRef<HTMLInputElement>(null);
@@ -915,6 +902,22 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // Packing Type suggestions state
   const [showPackingSuggestions, setShowPackingSuggestions] = useState(false);
   const [packingSuggestionIdx, setPackingSuggestionIdx] = useState(0);
+
+  // Ensure Stock Transfer always starts with a valid Source Godown (FROM) and a distinct Destination Godown (TO)
+  useEffect(() => {
+    if (transactionType !== "stock_transfer") return;
+    if (!companyGodownsList || companyGodownsList.length === 0) return;
+    const validSource = godown && companyGodownsList.includes(godown) ? godown : companyGodownsList[0];
+    if (validSource !== godown) {
+      setGodown(validSource);
+    }
+    if (!transferToGodown || !companyGodownsList.includes(transferToGodown) || transferToGodown === validSource) {
+      const nextTarget = companyGodownsList.find(g => g !== validSource) || validSource;
+      if (nextTarget !== transferToGodown) {
+        setTransferToGodown(nextTarget);
+      }
+    }
+  }, [transactionType, companyGodownsList, godown, transferToGodown]);
 
   // Clear all Sales form fields to ensure a completely clean form for new entries
   const clearSalesForm = () => {
@@ -1735,7 +1738,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     // Clear item inputs and loop back to product search
     setProductId("");
     setProductSearch("");
-    setGodown("");
+    if (transactionType !== "stock_transfer") {
+      setGodown("");
+    }
     setQuantity("");
     setRate("");
     setCustomPrice("");
@@ -1968,6 +1973,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           toast.success(`Transferred ${cartItems.reduce((s, i) => s + i.quantity, 0)} units from Godown #${godown} to Godown #${transferToGodown}!`);
         }
         clearSalesForm();
+        setTimeout(() => sourceGodownInputRef.current?.focus({ preventScroll: true }), 0);
       }
       return;
     }
@@ -2786,8 +2792,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     SOURCE GODOWN (FROM)
                   </span>
                   <Select
+                    ref={sourceGodownInputRef}
+                    data-first-field
                     value={godown}
                     onChange={e => setGodown(e.target.value as Godown)}
+                    onKeyDown={e => {
+                      if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                        destGodownInputRef.current?.focus();
+                      }
+                    }}
                     className="w-full px-3 py-1.5 border border-border focus:border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none shadow-sm cursor-pointer"
                   >
                     {getCompanyGodowns(localStorage.getItem("active_company_id") || activeCompanyId || "fb_evening").map(g => (
@@ -2809,8 +2822,14 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     DESTINATION GODOWN (TO)
                   </span>
                   <Select
+                    ref={destGodownInputRef}
                     value={transferToGodown}
                     onChange={e => setTransferToGodown(e.target.value)}
+                    onKeyDown={e => {
+                      if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                        dateInputRef.current?.focus();
+                      }
+                    }}
                     className="w-full px-3 py-1.5 border border-border focus:border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold cursor-pointer"
                   >
                     {getCompanyGodowns(localStorage.getItem("active_company_id") || activeCompanyId || "fb_evening").map(g => (
@@ -2828,6 +2847,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     inputRef={dateInputRef}
                     value={date}
                     onChange={setDate}
+                    onEnterCommit={(_, e) => {
+                      e.preventDefault();
+                      salesPersonInputRef.current?.focus();
+                    }}
                     className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                   />
                 </div>
@@ -2840,6 +2863,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     type="text"
                     value={salesPerson}
                     onChange={e => setSalesPerson(e.target.value)}
+                    onKeyDown={e => {
+                      if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                        e.preventDefault();
+                        productSearchRef.current?.focus();
+                      }
+                    }}
                     placeholder="Driver / Staff name..."
                     className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
                   />

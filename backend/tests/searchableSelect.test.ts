@@ -209,4 +209,24 @@ test("Select/SearchableSelect never auto-open dropdowns on programmatic focus an
     false,
     "MasterConsoleView <Select> components must not call native showPicker()"
   );
+  assert.equal(
+    masterSrc.includes("document.querySelectorAll<HTMLInputElement"),
+    false,
+    "MasterConsoleView must not run unscoped document.querySelectorAll focus that steals focus to TopHeader"
+  );
+
+  const salesSrc = fs.readFileSync(
+    path.resolve("frontend/src/app/pages/SalesPage.tsx"),
+    "utf8"
+  );
+  assert.equal(
+    salesSrc.includes("Automatically focus first input field (Customer or Item search)"),
+    false,
+    "Duplicate transactionType focus effect in SalesPage must stay removed so Stock Transfer does not jump to product search"
+  );
+  assert.equal(
+    salesSrc.includes("sourceGodownInputRef.current"),
+    true,
+    "Stock Transfer must focus SOURCE GODOWN (FROM) first"
+  );
 });
