@@ -14,6 +14,7 @@ import {
   getPreconfiguredCompanyGodowns,
 } from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "../components/SharedWidgets";
+import { LIVE_SYNC_DOM_EVENT, type LiveSyncBatchDetail } from "../utils/liveSyncClient";
 import {
   collectAllPhysicalStockGodowns,
   computeGodownOverviewMetrics,
@@ -307,8 +308,21 @@ function ClosingStockPage({
       } catch {}
     };
     void loadClosing();
+    const onLiveSync = (evt: Event) => {
+      const detail = (evt as CustomEvent<LiveSyncBatchDetail>)?.detail;
+      if (!detail || !Array.isArray(detail.resources)) return;
+      if (
+        detail.resources.includes("closing_stock") ||
+        detail.resources.includes("entries") ||
+        detail.resources.includes("all")
+      ) {
+        void loadClosing();
+      }
+    };
+    window.addEventListener(LIVE_SYNC_DOM_EVENT, onLiveSync);
     return () => {
       cancelled = true;
+      window.removeEventListener(LIVE_SYNC_DOM_EVENT, onLiveSync);
     };
   }, [activeCompanyId]);
 

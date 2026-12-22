@@ -32,6 +32,7 @@ import {
 } from "../utils/dayEndUtils";
 import { buildDayEndPdf, dayEndPdfFileName } from "../utils/dayEndPdf";
 import { getCompanyLogoUrl } from "../utils/companyLogos";
+import { LIVE_SYNC_DOM_EVENT, type LiveSyncBatchDetail } from "../utils/liveSyncClient";
 
 interface DayEndReportViewProps {
   entries: StockEntry[];
@@ -149,8 +150,17 @@ export default function DayEndReportView({
       }
     };
     void loadSaved();
+    const onLiveSync = (evt: Event) => {
+      const detail = (evt as CustomEvent<LiveSyncBatchDetail>)?.detail;
+      if (!detail || !Array.isArray(detail.resources)) return;
+      if (detail.resources.includes("day_end") || detail.resources.includes("all")) {
+        void loadSaved();
+      }
+    };
+    window.addEventListener(LIVE_SYNC_DOM_EVENT, onLiveSync);
     return () => {
       cancelled = true;
+      window.removeEventListener(LIVE_SYNC_DOM_EVENT, onLiveSync);
     };
   }, [activeCompanyId, isReadOnlyAll]);
 

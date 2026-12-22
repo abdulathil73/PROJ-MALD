@@ -5,6 +5,7 @@ import {
 import { toast } from "sonner";
 import { NAV_ITEMS, PRECONFIGURED_COMPANIES, ALL_COMPANIES_OBJECT, formatDDMMYYYY } from "../../utils/appUtils";
 import { getCompanyLogoUrl } from "../../utils/companyLogos";
+import type { LiveSyncStatus } from "../../utils/liveSyncClient";
 import { Select } from "../SearchableSelect";
 
 interface TopHeaderProps {
@@ -24,6 +25,8 @@ interface TopHeaderProps {
   darkMode: boolean;
   setDarkMode: (v: boolean) => void;
   setAppState: (s: "intro" | "login" | "main") => void;
+  liveSyncStatus?: LiveSyncStatus;
+  lastLiveSyncAt?: string | null;
 }
 
 function getPageTitle(page: string): string {
@@ -121,12 +124,29 @@ function TopHeader({
   darkMode,
   setDarkMode,
   setAppState,
+  liveSyncStatus = "live",
+  lastLiveSyncAt = null,
 }: TopHeaderProps) {
   const activeCompObj =
     activeCompanyId === "all"
       ? ALL_COMPANIES_OBJECT
       : PRECONFIGURED_COMPANIES.find(c => c && c.id === activeCompanyId) || PRECONFIGURED_COMPANIES[0];
   const branchDotColor = activeCompObj?.themeHex || "#7c3aed";
+  const lastSyncFormatted = lastLiveSyncAt
+    ? (() => {
+        try {
+          return new Date(lastLiveSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        } catch {
+          return "";
+        }
+      })()
+    : "";
+  const liveSyncTitle =
+    liveSyncStatus === "live"
+      ? `Live sync active — changes by other users appear automatically without refreshing${lastSyncFormatted ? ` (last synced ${lastSyncFormatted})` : ""}`
+      : liveSyncStatus === "reconnecting"
+      ? "Reconnecting to live sync..."
+      : "Live sync offline";
 
   const showMobileSalesToggle = page === "sales" || page === "sales-billing";
   const showMobilePurchaseToggle = page === "purchase" || page === "purchase-billing";
@@ -282,6 +302,38 @@ function TopHeader({
 
       {/* Row 2 (Mobile <640px): Full-width readable Branch Switcher + Right Section (Tablet & Desktop >=640px) */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 w-full sm:w-auto max-w-full pt-1 border-t border-border/60 sm:pt-0 sm:border-t-0">
+        {/* Real-time Live Sync Status Pill */}
+        <span
+          role="status"
+          aria-live="polite"
+          title={liveSyncTitle}
+          className={`inline-flex items-center gap-1.5 px-2 min-h-[30px] sm:min-h-[36px] rounded-md border text-[11px] font-semibold select-none shrink-0 ${
+            liveSyncStatus === "live"
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              : liveSyncStatus === "reconnecting"
+              ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+              : "border-border bg-secondary text-muted-foreground"
+          }`}
+        >
+          <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+            {liveSyncStatus === "live" && (
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+            )}
+            <span
+              className={`relative inline-flex rounded-full h-2 w-2 ${
+                liveSyncStatus === "live"
+                  ? "bg-emerald-500"
+                  : liveSyncStatus === "reconnecting"
+                  ? "bg-amber-500 animate-pulse"
+                  : "bg-muted-foreground/60"
+              }`}
+            />
+          </span>
+          <span className="hidden md:inline">
+            {liveSyncStatus === "live" ? "Live" : liveSyncStatus === "reconnecting" ? "Syncing" : "Offline"}
+          </span>
+        </span>
+
         {/* Active Company Switcher */}
         <div className="flex items-center gap-2 bg-card border border-border hover:border-foreground/25 px-2.5 min-h-[36px] rounded-md transition-colors flex-1 min-w-0 sm:flex-initial sm:max-w-[195px] lg:max-w-[245px]">
           {getCompanyLogoUrl(activeCompanyId) ? (
