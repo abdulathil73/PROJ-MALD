@@ -70,32 +70,49 @@ class GlobalErrorBoundary extends Component<{ children: React.ReactNode }, { has
   render() {
     if (this.state.hasError) {
       return (
-        <div style={{ padding: "40px", fontFamily: "sans-serif", backgroundColor: "#020906", color: "#fff", minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textTransform: "none" }}>
-          <div style={{ maxWidth: "600px", width: "100%", background: "#061510", border: "1px solid rgba(16, 185, 129, 0.3)", padding: "24px", borderRadius: "16px" }}>
-            <h2 style={{ color: "#ef4444", marginTop: 0 }}>Enterprise ERP System Auto-Recovery</h2>
-            <p style={{ color: "#9ca3af", fontSize: "14px" }}>A rendering exception was intercepted during application boot:</p>
-            <pre style={{ background: "rgba(239, 68, 68, 0.1)", padding: "16px", borderRadius: "8px", color: "#f87171", fontSize: "12px", overflowX: "auto" }}>
-              {this.state.error?.stack || this.state.error?.toString() || "Unknown error"}
-            </pre>
-            <div style={{ marginTop: "20px", display: "flex", gap: "12px" }}>
-              <button
-                onClick={() => {
-                  this.setState({ hasError: false, error: null });
-                }}
-                style={{ padding: "10px 20px", background: "#10b981", color: "#fff", border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: "bold" }}
-              >
-                Retry Loading Application
-              </button>
-              <button
-                onClick={() => {
-                  localStorage.clear();
-                  window.location.reload();
-                }}
-                style={{ padding: "10px 20px", background: "#374151", color: "#fff", border: "none", borderRadius: "8px", cursor: "pointer" }}
-              >
-                Clear Cache & Hard Reset
-              </button>
-            </div>
+        <div
+          role="alert"
+          aria-live="assertive"
+          style={{
+            padding: "20px",
+            boxSizing: "border-box",
+            fontFamily: "'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+            backgroundColor: "#F5F6F4",
+            color: "#141D18",
+            minHeight: "100dvh",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            textTransform: "none",
+          }}
+        >
+          <div
+            style={{
+              maxWidth: "520px",
+              width: "100%",
+              background: "#FFFFFF",
+              border: "1px solid #D6DDD8",
+              padding: "24px",
+              borderRadius: "8px",
+              boxSizing: "border-box",
+            }}
+          >
+            <h2
+              style={{
+                color: "#B42318",
+                margin: "0 0 12px 0",
+                paddingBottom: "12px",
+                borderBottom: "1px solid #D6DDD8",
+                fontSize: "16px",
+                fontWeight: 600,
+              }}
+            >
+              Something went wrong
+            </h2>
+            <p style={{ color: "#526058", fontSize: "14px", lineHeight: 1.5, margin: 0 }}>
+              Try again in a moment
+            </p>
           </div>
         </div>
       );

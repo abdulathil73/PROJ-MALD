@@ -70,6 +70,23 @@ app.use("/api/uploads", uploadsRoutes);
 app.use("/api/voice-billing", voiceBillingRoutes);
 app.use("/api/brs", brsRoutes);
 
+// Global error handler: log details server-side and never expose stack traces in HTTP error responses
+app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) {
+    return next(err);
+  }
+  console.error("[Server Error]", err);
+  const status =
+    typeof err?.status === "number" && err.status >= 400 && err.status < 600
+      ? err.status
+      : typeof err?.statusCode === "number" && err.statusCode >= 400 && err.statusCode < 600
+        ? err.statusCode
+        : 500;
+  res.status(status).json({
+    error: status >= 500 ? "Internal server error" : err?.message || "Request failed",
+  });
+});
+
 // Start scheduled background jobs
 startCreditRecoveryCron();
 
