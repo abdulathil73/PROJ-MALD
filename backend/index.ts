@@ -23,7 +23,13 @@ import creditRecoveryRoutes from "./routes/creditRecovery.routes.js";
 import uploadsRoutes from "./routes/uploads.routes.js";
 import voiceBillingRoutes from "./routes/voiceBilling.routes.js";
 import brsRoutes from "./routes/brs.routes.js";
+import eventsRoutes from "./routes/events.routes.js";
 import { attachVoiceBillingWebSocket } from "./ws/voiceBillingSocket.js";
+import {
+  classifyMutationPath,
+  isLiveSyncMutationMethod,
+  liveSyncHub,
+} from "./services/liveSync.service.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -47,11 +53,38 @@ app.use((req, _res, next) => {
   }
   const companyId = normalizeCompanyId(rawCompany);
   console.log(`[${new Date().toISOString()}] ${req.method} ${req.path} [${companyId}]`);
+
+  // Broadcast successful API data mutations to all other live-connected clients for this company
+  if (isLiveSyncMutationMethod(req.method)) {
+    const reqUrlForSync = req.url;
+    const reqMethod = req.method;
+    const reqPath = req.path;
+    const senderClientId = String(req.headers["x-client-id"] || "").trim();
+    const actorName = String(req.headers["x-actor-name"] || "").trim();
+    _res.on("finish", () => {
+      if (_res.statusCode >= 200 && _res.statusCode < 300) {
+        const classified = classifyMutationPath(reqUrlForSync);
+        if (classified) {
+          liveSyncHub.broadcastChange({
+            companyId,
+            resource: classified.resource,
+            label: classified.label,
+            method: reqMethod,
+            path: reqPath,
+            clientId: senderClientId,
+            actorName,
+          });
+        }
+      }
+    });
+  }
+
   runWithCompany(companyId, () => next());
 });
 
 // Mount domain routers
 app.use("/", healthRoutes);
+app.use("/api/events", eventsRoutes);
 app.use("/api/products", productsRoutes);
 app.use("/api/customers", customersRoutes);
 app.use("/api/suppliers", suppliersRoutes);
