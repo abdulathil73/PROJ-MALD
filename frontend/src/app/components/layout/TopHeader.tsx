@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { NAV_ITEMS, PRECONFIGURED_COMPANIES, ALL_COMPANIES_OBJECT, formatDDMMYYYY } from "../../utils/appUtils";
+import { Select } from "../SearchableSelect";
 
 interface TopHeaderProps {
   page: string;
@@ -287,7 +288,7 @@ function TopHeader({
             style={{ backgroundColor: branchDotColor }}
             aria-hidden="true"
           />
-          <select
+          <Select
             value={activeCompanyId}
             onChange={e => handleSelectCompany(e.target.value)}
             aria-label="Switch active company branch"
@@ -302,7 +303,7 @@ function TopHeader({
                 {comp.name} ({comp.godownCount} Godowns)
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         {(showMobileSalesToggle || showMobilePurchaseToggle) && (

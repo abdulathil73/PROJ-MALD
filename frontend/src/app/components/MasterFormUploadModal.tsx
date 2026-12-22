@@ -14,6 +14,7 @@ import {
   parseCsvMasterForm,
 } from "../utils/masterFormUtils";
 import { sanitizeCreditAmountInput, sanitizeCreditDaysInput } from "../utils/creditLimitUtils";
+import { Select } from "./SearchableSelect";
 
 interface MasterFormUploadModalProps {
   open: boolean;
@@ -320,7 +321,7 @@ export function MasterFormUploadModal({
                 {formType === "customer" ? (
                   <div className="flex flex-wrap items-center gap-2">
                     {!company && (
-                      <select
+                      <Select
                         aria-label="Select company for credit form"
                         value={targetCompany.id}
                         onChange={(e) => setFallbackCompanyId(e.target.value)}
@@ -331,7 +332,7 @@ export function MasterFormUploadModal({
                             {c.name}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     )}
                     <button
                       type="button"
@@ -613,14 +614,14 @@ export function MasterFormUploadModal({
                       <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                         Currency
                       </label>
-                      <select
+                      <Select
                         value={formData.currency || "MVR"}
                         onChange={(e) => updateField("currency", e.target.value)}
                         className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
                       >
                         <option value="MVR">MVR</option>
                         <option value="USD">USD</option>
-                      </select>
+                      </Select>
                     </div>
                   )}
                   {(formType === "supplier" ||

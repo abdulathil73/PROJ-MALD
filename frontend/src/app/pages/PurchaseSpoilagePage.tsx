@@ -10,6 +10,7 @@ import {
   DDMMYYYYDateInput
 } from "../components/SharedWidgets";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
+import { Select } from "../components/SearchableSelect";
 
 interface CartSpoilageItem {
   id: string;
@@ -551,7 +552,7 @@ function PurchaseSpoilagePage({
                 <label className="block text-[10px] text-muted-foreground mb-1 font-bold">
                   Primary Spoilage Cause <span className="text-red-500">*</span>
                 </label>
-                <select
+                <Select
                   value={reason}
                   ref={reasonRef}
                   onKeyDown={e => {
@@ -572,7 +573,7 @@ function PurchaseSpoilagePage({
                   <option value="Cold Storage Temperature Breach">Cold Storage Temperature Breach</option>
                   <option value="Packaging Leakage / Breakage">Packaging Leakage / Breakage</option>
                   <option value="Other Damage">Other Damage</option>
-                </select>
+                </Select>
               </div>
 
               {/* Inspector / Logged By */}
@@ -659,7 +660,7 @@ function PurchaseSpoilagePage({
                 </div>
 
                 <div className="flex items-center gap-3 w-full md:w-auto min-w-0">
-                  <select
+                  <Select
                     value={godown}
                     ref={godownRef}
                     onKeyDown={e => {
@@ -682,7 +683,7 @@ function PurchaseSpoilagePage({
                         </option>
                       );
                     })}
-                  </select>
+                  </Select>
                 </div>
               </div>
 
@@ -1049,7 +1050,7 @@ function PurchaseSpoilagePage({
               />
             </div>
 
-            <select
+            <Select
               value={historyGodownFilter}
               onChange={e => setHistoryGodownFilter(e.target.value)}
               className="px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
@@ -1058,7 +1059,7 @@ function PurchaseSpoilagePage({
               {availableGodowns.map(g => (
                 <option key={g} value={g}>Godown {g}</option>
               ))}
-            </select>
+            </Select>
           </div>
 
           {/* History Log Table */}

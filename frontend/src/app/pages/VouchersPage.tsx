@@ -15,6 +15,7 @@ import {
   getVoucherUsdDisplayInfo,
 } from "../utils/voucherUtils";
 import { classifyMasterLedgers, useMasterLedgers } from "../utils/masterLedgers";
+import { Select } from "../components/SearchableSelect";
 
 function voucherTypeToPage(type: VoucherType): string {
   return type === "usd_contra" ? "vouchers-usd-contra" : `vouchers-${type}`;
@@ -504,7 +505,7 @@ function VouchersPage({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">Voucher Type</label>
-              <select
+              <Select
                 value={formType}
                 onChange={e => {
                   const nextType = e.target.value as VoucherType;
@@ -518,7 +519,7 @@ function VouchersPage({
                 <option value="contra">CONTRA VOUCHER (INTERNAL TRANSFER) [F4 / CTRL+3]</option>
                 <option value="usd_contra">USD CONTRA VOUCHER (USD BANK / CASH TRANSFER) [CTRL+6]</option>
                 <option value="journal">JOURNAL VOUCHER (ADJUSTMENT) [F7 / CTRL+4]</option>
-              </select>
+              </Select>
             </div>
 
             <div>
@@ -533,7 +534,7 @@ function VouchersPage({
             {isUsdContraMode && (
               <div>
                 <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">Transfer Mode</label>
-                <select
+                <Select
                   value={formMode}
                   onChange={e => setFormMode(e.target.value as Voucher["mode"])}
                   className="w-full px-3.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
@@ -542,7 +543,7 @@ function VouchersPage({
                   <option value="cash">USD Cash Deposit / Withdrawal</option>
                   <option value="online">Online / SWIFT FX Transfer</option>
                   <option value="cheque">USD Cheque</option>
-                </select>
+                </Select>
               </div>
             )}
           </div>
@@ -576,7 +577,7 @@ function VouchersPage({
                     : "• Master Bank & Cash Ledgers"}
                 </span>
               </label>
-              <select
+              <Select
                 ref={debitAccountInputRef}
                 data-first-field
                 value={formDebit}
@@ -595,7 +596,7 @@ function VouchersPage({
                 {debitAccountOptions.map((acc, i) => (
                   <option key={i} value={acc}>{acc}</option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             {/* Credit Account (Cr) Dropdown */}
@@ -610,7 +611,7 @@ function VouchersPage({
                     : "• Master Ledgers (Non-Bank/Cash)"}
                 </span>
               </label>
-              <select
+              <Select
                 value={formCredit}
                 onChange={e => {
                   const val = e.target.value;
@@ -627,7 +628,7 @@ function VouchersPage({
                 {creditAccountOptions.map((acc, i) => (
                   <option key={i} value={acc}>{acc}</option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
 

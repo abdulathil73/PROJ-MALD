@@ -7,6 +7,7 @@ import {
   DEFAULT_EMPLOYEES
 } from "../utils/appUtils";
 import { classifyMasterLedgers, useMasterLedgers } from "../utils/masterLedgers";
+import { Select } from "../components/SearchableSelect";
 
 // ─── Salary Sheet Page ──────────────────────────────────────────────────────
 function SalarySheetPage({
@@ -389,7 +390,7 @@ function SalarySheetPage({
 
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto min-w-0">
             <label className="text-[11px] font-bold text-muted-foreground uppercase shrink-0">Disburse Via:</label>
-            <select
+            <Select
               value={creditAccount}
               onChange={e => setCreditAccount(e.target.value)}
               className="w-full sm:w-auto sm:max-w-[260px] flex-1 min-w-0 px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-1 focus:ring-teal-500 truncate"
@@ -401,7 +402,7 @@ function SalarySheetPage({
                   <option key={acc} value={acc}>{acc}</option>
                 ))
               )}
-            </select>
+            </Select>
           </div>
         </div>
 

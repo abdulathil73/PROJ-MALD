@@ -36,6 +36,7 @@ import {
   reconcileBankStatement,
   type BrsStatementRow,
 } from "../utils/brsEngine";
+import { Select } from "../components/SearchableSelect";
 
 interface BrsHistoryItem {
   id: string;
@@ -902,7 +903,7 @@ export default function BrsPage({
               <label className="block text-[10px] font-bold uppercase text-muted-foreground mb-1">
                 Compare Against Bank Account
               </label>
-              <select
+              <Select
                 value={selectedBankAccount}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -917,7 +918,7 @@ export default function BrsPage({
                     {acc}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             <div>
@@ -946,7 +947,7 @@ export default function BrsPage({
               <label className="block text-[10px] font-bold uppercase text-muted-foreground mb-1">
                 Date Match Window
               </label>
-              <select
+              <Select
                 value={dateToleranceDays}
                 onChange={(e) => setDateToleranceDays(Number(e.target.value))}
                 className="w-full px-2.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30"
@@ -955,7 +956,7 @@ export default function BrsPage({
                 <option value={1}>± 1 Day Clearance Window</option>
                 <option value={3}>± 3 Days Clearance Window</option>
                 <option value={7}>± 7 Days Clearance Window</option>
-              </select>
+              </Select>
             </div>
 
             <div>
@@ -984,7 +985,7 @@ export default function BrsPage({
               <label className="block text-[10px] font-bold uppercase text-muted-foreground mb-1">
                 Amount Tolerance
               </label>
-              <select
+              <Select
                 value={amountTolerance}
                 onChange={(e) => setAmountTolerance(Number(e.target.value))}
                 className="w-full px-2.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30"
@@ -992,7 +993,7 @@ export default function BrsPage({
                 <option value={0.01}>Exact Amount (±0.01)</option>
                 <option value={0.5}>Rounding (±0.50)</option>
                 <option value={1}>Rounding (±1.00)</option>
-              </select>
+              </Select>
             </div>
 
             <div>
@@ -1753,14 +1754,14 @@ export default function BrsPage({
                 <div>
                   <label className="block text-[10px] font-bold text-muted-foreground mb-1">Type & Amount ({currency})</label>
                   <div className="flex gap-1">
-                    <select
+                    <Select
                       value={newRowDir}
                       onChange={(e) => setNewRowDir(e.target.value as "inflow" | "outflow")}
                       className="px-1.5 py-1.5 border border-border rounded bg-input-background text-xs font-bold"
                     >
                       <option value="inflow">Cr (+In)</option>
                       <option value="outflow">Dr (-Out)</option>
-                    </select>
+                    </Select>
                     <input
                       type="number"
                       step="0.01"

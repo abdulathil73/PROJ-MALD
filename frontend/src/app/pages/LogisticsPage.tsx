@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { SlidersHorizontal, ChevronDown, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, Trash2, Keyboard, Lock, User, CircleCheck, History, Activity, CalendarClock, Clock, AlertTriangle, FileCheck, Edit } from "lucide-react";
+import { SlidersHorizontal, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, Trash2, Keyboard, Lock, User, CircleCheck, History, Activity, CalendarClock, Clock, AlertTriangle, FileCheck, Edit } from "lucide-react";
 import { toast } from "sonner";
 import type { Product, Customer, Supplier, InvoiceItem, StockEntry } from "../types";
 import {
@@ -12,6 +12,7 @@ import AddPartnerModal from "../components/AddPartnerModal";
 import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { LOGISTICS_STAGES, getLogisticsStage, getStageInfo, stageDeliveryStatus, type LogisticsStage } from "../utils/logisticsStages";
+import { Select } from "../components/SearchableSelect";
 
 // ─── Logistics Console (Upcoming Deliveries & Purchases Tracker) ──────────────
 
@@ -1288,7 +1289,7 @@ function LogisticsPage({
                               );
                             }
                             return (
-                              <select
+                              <Select
                                 value={stage}
                                 onChange={ev => {
                                   const next = ev.target.value as LogisticsStage;
@@ -1305,7 +1306,7 @@ function LogisticsPage({
                                     {st.label}
                                   </option>
                                 ))}
-                              </select>
+                              </Select>
                             );
                           })()}
                         </td>
@@ -1548,21 +1549,8 @@ function LogisticsPage({
                       onBlur={() => setTimeout(() => setShowSupplierSuggestions(false), 200)}
                       onKeyDown={handleSupplierSearchKeyDown}
                       placeholder="Search or enter Supplier vendor name..."
-                      className="w-full h-9 pl-3 pr-8 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-sm"
+                      className="w-full h-9 px-3 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-sm"
                     />
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onMouseDown={e => e.preventDefault()}
-                      onClick={() => {
-                        setShowSupplierSuggestions(!showSupplierSuggestions);
-                        if (!showSupplierSuggestions && partnerInputRef.current) partnerInputRef.current.focus();
-                      }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-rose-500 transition-colors cursor-pointer"
-                      title="Toggle Supplier Options"
-                    >
-                      <ChevronDown className="w-4 h-4" />
-                    </button>
                     {showSupplierSuggestions && supplierSuggestions.length > 0 && (
                       <div className="absolute left-0 right-0 sm:right-auto mt-1.5 w-full sm:min-w-[360px] md:min-w-[440px] max-w-[calc(100vw-2rem)] max-h-72 overflow-y-auto bg-popover dark:bg-secondary border-2 border-rose-500/50 rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/60">
                         {supplierSuggestions.map((s, idx) => (
@@ -1766,20 +1754,8 @@ function LogisticsPage({
                   onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
                   onKeyDown={handleProductSearchKeyDown}
                   placeholder="Scan barcode or type item name..."
-                  className="w-full pl-3.5 pr-9 py-2.5 min-h-[42px] border-2 border-rose-500/35 focus:border-rose-500 rounded-lg bg-input-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/30 font-bold shadow-sm"
+                  className="w-full px-3.5 py-2.5 min-h-[42px] border-2 border-rose-500/35 focus:border-rose-500 rounded-lg bg-input-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/30 font-bold shadow-sm"
                 />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onMouseDown={e => e.preventDefault()}
-                  onClick={() => {
-                    setShowSuggestions(!showSuggestions);
-                    if (!showSuggestions) productSearchRef.current?.focus();
-                  }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-rose-500 transition-colors cursor-pointer"
-                >
-                  <ChevronDown className="w-5 h-5" />
-                </button>
                 {showSuggestions && suggestions.length > 0 && (
                   <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[380px] overflow-y-auto bg-card border-2 border-rose-500/35 rounded-lg shadow-2xl z-40 font-sans text-sm divide-y divide-border/50">
                     {suggestions.map((prod, idx) => (
@@ -1929,7 +1905,7 @@ function LogisticsPage({
                             {idx + 1}
                           </td>
                           <td className="px-2 py-1.5">
-                            <select
+                            <Select
                               value={item.productId}
                               onChange={e => handleUpdateCartItem(idx, { productId: e.target.value })}
                               className="w-full bg-transparent font-semibold text-foreground text-xs focus:bg-background border border-transparent hover:border-border rounded px-1 py-0.5 cursor-pointer"
@@ -1939,7 +1915,7 @@ function LogisticsPage({
                                   {p.name} ({p.category})
                                 </option>
                               ))}
-                            </select>
+                            </Select>
                           </td>
                           <td className="px-2 py-1.5 text-center">
                             <DDMMYYYYDateInput
@@ -1979,7 +1955,7 @@ function LogisticsPage({
                             </div>
                           </td>
                           <td className="px-2 py-1.5 text-center">
-                            <select
+                            <Select
                               value={
                                 item.gstPercent !== undefined && item.gstPercent !== null
                                   ? item.gstPercent
@@ -1994,7 +1970,7 @@ function LogisticsPage({
                               <option value="12">12% GST</option>
                               <option value="18">18% GST</option>
                               <option value="28">28% GST</option>
-                            </select>
+                            </Select>
                           </td>
                           <td className="px-2 py-1.5 text-center">
                             <button

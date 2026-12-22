@@ -7,6 +7,7 @@ import {
 } from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
+import { Select } from "../components/SearchableSelect";
 
 // ─── Offers & Promotional Schemes Page ──────────────────────────────────────
 function OffersPage({
@@ -286,7 +287,7 @@ function OffersPage({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[10px] text-muted-foreground uppercase font-bold mb-1">Offer Type</label>
-                  <select
+                  <Select
                     value={newType}
                     onChange={e => setNewType(e.target.value)}
                     className="w-full px-3 py-2 border border-border rounded-lg bg-card focus:outline-none focus:ring-2 focus:ring-primary/30"
@@ -294,7 +295,7 @@ function OffersPage({
                     <option value="Percentage Discount">Percentage %</option>
                     <option value="Free Goods (BOGO)">BOGO / Free Goods</option>
                     <option value="Cash Rebate">Cash Rebate</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div>

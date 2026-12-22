@@ -29,6 +29,7 @@ import {
   sanitizeCreditDaysInput,
   type CreditLimitFieldValue,
 } from "../utils/creditLimitUtils";
+import { Select } from "../components/SearchableSelect";
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
 
@@ -2216,7 +2217,7 @@ export default function MasterConsoleView({
 
             <div className="flex flex-wrap items-center gap-2">
               {activeCompanyId === "all" && (
-                <select
+                <Select
                   aria-label="Select company for blank form"
                   value={effectiveFormCompany.id}
                   onChange={(e) => setFormCompanyOverrideId(e.target.value)}
@@ -2227,7 +2228,7 @@ export default function MasterConsoleView({
                       {c.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               )}
 
               {([
@@ -2333,7 +2334,7 @@ export default function MasterConsoleView({
                     <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT CATEGORY TO {activeAction.toUpperCase()}
                     </label>
-                    <select
+                    <Select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
                       className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
@@ -2342,7 +2343,7 @@ export default function MasterConsoleView({
                       {categories.map(c => (
                         <option key={c.id} value={c.id}>{c.name} ({c.gstRate}% GST)</option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 )}
 
@@ -2390,7 +2391,7 @@ export default function MasterConsoleView({
                     <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Category Name *</label><input type="text" required value={categoryForm.name} onChange={e => setCategoryForm(prev => ({ ...prev, name: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
                     <div className="grid grid-cols-2 gap-2">
                       <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">HSN Code</label><input type="text" value={categoryForm.hsnCode} onChange={e => setCategoryForm(prev => ({ ...prev, hsnCode: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs tabular-nums font-bold" /></div>
-                      <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">GST Rate (%)</label><select value={categoryForm.gstRate} onChange={e => setCategoryForm(prev => ({ ...prev, gstRate: parseFloat(e.target.value) || 0 }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-primary"><option value={0}>0% GST</option><option value={5}>5% GST</option><option value={12}>12% GST</option><option value={18}>18% GST</option></select></div>
+                      <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">GST Rate (%)</label><Select value={categoryForm.gstRate} onChange={e => setCategoryForm(prev => ({ ...prev, gstRate: parseFloat(e.target.value) || 0 }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-primary"><option value={0}>0% GST</option><option value={5}>5% GST</option><option value={12}>12% GST</option><option value={18}>18% GST</option></Select></div>
                     </div>
                   </>
                 )}
@@ -2486,7 +2487,7 @@ export default function MasterConsoleView({
                     <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT UNIT TO {activeAction.toUpperCase()}
                     </label>
-                    <select
+                    <Select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
                       className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
@@ -2495,7 +2496,7 @@ export default function MasterConsoleView({
                       {units.map(u => (
                         <option key={u.id} value={u.id}>{u.fullName} ({u.shortName})</option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 )}
 
@@ -2544,7 +2545,7 @@ export default function MasterConsoleView({
                       <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Short Symbol *</label><input type="text" required value={unitForm.shortName} onChange={e => setUnitForm(prev => ({ ...prev, shortName: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs tabular-nums font-bold" /></div>
                       <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Full Name *</label><input type="text" required value={unitForm.fullName} onChange={e => setUnitForm(prev => ({ ...prev, fullName: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
                     </div>
-                    <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Decimal Precision</label><select value={unitForm.decimalPlaces} onChange={e => setUnitForm(prev => ({ ...prev, decimalPlaces: parseInt(e.target.value) || 0 }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-primary"><option value={0}>0 Decimals (10 pcs)</option><option value={2}>2 Decimals (10.50 kg)</option><option value={3}>3 Decimals (1.250 MT)</option></select></div>
+                    <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Decimal Precision</label><Select value={unitForm.decimalPlaces} onChange={e => setUnitForm(prev => ({ ...prev, decimalPlaces: parseInt(e.target.value) || 0 }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-primary"><option value={0}>0 Decimals (10 pcs)</option><option value={2}>2 Decimals (10.50 kg)</option><option value={3}>3 Decimals (1.250 MT)</option></Select></div>
                   </>
                 )}
               </div>
@@ -2639,7 +2640,7 @@ export default function MasterConsoleView({
                     <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT PACKING TO {activeAction.toUpperCase()}
                     </label>
-                    <select
+                    <Select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
                       className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
@@ -2648,7 +2649,7 @@ export default function MasterConsoleView({
                       {packings.map(p => (
                         <option key={p.id} value={p.id}>{p.name} ({p.capacityKg} kg)</option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 )}
 
@@ -2792,7 +2793,7 @@ export default function MasterConsoleView({
                     <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT GODOWN TO {activeAction.toUpperCase()}
                     </label>
-                    <select
+                    <Select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
                       className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
@@ -2801,7 +2802,7 @@ export default function MasterConsoleView({
                       {godowns.map(g => (
                         <option key={g.id} value={g.id}>{g.name} ({g.code})</option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 )}
 
@@ -2946,7 +2947,7 @@ export default function MasterConsoleView({
                     <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT RECORD TO {activeAction.toUpperCase()}
                     </label>
-                    <select
+                    <Select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
                       className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
@@ -2955,7 +2956,7 @@ export default function MasterConsoleView({
                       {activeSubTab === "groups"
                         ? groups.map(g => <option key={g.id} value={g.id}>{g.name} ({g.type})</option>)
                         : ledgers.map(l => <option key={l.id} value={l.id}>{l.name} ({l.group})</option>)}
-                    </select>
+                    </Select>
                   </div>
                 )}
 
@@ -3025,7 +3026,7 @@ export default function MasterConsoleView({
                         </div>
                         <div>
                           <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Financial Classification / Parent Group</label>
-                          <select
+                          <Select
                             value={groupForm.type}
                             onChange={e => setGroupForm(prev => ({ ...prev, type: e.target.value }))}
                             className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold"
@@ -3046,7 +3047,7 @@ export default function MasterConsoleView({
                                 ))}
                               </optgroup>
                             )}
-                          </select>
+                          </Select>
                         </div>
                       </div>
                     ) : (
@@ -3057,13 +3058,13 @@ export default function MasterConsoleView({
                         </div>
                         <div>
                           <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Under Group</label>
-                          <select value={ledgerForm.group} onChange={e => setLedgerForm(prev => ({ ...prev, group: e.target.value }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold">
+                          <Select value={ledgerForm.group} onChange={e => setLedgerForm(prev => ({ ...prev, group: e.target.value }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold">
                             {groups.length === 0 ? (
                               <option value="">-- No groups created yet --</option>
                             ) : (
                               groups.map(g => <option key={g.id} value={g.name}>{g.name}</option>)
                             )}
-                          </select>
+                          </Select>
                         </div>
                       </>
                     )}
@@ -3177,7 +3178,7 @@ export default function MasterConsoleView({
                     <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT EMPLOYEE TO {activeAction.toUpperCase()}
                     </label>
-                    <select
+                    <Select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
                       className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
@@ -3186,7 +3187,7 @@ export default function MasterConsoleView({
                       {users.map(u => (
                         <option key={u.id} value={u.id}>{u.employeeName} ({u.role})</option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 )}
 
@@ -3238,7 +3239,7 @@ export default function MasterConsoleView({
                       <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Emp ID *</label><input type="text" required value={userForm.employeeId} onChange={e => setUserForm(prev => ({ ...prev, employeeId: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs tabular-nums font-bold" /></div>
                       <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Full Name *</label><input type="text" required data-first-field value={userForm.employeeName} onChange={e => setUserForm(prev => ({ ...prev, employeeName: e.target.value }))} className="w-full px-2.5 py-1 border border-border rounded bg-input-background text-xs font-bold" /></div>
                     </div>
-                    <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Assigned Role</label><select value={userForm.role} onChange={e => setUserForm(prev => ({ ...prev, role: e.target.value }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-primary">{availableRoles.map(r => <option key={r} value={r}>{r}</option>)}</select></div>
+                    <div><label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Assigned Role</label><Select value={userForm.role} onChange={e => setUserForm(prev => ({ ...prev, role: e.target.value }))} className="w-full px-2 py-1 border border-border rounded bg-input-background text-xs font-bold text-primary">{availableRoles.map(r => <option key={r} value={r}>{r}</option>)}</Select></div>
                   </>
                 )}
               </div>
@@ -3393,7 +3394,7 @@ export default function MasterConsoleView({
                     <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT ITEM TO {activeAction.toUpperCase()}
                     </label>
-                    <select
+                    <Select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
                       className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
@@ -3402,7 +3403,7 @@ export default function MasterConsoleView({
                       {products.map(p => (
                         <option key={p.id} value={p.id}>{p.name} ({p.category})</option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 )}
 
@@ -3443,7 +3444,7 @@ export default function MasterConsoleView({
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Category Group</label>
-                        <select
+                        <Select
                           value={itemForm.category}
                           onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
                           onFocus={e => e.target.showPicker?.()}
@@ -3459,12 +3460,12 @@ export default function MasterConsoleView({
                               ))}
                             </>
                           )}
-                        </select>
+                        </Select>
                       </div>
 
                       <div>
                         <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Billing Unit</label>
-                        <select
+                        <Select
                           value={itemForm.unit}
                           onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
                           onFocus={e => e.target.showPicker?.()}
@@ -3473,7 +3474,7 @@ export default function MasterConsoleView({
                           {units.map(u => (
                             <option key={u.id} value={u.shortName}>{u.shortName} ({u.fullName})</option>
                           ))}
-                        </select>
+                        </Select>
                       </div>
                     </div>
 
@@ -3491,7 +3492,7 @@ export default function MasterConsoleView({
                       </div>
                       <div>
                         <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">GST Rate (%)</label>
-                        <select
+                        <Select
                           value={itemForm.gstPercent ?? 0}
                           onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
                           onFocus={e => e.target.showPicker?.()}
@@ -3503,7 +3504,7 @@ export default function MasterConsoleView({
                           <option value="12">12% GST</option>
                           <option value="18">18% GST</option>
                           <option value="28">28% GST</option>
-                        </select>
+                        </Select>
                       </div>
                     </div>
                   </>
@@ -3890,7 +3891,7 @@ export default function MasterConsoleView({
                     <label className="block text-[9px] tabular-nums text-primary uppercase font-black">
                       SELECT ITEM TO {activeAction.toUpperCase()}
                     </label>
-                    <select
+                    <Select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
                       className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-bold"
@@ -3899,7 +3900,7 @@ export default function MasterConsoleView({
                       {products.map(p => (
                         <option key={p.id} value={p.id}>{p.name} ({p.category})</option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 )}
 
@@ -3940,7 +3941,7 @@ export default function MasterConsoleView({
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Category Group</label>
-                        <select
+                        <Select
                           value={itemForm.category}
                           onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
                           className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold"
@@ -3955,12 +3956,12 @@ export default function MasterConsoleView({
                               ))}
                             </>
                           )}
-                        </select>
+                        </Select>
                       </div>
 
                       <div>
                         <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Billing Unit</label>
-                        <select
+                        <Select
                           value={itemForm.unit}
                           onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
                           className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold"
@@ -3968,7 +3969,7 @@ export default function MasterConsoleView({
                           {units.map(u => (
                             <option key={u.id} value={u.shortName}>{u.shortName} ({u.fullName})</option>
                           ))}
-                        </select>
+                        </Select>
                       </div>
                     </div>
 
@@ -3986,7 +3987,7 @@ export default function MasterConsoleView({
                       </div>
                       <div>
                         <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">GST Rate (%)</label>
-                        <select
+                        <Select
                           value={itemForm.gstPercent ?? 0}
                           onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
                           className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
@@ -3997,7 +3998,7 @@ export default function MasterConsoleView({
                           <option value="12">12% GST</option>
                           <option value="18">18% GST</option>
                           <option value="28">28% GST</option>
-                        </select>
+                        </Select>
                       </div>
                     </div>
                   </>
@@ -4293,7 +4294,7 @@ export default function MasterConsoleView({
                     <label className="block text-[10px] tabular-nums text-primary uppercase font-black">
                       SELECT ITEM TO {activeAction.toUpperCase()}
                     </label>
-                    <select
+                    <Select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
                       className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
@@ -4302,7 +4303,7 @@ export default function MasterConsoleView({
                       {products.map(p => (
                         <option key={p.id} value={p.id}>{p.name} ({p.category})</option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 )}
 
@@ -4344,7 +4345,7 @@ export default function MasterConsoleView({
                     {/* Category Group */}
                     <div>
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Category Group</label>
-                      <select
+                      <Select
                         value={itemForm.category}
                         onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
                         className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
@@ -4359,13 +4360,13 @@ export default function MasterConsoleView({
                             ))}
                           </>
                         )}
-                      </select>
+                      </Select>
                     </div>
 
                     {/* Billing Unit */}
                     <div>
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Billing Unit</label>
-                      <select
+                      <Select
                         value={itemForm.unit}
                         onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
                         className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
@@ -4373,7 +4374,7 @@ export default function MasterConsoleView({
                         {units.map(u => (
                           <option key={u.id} value={u.shortName}>{u.shortName} ({u.fullName})</option>
                         ))}
-                      </select>
+                      </Select>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
@@ -4390,7 +4391,7 @@ export default function MasterConsoleView({
                       </div>
                       <div>
                         <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">GST Rate (%)</label>
-                        <select
+                        <Select
                           value={itemForm.gstPercent ?? 0}
                           onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
                           className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
@@ -4401,7 +4402,7 @@ export default function MasterConsoleView({
                           <option value="12">12% GST</option>
                           <option value="18">18% GST</option>
                           <option value="28">28% GST</option>
-                        </select>
+                        </Select>
                       </div>
                     </div>
                   </>
@@ -4661,7 +4662,7 @@ export default function MasterConsoleView({
                     <label className="block text-[10px] tabular-nums text-primary uppercase font-black">
                       SELECT ITEM TO {activeAction.toUpperCase()}
                     </label>
-                    <select
+                    <Select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
                       className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
@@ -4670,7 +4671,7 @@ export default function MasterConsoleView({
                       {products.map(p => (
                         <option key={p.id} value={p.id}>{p.name} ({p.category})</option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 )}
 
@@ -4734,7 +4735,7 @@ export default function MasterConsoleView({
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Category Group</label>
-                    <select
+                    <Select
                       value={itemForm.category}
                       onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
                       className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
@@ -4749,12 +4750,12 @@ export default function MasterConsoleView({
                           ))}
                         </>
                       )}
-                    </select>
+                    </Select>
                   </div>
 
                   <div>
                     <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Billing Unit</label>
-                    <select
+                    <Select
                       value={itemForm.unit}
                       onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
                       className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
@@ -4762,7 +4763,7 @@ export default function MasterConsoleView({
                       {units.map(u => (
                         <option key={u.id} value={u.shortName}>{u.shortName} ({u.fullName})</option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -4780,7 +4781,7 @@ export default function MasterConsoleView({
                   </div>
                   <div>
                     <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">GST Rate (%)</label>
-                    <select
+                    <Select
                       value={itemForm.gstPercent ?? 0}
                       onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
                       className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
@@ -4791,7 +4792,7 @@ export default function MasterConsoleView({
                       <option value="12">12% GST</option>
                       <option value="18">18% GST</option>
                       <option value="28">28% GST</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -5040,7 +5041,7 @@ export default function MasterConsoleView({
               <div className="pl-2 space-y-0.5 relative">
                 <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Role Assignment</label>
                 <div className="flex gap-1">
-                  <select
+                  <Select
                     value={userForm.role}
                     onChange={e => {
                       if (e.target.value === "ADD_NEW") {
@@ -5057,7 +5058,7 @@ export default function MasterConsoleView({
                       <option key={r} value={r}>{r}</option>
                     ))}
                     <option value="ADD_NEW" className="text-blue-500 font-bold">+ Create Custom Role...</option>
-                  </select>
+                  </Select>
                 </div>
                 {isAddingRole && (
                   <div className="absolute left-2 top-[32px] right-2 bg-popover border border-border rounded p-1.5 shadow-lg z-30 space-y-1">
@@ -5411,14 +5412,14 @@ export default function MasterConsoleView({
             {activeAction === "display" && (
               <div className="space-y-3 text-left">
                 <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Employee to View</label>
-                <select
+                <Select
                   value={selectedId}
                   onChange={e => setSelectedId(e.target.value)}
                   className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
                 >
                   <option value="">-- Choose Employee to Inspect --</option>
                   {users.map(u => <option key={u.id} value={u.id}>{u.employeeId} - {u.employeeName}</option>)}
-                </select>
+                </Select>
 
                 {selectedId ? (
                   (() => {
@@ -5536,14 +5537,14 @@ export default function MasterConsoleView({
             {activeAction === "delete" && (
               <div className="space-y-3 text-left tabular-nums text-xs">
                 <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Employee to Delete</label>
-                <select
+                <Select
                   value={selectedId}
                   onChange={e => setSelectedId(e.target.value)}
                   className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
                 >
                   <option value="">-- Choose Employee to Destroy --</option>
                   {users.map(u => <option key={u.id} value={u.id}>{u.employeeId} - {u.employeeName}</option>)}
-                </select>
+                </Select>
 
                 {selectedId ? (
                   <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg space-y-3 text-xs text-center tabular-nums">
@@ -5572,14 +5573,14 @@ export default function MasterConsoleView({
                 {activeAction === "edit" && (
                   <div className="space-y-1 mb-3">
                     <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Employee to Edit</label>
-                    <select
+                    <Select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
                       className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
                     >
                       <option value="">-- Choose Employee to Load --</option>
                       {users.map(u => <option key={u.id} value={u.id}>{u.employeeId} - {u.employeeName}</option>)}
-                    </select>
+                    </Select>
                   </div>
                 )}
 
@@ -5649,7 +5650,7 @@ export default function MasterConsoleView({
                       <div className="pl-2 space-y-0.5 relative">
                         <label className="block text-[8px] tabular-nums text-muted-foreground font-bold">Role Assignment</label>
                         <div className="flex gap-1">
-                          <select
+                          <Select
                             value={userForm.role}
                             onChange={e => {
                               if (e.target.value === "ADD_NEW") {
@@ -5666,7 +5667,7 @@ export default function MasterConsoleView({
                               <option key={r} value={r}>{r}</option>
                             ))}
                             <option value="ADD_NEW" className="text-blue-500 font-bold">+ Create Custom Role...</option>
-                          </select>
+                          </Select>
                         </div>
                         {isAddingRole && (
                           <div className="absolute left-2 top-[32px] right-2 bg-popover border border-border rounded p-1.5 shadow-lg z-30 space-y-1">
@@ -6359,7 +6360,7 @@ export default function MasterConsoleView({
                 ) : (
                   <>
                     <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Record to View</label>
-                    <select
+                    <Select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
                       className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
@@ -6374,7 +6375,7 @@ export default function MasterConsoleView({
                       {effectiveSubPage === "master-inventory-packing" && packings.map(pk => <option key={pk.id} value={pk.id}>{pk.name}</option>)}
                       {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && godowns.map(g => <option key={g.id} value={g.id}>Godown {g.code}: {g.name}</option>)}
                       {effectiveSubPage.startsWith("master-users") && users.map(u => <option key={u.id} value={u.id}>{u.employeeName} ({u.role})</option>)}
-                    </select>
+                    </Select>
                   </>
                 )}
 
@@ -6514,7 +6515,7 @@ export default function MasterConsoleView({
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Category Group</label>
-                    <select
+                    <Select
                       value={itemForm.category}
                       onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
                       className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
@@ -6529,12 +6530,12 @@ export default function MasterConsoleView({
                           ))}
                         </>
                       )}
-                    </select>
+                    </Select>
                   </div>
 
                   <div>
                     <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Billing Unit</label>
-                    <select
+                    <Select
                       value={itemForm.unit}
                       onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
                       className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
@@ -6542,7 +6543,7 @@ export default function MasterConsoleView({
                       {units.map(u => (
                         <option key={u.id} value={u.shortName}>{u.shortName} ({u.fullName})</option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -6560,7 +6561,7 @@ export default function MasterConsoleView({
                   </div>
                   <div>
                     <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">GST Rate (%)</label>
-                    <select
+                    <Select
                       value={itemForm.gstPercent ?? 0}
                       onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
                       className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
@@ -6571,7 +6572,7 @@ export default function MasterConsoleView({
                       <option value="12">12% GST</option>
                       <option value="18">18% GST</option>
                       <option value="28">28% GST</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -6915,7 +6916,7 @@ export default function MasterConsoleView({
                 ) : (
                   <>
                     <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Record to Delete</label>
-                    <select
+                    <Select
                       value={selectedId}
                       onChange={e => setSelectedId(e.target.value)}
                       className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
@@ -6930,7 +6931,7 @@ export default function MasterConsoleView({
                       {effectiveSubPage === "master-inventory-packing" && packings.map(pk => <option key={pk.id} value={pk.id}>{pk.name}</option>)}
                       {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && godowns.map(g => <option key={g.id} value={g.id}>Godown {g.code}: {g.name}</option>)}
                       {effectiveSubPage.startsWith("master-users") && users.map(u => <option key={u.id} value={u.id}>{u.employeeName} ({u.role})</option>)}
-                    </select>
+                    </Select>
                   </>
                 )}
 
@@ -7069,7 +7070,7 @@ export default function MasterConsoleView({
                   {activeAction === "edit" && effectiveSubPage !== "master-inventory-items" && (
                     <div className="space-y-1 mb-3">
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase">Select Record to Edit</label>
-                      <select
+                      <Select
                         value={selectedId}
                         onChange={e => setSelectedId(e.target.value)}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
@@ -7084,7 +7085,7 @@ export default function MasterConsoleView({
                         {effectiveSubPage === "master-inventory-packing" && packings.map(pk => <option key={pk.id} value={pk.id}>{pk.name}</option>)}
                         {(effectiveSubPage === "master-inventory-godowns" || effectiveSubPage === "master-godowns") && godowns.map(g => <option key={g.id} value={g.id}>Godown {g.code}: {g.name}</option>)}
                         {effectiveSubPage.startsWith("master-users") && users.map(u => <option key={u.id} value={u.id}>{u.employeeName} ({u.role})</option>)}
-                      </select>
+                      </Select>
                     </div>
                   )}
 
@@ -7104,7 +7105,7 @@ export default function MasterConsoleView({
                     </div>
                     <div>
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Financial Classification / Parent Group</label>
-                      <select
+                      <Select
                         value={groupForm.type}
                         onChange={e => setGroupForm(prev => ({ ...prev, type: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
@@ -7127,7 +7128,7 @@ export default function MasterConsoleView({
                               ))}
                           </optgroup>
                         )}
-                      </select>
+                      </Select>
                     </div>
                     <div className="md:col-span-2">
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Group Description</label>
@@ -7157,7 +7158,7 @@ export default function MasterConsoleView({
                     </div>
                     <div>
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Parent Accounting Group</label>
-                      <select
+                      <Select
                         value={ledgerForm.group}
                         onChange={e => setLedgerForm(prev => ({ ...prev, group: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
@@ -7167,7 +7168,7 @@ export default function MasterConsoleView({
                         ) : (
                           groups.map(g => <option key={g.id} value={g.name}>{g.name}</option>)
                         )}
-                      </select>
+                      </Select>
                     </div>
                     <div>
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Opening Balance (MVR)</label>
@@ -7410,14 +7411,14 @@ export default function MasterConsoleView({
                     <div>
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Currency (USD / MVR) *</label>
                       <div className="flex gap-2">
-                        <select
+                        <Select
                           value={supplierForm.currency || "MVR"}
                           onChange={e => setSupplierForm(prev => ({ ...prev, currency: e.target.value as "USD" | "MVR" }))}
                           className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
                         >
                           <option value="MVR">MVR - Maldivian Rufiyaa</option>
                           <option value="USD">USD - US Dollar ($)</option>
-                        </select>
+                        </Select>
                         <div className="flex gap-1 shrink-0">
                           <button
                             type="button"
@@ -7570,7 +7571,7 @@ export default function MasterConsoleView({
                       </div>
                       <div>
                         <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Product Category Group</label>
-                        <select
+                        <Select
                           value={itemForm.category}
                           onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
                           className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
@@ -7585,11 +7586,11 @@ export default function MasterConsoleView({
                               ))}
                             </>
                           )}
-                        </select>
+                        </Select>
                       </div>
                       <div>
                         <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Standard Billing Unit</label>
-                        <select
+                        <Select
                           value={itemForm.unit}
                           onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
                           className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
@@ -7597,7 +7598,7 @@ export default function MasterConsoleView({
                           {units.map(u => (
                             <option key={u.id} value={u.shortName}>{u.shortName} ({u.fullName})</option>
                           ))}
-                        </select>
+                        </Select>
                       </div>
                       <div>
                         <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Standard Purchase Cost (MVR)</label>
@@ -7612,7 +7613,7 @@ export default function MasterConsoleView({
                       </div>
                       <div>
                         <label className="block text-[10px] tabular-nums text-primary uppercase mb-1 font-bold">GST Rate (%) *</label>
-                        <select
+                        <Select
                           value={itemForm.gstPercent ?? 0}
                           onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
                           className="w-full px-3 py-1.5 border border-primary/25 focus:border-primary rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-primary/30 tabular-nums font-bold shadow-sm"
@@ -7623,7 +7624,7 @@ export default function MasterConsoleView({
                           <option value="12">12% GST</option>
                           <option value="18">18% GST</option>
                           <option value="28">28% GST</option>
-                        </select>
+                        </Select>
                       </div>
                     </div>
 
@@ -7900,7 +7901,7 @@ export default function MasterConsoleView({
                           onChange={e => setPackingForm(prev => ({ ...prev, capacityKg: parseFloat(e.target.value) || 0 }))}
                           className="w-2/3 px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
                         />
-                        <select
+                        <Select
                           value={packingForm.capacityUnit || "kg"}
                           onChange={e => setPackingForm(prev => ({ ...prev, capacityUnit: e.target.value }))}
                           className="w-1/3 px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
@@ -7908,7 +7909,7 @@ export default function MasterConsoleView({
                           {units.map(u => (
                             <option key={u.id} value={u.shortName}>{u.shortName} ({u.fullName})</option>
                           ))}
-                        </select>
+                        </Select>
                       </div>
                     </div>
                     <div>
@@ -7996,7 +7997,7 @@ export default function MasterConsoleView({
                     </div>
                     <div>
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Climate & Temperature Control Zone</label>
-                      <select
+                      <Select
                         value={godownForm.temperature}
                         onChange={e => setGodownForm(prev => ({ ...prev, temperature: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
@@ -8005,7 +8006,7 @@ export default function MasterConsoleView({
                         <option value="4°C Cold Storage">4°C Refrigerated Cold Vault</option>
                         <option value="12°C Controlled">12°C Controlled Temperate</option>
                         <option value="25°C Ambient Dry Storage">25°C Ambient Dry Storage</option>
-                      </select>
+                      </Select>
                     </div>
                     <div>
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Storage Capacity Limit (kg)</label>
@@ -8030,7 +8031,7 @@ export default function MasterConsoleView({
                     </div>
                     <div>
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Warehouse Operational Status</label>
-                      <select
+                      <Select
                         value={godownForm.status}
                         onChange={e => setGodownForm(prev => ({ ...prev, status: e.target.value as any }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-bold"
@@ -8038,7 +8039,7 @@ export default function MasterConsoleView({
                         <option value="Active">Active (Receiving & Dispatching)</option>
                         <option value="Maintenance">Maintenance (Audit in Progress)</option>
                         <option value="Full">Full (Maximum Capacity Reached)</option>
-                      </select>
+                      </Select>
                     </div>
                     <div>
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Warehouse Notes & Remarks</label>

@@ -7,6 +7,7 @@ import {
 } from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
+import { Select } from "../components/SearchableSelect";
 
 // ─── Stock Transfer Voucher Page ───────────────────────────────────────────
 function StockTransferPage({ products, onAddEntry, onRefresh }: {
@@ -118,7 +119,7 @@ function StockTransferPage({ products, onAddEntry, onRefresh }: {
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
             <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">Product</label>
-            <select
+            <Select
               value={productId}
               onChange={e => setProductId(e.target.value)}
               required
@@ -128,13 +129,13 @@ function StockTransferPage({ products, onAddEntry, onRefresh }: {
               {products.map(p => (
                 <option key={p.id} value={p.id}>{p.name} (Current Stock: {p.stock} {p.unit})</option>
               ))}
-            </select>
+            </Select>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">Source Godown</label>
-              <select
+              <Select
                 value={srcGodown}
                 onChange={e => setSrcGodown(e.target.value as Godown)}
                 className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
@@ -142,7 +143,7 @@ function StockTransferPage({ products, onAddEntry, onRefresh }: {
                 {companyGodowns.map(g => (
                   <option key={g} value={g}>Godown {g}</option>
                 ))}
-              </select>
+              </Select>
               {selectedProduct && (
                 <span className="text-[10px] text-muted-foreground tabular-nums mt-1 block">
                   Available Stock: {currentSrcStock} {selectedProduct.unit}
@@ -152,7 +153,7 @@ function StockTransferPage({ products, onAddEntry, onRefresh }: {
 
             <div>
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-1">Destination Godown</label>
-              <select
+              <Select
                 value={destGodown}
                 onChange={e => setDestGodown(e.target.value as Godown)}
                 className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
@@ -160,7 +161,7 @@ function StockTransferPage({ products, onAddEntry, onRefresh }: {
                 {companyGodowns.map(g => (
                   <option key={g} value={g}>Godown {g}</option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
 

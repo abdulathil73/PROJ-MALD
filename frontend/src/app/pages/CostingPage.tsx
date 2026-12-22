@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { Package, Warehouse, ArrowDownToLine, ArrowUpFromLine, SlidersHorizontal, ChevronDown, Search, Plus, Menu, RefreshCw, X, PlusCircle, Building, Trash2, Calculator, Eye, FileText, Download, Filter, CircleCheck, Upload, Truck } from "lucide-react";
+import { Package, Warehouse, ArrowDownToLine, ArrowUpFromLine, SlidersHorizontal, Search, Plus, Menu, RefreshCw, X, PlusCircle, Building, Trash2, Calculator, Eye, FileText, Download, Filter, CircleCheck, Upload, Truck } from "lucide-react";
 import { toast } from "sonner";
 import type { Category, Product, Supplier, StockEntry } from "../types";
 import {
@@ -7,6 +7,7 @@ import {
 } from "../utils/appUtils";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { allocateInwardCostToItems, computeInwardCostingSummary } from "../utils/costingUtils";
+import { Select } from "../components/SearchableSelect";
 
 // ─── Costing Engine Cockpit (Costing Inward & Costing Outward) ──────────────────
 
@@ -983,7 +984,7 @@ function CostingPage({
                 <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
                   Select Purchase Bill (Optional)
                 </label>
-                <select
+                <Select
                   value={selectedBillId}
                   onChange={e => handleSelectBill(e.target.value)}
                   className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30"
@@ -994,7 +995,7 @@ function CostingPage({
                       #{b.invoiceNo || b.id.slice(0, 6)} | {b.partner} | MVR {(b.grandTotal || 0).toFixed(0)}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               {/* Supplier & Notes */}
@@ -1164,7 +1165,7 @@ function CostingPage({
                     <SlidersHorizontal size={13} /> Quick Add Product from Catalog ({allCreatedProducts.length} Available)
                   </span>
                   <span className="text-[9px] tabular-nums text-muted-foreground">
-                    Search or click arrow to select created products
+                    Type to search created products
                   </span>
                 </div>
 
@@ -1186,18 +1187,8 @@ function CostingPage({
                         onFocus={() => setShowQuickAddDropdown(true)}
                         onBlur={() => setTimeout(() => setShowQuickAddDropdown(false), 250)}
                         placeholder="Search or pick created product..."
-                        className="w-full bg-input-background border border-border focus:border-primary focus:bg-card pl-3 pr-8 py-2 rounded-lg text-xs font-bold text-foreground focus:outline-none shadow-xs"
+                        className="w-full bg-input-background border border-border focus:border-primary focus:bg-card px-3 py-2 rounded-lg text-xs font-bold text-foreground focus:outline-none shadow-xs"
                       />
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onMouseDown={e => e.preventDefault()}
-                        onClick={() => setShowQuickAddDropdown(prev => !prev)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-primary transition-colors"
-                        title="Toggle created products list"
-                      >
-                        <ChevronDown size={14} />
-                      </button>
                     </div>
 
                     {/* Floating Dropdown List */}
@@ -1340,19 +1331,9 @@ function CostingPage({
                                     }}
                                     onFocus={() => setActiveDropdownRowId(item.id)}
                                     onBlur={() => setTimeout(() => setActiveDropdownRowId(curr => curr === item.id ? null : curr), 250)}
-                                    placeholder="Select or enter product..."
-                                    className="w-full bg-input-background border border-border focus:border-primary focus:bg-card pl-2.5 pr-7 py-1.5 rounded-lg font-semibold text-xs text-foreground focus:outline-none"
+                                    placeholder="Type to search or enter product..."
+                                    className="w-full bg-input-background border border-border focus:border-primary focus:bg-card px-2.5 py-1.5 rounded-lg font-semibold text-xs text-foreground focus:outline-none"
                                   />
-                                  <button
-                                    type="button"
-                                    tabIndex={-1}
-                                    onMouseDown={e => e.preventDefault()}
-                                    onClick={() => setActiveDropdownRowId(activeDropdownRowId === item.id ? null : item.id)}
-                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-primary transition-colors"
-                                    title="Toggle created products dropdown"
-                                  >
-                                    <ChevronDown size={14} />
-                                  </button>
                                 </div>
 
                                 {/* Native datalist support */}
@@ -1555,7 +1536,7 @@ function CostingPage({
                   {/* Select Fee Type Dropdown */}
                   <div className="md:col-span-5">
                     <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">Select Fee Category</label>
-                    <select
+                    <Select
                       value={selectedFeeName}
                       onChange={e => setSelectedFeeName(e.target.value)}
                       className="w-full px-3 py-2 border border-border rounded-lg bg-card text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
@@ -1563,7 +1544,7 @@ function CostingPage({
                       {FEE_OPTIONS.map(opt => (
                         <option key={opt} value={opt}>{opt}</option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
 
                   {/* Custom Fee Name Input if "Custom Fee Entry..." selected */}
@@ -1750,7 +1731,7 @@ function CostingPage({
                 )}
               </div>
               {allCreatedProducts.length > 0 && (
-                <select
+                <Select
                   value=""
                   onChange={e => {
                     const prod = allCreatedProducts.find(p => p.id === e.target.value);
@@ -1768,7 +1749,7 @@ function CostingPage({
                       {p.name} (Cost: MVR {(Number(p.buyPrice) || Number((p as any).standardPurchaseCost) || 0).toFixed(2)})
                     </option>
                   ))}
-                </select>
+                </Select>
               )}
               <div className="relative">
                 <span className="absolute left-3 top-2.5 text-xs tabular-nums font-bold text-muted-foreground">MVR</span>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import PaymentStamp from "../components/PaymentStamp";
 import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItemsTable";
-import { Package, SlidersHorizontal, ChevronDown, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CircleCheck, Receipt, History, PackageCheck, Activity, CreditCard, FileCheck } from "lucide-react";
+import { Package, SlidersHorizontal, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CircleCheck, Receipt, History, PackageCheck, Activity, CreditCard, FileCheck } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Voucher, Analytics, ProductSuggestionItem } from "../types";
 import { getPackingMultiplier, getProductRecordedBuyPrice, formatPackedStock } from "../packingUtils";
@@ -21,6 +21,7 @@ import {
   filterAvailableGrnsForBilling,
   isGrnAlreadyUsed,
 } from "../utils/purchaseGrnUtils";
+import { Select } from "../components/SearchableSelect";
 
 // ─── Purchase Billing Dashboard (Split Screen & Popup Details Flow) ────────────
 
@@ -2349,21 +2350,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       onBlur={() => setTimeout(() => setShowSupplierSuggestions(false), 200)}
                       onKeyDown={handleSupplierSearchKeyDown}
                       placeholder="Search or enter Supplier vendor name..."
-                      className="w-full h-9 pl-3 pr-8 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-sm"
+                      className="w-full h-9 px-3 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-sm"
                     />
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onMouseDown={e => e.preventDefault()}
-                      onClick={() => {
-                        setShowSupplierSuggestions(!showSupplierSuggestions);
-                        if (!showSupplierSuggestions && partnerInputRef.current) partnerInputRef.current.focus();
-                      }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-rose-500 transition-colors cursor-pointer"
-                      title="Toggle Supplier Options"
-                    >
-                      <ChevronDown className="w-4 h-4" />
-                    </button>
                     {showSupplierSuggestions && supplierSuggestions.length > 0 && (
                       <div className="absolute left-0 right-0 sm:right-auto mt-1.5 w-full sm:min-w-[360px] md:min-w-[440px] max-w-[calc(100vw-2rem)] max-h-72 overflow-y-auto bg-popover dark:bg-secondary border-2 border-rose-500/50 rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/60">
                         {supplierSuggestions.map((s, idx) => (
@@ -2683,7 +2671,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       </button>
                     )}
                   </div>
-                  <select
+                  <Select
                     value={selectedPullPoId}
                     onChange={e => handlePullPo(e.target.value)}
                     className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
@@ -2698,7 +2686,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                         </option>
                       );
                     })}
-                  </select>
+                  </Select>
                 </div>
 
                 {/* Pull GRN (Available on Purchase Billing) */}
@@ -2718,7 +2706,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                         </button>
                       )}
                     </div>
-                    <select
+                    <Select
                       value={selectedPullGrnId}
                       onChange={e => handlePullGrn(e.target.value)}
                       className="w-full px-2 py-1 border border-teal-500/30 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
@@ -2740,7 +2728,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           </option>
                         );
                       })}
-                    </select>
+                    </Select>
                   </div>
                 )}
               </div>
@@ -2780,21 +2768,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
                   onKeyDown={handleProductSearchKeyDown}
                   placeholder="Scan barcode or type item name..."
-                  className="w-full pl-3.5 pr-9 py-2.5 min-h-[42px] border-2 border-rose-500/35 focus:border-rose-500 rounded-lg bg-input-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/30 font-bold shadow-sm"
+                  className="w-full px-3.5 py-2.5 min-h-[42px] border-2 border-rose-500/35 focus:border-rose-500 rounded-lg bg-input-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/30 font-bold shadow-sm"
                 />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onMouseDown={e => e.preventDefault()}
-                  onClick={() => {
-                    setShowSuggestions(!showSuggestions);
-                    if (!showSuggestions) productSearchRef.current?.focus();
-                  }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-rose-500 transition-colors cursor-pointer"
-                  title="Toggle Dropdown Options"
-                >
-                  <ChevronDown className="w-5 h-5" />
-                </button>
                 {showSuggestions && suggestions.length > 0 && (
                   <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[380px] overflow-y-auto bg-card border-2 border-rose-500/35 rounded-lg shadow-2xl z-40 font-sans text-sm divide-y divide-border/50">
                     {suggestions.map((item, idx) => (
@@ -2845,22 +2820,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   }}
                   onBlur={() => setTimeout(() => setShowGodownSuggestions(false), 200)}
                   onKeyDown={handleGodownKeyDown}
-                  placeholder="Select Godown..."
-                  className="w-full pl-2.5 pr-7 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold cursor-pointer focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-xs"
+                  placeholder="Type to search Godown..."
+                  className="w-full px-2.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-xs"
                 />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onMouseDown={e => e.preventDefault()}
-                  onClick={() => {
-                    setShowGodownSuggestions(!showGodownSuggestions);
-                    if (!showGodownSuggestions && godownInputRef.current) godownInputRef.current.focus();
-                  }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-rose-500 transition-colors cursor-pointer"
-                  title="Toggle Godown Dropdown Options"
-                >
-                  <ChevronDown className="w-4 h-4" />
-                </button>
 
                 {showGodownSuggestions && filteredGodowns.length > 0 && (
                   <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 tabular-nums text-xs divide-y divide-border/40 min-w-[200px]">
@@ -3044,7 +3006,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                         <tr key={idx} className="hover:bg-secondary/20 transition-colors">
                           <td className="px-2 py-2 text-center font-mono font-bold text-muted-foreground">{idx + 1}</td>
                           <td className="px-2 py-2 min-w-[240px]">
-                            <select
+                            <Select
                               value={effectiveProductId}
                               title={prod ? `${prod.name} (${prod.category})` : fallbackProductLabel}
                               onChange={e => handleUpdateCartItem(idx, { productId: e.target.value })}
@@ -3058,10 +3020,10 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                               {products.map(p => (
                                 <option key={p.id} value={p.id} className="bg-card text-foreground">{p.name} ({p.category})</option>
                               ))}
-                            </select>
+                            </Select>
                           </td>
                           <td className="px-2 py-1.5 text-center">
-                            <select
+                            <Select
                               value={item.godown}
                               onChange={e => handleUpdateCartItem(idx, { godown: e.target.value as Godown })}
                               className="tabular-nums font-bold text-foreground text-xs bg-secondary/60 border border-border/80 rounded px-1.5 py-0.5 cursor-pointer"
@@ -3072,7 +3034,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                   <option key={g} value={g}>{gTitle}</option>
                                 );
                               })}
-                            </select>
+                            </Select>
                           </td>
                           <td className="px-2 py-1.5 text-center tabular-nums font-semibold text-muted-foreground text-xs">
                             {item.packingType || "Standard"}
@@ -3158,7 +3120,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           )}
                           {transactionType !== "grn" && (
                             <td className="px-2 py-1.5 text-center">
-                              <select
+                              <Select
                                 value={item.gstPercent !== undefined && item.gstPercent !== null ? item.gstPercent : (prod?.gstPercent ?? 0)}
                                 onChange={e => handleUpdateCartItem(idx, { gstPercent: Number(e.target.value) })}
                                 className="bg-transparent tabular-nums font-bold text-xs text-primary border border-transparent hover:border-border rounded px-1 py-0.5 cursor-pointer focus:outline-none"
@@ -3169,7 +3131,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                 <option value="12">12% GST</option>
                                 <option value="18">18% GST</option>
                                 <option value="28">28% GST</option>
-                              </select>
+                              </Select>
                             </td>
                           )}
                           {transactionType !== "grn" && (
