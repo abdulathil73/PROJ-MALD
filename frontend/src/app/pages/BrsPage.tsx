@@ -936,7 +936,7 @@ export default function BrsPage({
                         : "bg-card text-muted-foreground border-border hover:text-foreground"
                     }`}
                   >
-                    {cur === "MVR" ? "Rf MVR" : "$ USD"}
+                    {cur === "MVR" ? "MVR" : "$ USD"}
                   </button>
                 ))}
               </div>

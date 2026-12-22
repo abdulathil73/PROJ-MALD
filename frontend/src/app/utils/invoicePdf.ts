@@ -32,7 +32,7 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
 
   const isUsd = invoice.currency === "USD";
   const invCurrency = isUsd ? "USD" : "MVR";
-  const invSymbol = isUsd ? "$" : "Rf ";
+  const invSymbol = isUsd ? "$" : "MVR ";
   const invRate = invoice.currencyRate || 15.42;
 
   const isBillingDoc =
@@ -70,7 +70,7 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
     doc.setFontSize(10);
     doc.text((isSale ? "CUSTOMER: " + (invoice.partner || "N/A") : "SUPPLIER: " + (invoice.partner || "N/A")).toUpperCase(), 14, 22);
 
-    const docTypeTitle = isDeliveryNoteDoc ? "DELIVERY NOTE" : isLogisticsDoc ? "LOGISTICS SHIPMENT" : isSale ? "TAX INVOICE" : "PURCHASE INVOICE";
+    const docTypeTitle = isDeliveryNoteDoc ? "DELIVERY NOTE" : isGrnDoc ? "GOODS RECEIPT NOTE (GRN)" : isPoDoc ? "PURCHASE ORDER" : isLogisticsDoc ? "LOGISTICS SHIPMENT" : isSale ? "TAX INVOICE" : "PURCHASE INVOICE";
     doc.setFont("helvetica", "bold");
     doc.setFontSize(11);
     doc.text(docTypeTitle, 196, 17, { align: "right" });
@@ -206,7 +206,7 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
       doc.setFontSize(7.5);
       doc.setFont("helvetica", "italic");
       doc.setTextColor(100, 116, 139);
-      doc.text(`(Exchange Rate: 1 USD = ${invRate} MVR  ≈ Rf ${(effectiveGrandTotal * invRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`, 192, y + 1, { align: "right" });
+      doc.text(`(Exchange Rate: 1 USD = ${invRate} MVR  ≈ MVR ${(effectiveGrandTotal * invRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`, 192, y + 1, { align: "right" });
     }
 
     if (isBillingDoc && (isMultiPayment || invoice.paymentType)) {
@@ -237,12 +237,6 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
           doc.setFont("helvetica", "normal");
           py += 4.5;
         });
-      }
-      if (invoice.dueDate && (invoice.paymentType === "credit" || normalizedPayments.some((p) => p.method === "credit"))) {
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(7.5);
-        doc.setTextColor(180, 83, 9);
-        doc.text(`Credit Due Date: ${formatDDMMYYYY(invoice.dueDate)}`, 192, y + 2, { align: "right" });
       }
     }
 

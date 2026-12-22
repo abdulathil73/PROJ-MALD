@@ -2586,6 +2586,8 @@ export default function App() {
         const eInv = (e.invoiceNo || "").toLowerCase().trim();
         const eClean = eInv.replace(/^(dn|inv|dln|grn|bill|po)-?/, "");
         const eId = (e.id || "").toLowerCase().trim();
+        const eShortGrn = eId ? `grn-${eId.slice(0, 6)}` : "";
+        const eShortPo = eId ? `po-${eId.slice(0, 6)}` : "";
 
         const matchesQTN =
           newEntry.subType !== "quotation" &&
@@ -2602,17 +2604,19 @@ export default function App() {
         const matchesGRN = (grnTarget && (
           eInv === grnTarget || 
           eId === grnTarget || 
+          (eShortGrn && eShortGrn === grnTarget) ||
           (grnClean && eClean === grnClean) ||
           (grnClean && eId.includes(grnClean))
-        )) || (pulledGrnIdTarget && (eId === pulledGrnIdTarget || eInv === pulledGrnIdTarget))
-           || (noteGrnRef && (eInv === noteGrnRef || eId === noteGrnRef || (noteGrnClean && eClean === noteGrnClean)));
+        )) || (pulledGrnIdTarget && (eId === pulledGrnIdTarget || eInv === pulledGrnIdTarget || (eShortGrn && eShortGrn === pulledGrnIdTarget)))
+           || (noteGrnRef && (eInv === noteGrnRef || eId === noteGrnRef || (eShortGrn && eShortGrn === noteGrnRef) || (noteGrnClean && eClean === noteGrnClean)));
 
         const matchesPO = (poTarget && (
           eInv === poTarget ||
           eId === poTarget ||
+          (eShortPo && eShortPo === poTarget) ||
           (poClean && eClean === poClean) ||
           (poClean && eId.includes(poClean))
-        )) || (pulledPoIdTarget && (eId === pulledPoIdTarget || eInv === pulledPoIdTarget));
+        )) || (pulledPoIdTarget && (eId === pulledPoIdTarget || eInv === pulledPoIdTarget || (eShortPo && eShortPo === pulledPoIdTarget)));
 
         if (matchesQTN) {
           return { ...e, isBilled: true, billedInvoiceNo: newEntry.invoiceNo, quotationStatus: "billed" as const };

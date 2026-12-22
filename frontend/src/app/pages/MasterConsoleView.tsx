@@ -6417,14 +6417,14 @@ export default function MasterConsoleView({
                         <>
                           <div><span className="text-muted-foreground">SUPPLIER ID:</span> <span className="font-bold">{item.id}</span></div>
                           <div><span className="text-muted-foreground">SUPPLIER NAME:</span> <span className="text-foreground font-bold">{item.name}</span></div>
-                          <div><span className="text-muted-foreground">BILLING & PURCHASE CURRENCY:</span> <span className="text-primary font-bold">{item.currency === "USD" ? "$ USD (US Dollar)" : "Rf MVR (Maldivian Rufiyaa)"}</span></div>
+                          <div><span className="text-muted-foreground">BILLING & PURCHASE CURRENCY:</span> <span className="text-primary font-bold">{item.currency === "USD" ? "$ USD (US Dollar)" : "MVR (Maldivian Rufiyaa)"}</span></div>
                           <div><span className="text-muted-foreground">EMAIL ADDRESS:</span> <span className="text-foreground">{(item as any).email || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">CONTACT NUMBER:</span> <span className="text-foreground">{item.phone || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">WHATSAPP NUMBER:</span> <span className="text-foreground">{item.whatsappNumber || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">VIBER NUMBER:</span> <span className="text-foreground">{item.viberNumber || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">GST NO:</span> <span className="text-primary font-bold">{item.gstNo || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">CREDIT LIMIT (DAYS):</span> <span className="font-bold text-amber-500">{item.creditLimitDays ? `${item.creditLimitDays} Days` : "None (0)"}</span></div>
-                          <div><span className="text-muted-foreground">CREDIT LIMIT (AMOUNT):</span> <span className="font-bold text-primary">{item.creditLimitAmount ? `${item.currency === "USD" ? "$" : "Rf"} ${item.creditLimitAmount.toLocaleString()}` : "No Limit"}</span></div>
+                          <div><span className="text-muted-foreground">CREDIT LIMIT (AMOUNT):</span> <span className="font-bold text-primary">{item.creditLimitAmount ? `${item.currency === "USD" ? "$" : "MVR"} ${item.creditLimitAmount.toLocaleString()}` : "No Limit"}</span></div>
                           <div><span className="text-muted-foreground">PHYSICAL ADDRESS:</span> <span className="text-foreground">{item.address || "N/A"}</span></div>
                         </>
                       ) : null;
@@ -7403,7 +7403,7 @@ export default function MasterConsoleView({
                           onChange={e => setSupplierForm(prev => ({ ...prev, currency: e.target.value as "USD" | "MVR" }))}
                           className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-ring"
                         >
-                          <option value="MVR">MVR - Maldivian Rufiyaa (Rf)</option>
+                          <option value="MVR">MVR - Maldivian Rufiyaa</option>
                           <option value="USD">USD - US Dollar ($)</option>
                         </select>
                         <div className="flex gap-1 shrink-0">
@@ -7429,7 +7429,7 @@ export default function MasterConsoleView({
                             }`}
                             title="Set to MVR"
                           >
-                            Rf MVR
+                            MVR
                           </button>
                         </div>
                       </div>
@@ -7447,7 +7447,7 @@ export default function MasterConsoleView({
                     </div>
                     <div>
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">
-                        Credit Limit (Amount {supplierForm.currency === "USD" ? "$" : "Rf"})
+                        Credit Limit (Amount {supplierForm.currency === "USD" ? "$" : "MVR"})
                       </label>
                       <input
                         type="number"
@@ -8203,7 +8203,7 @@ export default function MasterConsoleView({
                     <td className="py-3 px-4 font-bold text-foreground">{s.name}</td>
                     <td className="py-3 px-3 text-center">
                       <span className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold border ${s.currency === "USD" ? "bg-blue-500/10 text-blue-600 border-blue-500/30" : "bg-primary/10 text-primary border-primary/25"}`}>
-                        {s.currency === "USD" ? "$ USD" : "Rf MVR"}
+                        {s.currency === "USD" ? "$ USD" : "MVR"}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-muted-foreground">{s.phone || "N/A"}</td>
@@ -8213,7 +8213,7 @@ export default function MasterConsoleView({
                       {s.creditLimitDays !== undefined && s.creditLimitDays !== null ? `${s.creditLimitDays} Days` : "0 Days"}
                     </td>
                     <td className="py-3 px-4 text-left font-bold text-primary font-mono">
-                      {s.creditLimitAmount !== undefined && s.creditLimitAmount !== null ? `${s.currency === "USD" ? "$" : "Rf"} ${s.creditLimitAmount.toLocaleString()}` : "0"}
+                      {s.creditLimitAmount !== undefined && s.creditLimitAmount !== null ? `${s.currency === "USD" ? "$" : "MVR"} ${s.creditLimitAmount.toLocaleString()}` : "0"}
                     </td>
                     <td className="py-3 px-4 text-muted-foreground truncate max-w-[280px]">{s.address || "N/A"}</td>
                     <td className="py-3 px-3 text-center">

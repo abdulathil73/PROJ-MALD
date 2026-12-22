@@ -92,7 +92,7 @@ function InvoiceModal({
 
   const isUsd = invoice.currency === "USD";
   const invCurrency = isUsd ? "USD" : "MVR";
-  const invSymbol = isUsd ? "$" : "Rf ";
+  const invSymbol = isUsd ? "$" : "MVR ";
   const invRate = invoice.currencyRate || 15.42;
 
   const isBillingDoc =
@@ -192,7 +192,7 @@ function InvoiceModal({
                 <FileCheck size={13} className="text-primary" /> Convert to sales bill
               </button>
             )}
-            {isGrnDoc && (
+            {isGrnDoc && !invoice.isBilled && !invoice.billedInvoiceNo && (
               <button
                 type="button"
                 onClick={() => {
@@ -313,7 +313,7 @@ function InvoiceModal({
             <div className="text-right text-[10px] tabular-nums">
               <div className="flex items-center justify-end gap-1 mb-0.5">
                 <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-900 border border-slate-300">
-                  {isDeliveryNoteDoc ? "Delivery Note" : isLogisticsDoc ? "Logistics Shipment" : isSale ? "Sales Invoice" : "Purchase Invoice"}
+                  {isDeliveryNoteDoc ? "Delivery Note" : isGrnDoc ? "Goods Receipt Note (GRN)" : isPoDoc ? "Purchase Order" : isLogisticsDoc ? "Logistics Shipment" : isSale ? "Sales Invoice" : "Purchase Invoice"}
                 </span>
                 {isUsd && (
                   <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-800 border border-slate-300">
@@ -416,11 +416,6 @@ function InvoiceModal({
                   </div>
                 ) : (
                   <div className="font-bold uppercase text-slate-900">{displayPaymentSummary}</div>
-                )}
-                {invoice.dueDate && (invoice.paymentType === "credit" || normalizedPayments.some((p) => p.method === "credit")) && (
-                  <div className="text-[10px] text-amber-700 font-semibold mt-1 pt-1 border-t border-slate-200">
-                    Credit Due: {formatDDMMYYYY(invoice.dueDate)}
-                  </div>
                 )}
               </div>
             ) : (

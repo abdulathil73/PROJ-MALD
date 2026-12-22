@@ -71,10 +71,11 @@ export function DDMMYYYYDateInput({
   };
 
   const handleInternalKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
+    const isEnter = e.key === "Enter" || e.code === "NumpadEnter";
+    if (isEnter) {
       const committedIso = commitDate(localText);
       isEditingRef.current = false;
-      if (onEnterCommit) {
+      if (onEnterCommit && !e.ctrlKey && !e.metaKey && !e.altKey) {
         onEnterCommit(committedIso, e);
       }
     }

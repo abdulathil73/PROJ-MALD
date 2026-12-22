@@ -16,6 +16,11 @@ import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import FloatingVoiceBillingWidget from "../components/FloatingVoiceBillingWidget";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { getFirstCreatedLedgerName } from "../utils/masterLedgers";
+import {
+  collectUsedGrnRefsFromBills,
+  filterAvailableGrnsForBilling,
+  isGrnAlreadyUsed,
+} from "../utils/purchaseGrnUtils";
 
 // ─── Purchase Billing Dashboard (Split Screen & Popup Details Flow) ────────────
 
@@ -376,111 +381,12 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     });
   }, [entries]);
 
-  const grnEntries = useMemo(() => {
-    const usedGRNRefs = new Set<string>();
+  const grnUsageContext = useMemo(() => collectUsedGrnRefsFromBills(entries || []), [entries]);
 
-    (entries || []).forEach(en => {
-      if (!en || en.type !== "in") return;
-      const isPurchaseBill = en.subType === "billing" || en.subType === "purchase" || !en.subType;
-      if (isPurchaseBill) {
-        if (en.grnNo) {
-          const raw = en.grnNo.trim();
-          const clean = raw.toLowerCase().replace(/^(grn|bill|po)-?/, "");
-          usedGRNRefs.add(raw);
-          usedGRNRefs.add(raw.toLowerCase());
-          if (clean) usedGRNRefs.add(clean);
-        }
-        if (en.note) {
-          const matches = en.note.match(/(?:Goods Receipt Note|Goods Receive Note|GRN) #?([A-Za-z0-9\/\-\.]+)/gi);
-          if (matches) {
-            matches.forEach(m => {
-              const cleaned = m.replace(/^(?:Goods Receipt Note|Goods Receive Note|GRN) #?/i, "").trim();
-              if (cleaned) {
-                usedGRNRefs.add(cleaned);
-                usedGRNRefs.add(cleaned.toLowerCase());
-                usedGRNRefs.add(cleaned.toLowerCase().replace(/^(grn|bill|po)-?/, ""));
-              }
-            });
-          }
-          const numMatches = en.note.match(/\d{5,}/g);
-          if (numMatches) {
-            numMatches.forEach(num => usedGRNRefs.add(num));
-          }
-        }
-      }
-    });
+  const grnEntries = useMemo(() => filterAvailableGrnsForBilling(entries || []), [entries]);
 
-    return (entries || []).filter(e => {
-      if (!e || e.type !== "in") return false;
-      if ((e as any).isBilled || (e as any).billedInvoiceNo) return false;
-
-      const isGRN = e.subType === "grn" || 
-                    e.subType === "purchase-grn" || 
-                    e.subType === "purchase_grn" || 
-                    (e.invoiceNo && e.invoiceNo.startsWith("GRN")) || 
-                    (e.note && (e.note.toLowerCase().includes("goods receipt note") || e.note.toLowerCase().includes("goods receive note")));
-      if (!isGRN) return false;
-
-      // Exclude auto-generated GRN entries created when posting direct Purchase Bills
-      if (e.note && e.note.toLowerCase().includes("auto-generated")) return false;
-
-      const eInv = (e.invoiceNo || "").trim();
-      const eInvLower = eInv.toLowerCase();
-      const eCleanNum = eInvLower.replace(/^(grn|bill|po)-?/, "");
-      const eId = (e.id || "").toLowerCase();
-
-      if (
-        (eInv && usedGRNRefs.has(eInv)) ||
-        (eInvLower && usedGRNRefs.has(eInvLower)) ||
-        (eCleanNum && usedGRNRefs.has(eCleanNum)) ||
-        (eId && usedGRNRefs.has(eId))
-      ) {
-        return false;
-      }
-
-      const hasConvertedBill = (entries || []).some(other => {
-        if (!other || other.id === e.id || other.type !== "in") return false;
-        const isPurchaseBill = other.subType === "billing" || other.subType === "purchase" || !other.subType;
-        if (!isPurchaseBill) return false;
-
-        const oGRN = (other.grnNo || "").toLowerCase().trim();
-        const oGRNClean = oGRN.replace(/^(grn|bill|po)-?/, "");
-        const oNote = (other.note || "").toLowerCase();
-
-        if (
-          (oGRN && (oGRN === eInvLower || oGRN === eId)) ||
-          (oGRNClean && eCleanNum && oGRNClean === eCleanNum) ||
-          (oNote && eInv && oNote.includes(eInvLower)) ||
-          (oNote && eCleanNum && oNote.includes(eCleanNum)) ||
-          (oNote && eId && oNote.includes(eId))
-        ) {
-          return true;
-        }
-
-        if (other.partner && e.partner && other.partner.toLowerCase().trim() === e.partner.toLowerCase().trim()) {
-          const otherItems = other.items || [];
-          const eItems = e.items || [];
-          
-          if (otherItems.length > 0 && eItems.length > 0) {
-            const otherTotalQty = otherItems.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
-            const eTotalQty = eItems.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
-
-            if (otherItems.length === eItems.length && Math.abs(otherTotalQty - eTotalQty) < 0.01) {
-              return true;
-            }
-          } else if (other.quantity && e.quantity && Number(other.quantity) === Number(e.quantity)) {
-            return true;
-          }
-        }
-
-        return false;
-      });
-
-      if (hasConvertedBill) return false;
-
-      return true;
-    });
-  }, [entries]);
+  const isPlainEnter = (e: React.KeyboardEvent) =>
+    (e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey;
 
   const handlePullPo = (poId: string) => {
     setSelectedPullPoId(poId);
@@ -695,6 +601,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const partnerInputRef = useRef<HTMLInputElement>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
   const purchasePersonInputRef = useRef<HTMLInputElement>(null);
+  const supplierInvoiceNoInputRef = useRef<HTMLInputElement>(null);
   const noteInputRef = useRef<HTMLInputElement>(null);
   const dueDateInputRef = useRef<HTMLInputElement>(null);
   const productSearchRef = useRef<HTMLInputElement>(null);
@@ -705,6 +612,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const rateInputRef = useRef<HTMLInputElement>(null);
   const gstPercentInputRef = useRef<HTMLInputElement>(null);
   const itemExpiryDateInputRef = useRef<HTMLInputElement>(null);
+  const handleGenerateBillRef = useRef<() => void>(() => {});
 
   // Category selection / filter state
   const [selectedCategory, setSelectedCategory] = useState("ALL");
@@ -1081,34 +989,32 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   }, [suggestionIdx, supplierSuggestionIdx, godownSuggestionIdx, packingSuggestionIdx]);
 
   const handleGodownKeyDown = (e: React.KeyboardEvent) => {
+    const options = filteredGodowns.length > 0 ? filteredGodowns : availableGodowns;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (!showGodownSuggestions) {
         setShowGodownSuggestions(true);
         setGodownSuggestionIdx(0);
       } else {
-        setGodownSuggestionIdx(prev => Math.min(availableGodowns.length - 1, prev + 1));
+        setGodownSuggestionIdx(prev => Math.min(Math.max(0, options.length - 1), prev + 1));
       }
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       if (!showGodownSuggestions) {
         setShowGodownSuggestions(true);
-        setGodownSuggestionIdx(availableGodowns.length - 1);
+        setGodownSuggestionIdx(Math.max(0, options.length - 1));
       } else {
         setGodownSuggestionIdx(prev => Math.max(0, prev - 1));
       }
-    } else if (e.key === "Enter") {
+    } else if (isPlainEnter(e)) {
       e.preventDefault();
-      if (showGodownSuggestions && availableGodowns.length > 0) {
-        const selected = availableGodowns[godownSuggestionIdx];
-        setGodown(selected);
-        setShowGodownSuggestions(false);
-        if (unitInputRef.current) unitInputRef.current.focus();
-        else quantityInputRef.current?.focus();
-      } else {
-        if (unitInputRef.current) unitInputRef.current.focus();
-        else quantityInputRef.current?.focus();
+      if (options.length > 0) {
+        const selected = options[godownSuggestionIdx] || options[0];
+        if (selected) setGodown(selected);
       }
+      setShowGodownSuggestions(false);
+      if (unitInputRef.current) unitInputRef.current.focus();
+      else quantityInputRef.current?.focus();
     } else if (e.key === "Escape") {
       setShowGodownSuggestions(false);
     }
@@ -1140,9 +1046,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       } else {
         setSupplierSuggestionIdx(prev => Math.max(0, prev - 1));
       }
-    } else if (e.key === "Enter") {
+    } else if (isPlainEnter(e)) {
       e.preventDefault();
-      if (supplierSuggestions.length > 0) {
+      if (showSupplierSuggestions && supplierSuggestions.length > 0) {
         if (supplierSuggestionIdx === supplierSuggestions.length) {
           setIsModalOpen(true);
           setShowSupplierSuggestions(false);
@@ -1150,6 +1056,12 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           const selected = supplierSuggestions[supplierSuggestionIdx] || supplierSuggestions[0];
           if (selected) handleSelectSupplier(selected);
         }
+      } else if (activeSupplier) {
+        setShowSupplierSuggestions(false);
+        dateInputRef.current?.focus();
+      } else if (supplierSuggestions.length > 0) {
+        const selected = supplierSuggestions[supplierSuggestionIdx] || supplierSuggestions[0];
+        if (selected) handleSelectSupplier(selected);
       } else if (supplierSearch.trim()) {
         setShowSupplierSuggestions(false);
         dateInputRef.current?.focus();
@@ -1186,6 +1098,17 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   }, [selectedSupplierId, suppliers]);
 
   const availableGodowns = companyGodownsList;
+
+  const filteredGodowns = useMemo(() => {
+    const raw = String(godown || "").trim();
+    if (!raw) return availableGodowns;
+    const cleaned = raw.replace(/^godown\s*/i, "").trim().toLowerCase();
+    if (!cleaned || availableGodowns.some(g => g.toLowerCase() === cleaned)) {
+      return availableGodowns;
+    }
+    const matches = availableGodowns.filter(g => g.toLowerCase().includes(cleaned) || `godown ${g}`.toLowerCase().includes(raw.toLowerCase()));
+    return matches.length > 0 ? matches : availableGodowns;
+  }, [godown, availableGodowns]);
 
   // Autocomplete suggestions (Shows all products on focus/blank, or matches starting/containing string)
   const suggestions = useMemo(() => {
@@ -1245,7 +1168,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "Enter" || c === "Enter" || c === "NumpadEnter")) {
         e.preventDefault();
-        handleGenerateBill();
+        handleGenerateBillRef.current();
       } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (k === "c" || c === "KeyC")) {
         if (hasSelection) return;
         e.preventDefault();
@@ -1299,9 +1222,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
         const nextIdx = Math.max(0, suggestionIdx - 1);
         setSuggestionIdx(nextIdx);
       }
-    } else if (e.key === "Enter") {
+    } else if (isPlainEnter(e)) {
       e.preventDefault();
-      if (suggestions.length > 0 && showSuggestions) {
+      if (suggestions.length > 0 && (showSuggestions || (!productId && productSearch.trim().length > 0))) {
         const selected = suggestions[suggestionIdx] || suggestions[0];
         handleSelectSuggestion(selected);
       } else {
@@ -1344,7 +1267,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     const defaultExp = new Date(Date.now() + (prod.expiryDays || 365) * 86400000).toISOString().split("T")[0];
     setItemExpiryDate(defaultExp);
 
-    setGodown(getBestGodownForProduct(prod));
+    const bestGodown = getBestGodownForProduct(prod, undefined, activeCompanyId);
+    const resolvedGodown = availableGodowns.includes(bestGodown) ? bestGodown : (availableGodowns[0] || bestGodown);
+    setGodown(resolvedGodown);
 
     if (selPacking) {
       setPackingType(selPacking);
@@ -1358,21 +1283,22 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       }
     }
 
-    // Focus godown selector next
-    setTimeout(() => {
-      if (godownInputRef.current) godownInputRef.current.focus();
-      else if (quantityInputRef.current) quantityInputRef.current.focus();
-    }, 50);
+    // Focus godown selector immediately so rapid Enter entry stays responsive
+    if (godownInputRef.current) {
+      godownInputRef.current.focus();
+    } else if (quantityInputRef.current) {
+      quantityInputRef.current.focus();
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent, nextRef: React.RefObject<any>) => {
-    if (e.key === "Enter") {
+    if (isPlainEnter(e)) {
       e.preventDefault();
       nextRef.current?.focus();
     }
   };
 
-  const handleAddItem = (e?: React.FormEvent) => {
+  const handleAddItem = (e?: React.FormEvent, expiryOverride?: string) => {
     if (e) e.preventDefault();
     
     if (!selectedSupplierId && !supplierSearch.trim()) {
@@ -1383,12 +1309,36 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       }
       return;
     }
-    if (!productId) {
+
+    let resolvedProductId = productId;
+    let resolvedProduct = activeProduct;
+    if (!resolvedProductId && productSearch.trim()) {
+      const q = productSearch.trim().toLowerCase();
+      const matched =
+        products.find(p => p && p.name.toLowerCase().trim() === q) ||
+        suggestions[0]?.product ||
+        null;
+      if (matched) {
+        resolvedProductId = matched.id;
+        resolvedProduct = matched;
+      }
+    }
+    if (!resolvedProductId) {
       toast.error("Please select a product first.");
       productSearchRef.current?.focus();
       return;
     }
-    if (!godown) {
+
+    const rawGodown = String(godown || "").trim();
+    const strippedGodown = rawGodown.replace(/^godown\s*/i, "").trim();
+    const matchedGodown =
+      availableGodowns.find(g => g.toLowerCase() === strippedGodown.toLowerCase()) ||
+      availableGodowns.find(g => g.toLowerCase() === rawGodown.toLowerCase()) ||
+      strippedGodown ||
+      availableGodowns[0] ||
+      "A";
+
+    if (!matchedGodown) {
       toast.error("Please select a Godown!");
       godownInputRef.current?.focus();
       setShowGodownSuggestions(true);
@@ -1406,24 +1356,25 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     }
 
     const qtyVal = Number(quantity);
-    const rateVal = transactionType === "grn" ? Number(rate || activeProduct?.buyPrice || 0) : Number(rate);
-    const gstVal = transactionType === "grn" ? 0 : gstPercent;
+    const rateVal = transactionType === "grn" ? Number(rate || resolvedProduct?.buyPrice || 0) : Number(rate);
+    const gstVal = transactionType === "grn" ? 0 : (resolvedProduct?.gstPercent ?? gstPercent);
     const subTotalVal = qtyVal * rateVal;
     const taxVal = subTotalVal * (gstVal / 100);
+    const effectiveExpiry = expiryOverride !== undefined ? expiryOverride : itemExpiryDate;
 
-    const chosenGodown = (!godown || godown === "1" || godown === "Godown 1") ? (companyGodownsList[0] || "A") : godown;
+    const chosenGodown = (!matchedGodown || matchedGodown === "1" || matchedGodown === "Godown 1") ? (companyGodownsList[0] || "A") : matchedGodown;
     const newItem: InvoiceItem = {
-      productId,
-      productName: activeProduct?.name,
-      godown: chosenGodown,
+      productId: resolvedProductId,
+      productName: resolvedProduct?.name,
+      godown: chosenGodown as Godown,
       quantity: qtyVal,
       pricePerUnit: rateVal,
       gstPercent: gstVal,
       subTotal: subTotalVal,
       grandTotal: subTotalVal + taxVal,
-      expiryDate: itemExpiryDate || undefined,
+      expiryDate: effectiveExpiry || undefined,
       packingType: packingType || undefined,
-      unit: selectedUnit || activeProduct?.unit || "kg"
+      unit: selectedUnit || resolvedProduct?.unit || "kg"
     };
 
     setCartItems(prev => [...prev, newItem]);
@@ -1431,13 +1382,13 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     // Clear inputs and loop back to product search
     setProductId("");
     setProductSearch("");
-    setGodown("");
+    setGodown(companyGodownsList[0] || "");
     setQuantity("");
     setRate("");
     setItemExpiryDate("");
     setPackingType("");
     setShowSuggestions(false);
-    toast.success(`${activeProduct?.name} added to cart.`);
+    toast.success(`${resolvedProduct?.name || "Item"} added to cart.`);
     productSearchRef.current?.focus();
   };
 
@@ -1542,18 +1493,21 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       }
     }
 
-    const payments = isSplitPayment
-      ? [
-          { method: "cash" as const, amount: Number(splitPayments.cash || 0) },
-          { method: "card" as const, amount: Number(splitPayments.card || 0) },
-          { method: "transfer" as const, amount: Number(splitPayments.transfer || 0) },
-          { method: "credit" as const, amount: Number(splitPayments.credit || 0) },
-        ].filter(p => p.amount > 0)
-      : [
-          { method: paymentType, amount: invoiceTotals.grandTotal }
-        ];
+    const payments =
+      transactionType === "grn"
+        ? []
+        : isSplitPayment
+        ? [
+            { method: "cash" as const, amount: Number(splitPayments.cash || 0) },
+            { method: "card" as const, amount: Number(splitPayments.card || 0) },
+            { method: "transfer" as const, amount: Number(splitPayments.transfer || 0) },
+            { method: "credit" as const, amount: Number(splitPayments.credit || 0) },
+          ].filter(p => p.amount > 0)
+        : [
+            { method: paymentType, amount: invoiceTotals.grandTotal }
+          ];
 
-    if (isSplitPayment) {
+    if (transactionType !== "grn" && isSplitPayment) {
       const diff = Math.abs(totalAllocated - invoiceTotals.grandTotal);
       if (diff > 0.05) {
         toast.error(`Payment allocation mismatch! Total allocated: ${fmt(totalAllocated)}, Grand Total: ${fmt(invoiceTotals.grandTotal)}.`);
@@ -1585,14 +1539,22 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     const payload = {
       type: (transactionType === "debit_note" ? "out" : "in") as const,
       date,
-      dueDate: (isSplitPayment ? (splitPayments.credit > 0) : (paymentType === "credit")) ? (dueDate || undefined) : undefined,
+      dueDate:
+        transactionType === "grn"
+          ? undefined
+          : (isSplitPayment ? (splitPayments.credit > 0) : (paymentType === "credit"))
+          ? (dueDate || undefined)
+          : undefined,
       partner: activeSupplier ? activeSupplier.name : supplierSearch.trim(),
       salesPerson: purchasePerson.trim() || undefined,
       purchasePerson: purchasePerson.trim() || undefined,
       note: note || (transactionType === "purchase_order" ? "Purchase Order" : transactionType === "grn" ? "GRN Receive" : transactionType === "debit_note" ? "Debit Note Return" : "Multi-product Purchase"),
-      paymentType: isSplitPayment 
-        ? (splitPayments.credit > 0 ? "credit" as const : (splitPayments.cash > 0 ? "cash" as const : paymentType))
-        : paymentType,
+      paymentType:
+        transactionType === "grn"
+          ? ("cash" as const)
+          : isSplitPayment 
+          ? (splitPayments.credit > 0 ? "credit" as const : (splitPayments.cash > 0 ? "cash" as const : paymentType))
+          : paymentType,
       partnerAddress: activeSupplier ? activeSupplier.address : "N/A",
       partnerPhone: activeSupplier ? activeSupplier.phone : "N/A",
       partnerGST: activeSupplier ? activeSupplier.gstNo : "URP",
@@ -1628,6 +1590,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       partnerInputRef.current?.focus();
     }
   }
+
+  handleGenerateBillRef.current = handleGenerateBill;
 
   const isReadOnlyAll = activeCompanyId === "all";
 
@@ -1670,7 +1634,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
             <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">Cumulative Purchase Value</span>
             <span className="text-2xl font-bold font-mono text-primary">
-              Rf {totalHistoryAmount.toLocaleString("en-US", { maximumFractionDigits: 2 })}
+              MVR {totalHistoryAmount.toLocaleString("en-US", { maximumFractionDigits: 2 })}
             </span>
           </div>
 
@@ -1693,23 +1657,25 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             <Search size={14} className="absolute left-3 top-2.5 text-muted-foreground" />
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto">
-            <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Payment Filter:</span>
-            {(["all", "cash", "credit", "card", "transfer"] as const).map(mode => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setHistoryPaymentFilter(mode)}
-                className={`px-2.5 py-1 rounded-md text-[10px] tabular-nums font-bold capitalize border transition-all cursor-pointer ${
-                  historyPaymentFilter === mode
-                    ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                    : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
-                }`}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
+          {transactionType !== "grn" && (
+            <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto">
+              <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Payment Filter:</span>
+              {(["all", "cash", "credit", "card", "transfer"] as const).map(mode => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setHistoryPaymentFilter(mode)}
+                  className={`px-2.5 py-1 rounded-md text-[10px] tabular-nums font-bold capitalize border transition-all cursor-pointer ${
+                    historyPaymentFilter === mode
+                      ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                      : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
+                  }`}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* History Table */}
@@ -1860,12 +1826,12 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                             )}
                             #{transactionType === "grn" ? grnFormattedNo : (e.invoiceNo || `BILL-${e.id.slice(0, 6)}`)}
                           </button>
-                          {transactionType === "grn" && (e.isBilled || e.billedInvoiceNo) && (
+                          {transactionType === "grn" && (e.isBilled || e.billedInvoiceNo || isGrnAlreadyUsed(e, entries, grnUsageContext)) && !e.note?.includes("Auto-generated") && (
                             <span className="ml-1.5 px-1.5 py-0.5 rounded text-[9px] tabular-nums font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30">
                               BILLED ({e.billedInvoiceNo || "PURCHASE"})
                             </span>
                           )}
-                          {transactionType === "grn" && !e.isBilled && !e.billedInvoiceNo && e.note?.includes("Auto-generated") && (
+                          {transactionType === "grn" && e.note?.includes("Auto-generated") && (
                             <span className="ml-1.5 px-1.5 py-0.5 rounded text-[9px] tabular-nums font-bold bg-primary/15 text-primary border border-border">
                               AUTO-GRN
                             </span>
@@ -1896,11 +1862,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           <td className="px-4 py-3 text-right font-mono font-bold text-primary">
                             {e.currency === "USD" 
                               ? `$${amt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` 
-                              : `Rf ${amt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                              : `MVR ${amt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                             }
                             {e.currency === "USD" && (
                               <div className="text-[10px] text-muted-foreground font-normal">
-                                (≈ Rf {(amt * (e.currencyRate || 15.42)).toLocaleString("en-US", { maximumFractionDigits: 2 })})
+                                (≈ MVR {(amt * (e.currencyRate || 15.42)).toLocaleString("en-US", { maximumFractionDigits: 2 })})
                               </div>
                             )}
                           </td>
@@ -2082,7 +2048,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                 <PackageCheck size={14} />
                               </button>
                             )}
-                            {!isReadOnlyAll && transactionType === "grn" && (
+                            {!isReadOnlyAll && transactionType === "grn" && !isGrnAlreadyUsed(e, entries, grnUsageContext) && (
                               <button
                                 type="button"
                                 onClick={(ev) => {
@@ -2283,7 +2249,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             type="button"
             onClick={() => {
               setPurchaseCurrency("MVR");
-              toast.info("Switched purchase currency to MVR (Rf)");
+              toast.info("Switched purchase currency to MVR");
             }}
             className={`px-3 py-1 min-h-[32px] rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer ${
               purchaseCurrency === "MVR"
@@ -2291,7 +2257,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 : "text-muted-foreground hover:bg-secondary/70"
             }`}
           >
-            Rf MVR
+            MVR
           </button>
           <button
             type="button"
@@ -2339,11 +2305,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30"
                           : "bg-primary/10 text-primary border-primary/25"
                       }`}>
-                        CURRENCY: {activeSupplier.currency === "USD" ? "$ USD" : "Rf MVR"}
+                        CURRENCY: {activeSupplier.currency === "USD" ? "$ USD" : "MVR"}
                       </span>
                       {activeSupplier.creditLimitDays ? (
                         <span className="text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
-                          CREDIT: {activeSupplier.creditLimitDays} DAYS {activeSupplier.creditLimitAmount ? `(${activeSupplier.currency === "USD" ? "$" : "Rf"} ${activeSupplier.creditLimitAmount.toLocaleString()})` : ""}
+                          CREDIT: {activeSupplier.creditLimitDays} DAYS {activeSupplier.creditLimitAmount ? `(${activeSupplier.currency === "USD" ? "$" : "MVR"} ${activeSupplier.creditLimitAmount.toLocaleString()})` : ""}
                         </span>
                       ) : null}
                     </>
@@ -2419,7 +2385,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                     ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30"
                                     : "bg-primary/10 text-primary border-primary/25"
                                 }`}>
-                                  {s.currency === "USD" ? "$ USD" : "Rf MVR"}
+                                  {s.currency === "USD" ? "$ USD" : "MVR"}
                                 </span>
                                 {s.creditLimitDays ? (
                                   <span className="text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0">
@@ -2471,41 +2437,38 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   inputRef={dateInputRef}
                   value={date}
                   onChange={setDate}
-                  onKeyDown={e => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      setTimeout(() => {
-                        if (dueDateInputRef.current && paymentType === "credit") {
-                          dueDateInputRef.current.focus();
-                        } else if (purchasePersonInputRef.current) {
-                          purchasePersonInputRef.current.focus();
-                        } else if (noteInputRef.current) {
-                          noteInputRef.current.focus();
-                        } else {
-                          productSearchRef.current?.focus();
-                        }
-                      }, 50);
+                  onEnterCommit={(_iso, e) => {
+                    e.preventDefault();
+                    if (transactionType !== "grn" && dueDateInputRef.current && paymentType === "credit") {
+                      dueDateInputRef.current.focus();
+                    } else if (purchasePersonInputRef.current) {
+                      purchasePersonInputRef.current.focus();
+                    } else if (supplierInvoiceNoInputRef.current) {
+                      supplierInvoiceNoInputRef.current.focus();
+                    } else if (noteInputRef.current) {
+                      noteInputRef.current.focus();
+                    } else {
+                      productSearchRef.current?.focus();
                     }
                   }}
                   className="w-full h-9 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold flex items-center"
                 />
               </div>
 
-              {/* Credit Due Date (Conditional for Credit Payment) */}
-              {paymentType === "credit" && (
+              {/* Credit Due Date (Conditional for Credit Payment — Invoice / PO / Debit Note only, hidden in GRN) */}
+              {transactionType !== "grn" && paymentType === "credit" && (
                 <div className="w-full min-[360px]:w-[calc(50%-0.375rem)] sm:w-36 min-w-0">
                   <span className="block text-[10px] tabular-nums text-rose-600 dark:text-rose-400 font-bold mb-1">CREDIT DUE DATE</span>
                   <DDMMYYYYDateInput
                     inputRef={dueDateInputRef}
                     value={dueDate}
                     onChange={setDueDate}
-                    onKeyDown={e => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        if (purchasePersonInputRef.current) purchasePersonInputRef.current.focus();
-                        else if (noteInputRef.current) noteInputRef.current.focus();
-                        else productSearchRef.current?.focus();
-                      }
+                    onEnterCommit={(_iso, e) => {
+                      e.preventDefault();
+                      if (purchasePersonInputRef.current) purchasePersonInputRef.current.focus();
+                      else if (supplierInvoiceNoInputRef.current) supplierInvoiceNoInputRef.current.focus();
+                      else if (noteInputRef.current) noteInputRef.current.focus();
+                      else productSearchRef.current?.focus();
                     }}
                     className="w-full h-9 px-2.5 border border-rose-500/40 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold flex items-center"
                   />
@@ -2543,14 +2506,15 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                         if (showPurchasePersonSuggestions) {
                           setPurchasePersonSuggestionIdx(prev => Math.max(0, prev - 1));
                         }
-                      } else if (e.key === "Enter") {
+                      } else if (isPlainEnter(e)) {
                         e.preventDefault();
                         if (showPurchasePersonSuggestions && filteredPurchasePersonsList.length > 0) {
                           const selected = filteredPurchasePersonsList[purchasePersonSuggestionIdx] || filteredPurchasePersonsList[0];
                           if (selected) setPurchasePerson(selected.name);
                           setShowPurchasePersonSuggestions(false);
                         }
-                        if (noteInputRef.current) noteInputRef.current.focus();
+                        if (supplierInvoiceNoInputRef.current) supplierInvoiceNoInputRef.current.focus();
+                        else if (noteInputRef.current) noteInputRef.current.focus();
                         else productSearchRef.current?.focus();
                       } else if (e.key === "Escape") {
                         setShowPurchasePersonSuggestions(false);
@@ -2573,7 +2537,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                             onClick={() => {
                               setPurchasePerson(u.name);
                               setShowPurchasePersonSuggestions(false);
-                              if (noteInputRef.current) noteInputRef.current.focus();
+                              if (supplierInvoiceNoInputRef.current) supplierInvoiceNoInputRef.current.focus();
+                              else if (noteInputRef.current) noteInputRef.current.focus();
                               else productSearchRef.current?.focus();
                             }}
                             className={`w-full text-left px-3 py-2 hover:bg-secondary/60 flex items-center justify-between transition-colors ${isHighlighted ? 'bg-primary/15 font-bold text-primary' : ''}`}
@@ -2589,34 +2554,36 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   )}
                 </div>
               </div>
-              {/* Payment Mode Selector (CASH & CREDIT ONLY) */}
-              <div className="w-full sm:w-48">
-                <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">PAYMENT MODE</span>
-                <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentType("cash")}
-                    className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border ${
-                      paymentType === "cash" 
-                        ? "bg-rose-600 text-white border-rose-500 font-bold shadow" 
-                        : "bg-card text-muted-foreground border-border hover:bg-secondary"
-                    }`}
-                  >
-                    CASH
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentType("credit")}
-                    className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border ${
-                      paymentType === "credit" 
-                        ? "bg-rose-600 text-white border-rose-500 font-bold shadow" 
-                        : "bg-card text-muted-foreground border-border hover:bg-secondary"
-                    }`}
-                  >
-                    CREDIT
-                  </button>
+              {/* Payment Mode Selector (CASH & CREDIT ONLY — Invoice / PO / Debit Note only, hidden in GRN) */}
+              {transactionType !== "grn" && (
+                <div className="w-full sm:w-48">
+                  <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">PAYMENT MODE</span>
+                  <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentType("cash")}
+                      className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border ${
+                        paymentType === "cash" 
+                          ? "bg-rose-600 text-white border-rose-500 font-bold shadow" 
+                          : "bg-card text-muted-foreground border-border hover:bg-secondary"
+                      }`}
+                    >
+                      CASH
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentType("credit")}
+                      className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border ${
+                        paymentType === "credit" 
+                          ? "bg-rose-600 text-white border-rose-500 font-bold shadow" 
+                          : "bg-card text-muted-foreground border-border hover:bg-secondary"
+                      }`}
+                    >
+                      CREDIT
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Goods Delivery Status (DELIVERED / NOT DELIVERED) — shown in GRN only */}
               {transactionType === "grn" && (
@@ -2656,8 +2623,16 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-t border-border/50 pt-2 text-xs">
               <div className="w-full sm:w-52">
                 <input
+                  ref={supplierInvoiceNoInputRef}
                   value={supplierInvoiceNo}
                   onChange={e => setSupplierInvoiceNo(e.target.value)}
+                  onKeyDown={e => {
+                    if (isPlainEnter(e)) {
+                      e.preventDefault();
+                      if (noteInputRef.current) noteInputRef.current.focus();
+                      else productSearchRef.current?.focus();
+                    }
+                  }}
                   placeholder="Supplier Inv # (optional)"
                   title="Supplier Invoice Number (checked for duplicates)"
                   className="w-full h-9 sm:h-8 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
@@ -2669,7 +2644,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   value={note}
                   onChange={e => setNote(e.target.value)}
                   onKeyDown={e => {
-                    if (e.key === "Enter") {
+                    if (isPlainEnter(e)) {
                       e.preventDefault();
                       productSearchRef.current?.focus();
                     }
@@ -2861,7 +2836,13 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                     setShowGodownSuggestions(true);
                     setGodownSuggestionIdx(0);
                   }}
-                  onFocus={() => setShowGodownSuggestions(true)}
+                  onFocus={e => {
+                    setShowGodownSuggestions(true);
+                    const cleaned = String(godown || "").replace(/^godown\s*/i, "").trim().toLowerCase();
+                    const curIdx = availableGodowns.findIndex(g => g.toLowerCase() === cleaned);
+                    setGodownSuggestionIdx(curIdx >= 0 ? curIdx : 0);
+                    e.target.select();
+                  }}
                   onBlur={() => setTimeout(() => setShowGodownSuggestions(false), 200)}
                   onKeyDown={handleGodownKeyDown}
                   placeholder="Select Godown..."
@@ -2881,9 +2862,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   <ChevronDown className="w-4 h-4" />
                 </button>
 
-                {showGodownSuggestions && availableGodowns.length > 0 && (
+                {showGodownSuggestions && filteredGodowns.length > 0 && (
                   <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 tabular-nums text-xs divide-y divide-border/40 min-w-[200px]">
-                    {availableGodowns.map((g, idx) => {
+                    {filteredGodowns.map((g, idx) => {
                       const gTitle = g.toLowerCase().startsWith("godown") ? g : `Godown ${g}`;
                       const stockText = activeProduct?.godownStocks?.[g] !== undefined ? `(${activeProduct.godownStocks[g]} ${activeProduct.unit || "u"})` : "";
                       const isHighlighted = idx === godownSuggestionIdx;
@@ -2928,12 +2909,18 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 value={quantity}
                 onChange={e => setQuantity(e.target.value)}
                 onKeyDown={e => {
-                  if (e.key === "Enter") {
+                  if (isPlainEnter(e)) {
                     e.preventDefault();
                     if (transactionType === "grn") {
                       if (itemExpiryDateInputRef.current) itemExpiryDateInputRef.current.focus();
                       else handleAddItem();
-                    } else rateInputRef.current?.focus();
+                    } else if (rateInputRef.current) {
+                      rateInputRef.current.focus();
+                    } else if (itemExpiryDateInputRef.current) {
+                      itemExpiryDateInputRef.current.focus();
+                    } else {
+                      handleAddItem();
+                    }
                   }
                 }}
                 placeholder="Qty..."
@@ -2954,7 +2941,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                     value={rate}
                     onChange={e => setRate(e.target.value)}
                     onKeyDown={e => {
-                      if (e.key === "Enter") {
+                      if (isPlainEnter(e)) {
                         e.preventDefault();
                         if (itemExpiryDateInputRef.current) {
                           itemExpiryDateInputRef.current.focus();
@@ -3002,11 +2989,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 allowClear
                 value={itemExpiryDate}
                 onChange={setItemExpiryDate}
-                onKeyDown={e => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleAddItem();
-                  }
+                onEnterCommit={(committedIso, e) => {
+                  e.preventDefault();
+                  handleAddItem(undefined, committedIso);
                 }}
                 className="w-full px-1.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
               />
@@ -3098,6 +3083,12 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                               wrapperClassName="w-32"
                               value={item.expiryDate || ""}
                               onChange={val => handleUpdateCartItem(idx, { expiryDate: val })}
+                              onEnterCommit={(_iso, e) => {
+                                e.preventDefault();
+                                const nextEl = document.querySelector<HTMLInputElement>(`[data-purchase-cart-qty="${idx}"]`);
+                                nextEl?.focus();
+                                nextEl?.select?.();
+                              }}
                               className="w-full px-1.5 py-0.5 text-center tabular-nums text-xs border border-transparent hover:border-border rounded bg-transparent"
                             />
                           </td>
@@ -3105,11 +3096,30 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                             <div className="flex flex-col items-end">
                               <div className="flex items-center justify-end gap-1">
                                 <input
+                                  data-purchase-cart-qty={idx}
                                   type="number"
                                   min="0.001"
                                   step="any"
                                   value={item.quantity}
                                   onChange={e => handleUpdateCartItem(idx, { quantity: Math.max(0.001, parseFloat(e.target.value) || 0) })}
+                                  onKeyDown={e => {
+                                    if (isPlainEnter(e)) {
+                                      e.preventDefault();
+                                      if (transactionType !== "grn") {
+                                        const rateEl = document.querySelector<HTMLInputElement>(`[data-purchase-cart-rate="${idx}"]`);
+                                        rateEl?.focus();
+                                        rateEl?.select?.();
+                                      } else {
+                                        const nextQtyEl = document.querySelector<HTMLInputElement>(`[data-purchase-cart-qty="${idx + 1}"]`);
+                                        if (nextQtyEl) {
+                                          nextQtyEl.focus();
+                                          nextQtyEl.select?.();
+                                        } else {
+                                          productSearchRef.current?.focus();
+                                        }
+                                      }
+                                    }
+                                  }}
                                   className="w-20 px-1.5 py-0.5 text-right tabular-nums font-bold bg-transparent border border-transparent hover:border-border rounded text-xs"
                                 />
                                 <span className="text-[10px] text-muted-foreground tabular-nums">{item.unit || prod?.unit || "units"}</span>
@@ -3124,11 +3134,24 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           {transactionType !== "grn" && (
                             <td className="px-2 py-1.5 text-right">
                               <input
+                                data-purchase-cart-rate={idx}
                                 type="number"
                                 step="any"
                                 min="0"
                                 value={item.pricePerUnit}
                                 onChange={e => handleUpdateCartItem(idx, { pricePerUnit: Math.max(0, parseFloat(e.target.value) || 0) })}
+                                onKeyDown={e => {
+                                  if (isPlainEnter(e)) {
+                                    e.preventDefault();
+                                    const nextQtyEl = document.querySelector<HTMLInputElement>(`[data-purchase-cart-qty="${idx + 1}"]`);
+                                    if (nextQtyEl) {
+                                      nextQtyEl.focus();
+                                      nextQtyEl.select?.();
+                                    } else {
+                                      productSearchRef.current?.focus();
+                                    }
+                                  }
+                                }}
                                 className="w-20 px-1.5 py-0.5 text-right tabular-nums bg-transparent border border-transparent hover:border-border rounded text-xs"
                               />
                             </td>

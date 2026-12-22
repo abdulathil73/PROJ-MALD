@@ -279,7 +279,7 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
                       : "bg-input-background text-muted-foreground border-border hover:bg-secondary/40"
                   }`}
                 >
-                  <span>Rf</span> MVR
+                  <span>MVR</span>
                 </button>
               </div>
             </div>
@@ -298,7 +298,7 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
             </div>
             <div>
               <label className="block tabular-nums text-[10px] text-amber-600 dark:text-amber-400 font-bold uppercase mb-1">
-                Credit Limit (Amount {type === "Supplier" ? (currency === "USD" ? "$" : "Rf") : "MVR"})
+                Credit Limit (Amount {type === "Supplier" ? (currency === "USD" ? "$" : "MVR") : "MVR"})
               </label>
               <input
                 type="number"

@@ -953,7 +953,7 @@ function CostingPage({
                           : "bg-input-background text-muted-foreground border-border hover:bg-secondary/40"
                       }`}
                     >
-                      {curr === "USD" ? "$ USD" : curr === "EUR" ? "€ EUR" : curr === "INR" ? "₹ INR" : "Rf MVR"}
+                      {curr === "USD" ? "$ USD" : curr === "EUR" ? "€ EUR" : curr === "INR" ? "₹ INR" : "MVR"}
                     </button>
                   ))}
                 </div>

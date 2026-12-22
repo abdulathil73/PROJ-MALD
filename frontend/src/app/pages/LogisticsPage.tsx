@@ -1455,7 +1455,7 @@ function LogisticsPage({
             type="button"
             onClick={() => {
               setPurchaseCurrency("MVR");
-              toast.info("Switched logistics currency to MVR (Rf)");
+              toast.info("Switched logistics currency to MVR");
             }}
             className={`px-3 py-1 min-h-[32px] rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer ${
               purchaseCurrency === "MVR"
@@ -1463,7 +1463,7 @@ function LogisticsPage({
                 : "text-muted-foreground hover:bg-secondary/70"
             }`}
           >
-            Rf MVR
+            MVR
           </button>
           <button
             type="button"
@@ -1510,7 +1510,7 @@ function LogisticsPage({
                             : "bg-primary/10 text-primary border-primary/25"
                         }`}
                       >
-                        CURRENCY: {activeSupplier.currency === "USD" ? "$ USD" : "Rf MVR"}
+                        CURRENCY: {activeSupplier.currency === "USD" ? "$ USD" : "MVR"}
                       </span>
                     </>
                   )}
@@ -1588,7 +1588,7 @@ function LogisticsPage({
                                       : "bg-primary/10 text-primary border-primary/25"
                                   }`}
                                 >
-                                  {s.currency === "USD" ? "$ USD" : "Rf MVR"}
+                                  {s.currency === "USD" ? "$ USD" : "MVR"}
                                 </span>
                               </div>
                               {s.phone && <span className="tabular-nums text-muted-foreground text-[10px]">{s.phone}</span>}
