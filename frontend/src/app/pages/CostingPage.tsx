@@ -1184,7 +1184,7 @@ function CostingPage({
                           setQuickAddSelectedProduct(null);
                           setShowQuickAddDropdown(true);
                         }}
-                        onFocus={() => setShowQuickAddDropdown(true)}
+                        onClick={() => setShowQuickAddDropdown(true)}
                         onBlur={() => setTimeout(() => setShowQuickAddDropdown(false), 250)}
                         placeholder="Search or pick created product..."
                         className="w-full bg-input-background border border-border focus:border-primary focus:bg-card px-3 py-2 rounded-lg text-xs font-bold text-foreground focus:outline-none shadow-xs"

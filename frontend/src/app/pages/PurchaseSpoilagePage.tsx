@@ -734,17 +734,27 @@ function PurchaseSpoilagePage({
                       if (productId) setProductId("");
                     }}
                     ref={productSearchRef}
-                    onFocus={() => setShowSuggestions(true)}
+                    onClick={() => setShowSuggestions(true)}
+                    onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
                     onKeyDown={e => {
                       const key = e.key;
                       if (key === "ArrowDown") {
                         e.preventDefault();
-                        setSuggestionIdx(prev => Math.min(filteredProducts.length - 1, prev + 1));
+                        if (!showSuggestions) {
+                          setShowSuggestions(true);
+                          setSuggestionIdx(0);
+                        } else {
+                          setSuggestionIdx(prev => Math.min(filteredProducts.length - 1, prev + 1));
+                        }
                         return;
                       }
                       if (key === "ArrowUp") {
                         e.preventDefault();
-                        setSuggestionIdx(prev => Math.max(0, prev - 1));
+                        if (!showSuggestions) {
+                          setShowSuggestions(true);
+                        } else {
+                          setSuggestionIdx(prev => Math.max(0, prev - 1));
+                        }
                         return;
                       }
                       if (key === "Escape") {

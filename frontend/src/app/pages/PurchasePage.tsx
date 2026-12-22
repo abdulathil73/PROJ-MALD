@@ -949,14 +949,20 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     }
   };
 
-  // Auto-focus supplier input and open dropdown suggestions when selecting/navigating to Purchase feature or returning from history
+  const suppressPartnerOpenOnFocusRef = useRef(false);
+
+  // Auto-focus supplier input cleanly without flashing dropdown suggestions open on mount
   useEffect(() => {
     if (viewMode === "new" && !isInvoiceOpen) {
       let notified = false;
       const focusFirstInput = () => {
         if (partnerInputRef.current) {
-          partnerInputRef.current.focus();
-          partnerInputRef.current.select();
+          if (document.activeElement !== partnerInputRef.current) {
+            suppressPartnerOpenOnFocusRef.current = true;
+            partnerInputRef.current.focus();
+            partnerInputRef.current.select();
+            suppressPartnerOpenOnFocusRef.current = false;
+          }
           setShowSupplierSuggestions(false);
           if (!notified) {
             notified = true;
@@ -964,19 +970,15 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               id: "purchase-partner-prompt",
             });
           }
-        } else if (productSearchRef.current) {
+        } else if (productSearchRef.current && document.activeElement !== productSearchRef.current) {
           productSearchRef.current.focus();
         }
       };
 
       focusFirstInput();
-      const t1 = setTimeout(focusFirstInput, 50);
-      const t2 = setTimeout(focusFirstInput, 150);
-      const t3 = setTimeout(focusFirstInput, 300);
+      const t1 = setTimeout(focusFirstInput, 60);
       return () => {
         clearTimeout(t1);
-        clearTimeout(t2);
-        clearTimeout(t3);
       };
     }
   }, [viewMode, transactionType, isInvoiceOpen]);
@@ -2346,7 +2348,12 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           setSelectedSupplierId("");
                         }
                       }}
-                      onFocus={() => setShowSupplierSuggestions(true)}
+                      onFocus={() => {
+                        if (!suppressPartnerOpenOnFocusRef.current) {
+                          setShowSupplierSuggestions(true);
+                        }
+                      }}
+                      onClick={() => setShowSupplierSuggestions(true)}
                       onBlur={() => setTimeout(() => setShowSupplierSuggestions(false), 200)}
                       onKeyDown={handleSupplierSearchKeyDown}
                       placeholder="Search or enter Supplier vendor name..."

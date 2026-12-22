@@ -612,35 +612,66 @@ export default function App() {
       const mainEl = document.querySelector("main") || document.getElementById("main-content") || document.body;
       if (!mainEl) return false;
 
-      // Prefer non-readonly, non-disabled input, select, textarea elements
-      let targets = Array.from(mainEl.querySelectorAll<HTMLElement>(
-        'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
-      ));
-
-      if (targets.length === 0) {
-        targets = Array.from(mainEl.querySelectorAll<HTMLElement>(
-          'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]), select:not([disabled]), textarea:not([disabled])'
-        ));
+      // Never steal focus if the active page or user already focused a field inside <main>
+      const currentActive = document.activeElement as HTMLElement | null;
+      if (
+        currentActive &&
+        mainEl.contains(currentActive) &&
+        currentActive !== mainEl &&
+        currentActive !== document.body
+      ) {
+        return true;
       }
 
-      for (const el of targets) {
-        const rect = el.getBoundingClientRect();
-        const style = window.getComputedStyle(el);
-        const isVisible = rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden";
-        if (isVisible) {
-          el.focus({ preventScroll: true });
-          if ("select" in el && typeof (el as any).select === "function" && (el as HTMLInputElement).type === "text") {
-            try {
-              (el as HTMLInputElement).select();
-            } catch (e) {}
-          }
-          return true;
+      const pickFirstVisible = (nodes: HTMLElement[]) => {
+        for (const el of nodes) {
+          const rect = el.getBoundingClientRect();
+          const style = window.getComputedStyle(el);
+          const isVisible =
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== "none" &&
+            style.visibility !== "hidden";
+          if (isVisible) return el;
         }
+        return null;
+      };
+
+      // Priority: explicit [data-first-field], then non-combobox inputs, then any editable input/textarea/select
+      const marked = Array.from(
+        mainEl.querySelectorAll<HTMLElement>(
+          '[data-first-field]:not([disabled]):not([readonly])'
+        )
+      );
+      const nonCombobox = Array.from(
+        mainEl.querySelectorAll<HTMLElement>(
+          'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]):not([readonly]):not([role="combobox"]), textarea:not([disabled]):not([readonly])'
+        )
+      );
+      const fallbackTargets = Array.from(
+        mainEl.querySelectorAll<HTMLElement>(
+          'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
+        )
+      );
+
+      const el =
+        pickFirstVisible(marked) ||
+        pickFirstVisible(nonCombobox) ||
+        pickFirstVisible(fallbackTargets);
+
+      if (el) {
+        el.focus({ preventScroll: true });
+        if ("select" in el && typeof (el as any).select === "function" && (el as HTMLInputElement).type === "text") {
+          try {
+            (el as HTMLInputElement).select();
+          } catch (e) {}
+        }
+        return true;
       }
       return false;
     };
 
-    const t1 = setTimeout(focusFirstInput, 80);
+    const t1 = setTimeout(focusFirstInput, 90);
     const t2 = setTimeout(focusFirstInput, 220);
 
     return () => {
@@ -1349,24 +1380,6 @@ export default function App() {
     );
     return true;
   };
-
-  // Automatically focus the first visible input field whenever user navigates to ANY feature page
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const mainContainer = document.querySelector("main") || document.body;
-      const focusable = mainContainer.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
-        "input:not([type='hidden']):not([disabled]), select:not([disabled]), textarea:not([disabled])"
-      );
-      for (let i = 0; i < focusable.length; i++) {
-        const el = focusable[i];
-        if (el.offsetWidth > 0 && el.offsetHeight > 0 && getComputedStyle(el).visibility !== "hidden") {
-          el.focus();
-          break;
-        }
-      }
-    }, 120);
-    return () => clearTimeout(timer);
-  }, [page]);
 
   // Global Keyboard Shortcuts Listener (Comprehensive Tally & ERP Standard)
   useEffect(() => {

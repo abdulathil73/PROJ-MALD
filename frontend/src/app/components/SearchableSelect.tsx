@@ -287,7 +287,11 @@ export default function SearchableSelect({
     }
     if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActive((i) => Math.max(i - 1, 0));
+      if (!open) {
+        setOpen(true);
+      } else {
+        setActive((i) => Math.max(i - 1, 0));
+      }
       return;
     }
     if (isPlainEnter) {
@@ -343,7 +347,6 @@ export default function SearchableSelect({
         onFocus={(e) => {
           if (disabled) return;
           justFocusedRef.current = true;
-          if (e.relatedTarget !== null) setOpen(true);
           e.currentTarget.select();
         }}
         onMouseUp={(e) => {
@@ -354,6 +357,23 @@ export default function SearchableSelect({
         }}
         onClick={() => {
           if (!disabled) setOpen(true);
+        }}
+        onBlur={(e) => {
+          const nextTarget = e.relatedTarget as Node | null;
+          if (nextTarget && (wrapRef.current?.contains(nextTarget) || listRef.current?.contains(nextTarget))) {
+            return;
+          }
+          if (nextTarget) {
+            setOpen(false);
+            setQuery(selectedLabel);
+            return;
+          }
+          setTimeout(() => {
+            const activeEl = document.activeElement;
+            if (activeEl && (wrapRef.current?.contains(activeEl) || listRef.current?.contains(activeEl))) return;
+            setOpen(false);
+            setQuery(selectedLabel);
+          }, 120);
         }}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
@@ -572,7 +592,11 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
     }
     if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActive((i) => Math.max(i - 1, 0));
+      if (!open) {
+        setOpen(true);
+      } else {
+        setActive((i) => Math.max(i - 1, 0));
+      }
       return;
     }
     if (isPlainEnter) {
@@ -638,7 +662,6 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
         onFocus={(e) => {
           if (disabled) return;
           justFocusedRef.current = true;
-          if (e.relatedTarget !== null) setOpen(true);
           e.currentTarget.select();
           (onFocus as any)?.(e);
         }}
@@ -657,12 +680,17 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
           if (nextTarget && (wrapRef.current?.contains(nextTarget) || listRef.current?.contains(nextTarget))) {
             return;
           }
-          setTimeout(() => {
-            const activeEl = document.activeElement;
-            if (activeEl && (wrapRef.current?.contains(activeEl) || listRef.current?.contains(activeEl))) return;
+          if (nextTarget) {
             setOpen(false);
             setQuery(selectedLabel);
-          }, 120);
+          } else {
+            setTimeout(() => {
+              const activeEl = document.activeElement;
+              if (activeEl && (wrapRef.current?.contains(activeEl) || listRef.current?.contains(activeEl))) return;
+              setOpen(false);
+              setQuery(selectedLabel);
+            }, 120);
+          }
           (onBlur as any)?.(e);
         }}
         onKeyDown={handleKeyDown}

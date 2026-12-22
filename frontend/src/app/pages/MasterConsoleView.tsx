@@ -3472,7 +3472,6 @@ export default function MasterConsoleView({
                         <Select
                           value={itemForm.unit}
                           onChange={e => setItemForm(prev => ({ ...prev, unit: e.target.value }))}
-                          onFocus={e => e.target.showPicker?.()}
                           className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold cursor-pointer"
                         >
                           {units.map(u => (
@@ -3499,7 +3498,6 @@ export default function MasterConsoleView({
                         <Select
                           value={itemForm.gstPercent ?? 0}
                           onChange={e => setItemForm(prev => ({ ...prev, gstPercent: parseFloat(e.target.value) || 0 }))}
-                          onFocus={e => e.target.showPicker?.()}
                           className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs tabular-nums font-bold cursor-pointer"
                         >
                           <option value="0">0% (GST Free)</option>

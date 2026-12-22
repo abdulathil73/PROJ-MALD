@@ -173,3 +173,40 @@ test("stepInlineTypeahead fills matching category inline on alphabet keypress, s
   const inlineCount = (masterSrc.match(/<InlineTypeaheadSelect\b/g) || []).length;
   assert.equal(inlineCount, 6, "All 6 Item Creation Category inputs in MasterConsoleView must use InlineTypeaheadSelect");
 });
+
+test("Select/SearchableSelect never auto-open dropdowns on programmatic focus and App auto-focus does not steal page focus", () => {
+  const selectSrc = fs.readFileSync(
+    path.resolve("frontend/src/app/components/SearchableSelect.tsx"),
+    "utf8"
+  );
+  assert.equal(
+    selectSrc.includes("if (e.relatedTarget !== null) setOpen(true)"),
+    false,
+    "SearchableSelect/Select must not pop open dropdown on programmatic focus"
+  );
+
+  const appSrc = fs.readFileSync(
+    path.resolve("frontend/src/app/App.tsx"),
+    "utf8"
+  );
+  assert.equal(
+    appSrc.includes("Automatically focus the first visible input field whenever user navigates to ANY feature page"),
+    false,
+    "Duplicate global auto-focus effect in App.tsx must remain removed"
+  );
+  assert.equal(
+    appSrc.includes("mainEl.contains(currentActive)"),
+    true,
+    "Global auto-focus in App.tsx must never steal focus already inside <main>"
+  );
+
+  const masterSrc = fs.readFileSync(
+    path.resolve("frontend/src/app/pages/MasterConsoleView.tsx"),
+    "utf8"
+  );
+  assert.equal(
+    masterSrc.includes("showPicker?.()"),
+    false,
+    "MasterConsoleView <Select> components must not call native showPicker()"
+  );
+});

@@ -165,21 +165,26 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
   }, [activeCompanyId]);
 
-  // Auto-focus customer input and open dropdown suggestions when selecting/navigating to Sales feature or returning from history
+  const suppressPartnerOpenOnFocusRef = useRef(false);
+
+  // Auto-focus first input cleanly without flashing dropdown suggestions open on mount
   useEffect(() => {
     if (viewMode === "new" && !isInvoiceOpen) {
       let notified = false;
       const focusFirstInput = () => {
         if (transactionType === "stock_transfer") {
-          if (dateInputRef.current) {
-            dateInputRef.current.focus();
-          } else if (salesPersonInputRef.current) {
-            salesPersonInputRef.current.focus();
+          const target = dateInputRef.current || salesPersonInputRef.current;
+          if (target && document.activeElement !== target) {
+            target.focus();
           }
         } else {
           if (partnerInputRef.current) {
-            partnerInputRef.current.focus();
-            partnerInputRef.current.select();
+            if (document.activeElement !== partnerInputRef.current) {
+              suppressPartnerOpenOnFocusRef.current = true;
+              partnerInputRef.current.focus();
+              partnerInputRef.current.select();
+              suppressPartnerOpenOnFocusRef.current = false;
+            }
             setShowCustomerSuggestions(false);
             if (!notified) {
               notified = true;
@@ -187,20 +192,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 id: "sales-partner-prompt",
               });
             }
-          } else if (productSearchRef.current) {
+          } else if (productSearchRef.current && document.activeElement !== productSearchRef.current) {
             productSearchRef.current.focus();
           }
         }
       };
 
       focusFirstInput();
-      const t1 = setTimeout(focusFirstInput, 50);
-      const t2 = setTimeout(focusFirstInput, 150);
-      const t3 = setTimeout(focusFirstInput, 300);
+      const t1 = setTimeout(focusFirstInput, 60);
       return () => {
         clearTimeout(t1);
-        clearTimeout(t2);
-        clearTimeout(t3);
       };
     }
   }, [viewMode, transactionType, isInvoiceOpen]);
@@ -1239,7 +1240,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (!showCustomerSuggestions) {
-        if (customerSearch.trim().length > 0) {
+        if (customerSuggestions.length > 0 || customerSearch.trim().length > 0) {
           setShowCustomerSuggestions(true);
           setCustomerSuggestionIdx(0);
         }
@@ -1249,7 +1250,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       if (!showCustomerSuggestions) {
-        if (customerSearch.trim().length > 0) {
+        if (customerSuggestions.length > 0 || customerSearch.trim().length > 0) {
           setShowCustomerSuggestions(true);
           setCustomerSuggestionIdx(customerSuggestions.length);
         }
@@ -2886,7 +2887,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         setSelectedCustomerId("");
                         setShowCustomerSuggestions(true);
                       }}
-                      onFocus={() => setShowCustomerSuggestions(true)}
+                      onFocus={() => {
+                        if (!suppressPartnerOpenOnFocusRef.current) {
+                          setShowCustomerSuggestions(true);
+                        }
+                      }}
+                      onClick={() => setShowCustomerSuggestions(true)}
                       onBlur={() => setTimeout(() => setShowCustomerSuggestions(false), 200)}
                       onKeyDown={handleCustomerSearchKeyDown}
                       placeholder="Type customer name or phone to select..."

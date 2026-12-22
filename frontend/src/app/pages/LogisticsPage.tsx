@@ -529,14 +529,20 @@ function LogisticsPage({
     }
   };
 
+  const suppressPartnerOpenOnFocusRef = useRef(false);
+
   useEffect(() => {
     if (viewMode === "new" && !isInvoiceOpen) {
       const focusFirstInput = () => {
         if (partnerInputRef.current) {
-          partnerInputRef.current.focus();
-          partnerInputRef.current.select();
+          if (document.activeElement !== partnerInputRef.current) {
+            suppressPartnerOpenOnFocusRef.current = true;
+            partnerInputRef.current.focus();
+            partnerInputRef.current.select();
+            suppressPartnerOpenOnFocusRef.current = false;
+          }
           setShowSupplierSuggestions(false);
-        } else if (productSearchRef.current) {
+        } else if (productSearchRef.current && document.activeElement !== productSearchRef.current) {
           productSearchRef.current.focus();
         }
       };
@@ -1545,7 +1551,12 @@ function LogisticsPage({
                           setSelectedSupplierId("");
                         }
                       }}
-                      onFocus={() => setShowSupplierSuggestions(true)}
+                      onFocus={() => {
+                        if (!suppressPartnerOpenOnFocusRef.current) {
+                          setShowSupplierSuggestions(true);
+                        }
+                      }}
+                      onClick={() => setShowSupplierSuggestions(true)}
                       onBlur={() => setTimeout(() => setShowSupplierSuggestions(false), 200)}
                       onKeyDown={handleSupplierSearchKeyDown}
                       placeholder="Search or enter Supplier vendor name..."
