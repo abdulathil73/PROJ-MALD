@@ -32,19 +32,20 @@ function buildPrompt(formType: MasterFormType): string {
   if (formType === "customer") {
     return `You are an expert ERP data-entry parser. Read the uploaded Customer Registration Form or Credit Application Form / Credit Term Agreement (typed or handwritten) and extract all available fields into a single strict JSON object with these exact keys:
 {
-  "name": "string (Applicant/Company's Name or full customer name)",
-  "phone": "string (Contact Number / primary Telephone / Phone / Mobile)",
+  "name": "string (LEGAL BUSINESS NAME / CUSTOMER / COMPANY NAME / Applicant/Company's Name)",
+  "phone": "string (MOBILE NO. / Contact Number / primary Telephone / Phone)",
   "whatsappNumber": "string (WhatsApp Number if listed, else empty)",
   "viberNumber": "string (Viber Number if listed, else empty)",
   "email": "string (primary E-Mail / Email Address)",
-  "address": "string (Registered Address, or Business Address / Billing Address / Full Address)",
-  "gstNo": "string (Registration Number / GST / TIN / Tax Registration number)",
+  "address": "string (REGISTERED ADDRESS or BUSINESS ADDRESS; on a Customer Registration Form join BUILDING NAME & NO, STREET NAME, AREA NAME, NEAR BY, CITY, ISLAND CODE, COUNTRY with commas)",
+  "gstNo": "string (GST NO. / TAX REGISTRATION NUMBER / TIN; else Company Registration Number)",
   "isCreditCustomer": boolean,
-  "creditLimitDays": number (integer days — prefer Approved Credit Period in USE ONLY section if filled, otherwise Credit Period (No of Days); 0 if cash/non-credit customer or not provided),
-  "creditLimitAmount": number (numeric MVR amount — prefer Approved Credit Limit in USE ONLY section if filled, otherwise Credit Limit MVR; 0 if cash/non-credit customer or not provided)
+  "creditLimitDays": number (integer days — prefer CREDIT PERIOD APPROVED / Approved Credit Period in the FOR SUPPLIER USE ONLY section if filled, otherwise Credit Period (No of Days); 0 if cash/non-credit customer or not provided),
+  "creditLimitAmount": number (numeric MVR amount — prefer CREDIT AMOUNT APPROVED / Approved Credit Limit in the FOR SUPPLIER USE ONLY section if filled, otherwise Credit Limit MVR; 0 if cash/non-credit customer or not provided)
 }
 Rules for Credit vs Cash/Non-Credit detection (VERY IMPORTANT):
 - Check the form header and account type stamp carefully:
+  - A "CUSTOMER REGISTRATION FORM" (no credit section) is a cash customer.
   - If the form says "CASH / NO CREDIT", "NON-CREDIT CUSTOMER", "CREDIT FACILITY: NOT REQUESTED", or has NO credit limit days/amount fields filled in, set "isCreditCustomer": false, "creditLimitDays": 0, and "creditLimitAmount": 0.
   - If the form is a "Credit Application Form" / "Credit Term Agreement" / "CREDIT FACILITY" / "CREDIT CUSTOMER" OR has positive numeric values written for Credit Period / Credit Limit Days or Credit Limit Amount, set "isCreditCustomer": true and extract the exact numbers.
 - Return ONLY valid JSON (no markdown fences, no commentary).
@@ -92,9 +93,15 @@ Rules:
   "insuranceNumber": "string",
   "insuranceIssue": "YYYY-MM-DD or empty string",
   "insuranceExpiry": "YYYY-MM-DD or empty string",
-  "healthMedicalNumber": "string",
+  "healthMedicalNumber": "string (Health Card Number)",
   "healthMedicalIssue": "YYYY-MM-DD or empty string",
-  "healthMedicalExpiry": "YYYY-MM-DD or empty string",
+  "healthMedicalExpiry": "YYYY-MM-DD or empty string (Health Card Expiry)",
+  "nationality": "string",
+  "contactNumber": "string (Contact Number)",
+  "email": "string",
+  "homeCountryContact": "string (Home Country Contact Number)",
+  "homeCountryAddress": "string",
+  "localAddress": "string",
   "basicSalary": number,
   "allowances": number,
   "overtime": number
@@ -187,6 +194,12 @@ function sanitizeParsed(formType: MasterFormType, raw: Record<string, any>): Rec
     healthMedicalNumber: str("healthMedicalNumber"),
     healthMedicalIssue: normalizeDate(raw?.healthMedicalIssue),
     healthMedicalExpiry: normalizeDate(raw?.healthMedicalExpiry),
+    nationality: str("nationality"),
+    contactNumber: str("contactNumber"),
+    email: str("email"),
+    homeCountryContact: str("homeCountryContact"),
+    homeCountryAddress: str("homeCountryAddress"),
+    localAddress: str("localAddress"),
     basicSalary,
     allowances,
     overtime,
@@ -220,10 +233,13 @@ function fallbackTextParse(formType: MasterFormType, text: string): Record<strin
 
   if (formType === "customer" || formType === "supplier") {
     const isCreditApplication = /credit\s+application\s+fo(?:rm|am)|credit\s+term\s+agreement/i.test(text);
-    const approvedDays = grab(["Approved Credit Period", "Approved Credit Days"]);
-    const approvedAmt = grab(["Approved Credit Limit"]);
+    const approvedDays = grab(["Credit Period Approved", "Approved Credit Period", "Approved Credit Days"]);
+    const approvedAmt = grab(["Credit Amount Approved", "Approved Credit Limit"]);
     return sanitizeParsed(formType, {
       name: grab([
+        "Legal Business Name",
+        "Customer / Company Name",
+        "Supplier / Company Name",
         "Applicant/Company's Name",
         "Applicant/Company’s Name",
         "Company / Customer Name",
@@ -234,7 +250,7 @@ function fallbackTextParse(formType: MasterFormType, text: string): Record<strin
         "Full Name",
         "Name",
       ]),
-      phone: grab(["Contact Number", "Telephone", "Phone / Mobile", "Phone Number", "Phone", "Mobile", "Contact"]),
+      phone: grab(["Mobile No\\.?", "Contact Number", "Telephone", "Phone / Mobile", "Phone Number", "Phone", "Mobile", "Contact"]),
       ...(formType === "customer"
         ? {
             whatsappNumber: grab(["WhatsApp Number", "WhatsApp No", "WhatsApp"]),
@@ -243,7 +259,7 @@ function fallbackTextParse(formType: MasterFormType, text: string): Record<strin
         : {}),
       email: grab(["E-Mail", "Email Address", "Email"]),
       address: grab(["Registered Address", "Business Address", "Billing Address", "Full Address", "Address", "Location"]),
-      gstNo: grab(["Registration Number", "GST / TIN No", "GST No", "GSTIN", "TIN", "Tax ID"]),
+      gstNo: grab(["Tax Registration Number", "GST / TIN No", "GST No", "Registration Number", "GSTIN", "TIN", "Tax ID"]),
       currency: grab(["Currency", "Billing Currency"]) || "MVR",
       ...(formType === "customer" && isCreditApplication ? { isCreditCustomer: true } : {}),
       creditLimitDays:
@@ -276,9 +292,9 @@ function fallbackTextParse(formType: MasterFormType, text: string): Record<strin
     insuranceNumber: grab(["Insurance Number", "Insurance No"]),
     insuranceIssue: grab(["Insurance Issue Date", "Insurance Issue"]),
     insuranceExpiry: grab(["Insurance Expiry Date", "Insurance Expiry"]),
-    healthMedicalNumber: grab(["Health / Medical Number", "Medical Number", "Health No"]),
+    healthMedicalNumber: grab(["Health Card Number", "Health / Medical Number", "Medical Number", "Health No"]),
     healthMedicalIssue: grab(["Health / Medical Issue Date", "Medical Issue"]),
-    healthMedicalExpiry: grab(["Health / Medical Expiry Date", "Medical Expiry"]),
+    healthMedicalExpiry: grab(["Health Card Expiry", "Health / Medical Expiry Date", "Medical Expiry"]),
     basicSalary: grab(["Basic Salary", "Basic"]),
     allowances: grab(["Allowances", "Allowance"]),
     overtime: grab(["Overtime", "OT"]),
