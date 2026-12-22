@@ -88,6 +88,7 @@ function getPageTitle(page: string): string {
     case "reports-outstanding": return "Outstanding Summary";
     case "reports-closing-stock": return "Closing Stock";
     case "reports-day-book": return "Day Book";
+    case "reports-day-end": return "Day End Report";
     case "reports-spoilage": return "Spoilage Report";
     case "reports-sales-person": return "Salesperson Report";
     case "reports-purchase-person": return "Purchase Person Report";

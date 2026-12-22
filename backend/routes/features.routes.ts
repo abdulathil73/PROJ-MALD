@@ -592,4 +592,96 @@ router.delete("/costing/:id", async (req, res) => {
   }
 });
 
+// ─── DAY END REPORTS ─────────────────────────────────────────────────────────
+async function ensureDayEndTable() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS day_end_reports (
+      id TEXT PRIMARY KEY,
+      seq_order BIGSERIAL,
+      sheet_no TEXT NOT NULL DEFAULT '',
+      date TEXT NOT NULL UNIQUE,
+      payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+      saved_by TEXT NOT NULL DEFAULT '',
+      extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+}
+
+router.get("/day-end", async (req, res) => {
+  try {
+    await ensureDayEndTable();
+    const date = typeof req.query.date === "string" ? req.query.date.trim() : "";
+    const rows = date
+      ? (await pool.query(`SELECT * FROM day_end_reports WHERE date = $1 ORDER BY seq_order DESC`, [date])).rows
+      : (await pool.query(`SELECT * FROM day_end_reports ORDER BY date DESC, seq_order DESC`)).rows;
+
+    res.json(
+      rows.map((r) => ({
+        id: r.id,
+        sheetNo: r.sheet_no || "",
+        date: r.date,
+        payload: r.payload && typeof r.payload === "object" ? r.payload : {},
+        savedBy: r.saved_by || "",
+        updatedAt: r.updated_at,
+        createdAt: r.created_at,
+      }))
+    );
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post("/day-end", async (req, res) => {
+  try {
+    await ensureDayEndTable();
+    const date = String(req.body?.date || req.body?.payload?.date || "").trim();
+    if (!date) return res.status(400).json({ error: "Day End date is required." });
+
+    const sheetNo = String(req.body?.sheetNo ?? req.body?.payload?.sheetNo ?? "").trim();
+    const savedBy = String(req.body?.savedBy || "").trim();
+    const payload =
+      req.body?.payload && typeof req.body.payload === "object"
+        ? { ...req.body.payload, date, sheetNo }
+        : { date, sheetNo };
+    const id = makeId("dayend", req.body?.id || `dayend_${date}`);
+
+    const { rows } = await pool.query(
+      `INSERT INTO day_end_reports (id, sheet_no, date, payload, saved_by, extra, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW())
+       ON CONFLICT (date) DO UPDATE SET
+         sheet_no = EXCLUDED.sheet_no,
+         payload = EXCLUDED.payload,
+         saved_by = EXCLUDED.saved_by,
+         updated_at = NOW()
+       RETURNING *`,
+      [id, sheetNo, date, JSON.stringify(payload), savedBy, JSON.stringify({})]
+    );
+
+    const saved = rows[0];
+    res.status(201).json({
+      id: saved.id,
+      sheetNo: saved.sheet_no || "",
+      date: saved.date,
+      payload: saved.payload && typeof saved.payload === "object" ? saved.payload : payload,
+      savedBy: saved.saved_by || "",
+      updatedAt: saved.updated_at,
+      createdAt: saved.created_at,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.delete("/day-end/:id", async (req, res) => {
+  try {
+    await ensureDayEndTable();
+    await pool.query(`DELETE FROM day_end_reports WHERE id = $1`, [req.params.id]);
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 export default router;
