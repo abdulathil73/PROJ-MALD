@@ -1,4 +1,5 @@
 import {
+  FIXED_CASH_IN_DRAWER,
   calculateDayEndSheet,
   formatDayEndAmount,
   formatDayEndDateDash,
@@ -183,9 +184,7 @@ export async function buildDayEndPdf(input: DayEndInputValues, activeCompanyId?:
     textColor?: [number, number, number];
     prefix?: string;
   }[] = [
-    { label: "ADD EXPENSES", value: input.addExpenses, textColor: DANGER },
-    { label: "SUB-TOTAL", value: computed.subTotalWithExpenses, fill: SOFT_BG, bold: true },
-    { label: "LESS CASH IN DRAWER", value: input.lessCashInDrawer },
+    { label: "LESS CASH IN DRAWER (FIXED)", value: FIXED_CASH_IN_DRAWER },
     { label: "SUB-TOTAL", value: computed.subTotalAfterDrawer, fill: SOFT_BG, bold: true },
     { label: "DEPOSIT CASH", value: computed.depositCash, bold: true },
     {
@@ -194,13 +193,6 @@ export async function buildDayEndPdf(input: DayEndInputValues, activeCompanyId?:
       bold: true,
       fill: isShortage ? DANGER_TINT : isExcess ? PRIMARY_TINT : SOFT_BG,
       textColor: isShortage ? DANGER : isExcess ? PRIMARY : TEXT_DARK,
-    },
-    {
-      label: "CASH PAID TO OFFICE",
-      value: computed.cashPaidToOffice,
-      bold: true,
-      fill: PRIMARY,
-      textColor: WHITE,
       prefix: "MVR ",
     },
   ];

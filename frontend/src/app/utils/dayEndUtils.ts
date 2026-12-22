@@ -5,6 +5,8 @@ import { getNormalizedEntryPayments } from "./splitPaymentUtils";
 export const DAY_END_DENOMINATIONS = [1000, 500, 100, 50, 20, 10, 5, 2, 1] as const;
 export type DayEndDenomination = (typeof DAY_END_DENOMINATIONS)[number];
 
+export const FIXED_CASH_IN_DRAWER = 9000;
+
 export type DenominationCounts = Record<DayEndDenomination, number>;
 
 export interface DayEndInputValues {
@@ -18,7 +20,6 @@ export interface DayEndInputValues {
   creditCollectionChequeOrCard: number;
   creditCollectionTransfer: number;
   denominations: DenominationCounts;
-  addExpenses: number;
   lessCashInDrawer: number;
 }
 
@@ -31,11 +32,10 @@ export interface DayEndComputedValues {
     amount: number;
   }[];
   denominationTotal: number;
-  subTotalWithExpenses: number;
+  lessCashInDrawer: number;
   subTotalAfterDrawer: number;
   depositCash: number;
   shortageExcess: number;
-  cashPaidToOffice: number;
 }
 
 export interface SavedDayEndReport {
@@ -103,8 +103,7 @@ export function normalizeDayEndPayload(
     creditCollectionChequeOrCard: Number(p.creditCollectionChequeOrCard) || 0,
     creditCollectionTransfer,
     denominations: normalizeDenominations(p.denominations),
-    addExpenses: Number(p.addExpenses) || 0,
-    lessCashInDrawer: Number(p.lessCashInDrawer) || 0,
+    lessCashInDrawer: FIXED_CASH_IN_DRAWER,
   };
 }
 
@@ -210,7 +209,6 @@ export function computeDayEndAutoValues(
   let creditCollectionCash = 0;
   let creditCollectionChequeOrCard = 0;
   let creditCollectionTransfer = 0;
-  let addExpenses = 0;
 
   for (const v of vouchers || []) {
     if (!v || normalizeIsoDay(v.date) !== targetDay) continue;
@@ -229,9 +227,6 @@ export function computeDayEndAutoValues(
       } else if (mode === "bank" || mode === "online" || text.includes("transfer")) {
         creditCollectionTransfer += amt;
       }
-    } else if (vType === "payment" && mode === "cash") {
-      // Cash paid out of the drawer during the day (expenses / cash payouts)
-      addExpenses += amt;
     }
   }
 
@@ -246,8 +241,7 @@ export function computeDayEndAutoValues(
     creditCollectionChequeOrCard: round2(creditCollectionChequeOrCard),
     creditCollectionTransfer: round2(creditCollectionTransfer),
     denominations: options?.denominations ? normalizeDenominations(options.denominations) : createEmptyDenominations(),
-    addExpenses: round2(addExpenses),
-    lessCashInDrawer: round2(options?.lessCashInDrawer ?? 0),
+    lessCashInDrawer: FIXED_CASH_IN_DRAWER,
   };
 }
 
@@ -256,11 +250,10 @@ export function computeDayEndAutoValues(
  * - CASH SALES = TOTAL SALES - CREDIT SALES - TRANSFER - CARD
  * - TOTAL CASH = CASH SALES + CREDIT COLLECTION CASH
  * - DENOMINATION TOTAL = sum(denomination * count) across 1000, 500, 100, 50, 20, 10, 5, 2, 1
- * - SUB-TOTAL (1) = DENOMINATION TOTAL + ADD EXPENSES
- * - SUB-TOTAL (2) = SUB-TOTAL (1) - LESS CASH IN DRAWER
+ * - LESS CASH IN DRAWER = 9,000.00 (fixed)
+ * - SUB-TOTAL = DENOMINATION TOTAL - LESS CASH IN DRAWER
  * - DEPOSIT CASH = TOTAL CASH
- * - SHORTAGE/EXCESS = SUB-TOTAL (2) - DEPOSIT CASH  (negative = shortage, positive = excess)
- * - CASH PAID TO OFFICE = DEPOSIT CASH
+ * - SHORTAGE/EXCESS = SUB-TOTAL - DEPOSIT CASH  (negative = shortage, positive = excess)
  */
 export function calculateDayEndSheet(input: DayEndInputValues): DayEndComputedValues {
   const totalSales = Number(input.totalSales) || 0;
@@ -288,26 +281,21 @@ export function calculateDayEndSheet(input: DayEndInputValues): DayEndComputedVa
   });
 
   const denominationTotal = round2(denominationRows.reduce((sum, r) => sum + r.amount, 0));
-  const addExpenses = Number(input.addExpenses) || 0;
-  const subTotalWithExpenses = round2(denominationTotal + addExpenses);
-
-  const lessCashInDrawer = Number(input.lessCashInDrawer) || 0;
-  const subTotalAfterDrawer = round2(subTotalWithExpenses - lessCashInDrawer);
+  const lessCashInDrawer = FIXED_CASH_IN_DRAWER;
+  const subTotalAfterDrawer = round2(denominationTotal - lessCashInDrawer);
 
   const depositCash = totalCash;
   const shortageExcess = round2(subTotalAfterDrawer - depositCash);
-  const cashPaidToOffice = depositCash;
 
   return {
     cashSales,
     totalCash,
     denominationRows,
     denominationTotal,
-    subTotalWithExpenses,
+    lessCashInDrawer,
     subTotalAfterDrawer,
     depositCash,
     shortageExcess,
-    cashPaidToOffice,
   };
 }
 

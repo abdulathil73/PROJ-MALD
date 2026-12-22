@@ -17,6 +17,7 @@ import { PRECONFIGURED_COMPANIES } from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "./SharedWidgets";
 import {
   DAY_END_DENOMINATIONS,
+  FIXED_CASH_IN_DRAWER,
   calculateDayEndSheet,
   computeDayEndAutoValues,
   createEmptyDenominations,
@@ -55,8 +56,6 @@ const INPUT_ORDER = [
   "denom_5",
   "denom_2",
   "denom_1",
-  "addExpenses",
-  "lessCashInDrawer",
 ] as const;
 
 function getLocalTodayIso(): string {
@@ -163,12 +162,10 @@ export default function DayEndReportView({
       return;
     }
 
-    const lastDrawer = savedReports.length > 0 ? Number(savedReports[0]?.payload?.lessCashInDrawer) || 0 : 0;
     const nextSheetNo = getNextDayEndSheetNo(savedReports);
     setValues(
       computeDayEndAutoValues(selectedDate, entries, vouchers, {
         sheetNo: nextSheetNo,
-        lessCashInDrawer: lastDrawer,
         denominations: createEmptyDenominations(),
       })
     );
@@ -179,16 +176,15 @@ export default function DayEndReportView({
   const handleSyncLiveErp = () => {
     const live = computeDayEndAutoValues(selectedDate, entries, vouchers, {
       sheetNo: values.sheetNo,
-      lessCashInDrawer: values.lessCashInDrawer,
       denominations: values.denominations,
     });
     setValues((prev) => ({
       ...live,
       denominations: prev.denominations,
-      lessCashInDrawer: prev.lessCashInDrawer,
+      lessCashInDrawer: FIXED_CASH_IN_DRAWER,
     }));
     setRawInputs({});
-    toast.success(`Synced live ERP sales, credit collections & cash expenses for ${formatDayEndDateDash(selectedDate)}.`);
+    toast.success(`Synced live ERP sales & credit collections for ${formatDayEndDateDash(selectedDate)}.`);
   };
 
   const handleAmountChange = (field: keyof DayEndInputValues, raw: string) => {
@@ -262,6 +258,7 @@ export default function DayEndReportView({
       date: selectedDate,
       sheetNo: String(values.sheetNo || "").trim() || getNextDayEndSheetNo(savedReports),
       denominations: normalizeDenominations(values.denominations),
+      lessCashInDrawer: FIXED_CASH_IN_DRAWER,
     };
 
     try {
@@ -458,7 +455,7 @@ export default function DayEndReportView({
             type="button"
             onClick={handleSyncLiveErp}
             className="px-3 py-2 bg-secondary hover:bg-secondary/80 text-foreground border border-border rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Refresh Sales, Credit Collections & Cash Expenses from live ERP entries for this date"
+            title="Refresh Sales & Credit Collections from live ERP entries for this date"
           >
             <RefreshCw size={14} className="text-primary" /> Sync Live ERP
           </button>
@@ -700,67 +697,18 @@ export default function DayEndReportView({
                   </td>
                 </tr>
 
-                {/* ADD EXPENSES */}
-                <tr className="hover:bg-secondary/25 transition-colors">
+                {/* LESS CASH IN DRAWER (FIXED 9,000.00) */}
+                <tr className="bg-secondary/20">
                   <td colSpan={3} className="px-4 py-2 font-medium text-foreground">
-                    ADD EXPENSES
-                  </td>
-                  <td className="px-4 py-1.5 text-right">
-                    <input
-                      ref={(el) => {
-                        fieldRefs.current.addExpenses = el;
-                      }}
-                      type="text"
-                      inputMode="decimal"
-                      value={displayAmountInput("addExpenses")}
-                      onFocus={(e) => {
-                        const cur = Number(values.addExpenses) || 0;
-                        setRawInputs((prev) => ({ ...prev, addExpenses: cur === 0 ? "" : String(cur) }));
-                        setTimeout(() => e.target.select(), 0);
-                      }}
-                      onChange={(e) => handleAmountChange("addExpenses", e.target.value)}
-                      onBlur={() => handleAmountBlur("addExpenses")}
-                      onKeyDown={(e) => handleFieldKeyDown("addExpenses", e)}
-                      aria-label="Add Expenses"
-                      className={`${amountInputCls} text-destructive`}
-                    />
-                  </td>
-                </tr>
-
-                {/* SUB-TOTAL (Denomination + Expenses) */}
-                <tr className="bg-secondary/35">
-                  <td colSpan={3} className="px-4 py-2 font-semibold text-foreground">
-                    SUB-TOTAL
+                    <span className="inline-flex items-center gap-2">
+                      LESS CASH IN DRAWER
+                      <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-secondary border border-border text-muted-foreground">
+                        Fixed
+                      </span>
+                    </span>
                   </td>
                   <td className="px-4 py-2 text-right font-semibold text-foreground">
-                    {formatDayEndAmount(computed.subTotalWithExpenses)}
-                  </td>
-                </tr>
-
-                {/* LESS CASH IN DRAWER */}
-                <tr className="hover:bg-secondary/25 transition-colors">
-                  <td colSpan={3} className="px-4 py-2 font-medium text-foreground">
-                    LESS CASH IN DRAWER
-                  </td>
-                  <td className="px-4 py-1.5 text-right">
-                    <input
-                      ref={(el) => {
-                        fieldRefs.current.lessCashInDrawer = el;
-                      }}
-                      type="text"
-                      inputMode="decimal"
-                      value={displayAmountInput("lessCashInDrawer")}
-                      onFocus={(e) => {
-                        const cur = Number(values.lessCashInDrawer) || 0;
-                        setRawInputs((prev) => ({ ...prev, lessCashInDrawer: cur === 0 ? "" : String(cur) }));
-                        setTimeout(() => e.target.select(), 0);
-                      }}
-                      onChange={(e) => handleAmountChange("lessCashInDrawer", e.target.value)}
-                      onBlur={() => handleAmountBlur("lessCashInDrawer")}
-                      onKeyDown={(e) => handleFieldKeyDown("lessCashInDrawer", e)}
-                      aria-label="Less Cash in Drawer"
-                      className={amountInputCls}
-                    />
+                    {formatDayEndAmount(FIXED_CASH_IN_DRAWER)}
                   </td>
                 </tr>
 
@@ -788,35 +736,25 @@ export default function DayEndReportView({
                 <tr
                   className={
                     computed.shortageExcess < -0.005
-                      ? "bg-destructive/10"
+                      ? "bg-destructive/10 border-t border-destructive/25"
                       : computed.shortageExcess > 0.005
-                      ? "bg-primary/10"
-                      : "bg-secondary/20"
+                      ? "bg-primary/10 border-t border-primary/25"
+                      : "bg-primary/10 border-t border-primary/25"
                   }
                 >
-                  <td colSpan={3} className="px-4 py-2.5 font-bold text-foreground">
+                  <td colSpan={3} className="px-4 py-3 font-bold uppercase tracking-wide text-foreground">
                     SHORTAGE / EXCESS
                   </td>
                   <td
-                    className={`px-4 py-2.5 text-right font-extrabold text-[13px] ${
+                    className={`px-4 py-3 text-right font-extrabold text-sm ${
                       computed.shortageExcess < -0.005
                         ? "text-destructive"
                         : computed.shortageExcess > 0.005
                         ? "text-primary"
-                        : "text-foreground"
+                        : "text-primary"
                     }`}
                   >
-                    {formatDayEndAmount(computed.shortageExcess)}
-                  </td>
-                </tr>
-
-                {/* CASH PAID TO OFFICE */}
-                <tr className="bg-primary text-primary-foreground">
-                  <td colSpan={3} className="px-4 py-3 font-bold uppercase tracking-wide">
-                    CASH PAID TO OFFICE
-                  </td>
-                  <td className="px-4 py-3 text-right font-extrabold text-sm">
-                    MVR {formatDayEndAmount(computed.cashPaidToOffice)}
+                    MVR {formatDayEndAmount(computed.shortageExcess)}
                   </td>
                 </tr>
               </tbody>
@@ -878,7 +816,7 @@ export default function DayEndReportView({
             </div>
 
             <p className="text-[11px] text-muted-foreground leading-relaxed">
-              Press <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[10px] font-semibold text-foreground">Enter</kbd> in any field to move to the next line. Sales, Transfer, Card, Credit Collections &amp; Cash Expenses auto-populate from live ERP records for the selected date.
+              Press <kbd className="px-1.5 py-0.5 rounded bg-secondary border border-border text-[10px] font-semibold text-foreground">Enter</kbd> in any field to move to the next line. Sales, Transfer, Card &amp; Credit Collections auto-populate from live ERP records for the selected date (Cash in Drawer is fixed at MVR 9,000.00).
             </p>
           </div>
 
