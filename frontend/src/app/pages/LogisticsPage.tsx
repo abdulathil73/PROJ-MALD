@@ -1735,15 +1735,15 @@ function LogisticsPage({
           {/* 2. Horizontal item input bar (Responsive Grid on Mobile/Tablet, Single Row on XL Desktop) */}
           <div className="bg-secondary/30 border border-border p-2.5 sm:p-2 rounded-lg grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:flex xl:flex-nowrap items-end gap-2 shadow-sm flex-shrink-0 relative z-30">
             {/* Product Search */}
-            <div className="col-span-2 sm:col-span-3 md:col-span-4 xl:flex-1 xl:min-w-[200px] min-w-0">
-              <div className="flex items-center justify-between mb-0.5 gap-1.5 overflow-hidden">
-                <span className="text-[10px] tabular-nums font-bold text-foreground flex items-center gap-1 whitespace-nowrap shrink-0">
-                  <Activity size={12} className="text-rose-500 shrink-0" /> SEARCH ITEM [CTRL+K]
+            <div className="col-span-2 sm:col-span-3 md:col-span-4 xl:flex-[2] xl:min-w-[280px] min-w-0">
+              <div className="flex items-center justify-between mb-1 gap-1.5 overflow-hidden">
+                <span className="text-[11px] tabular-nums font-bold text-foreground flex items-center gap-1 whitespace-nowrap shrink-0">
+                  <Activity size={13} className="text-rose-500 shrink-0" /> SEARCH ITEM [CTRL+K]
                 </span>
                 {activeProduct && (
-                  <div className="flex items-center gap-1 overflow-hidden whitespace-nowrap truncate text-[9px] tabular-nums">
+                  <div className="flex items-center gap-1 overflow-hidden whitespace-nowrap truncate text-[10px] tabular-nums">
                     {activeProduct.category && (
-                      <span className="font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1 py-0.2 rounded border border-amber-500/20 shrink-0">
+                      <span className="font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 shrink-0">
                         {activeProduct.category}
                       </span>
                     )}
@@ -1766,7 +1766,7 @@ function LogisticsPage({
                   onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
                   onKeyDown={handleProductSearchKeyDown}
                   placeholder="Scan barcode or type item name..."
-                  className="w-full pl-3 pr-8 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-rose-500 font-bold shadow-sm"
+                  className="w-full pl-3.5 pr-9 py-2.5 min-h-[42px] border-2 border-rose-500/35 focus:border-rose-500 rounded-lg bg-input-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/30 font-bold shadow-sm"
                 />
                 <button
                   type="button"
@@ -1776,27 +1776,27 @@ function LogisticsPage({
                     setShowSuggestions(!showSuggestions);
                     if (!showSuggestions) productSearchRef.current?.focus();
                   }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-rose-500 transition-colors cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-rose-500 transition-colors cursor-pointer"
                 >
-                  <ChevronDown className="w-4 h-4" />
+                  <ChevronDown className="w-5 h-5" />
                 </button>
                 {showSuggestions && suggestions.length > 0 && (
-                  <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
+                  <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[380px] overflow-y-auto bg-card border-2 border-rose-500/35 rounded-lg shadow-2xl z-40 font-sans text-sm divide-y divide-border/50">
                     {suggestions.map((prod, idx) => (
                       <button
                         key={prod.id}
                         type="button"
                         onMouseDown={e => e.preventDefault()}
                         onClick={() => handleSelectSuggestion(prod)}
-                        className={`w-full text-left px-3 py-2 hover:bg-secondary/60 flex items-center justify-between gap-2 transition-colors ${
+                        className={`w-full text-left px-4 py-2.5 hover:bg-secondary/60 flex items-center justify-between gap-3 transition-colors ${
                           idx === suggestionIdx ? "bg-primary/15 font-bold text-primary" : ""
                         }`}
                         data-active={idx === suggestionIdx}
                       >
-                        <div className="flex items-center gap-1.5 truncate">
-                          <span className="truncate font-bold text-foreground">{prod.name}</span>
-                          <span className="text-[9px] tabular-nums text-muted-foreground">({prod.unit || "kg"})</span>
-                          <span className="text-[9px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20 flex-shrink-0">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <span className="truncate font-bold text-foreground text-sm">{prod.name}</span>
+                          <span className="text-[11px] tabular-nums text-muted-foreground">({prod.unit || "kg"})</span>
+                          <span className="text-[11px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20 flex-shrink-0">
                             GST {prod.gstPercent ?? 0}%
                           </span>
                         </div>

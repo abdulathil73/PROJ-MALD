@@ -3293,15 +3293,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           <div className="bg-secondary/30 border border-border p-2.5 sm:p-2 rounded-lg grid grid-cols-2 sm:grid-cols-4 xl:flex xl:flex-nowrap items-end gap-2 xl:gap-1.5 shadow-sm flex-shrink-0 relative z-30">
             
             {/* Barcode & Product Search */}
-            <div className="col-span-2 sm:col-span-4 xl:flex-1 xl:min-w-[180px] min-w-0">
-              <div className="flex items-center justify-between mb-0.5 gap-1.5 overflow-hidden">
-                <span className="text-[10px] tabular-nums font-bold text-foreground flex items-center gap-1 whitespace-nowrap shrink-0">
-                  <Activity size={12} className="text-primary shrink-0" /> SEARCH ITEM [CTRL+K]
+            <div className="col-span-2 sm:col-span-4 xl:flex-[2] xl:min-w-[280px] min-w-0">
+              <div className="flex items-center justify-between mb-1 gap-1.5 overflow-hidden">
+                <span className="text-[11px] tabular-nums font-bold text-foreground flex items-center gap-1 whitespace-nowrap shrink-0">
+                  <Activity size={13} className="text-primary shrink-0" /> SEARCH ITEM [CTRL+K]
                 </span>
                 {activeProduct && (
-                  <div className="flex items-center gap-1 overflow-hidden whitespace-nowrap truncate text-[9px] tabular-nums">
+                  <div className="flex items-center gap-1 overflow-hidden whitespace-nowrap truncate text-[10px] tabular-nums">
                     {activeProduct.category && (
-                      <span className="font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1 py-0.2 rounded border border-amber-500/20 shrink-0">
+                      <span className="font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 shrink-0">
                         {activeProduct.category}
                       </span>
                     )}
@@ -3310,7 +3310,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     </span>
                     {activeProductHeldQty > 0 && (
                       <span
-                        className="font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-1 py-0.2 rounded border border-amber-500/30 shrink-0"
+                        className="font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30 shrink-0"
                         title={`Held by quotation(s): ${Array.from(new Set(activeProductHoldingQuotations.map((h) => h.refNo))).join(", ")}`}
                       >
                         🔒 HELD: {activeProductHeldQty} {activeProduct.unit || "kg"}
@@ -3329,7 +3329,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
                   onKeyDown={handleProductSearchKeyDown}
                   placeholder="Scan barcode or type item name..."
-                  className="w-full pl-3 pr-8 py-2 border-2 border-primary/40 focus:border-primary rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-inner"
+                  className="w-full pl-3.5 pr-9 py-2.5 min-h-[42px] border-2 border-primary/40 focus:border-primary rounded-lg bg-input-background text-foreground text-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-inner"
                 />
                 <button
                   type="button"
@@ -3339,24 +3339,24 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     setShowSuggestions(!showSuggestions);
                     if (!showSuggestions) productSearchRef.current?.focus();
                   }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
                   title="Toggle Dropdown Options"
                 >
-                  <ChevronDown className="w-4 h-4" />
+                  <ChevronDown className="w-5 h-5" />
                 </button>
                 {showSuggestions && suggestions.length > 0 && (
-                  <div className="absolute left-0 mt-1 w-full max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
+                  <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[380px] overflow-y-auto bg-card border-2 border-primary/35 rounded-lg shadow-2xl z-40 font-sans text-sm divide-y divide-border/50">
                     {suggestions.map((item, idx) => (
                       <button
                         key={item.id}
                         type="button"
                         onMouseDown={e => e.preventDefault()}
                         onClick={() => handleSelectSuggestion(item)}
-                        className={`w-full text-left px-3.5 py-2 hover:bg-secondary/60 flex items-center justify-between ${idx === suggestionIdx ? 'bg-primary/15 font-bold' : ''}`}
+                        className={`w-full text-left px-4 py-2.5 hover:bg-secondary/60 flex items-center justify-between gap-3 transition-colors ${idx === suggestionIdx ? 'bg-primary/15 font-bold' : ''}`}
                       >
-                        <div className="flex items-center gap-2 truncate">
-                          <span className="font-bold text-foreground truncate">{item.displayName}</span>
-                          <span className="text-[9px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20 flex-shrink-0">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <span className="font-bold text-foreground text-sm truncate">{item.displayName}</span>
+                          <span className="text-[11px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20 flex-shrink-0">
                             GST {item.product.gstPercent ?? 0}%
                           </span>
                         </div>
@@ -3365,12 +3365,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                           const heldSt = heldStockSummary.getHeldQty(item.product.id);
                           const freeSt = Math.max(0, totalSt - heldSt);
                           return (
-                            <div className="flex items-center gap-1 flex-shrink-0">
-                              <span className="tabular-nums text-[10px] text-primary font-bold bg-primary/10 px-1.5 py-0.5 rounded border border-primary/25">
+                            <div className="flex items-center gap-1.5 flex-shrink-0">
+                              <span className="tabular-nums text-xs text-primary font-bold bg-primary/10 px-2 py-0.5 rounded border border-primary/25">
                                 {formatPackedStock(freeSt, item.packingType, item.product?.unit)}
                               </span>
                               {heldSt > 0 && (
-                                <span className="tabular-nums text-[9.5px] text-amber-700 dark:text-amber-300 font-bold bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30">
+                                <span className="tabular-nums text-[11px] text-amber-700 dark:text-amber-300 font-bold bg-amber-500/15 px-2 py-0.5 rounded border border-amber-500/30">
                                   🔒 {heldSt} held
                                 </span>
                               )}

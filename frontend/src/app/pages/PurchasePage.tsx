@@ -2752,15 +2752,15 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           <div className="bg-secondary/30 border border-border p-2.5 sm:p-2 rounded-lg grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:flex xl:flex-nowrap items-end gap-2 xl:gap-1.5 shadow-sm flex-shrink-0 relative z-30">
             
             {/* Barcode & Product Search */}
-            <div className="col-span-2 sm:col-span-3 md:col-span-4 xl:flex-1 xl:min-w-[160px] min-w-0">
-              <div className="flex items-center justify-between mb-0.5 gap-1.5 overflow-hidden">
-                <span className="text-[10px] tabular-nums font-bold text-foreground flex items-center gap-1 whitespace-nowrap shrink-0">
-                  <Activity size={12} className="text-rose-500 shrink-0" /> SEARCH ITEM [CTRL+K]
+            <div className="col-span-2 sm:col-span-3 md:col-span-4 xl:flex-[2] xl:min-w-[280px] min-w-0">
+              <div className="flex items-center justify-between mb-1 gap-1.5 overflow-hidden">
+                <span className="text-[11px] tabular-nums font-bold text-foreground flex items-center gap-1 whitespace-nowrap shrink-0">
+                  <Activity size={13} className="text-rose-500 shrink-0" /> SEARCH ITEM [CTRL+K]
                 </span>
                 {activeProduct && (
-                  <div className="flex items-center gap-1 overflow-hidden whitespace-nowrap truncate text-[9px] tabular-nums">
+                  <div className="flex items-center gap-1 overflow-hidden whitespace-nowrap truncate text-[10px] tabular-nums">
                     {activeProduct.category && (
-                      <span className="font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1 py-0.2 rounded border border-amber-500/20 shrink-0">
+                      <span className="font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 shrink-0">
                         {activeProduct.category}
                       </span>
                     )}
@@ -2780,7 +2780,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
                   onKeyDown={handleProductSearchKeyDown}
                   placeholder="Scan barcode or type item name..."
-                  className="w-full pl-3 pr-8 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-rose-500 font-bold shadow-sm"
+                  className="w-full pl-3.5 pr-9 py-2.5 min-h-[42px] border-2 border-rose-500/35 focus:border-rose-500 rounded-lg bg-input-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/30 font-bold shadow-sm"
                 />
                 <button
                   type="button"
@@ -2790,29 +2790,29 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                     setShowSuggestions(!showSuggestions);
                     if (!showSuggestions) productSearchRef.current?.focus();
                   }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-rose-500 transition-colors cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-rose-500 transition-colors cursor-pointer"
                   title="Toggle Dropdown Options"
                 >
-                  <ChevronDown className="w-4 h-4" />
+                  <ChevronDown className="w-5 h-5" />
                 </button>
                 {showSuggestions && suggestions.length > 0 && (
-                  <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
+                  <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[380px] overflow-y-auto bg-card border-2 border-rose-500/35 rounded-lg shadow-2xl z-40 font-sans text-sm divide-y divide-border/50">
                     {suggestions.map((item, idx) => (
                       <button
                         key={item.id}
                         type="button"
                         onMouseDown={e => e.preventDefault()}
                         onClick={() => handleSelectSuggestion(item)}
-                        className={`w-full text-left px-3 py-2 hover:bg-secondary/60 flex items-center justify-between gap-2 transition-colors ${idx === suggestionIdx ? 'bg-primary/15 font-bold text-primary' : ''}`}
+                        className={`w-full text-left px-4 py-2.5 hover:bg-secondary/60 flex items-center justify-between gap-3 transition-colors ${idx === suggestionIdx ? 'bg-primary/15 font-bold text-primary' : ''}`}
                         data-active={idx === suggestionIdx}
                       >
-                        <div className="flex items-center gap-1.5 truncate">
-                          <span className="truncate font-bold text-foreground">{item.displayName}</span>
-                          <span className="text-[9px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20 flex-shrink-0">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <span className="truncate font-bold text-foreground text-sm">{item.displayName}</span>
+                          <span className="text-[11px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20 flex-shrink-0">
                             GST {item.product.gstPercent ?? 0}%
                           </span>
                         </div>
-                        <span className="tabular-nums text-[10px] text-rose-600 dark:text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 flex-shrink-0 font-bold">
+                        <span className="tabular-nums text-xs text-rose-600 dark:text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/20 flex-shrink-0 font-bold">
                           {formatPackedStock(item.product?.stock ?? 0, item.packingType, item.product?.unit)}
                         </span>
                       </button>
@@ -2823,7 +2823,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             </div>
 
             {/* Godown Custom Navigable Dropdown */}
-            <div className="w-full xl:w-32 xl:shrink-0 min-w-0 relative">
+            <div className="w-full xl:w-28 xl:shrink-0 min-w-0 relative">
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">Godown</label>
               <div className="relative">
                 <input
@@ -2955,7 +2955,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   />
                 </div>
                 {/* Total Rate */}
-                <div className="w-full xl:w-28 xl:shrink-0 min-w-0">
+                <div className="w-full xl:w-24 xl:shrink-0 min-w-0">
                   <label className="block text-[10px] tabular-nums text-primary mb-0.5 uppercase font-bold truncate">Total Rate ({purchaseCurrency})</label>
                   <input
                     type="text"
@@ -2972,7 +2972,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
             {/* Fixed GST % Badge */}
             {transactionType !== "grn" && (
-              <div className="w-full xl:w-24 xl:shrink-0 min-w-0">
+              <div className="w-full xl:w-20 xl:shrink-0 min-w-0">
                 <label className="block text-[10px] tabular-nums text-primary mb-0.5 uppercase font-bold truncate">GST %</label>
                 <div className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold flex items-center justify-between gap-1 shadow-sm">
                   <span className="shrink-0">{activeProduct ? (activeProduct.gstPercent ?? 0) : gstPercent}%</span>
@@ -2982,7 +2982,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             )}
 
             {/* Expiry */}
-            <div className="w-full xl:w-36 xl:shrink-0 min-w-0">
+            <div className="w-full xl:w-32 xl:shrink-0 min-w-0">
               <label className="block text-[10px] tabular-nums text-muted-foreground mb-0.5 uppercase font-bold truncate">Expiry</label>
               <DDMMYYYYDateInput
                 inputRef={itemExpiryDateInputRef}
