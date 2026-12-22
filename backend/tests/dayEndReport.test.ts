@@ -10,6 +10,7 @@ import {
   formatDayEndAmount,
   formatDayEndDateDash,
   getNextDayEndSheetNo,
+  normalizeDayEndPayload,
 } from "../../frontend/src/app/utils/dayEndUtils.ts";
 import { buildDayEndPdf, dayEndPdfFileName } from "../../frontend/src/app/utils/dayEndPdf.ts";
 
@@ -21,12 +22,9 @@ test("calculateDayEndSheet matches every single figure from the reference PDF (S
     creditSales: 5330.38,
     transfer: 3983.01,
     card: 313.1,
-    posCredit: 0,
-    creditCollectionCashPos: 0,
-    creditCollectionCashIfcr: 0,
+    creditCollectionCash: 0,
     creditCollectionChequeOrCard: 0,
-    creditCollectionTransferIfcr: 1300,
-    creditCollectionTransferPos: 0,
+    creditCollectionTransfer: 1300,
     denominations: {
       1000: 0,
       500: 15,
@@ -145,7 +143,7 @@ test("computeDayEndAutoValues aggregates single-day Sales splits, Credit Collect
       creditAccount: "Customer B",
       amount: 1300,
       mode: "bank",
-      narration: "IFCR bank transfer collection",
+      narration: "Bank transfer collection",
     },
     {
       id: "v3",
@@ -168,14 +166,30 @@ test("computeDayEndAutoValues aggregates single-day Sales splits, Credit Collect
   assert.equal(auto.creditSales, 450);
   assert.equal(auto.transfer, 300);
   assert.equal(auto.card, 200);
-  assert.equal(auto.creditCollectionCashPos, 250);
-  assert.equal(auto.creditCollectionTransferIfcr, 1300);
+  assert.equal(auto.creditCollectionCash, 250);
+  assert.equal(auto.creditCollectionTransfer, 1300);
   assert.equal(auto.addExpenses, 75);
 
   const computed = calculateDayEndSheet(auto);
   assert.equal(computed.cashSales, 500);
   assert.equal(computed.totalCash, 750); // 500 cash sales + 250 cash credit collection (excludes 1300 bank transfer)
   assert.equal(getNextDayEndSheetNo([{ id: "d1", sheetNo: "9", date: "2026-12-18", payload: auto }]), "10");
+
+  // Legacy saved payload normalization retains previously saved cash & transfer collections
+  const normalizedLegacy = normalizeDayEndPayload(
+    {
+      sheetNo: "5",
+      date: "2026-12-15",
+      totalSales: 1000,
+      creditCollectionCashPos: 100,
+      creditCollectionCashIfcr: 50,
+      creditCollectionTransferIfcr: 400,
+      creditCollectionTransferPos: 200,
+    },
+    "2026-12-15"
+  );
+  assert.equal(normalizedLegacy.creditCollectionCash, 150);
+  assert.equal(normalizedLegacy.creditCollectionTransfer, 600);
 });
 
 test("day_end_reports schema table supports per-date upsert in PostgreSQL (PGlite) and PDF export builds cleanly", async () => {
@@ -215,12 +229,9 @@ test("day_end_reports schema table supports per-date upsert in PostgreSQL (PGlit
       creditSales: 5330.38,
       transfer: 3983.01,
       card: 313.1,
-      posCredit: 0,
-      creditCollectionCashPos: 0,
-      creditCollectionCashIfcr: 0,
+      creditCollectionCash: 0,
       creditCollectionChequeOrCard: 0,
-      creditCollectionTransferIfcr: 1300,
-      creditCollectionTransferPos: 0,
+      creditCollectionTransfer: 1300,
       denominations: { 1000: 0, 500: 15, 100: 30, 50: 3, 20: 117, 10: 258, 5: 301, 2: 0, 1: 0 },
       addExpenses: 0,
       lessCashInDrawer: 9000,
@@ -229,4 +240,19 @@ test("day_end_reports schema table supports per-date upsert in PostgreSQL (PGlit
   );
   assert.ok(pdfDoc);
   assert.equal(dayEndPdfFileName("2026-12-18", "9"), "Day_End_9_18-12-2026.pdf");
+
+  // UI and PDF labels must exclude POS CREDIT, CASH POS, TRANSFER POS, and IFCR
+  const viewSrc = fs.readFileSync(path.join(process.cwd(), "frontend/src/app/components/DayEndReportView.tsx"), "utf8");
+  const pdfSrc = fs.readFileSync(path.join(process.cwd(), "frontend/src/app/utils/dayEndPdf.ts"), "utf8");
+  for (const [name, src] of [
+    ["DayEndReportView.tsx", viewSrc],
+    ["dayEndPdf.ts", pdfSrc],
+  ]) {
+    assert.ok(src.includes("CREDIT COLLECTION CASH"), `${name} should include CREDIT COLLECTION CASH`);
+    assert.ok(src.includes("CREDIT COLLECTION TRANSFER"), `${name} should include CREDIT COLLECTION TRANSFER`);
+    assert.equal(/POS CREDIT/i.test(src), false, `${name} should not contain POS CREDIT`);
+    assert.equal(/CASH POS/i.test(src), false, `${name} should not contain CASH POS`);
+    assert.equal(/TRANSFER POS/i.test(src), false, `${name} should not contain TRANSFER POS`);
+    assert.equal(/\bIFCR\b/i.test(src), false, `${name} should not contain IFCR`);
+  }
 });

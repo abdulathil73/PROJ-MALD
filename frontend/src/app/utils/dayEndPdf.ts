@@ -122,13 +122,10 @@ export async function buildDayEndPdf(input: DayEndInputValues, activeCompanyId?:
     { label: "CREDIT SALES", value: input.creditSales },
     { label: "TRANSFER", value: input.transfer },
     { label: "CARD", value: input.card },
-    { label: "POS CREDIT", value: input.posCredit },
     { label: "CASH SALES", value: computed.cashSales, fill: SOFT_BG, bold: true },
-    { label: "CREDIT COLLECTION CASH POS", value: input.creditCollectionCashPos },
-    { label: "CREDIT COLLECTION CASH IFCR", value: input.creditCollectionCashIfcr },
+    { label: "CREDIT COLLECTION CASH", value: input.creditCollectionCash },
     { label: "CREDIT COLLECTION CHEQUE OR CARD", value: input.creditCollectionChequeOrCard },
-    { label: "CREDIT COLLECTION TRANSFER IFCR", value: input.creditCollectionTransferIfcr },
-    { label: "CREDIT COLLECTION TRANSFER POS", value: input.creditCollectionTransferPos },
+    { label: "CREDIT COLLECTION TRANSFER", value: input.creditCollectionTransfer },
     { label: "TOTAL CASH", value: computed.totalCash, fill: PRIMARY_TINT, bold: true, textColor: PRIMARY },
   ];
 

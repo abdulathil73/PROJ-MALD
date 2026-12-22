@@ -23,6 +23,7 @@ import {
   formatDayEndAmount,
   formatDayEndDateDash,
   getNextDayEndSheetNo,
+  normalizeDayEndPayload,
   normalizeDenominations,
   type DayEndDenomination,
   type DayEndInputValues,
@@ -42,12 +43,9 @@ const INPUT_ORDER = [
   "creditSales",
   "transfer",
   "card",
-  "posCredit",
-  "creditCollectionCashPos",
-  "creditCollectionCashIfcr",
+  "creditCollectionCash",
   "creditCollectionChequeOrCard",
-  "creditCollectionTransferIfcr",
-  "creditCollectionTransferPos",
+  "creditCollectionTransfer",
   "denom_1000",
   "denom_500",
   "denom_100",
@@ -159,24 +157,7 @@ export default function DayEndReportView({
   useEffect(() => {
     const existing = savedReports.find((r) => r && r.date === selectedDate);
     if (existing && existing.payload) {
-      const p = existing.payload;
-      setValues({
-        sheetNo: String(existing.sheetNo || p.sheetNo || "1"),
-        date: selectedDate,
-        totalSales: Number(p.totalSales) || 0,
-        creditSales: Number(p.creditSales) || 0,
-        transfer: Number(p.transfer) || 0,
-        card: Number(p.card) || 0,
-        posCredit: Number(p.posCredit) || 0,
-        creditCollectionCashPos: Number(p.creditCollectionCashPos) || 0,
-        creditCollectionCashIfcr: Number(p.creditCollectionCashIfcr) || 0,
-        creditCollectionChequeOrCard: Number(p.creditCollectionChequeOrCard) || 0,
-        creditCollectionTransferIfcr: Number(p.creditCollectionTransferIfcr) || 0,
-        creditCollectionTransferPos: Number(p.creditCollectionTransferPos) || 0,
-        denominations: normalizeDenominations(p.denominations),
-        addExpenses: Number(p.addExpenses) || 0,
-        lessCashInDrawer: Number(p.lessCashInDrawer) || 0,
-      });
+      setValues(normalizeDayEndPayload(existing.payload as any, selectedDate, existing.sheetNo || "1"));
       setLoadedFromSavedId(existing.id);
       setRawInputs({});
       return;
@@ -203,7 +184,6 @@ export default function DayEndReportView({
     });
     setValues((prev) => ({
       ...live,
-      posCredit: prev.posCredit,
       denominations: prev.denominations,
       lessCashInDrawer: prev.lessCashInDrawer,
     }));
@@ -391,15 +371,12 @@ export default function DayEndReportView({
     { key: "creditSales", label: "CREDIT SALES" },
     { key: "transfer", label: "TRANSFER" },
     { key: "card", label: "CARD" },
-    { key: "posCredit", label: "POS CREDIT" },
   ];
 
   const creditCollectionRows: { key: keyof DayEndInputValues; label: string }[] = [
-    { key: "creditCollectionCashPos", label: "CREDIT COLLECTION CASH POS" },
-    { key: "creditCollectionCashIfcr", label: "CREDIT COLLECTION CASH IFCR" },
+    { key: "creditCollectionCash", label: "CREDIT COLLECTION CASH" },
     { key: "creditCollectionChequeOrCard", label: "CREDIT COLLECTION CHEQUE OR CARD" },
-    { key: "creditCollectionTransferIfcr", label: "CREDIT COLLECTION TRANSFER IFCR" },
-    { key: "creditCollectionTransferPos", label: "CREDIT COLLECTION TRANSFER POS" },
+    { key: "creditCollectionTransfer", label: "CREDIT COLLECTION TRANSFER" },
   ];
 
   const amountInputCls =
@@ -921,11 +898,9 @@ export default function DayEndReportView({
             ) : (
               <div className="max-h-[420px] overflow-y-auto divide-y divide-border/60">
                 {savedReports.map((rec) => {
-                  const recComputed = calculateDayEndSheet({
-                    ...computeDayEndAutoValues(rec.date, [], []),
-                    ...(rec.payload || {}),
-                    denominations: normalizeDenominations(rec.payload?.denominations),
-                  });
+                  const recComputed = calculateDayEndSheet(
+                    normalizeDayEndPayload(rec.payload as any, rec.date, rec.sheetNo || "1")
+                  );
                   const isActive = rec.date === selectedDate;
                   return (
                     <div

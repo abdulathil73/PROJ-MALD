@@ -14,12 +14,9 @@ export interface DayEndInputValues {
   creditSales: number;
   transfer: number;
   card: number;
-  posCredit: number;
-  creditCollectionCashPos: number;
-  creditCollectionCashIfcr: number;
+  creditCollectionCash: number;
   creditCollectionChequeOrCard: number;
-  creditCollectionTransferIfcr: number;
-  creditCollectionTransferPos: number;
+  creditCollectionTransfer: number;
   denominations: DenominationCounts;
   addExpenses: number;
   lessCashInDrawer: number;
@@ -78,6 +75,37 @@ export function normalizeDenominations(raw?: Partial<Record<number | string, unk
     base[d] = Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
   }
   return base;
+}
+
+export function normalizeDayEndPayload(
+  raw: Record<string, any> | null | undefined,
+  fallbackDate: string,
+  fallbackSheetNo = "1"
+): DayEndInputValues {
+  const p = raw || {};
+  const creditCollectionCash =
+    p.creditCollectionCash !== undefined
+      ? Number(p.creditCollectionCash) || 0
+      : round2((Number(p.creditCollectionCashIfcr) || 0) + (Number(p.creditCollectionCashPos) || 0));
+  const creditCollectionTransfer =
+    p.creditCollectionTransfer !== undefined
+      ? Number(p.creditCollectionTransfer) || 0
+      : round2((Number(p.creditCollectionTransferIfcr) || 0) + (Number(p.creditCollectionTransferPos) || 0));
+
+  return {
+    sheetNo: String(p.sheetNo || fallbackSheetNo || "1"),
+    date: String(p.date || fallbackDate),
+    totalSales: Number(p.totalSales) || 0,
+    creditSales: Number(p.creditSales) || 0,
+    transfer: Number(p.transfer) || 0,
+    card: Number(p.card) || 0,
+    creditCollectionCash,
+    creditCollectionChequeOrCard: Number(p.creditCollectionChequeOrCard) || 0,
+    creditCollectionTransfer,
+    denominations: normalizeDenominations(p.denominations),
+    addExpenses: Number(p.addExpenses) || 0,
+    lessCashInDrawer: Number(p.lessCashInDrawer) || 0,
+  };
 }
 
 export function formatDayEndDateDash(isoDate: string): string {
@@ -179,11 +207,9 @@ export function computeDayEndAutoValues(
     }
   }
 
-  let creditCollectionCashPos = 0;
-  let creditCollectionCashIfcr = 0;
+  let creditCollectionCash = 0;
   let creditCollectionChequeOrCard = 0;
-  let creditCollectionTransferIfcr = 0;
-  let creditCollectionTransferPos = 0;
+  let creditCollectionTransfer = 0;
   let addExpenses = 0;
 
   for (const v of vouchers || []) {
@@ -197,13 +223,11 @@ export function computeDayEndAutoValues(
 
     if (vType === "receipt") {
       if (mode === "cash") {
-        if (text.includes("ifcr")) creditCollectionCashIfcr += amt;
-        else creditCollectionCashPos += amt;
+        creditCollectionCash += amt;
       } else if (mode === "cheque" || text.includes("cheque") || text.includes("card")) {
         creditCollectionChequeOrCard += amt;
       } else if (mode === "bank" || mode === "online" || text.includes("transfer")) {
-        if (text.includes("pos")) creditCollectionTransferPos += amt;
-        else creditCollectionTransferIfcr += amt;
+        creditCollectionTransfer += amt;
       }
     } else if (vType === "payment" && mode === "cash") {
       // Cash paid out of the drawer during the day (expenses / cash payouts)
@@ -218,12 +242,9 @@ export function computeDayEndAutoValues(
     creditSales: round2(creditSales),
     transfer: round2(transfer),
     card: round2(card),
-    posCredit: 0,
-    creditCollectionCashPos: round2(creditCollectionCashPos),
-    creditCollectionCashIfcr: round2(creditCollectionCashIfcr),
+    creditCollectionCash: round2(creditCollectionCash),
     creditCollectionChequeOrCard: round2(creditCollectionChequeOrCard),
-    creditCollectionTransferIfcr: round2(creditCollectionTransferIfcr),
-    creditCollectionTransferPos: round2(creditCollectionTransferPos),
+    creditCollectionTransfer: round2(creditCollectionTransfer),
     denominations: options?.denominations ? normalizeDenominations(options.denominations) : createEmptyDenominations(),
     addExpenses: round2(addExpenses),
     lessCashInDrawer: round2(options?.lessCashInDrawer ?? 0),
@@ -231,9 +252,9 @@ export function computeDayEndAutoValues(
 }
 
 /**
- * Exact Day End sheet formulas matching the reference ledger:
- * - CASH SALES = TOTAL SALES - CREDIT SALES - TRANSFER - CARD - POS CREDIT
- * - TOTAL CASH = CASH SALES + CREDIT COLLECTION CASH POS + CREDIT COLLECTION CASH IFCR
+ * Exact Day End sheet formulas:
+ * - CASH SALES = TOTAL SALES - CREDIT SALES - TRANSFER - CARD
+ * - TOTAL CASH = CASH SALES + CREDIT COLLECTION CASH
  * - DENOMINATION TOTAL = sum(denomination * count) across 1000, 500, 100, 50, 20, 10, 5, 2, 1
  * - SUB-TOTAL (1) = DENOMINATION TOTAL + ADD EXPENSES
  * - SUB-TOTAL (2) = SUB-TOTAL (1) - LESS CASH IN DRAWER
@@ -246,13 +267,15 @@ export function calculateDayEndSheet(input: DayEndInputValues): DayEndComputedVa
   const creditSales = Number(input.creditSales) || 0;
   const transfer = Number(input.transfer) || 0;
   const card = Number(input.card) || 0;
-  const posCredit = Number(input.posCredit) || 0;
 
-  const cashSales = round2(totalSales - creditSales - transfer - card - posCredit);
+  const cashSales = round2(totalSales - creditSales - transfer - card);
 
-  const cashPos = Number(input.creditCollectionCashPos) || 0;
-  const cashIfcr = Number(input.creditCollectionCashIfcr) || 0;
-  const totalCash = round2(cashSales + cashPos + cashIfcr);
+  const raw = input as any;
+  const cashCollection =
+    input.creditCollectionCash !== undefined
+      ? Number(input.creditCollectionCash) || 0
+      : round2((Number(raw.creditCollectionCashIfcr) || 0) + (Number(raw.creditCollectionCashPos) || 0));
+  const totalCash = round2(cashSales + cashCollection);
 
   const normalizedDenoms = normalizeDenominations(input.denominations);
   const denominationRows = DAY_END_DENOMINATIONS.map((denomination) => {
