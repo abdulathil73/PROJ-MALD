@@ -213,11 +213,11 @@ test("New Customer digital form & parsers include Contact Number, WhatsApp Numbe
   const company = PRECONFIGURED_COMPANIES[0];
   const html = buildBlankDigitalFormHtml("customer", company, "cash");
   assert.match(html, /id="field_phone"/);
-  assert.match(html, /Contact Number/);
+  assert.match(html, /MOBILE NO\./);
   assert.match(html, /id="field_whatsappNumber"/);
-  assert.match(html, /WhatsApp Number/);
+  assert.match(html, /WHATSAPP NO\./);
   assert.match(html, /id="field_viberNumber"/);
-  assert.match(html, /Viber Number/);
+  assert.match(html, /VIBER NO\./);
 
   // Digital form JSON round-trip preserves all 3 numbers
   const parsedDigital = parseDigitalFormFile(

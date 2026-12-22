@@ -1906,6 +1906,7 @@ export default function MasterConsoleView({
         creditLimitDays: isCredit ? Number(data.creditLimitDays) || 0 : 0,
         creditLimitAmount: isCredit ? Number(data.creditLimitAmount) || 0 : 0,
         ...(data.creditApplication ? { creditApplication: data.creditApplication } : {}),
+        ...(data.registrationForm ? { registrationForm: data.registrationForm } : {}),
       });
       return Boolean(ok);
     }
@@ -1924,6 +1925,9 @@ export default function MasterConsoleView({
         currency: String(data.currency || "MVR").toUpperCase() === "USD" ? "USD" : "MVR",
         creditLimitDays: Number(data.creditLimitDays) || 0,
         creditLimitAmount: Number(data.creditLimitAmount) || 0,
+        ...(String(data.whatsappNumber || "").trim() ? { whatsappNumber: String(data.whatsappNumber).trim() } : {}),
+        ...(String(data.viberNumber || "").trim() ? { viberNumber: String(data.viberNumber).trim() } : {}),
+        ...(data.registrationForm ? { registrationForm: data.registrationForm } : {}),
       });
       return Boolean(ok);
     }
@@ -1969,6 +1973,12 @@ export default function MasterConsoleView({
       healthMedicalNumber: String(data.healthMedicalNumber || "").trim(),
       healthMedicalIssue: String(data.healthMedicalIssue || "").trim(),
       healthMedicalExpiry: String(data.healthMedicalExpiry || "").trim(),
+      // Extra details from the Staff Registration Form (kept on the user record).
+      ...Object.fromEntries(
+        ["nationality", "contactNumber", "email", "homeCountryContact", "homeCountryAddress", "localAddress", "referredBy", "verifiedBy", "approvedBy"]
+          .map((k) => [k, String(data[k] || "").trim()])
+          .filter(([, v]) => v)
+      ),
       basicSalary,
       allowances,
       overtime,
@@ -2231,7 +2241,9 @@ export default function MasterConsoleView({
                   type="button"
                   title={`Download a blank ${f.label} form (.html) for ${effectiveFormCompany.name}`}
                   onClick={() => {
-                    downloadBlankDigitalFormHtml(f.type, effectiveFormCompany, f.variant);
+                    downloadBlankDigitalFormHtml(f.type, effectiveFormCompany, f.variant).catch((err: any) =>
+                      toast.error(`Could not create the ${f.label} form: ${err?.message || "Unknown error"}`)
+                    );
                     toast.success(`Downloaded ${effectiveFormCompany.name} — ${f.label} form (.html)`);
                   }}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs tabular-nums font-bold transition-colors cursor-pointer ${f.tone}`}
