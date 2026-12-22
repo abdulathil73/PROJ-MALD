@@ -273,6 +273,19 @@ CREATE TABLE IF NOT EXISTS closing_stocks (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS day_end_reports (
+  id TEXT PRIMARY KEY,
+  seq_order BIGSERIAL,
+  sheet_no TEXT NOT NULL DEFAULT '',
+  date TEXT NOT NULL UNIQUE,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  saved_by TEXT NOT NULL DEFAULT '',
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_day_end_reports_date ON day_end_reports(date DESC);
+
 CREATE TABLE IF NOT EXISTS offers (
   id TEXT PRIMARY KEY,
   seq_order BIGSERIAL,

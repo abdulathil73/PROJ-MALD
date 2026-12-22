@@ -192,6 +192,7 @@ function Sidebar({
               "reports-trial",
               "reports-ledger",
               "reports-daybook",
+              "reports-day-end",
               "reports-sales-person",
               "reports-purchase-person",
               "reports-under-cost"
@@ -764,6 +765,14 @@ function Sidebar({
                         active={page === "reports-day-book"}
                         onClick={() => {
                           setPage("reports-day-book");
+                          setSidebarOpen(false);
+                        }}
+                      />
+                      <SubNavItem
+                        label="Day End"
+                        active={page === "reports-day-end"}
+                        onClick={() => {
+                          setPage("reports-day-end");
                           setSidebarOpen(false);
                         }}
                       />

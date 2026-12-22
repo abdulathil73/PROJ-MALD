@@ -32,6 +32,7 @@ import {
   computeBalanceSheetSummary,
   computeTradingProfitAndLoss,
 } from "../utils/financialStatementsUtils";
+import DayEndReportView from "../components/DayEndReportView";
 
 // ─── Cargo Spoilage Audit Report View ────────────────────────────────────────
 
@@ -278,7 +279,7 @@ function ReportsPage({
   onClearHistory?: () => void;
   activeCompanyId?: string;
 }) {
-  const [activeReportTab, setActiveReportTab] = useState<"sales-purchase" | "pl" | "bs" | "tb" | "ledger" | "group" | "payable" | "receivable" | "outstanding" | "closing-stock" | "day-book" | "spoilage" | "sales-person" | "purchase-person" | "under-cost" | "gst-submission">(() => {
+  const [activeReportTab, setActiveReportTab] = useState<"sales-purchase" | "pl" | "bs" | "tb" | "ledger" | "group" | "payable" | "receivable" | "outstanding" | "closing-stock" | "day-book" | "day-end" | "spoilage" | "sales-person" | "purchase-person" | "under-cost" | "gst-submission">(() => {
     if (currentPage === "reports-pl") return "pl";
     if (currentPage === "reports-bs") return "bs";
     if (currentPage === "reports-tb") return "tb";
@@ -289,6 +290,7 @@ function ReportsPage({
     if (currentPage === "reports-outstanding") return "outstanding";
     if (currentPage === "reports-closing-stock") return "closing-stock";
     if (currentPage === "reports-day-book") return "day-book";
+    if (currentPage === "reports-day-end") return "day-end";
     if (currentPage === "reports-spoilage") return "spoilage";
     if (currentPage === "reports-sales-person") return "sales-person";
     if (currentPage === "reports-purchase-person") return "purchase-person";
@@ -308,6 +310,7 @@ function ReportsPage({
     else if (currentPage === "reports-outstanding") setActiveReportTab("outstanding");
     else if (currentPage === "reports-closing-stock") setActiveReportTab("closing-stock");
     else if (currentPage === "reports-day-book") setActiveReportTab("day-book");
+    else if (currentPage === "reports-day-end") setActiveReportTab("day-end");
     else if (currentPage === "reports-spoilage") setActiveReportTab("spoilage");
     else if (currentPage === "reports-sales-person") setActiveReportTab("sales-person");
     else if (currentPage === "reports-purchase-person") setActiveReportTab("purchase-person");
@@ -2265,6 +2268,7 @@ function ReportsPage({
           </p>
         </div>
 
+        {activeReportTab !== "day-end" && (
         <div className="flex items-center gap-2 flex-wrap no-print">
           <button
             onClick={() => {
@@ -2296,6 +2300,7 @@ function ReportsPage({
             <Printer size={13} /> Print
           </button>
         </div>
+        )}
       </div>
 
       {/* Main Tab Switcher */}
@@ -2434,9 +2439,19 @@ function ReportsPage({
         >
           Day Book
         </button>
+
+        <button
+          onClick={() => { setActiveReportTab("day-end"); setPage("reports-day-end"); }}
+          className={`px-3 py-1.5 text-xs tabular-nums font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 ${
+            activeReportTab === "day-end" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary"
+          }`}
+        >
+          Day End
+        </button>
       </div>
 
       {/* DATE RANGE FILTER CONSOLE */}
+      {activeReportTab !== "day-end" && (
       <div className="bg-card border border-border p-4 rounded-lg shadow-sm space-y-3 no-print">
         <div className="flex justify-between items-center border-b border-border/60 pb-2">
           <span className="text-[11px] tabular-nums font-bold text-muted-foreground flex items-center gap-2">
@@ -2488,6 +2503,16 @@ function ReportsPage({
           </div>
         </div>
       </div>
+      )}
+
+      {/* VIEW: DAY END REPORT */}
+      {activeReportTab === "day-end" && (
+        <DayEndReportView
+          entries={entries}
+          vouchers={vouchers}
+          activeCompanyId={activeCompanyId}
+        />
+      )}
 
       {/* VIEW 1: PROFIT & LOSS */}
       {activeReportTab === "pl" && (
