@@ -1219,59 +1219,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
   };
 
-  const filteredGodownBatches = useMemo(() => {
-    const q = godownSearch.trim().toLowerCase();
-    if (!q) return availableGodownBatches;
-    return availableGodownBatches.filter(b => {
-      const gLabel = `godown ${b.godown}`.toLowerCase();
-      const exp = String(b.expiryDate || b.rawExpiryDate || "").toLowerCase();
-      return b.godown.toLowerCase().includes(q) || gLabel.includes(q) || exp.includes(q);
-    });
-  }, [availableGodownBatches, godownSearch]);
-
-  const handleGodownKeyDown = (e: React.KeyboardEvent) => {
-    const list = filteredGodownBatches;
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      if (!showGodownSuggestions) {
-        setShowGodownSuggestions(true);
-        setGodownSuggestionIdx(0);
-      } else {
-        setGodownSuggestionIdx(prev => Math.min(Math.max(0, list.length - 1), prev + 1));
-      }
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      if (!showGodownSuggestions) {
-        setShowGodownSuggestions(true);
-        setGodownSuggestionIdx(Math.max(0, list.length - 1));
-      } else {
-        setGodownSuggestionIdx(prev => Math.max(0, prev - 1));
-      }
-    } else if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      e.preventDefault();
-      if (list.length > 0) {
-        const selected = list[godownSuggestionIdx] || list[0];
-        if (selected) {
-          setGodown(selected.godown);
-          if (selected.rawExpiryDate) setItemExpiryDate(selected.rawExpiryDate);
-          else if (selected.expiryDate) setItemExpiryDate(selected.expiryDate);
-        }
-        setGodownSearch("");
-        setShowGodownSuggestions(false);
-      }
-      if (unitInputRef.current) {
-        unitInputRef.current.focus();
-      } else if (packingTypeInputRef.current) {
-        packingTypeInputRef.current.focus();
-      } else {
-        quantityInputRef.current?.focus();
-      }
-    } else if (e.key === "Escape") {
-      setGodownSearch("");
-      setShowGodownSuggestions(false);
-    }
-  };
-
   // Auto-scroll active suggestion into view
   useEffect(() => {
     const activeEl = document.querySelector("[data-active='true']");
@@ -1384,6 +1331,59 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     if (!activeProduct) return [];
     return computeProductGodownBatches(activeProduct, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId);
   }, [activeProduct, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId]);
+
+  const filteredGodownBatches = useMemo(() => {
+    const q = godownSearch.trim().toLowerCase();
+    if (!q) return availableGodownBatches;
+    return availableGodownBatches.filter(b => {
+      const gLabel = `godown ${b.godown}`.toLowerCase();
+      const exp = String(b.expiryDate || b.rawExpiryDate || "").toLowerCase();
+      return b.godown.toLowerCase().includes(q) || gLabel.includes(q) || exp.includes(q);
+    });
+  }, [availableGodownBatches, godownSearch]);
+
+  const handleGodownKeyDown = (e: React.KeyboardEvent) => {
+    const list = filteredGodownBatches;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!showGodownSuggestions) {
+        setShowGodownSuggestions(true);
+        setGodownSuggestionIdx(0);
+      } else {
+        setGodownSuggestionIdx(prev => Math.min(Math.max(0, list.length - 1), prev + 1));
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!showGodownSuggestions) {
+        setShowGodownSuggestions(true);
+        setGodownSuggestionIdx(Math.max(0, list.length - 1));
+      } else {
+        setGodownSuggestionIdx(prev => Math.max(0, prev - 1));
+      }
+    } else if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      if (list.length > 0) {
+        const selected = list[godownSuggestionIdx] || list[0];
+        if (selected) {
+          setGodown(selected.godown);
+          if (selected.rawExpiryDate) setItemExpiryDate(selected.rawExpiryDate);
+          else if (selected.expiryDate) setItemExpiryDate(selected.expiryDate);
+        }
+        setGodownSearch("");
+        setShowGodownSuggestions(false);
+      }
+      if (unitInputRef.current) {
+        unitInputRef.current.focus();
+      } else if (packingTypeInputRef.current) {
+        packingTypeInputRef.current.focus();
+      } else {
+        quantityInputRef.current?.focus();
+      }
+    } else if (e.key === "Escape") {
+      setGodownSearch("");
+      setShowGodownSuggestions(false);
+    }
+  };
 
   // Autofill rate, GST and earliest expiring batch on product change
   useEffect(() => {
