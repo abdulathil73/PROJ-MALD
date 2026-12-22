@@ -33,6 +33,7 @@ import {
   computeTradingProfitAndLoss,
 } from "../utils/financialStatementsUtils";
 import DayEndReportView from "../components/DayEndReportView";
+import { loadCompanyLogoDataUrl } from "../utils/companyLogos";
 
 // ─── Cargo Spoilage Audit Report View ────────────────────────────────────────
 
@@ -1106,19 +1107,31 @@ function ReportsPage({
       const activeCompObj = PRECONFIGURED_COMPANIES.find(c => c && c.id === activeCompanyId) || PRECONFIGURED_COMPANIES.find(c => c.id === "city_sales") || PRECONFIGURED_COMPANIES[0];
       const activeCompName = activeCompObj.name;
       const compRgb = activeCompObj.rgb || [16, 185, 129];
+      const companyLogo = await loadCompanyLogoDataUrl(activeCompanyId);
 
       const drawHeader = (title: string) => {
         doc.setFillColor(compRgb[0], compRgb[1], compRgb[2]);
         doc.rect(0, 0, pageWidth, 24, "F");
 
+        let titleX = 14;
+        if (companyLogo) {
+          try {
+            const fmt = companyLogo.includes("image/png") ? "PNG" : "JPEG";
+            doc.setFillColor(255, 255, 255);
+            doc.roundedRect(14, 3.5, 21.5, 16.5, 1.4, 1.4, "F");
+            doc.addImage(companyLogo, fmt, 15.2, 4.3, 19.1, 14.3);
+            titleX = 39;
+          } catch {}
+        }
+
         doc.setFont("helvetica", "bold");
         doc.setFontSize(14);
         doc.setTextColor(255, 255, 255);
-        doc.text(activeCompName.toUpperCase(), 14, 11);
+        doc.text(activeCompName.toUpperCase(), titleX, 11);
 
         doc.setFont("helvetica", "normal");
         doc.setFontSize(8.5);
-        doc.text(title.toUpperCase(), 14, 17);
+        doc.text(title.toUpperCase(), titleX, 17);
 
         doc.setFontSize(7.5);
         doc.setTextColor(255, 255, 255);

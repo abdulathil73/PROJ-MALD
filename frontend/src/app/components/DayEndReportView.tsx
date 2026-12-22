@@ -31,6 +31,7 @@ import {
   type SavedDayEndReport,
 } from "../utils/dayEndUtils";
 import { buildDayEndPdf, dayEndPdfFileName } from "../utils/dayEndPdf";
+import { getCompanyLogoUrl } from "../utils/companyLogos";
 
 interface DayEndReportViewProps {
   entries: StockEntry[];
@@ -500,9 +501,19 @@ export default function DayEndReportView({
           {/* Forest Green Brand Header */}
           <div className="bg-primary text-primary-foreground px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-md bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
-                <FileSpreadsheet size={16} />
-              </div>
+              {getCompanyLogoUrl(activeCompanyId) ? (
+                <div className="w-11 h-9 rounded-md bg-white border border-white/30 p-0.5 flex items-center justify-center shrink-0 shadow-2xs">
+                  <img
+                    src={getCompanyLogoUrl(activeCompanyId)!}
+                    alt={`${companyName} logo`}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="w-8 h-8 rounded-md bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                  <FileSpreadsheet size={16} />
+                </div>
+              )}
               <div className="min-w-0">
                 <h3 className="text-sm font-bold uppercase tracking-wide truncate">
                   {companyName}

@@ -6,6 +6,7 @@ import {
   type DayEndInputValues,
 } from "./dayEndUtils";
 import { PRECONFIGURED_COMPANIES } from "./appUtils";
+import { loadCompanyLogoDataUrl } from "./companyLogos";
 
 export async function buildDayEndPdf(input: DayEndInputValues, activeCompanyId?: string) {
   const computed = calculateDayEndSheet(input);
@@ -16,6 +17,7 @@ export async function buildDayEndPdf(input: DayEndInputValues, activeCompanyId?:
 
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
+  const companyLogo = await loadCompanyLogoDataUrl(activeCompanyId);
 
   // RJ Group Forest Green & Botanical Neutral palette (matches app theme.css)
   const PRIMARY: [number, number, number] = [31, 84, 61];      // #1F543D
@@ -46,20 +48,30 @@ export async function buildDayEndPdf(input: DayEndInputValues, activeCompanyId?:
 
   // Forest-green branded top banner
   doc.setFillColor(PRIMARY[0], PRIMARY[1], PRIMARY[2]);
-  doc.rect(left, y, totalW, 14, "F");
+  doc.rect(left, y, totalW, 15, "F");
+  let titleOffsetX = 4;
+  if (companyLogo) {
+    try {
+      const fmt = companyLogo.includes("image/png") ? "PNG" : "JPEG";
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(left + 3, y + 1.8, 15.2, 11.4, 1.2, 1.2, "F");
+      doc.addImage(companyLogo, fmt, left + 3.8, y + 2.4, 13.6, 10.2);
+      titleOffsetX = 21;
+    } catch {}
+  }
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
-  doc.text((company?.name || "RJ GROUP OF COMPANIES").toUpperCase(), left + 4, y + 6);
+  doc.text((company?.name || "RJ GROUP OF COMPANIES").toUpperCase(), left + titleOffsetX, y + 6.5);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
-  doc.text("DAY END CASH & SALES RECONCILIATION REPORT (MVR)", left + 4, y + 11);
+  doc.text("DAY END CASH & SALES RECONCILIATION REPORT (MVR)", left + titleOffsetX, y + 11.5);
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8.5);
-  doc.text(`SHEET #: ${input.sheetNo || "-"}`, left + totalW - 4, y + 6, { align: "right" });
-  doc.text(`DATE: ${formatDayEndDateDash(input.date)}`, left + totalW - 4, y + 11, { align: "right" });
-  y += 16;
+  doc.text(`SHEET #: ${input.sheetNo || "-"}`, left + totalW - 4, y + 6.5, { align: "right" });
+  doc.text(`DATE: ${formatDayEndDateDash(input.date)}`, left + totalW - 4, y + 11.5, { align: "right" });
+  y += 17;
 
   doc.setDrawColor(BORDER[0], BORDER[1], BORDER[2]);
   doc.setLineWidth(0.28);

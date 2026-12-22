@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { NAV_ITEMS, PRECONFIGURED_COMPANIES, ALL_COMPANIES_OBJECT, formatDDMMYYYY } from "../../utils/appUtils";
+import { getCompanyLogoUrl } from "../../utils/companyLogos";
 import { Select } from "../SearchableSelect";
 
 interface TopHeaderProps {
@@ -282,12 +283,20 @@ function TopHeader({
       {/* Row 2 (Mobile <640px): Full-width readable Branch Switcher + Right Section (Tablet & Desktop >=640px) */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 w-full sm:w-auto max-w-full pt-1 border-t border-border/60 sm:pt-0 sm:border-t-0">
         {/* Active Company Switcher */}
-        <div className="flex items-center gap-2 bg-card border border-border hover:border-foreground/25 px-2.5 min-h-[36px] rounded-md transition-colors flex-1 min-w-0 sm:flex-initial sm:max-w-[185px] lg:max-w-[235px]">
-          <span
-            className="w-2.5 h-2.5 rounded-full shrink-0"
-            style={{ backgroundColor: branchDotColor }}
-            aria-hidden="true"
-          />
+        <div className="flex items-center gap-2 bg-card border border-border hover:border-foreground/25 px-2.5 min-h-[36px] rounded-md transition-colors flex-1 min-w-0 sm:flex-initial sm:max-w-[195px] lg:max-w-[245px]">
+          {getCompanyLogoUrl(activeCompanyId) ? (
+            <img
+              src={getCompanyLogoUrl(activeCompanyId)!}
+              alt={`${activeCompanyObj.name} logo`}
+              className="w-7 h-5 rounded-sm bg-white object-contain p-0.5 border border-border/60 shrink-0"
+            />
+          ) : (
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0"
+              style={{ backgroundColor: branchDotColor }}
+              aria-hidden="true"
+            />
+          )}
           <Select
             value={activeCompanyId}
             onChange={e => handleSelectCompany(e.target.value)}

@@ -1,5 +1,6 @@
 import type jsPDF from "jspdf";
 import type { CompanyBranch } from "../types";
+import { getCompanyLogoUrl, loadCompanyLogoDataUrl } from "./companyLogos";
 
 export interface CreditFormCompanyProfile {
   id: string;
@@ -231,10 +232,17 @@ function buildBrandEmblemSvg(profile: CreditFormCompanyProfile): string {
  * modeled directly on the F&B Evening Store Pvt. Ltd. credit application reference, dynamically
  * branded for any company in RJ Group (City Sales, F&B Evening Store, F&B Fihara, Annlee).
  */
-export function buildCreditApplicationHtml(company?: CompanyBranch | null): string {
+export function buildCreditApplicationHtml(
+  company?: CompanyBranch | null,
+  logoDataUrl?: string | null
+): string {
   const profile = resolveCreditFormCompanyProfile(company);
   const terms = getCreditApplicationTerms(profile);
   const contact = buildContactLineParts(profile);
+  const resolvedLogoSrc = logoDataUrl || getCompanyLogoUrl(profile.id);
+  const headerBrandHtml = resolvedLogoSrc
+    ? `<img src="${escapeHtml(resolvedLogoSrc)}" alt="${escapeHtml(profile.legalName)} logo" class="brand-logo-img" />`
+    : buildBrandEmblemSvg(profile);
 
   const page2ClausesHtml = terms.clauses
     .slice(0, 4)
@@ -363,6 +371,13 @@ export function buildCreditApplicationHtml(company?: CompanyBranch | null): stri
   .brand-emblem {
     display: block;
     margin: 0 auto 2px;
+  }
+  .brand-logo-img {
+    display: block;
+    margin: 0 auto 4px;
+    max-height: 68px;
+    max-width: 170px;
+    object-fit: contain;
   }
   .company-name {
     margin: 0;
@@ -701,7 +716,7 @@ export function buildCreditApplicationHtml(company?: CompanyBranch | null): stri
     <!-- ═══════════════ PAGE 1 ═══════════════ -->
     <section class="sheet" data-page="1">
       <header class="company-header">
-        ${buildBrandEmblemSvg(profile)}
+        ${headerBrandHtml}
         <h1 class="company-name">${escapeHtml(profile.legalName)}</h1>
         <hr class="header-rule" />
         <p class="company-address">${escapeHtml(profile.headerAddress)}</p>
@@ -1247,8 +1262,20 @@ function drawPdfBrandEmblem(
   doc: jsPDF,
   profile: CreditFormCompanyProfile,
   centerX: number,
-  topY: number
+  topY: number,
+  logoDataUrl?: string | null
 ) {
+  if (logoDataUrl) {
+    try {
+      const fmt = logoDataUrl.includes("image/png") ? "PNG" : "JPEG";
+      const logoW = 26;
+      const logoH = 19.4;
+      doc.addImage(logoDataUrl, fmt, centerX - logoW / 2, topY, logoW, logoH);
+      return;
+    } catch {
+      /* fall back to vector emblem below */
+    }
+  }
   const cy = topY + 8.5;
   // Subtle globe crest rings
   doc.setDrawColor(165, 178, 195);
@@ -1336,13 +1363,16 @@ function drawNumberedClauses(
  * reference layout, dynamically branded for any company.
  */
 export async function buildCreditApplicationPdfDoc(
-  company?: CompanyBranch | null
+  company?: CompanyBranch | null,
+  logoDataUrl?: string | null
 ): Promise<jsPDF> {
   const { default: JsPDF } = await import("jspdf");
   const doc = new JsPDF({ unit: "mm", format: "a4" });
   const profile = resolveCreditFormCompanyProfile(company);
   const terms = getCreditApplicationTerms(profile);
   const contact = buildContactLineParts(profile);
+  const resolvedLogo =
+    logoDataUrl !== undefined ? logoDataUrl : await loadCompanyLogoDataUrl(profile.id);
 
   const pageW = doc.internal.pageSize.getWidth(); // 210mm
   const margin = 14;
@@ -1352,7 +1382,7 @@ export async function buildCreditApplicationPdfDoc(
   const innerW = contentW - padX * 2; // 174mm
 
   // ═════════════════════════ PAGE 1 ═════════════════════════
-  drawPdfBrandEmblem(doc, profile, pageW / 2, 7);
+  drawPdfBrandEmblem(doc, profile, pageW / 2, 7, resolvedLogo);
 
   doc.setFont("times", "bold");
   doc.setFontSize(17);

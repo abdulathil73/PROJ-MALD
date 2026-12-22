@@ -11,6 +11,7 @@
 import type jsPDF from "jspdf";
 import type { CompanyBranch } from "../types";
 import { resolveCreditFormCompanyProfile } from "./creditApplicationForm";
+import { loadCompanyLogoDataUrl } from "./companyLogos";
 
 export type RegFormType = "customer" | "supplier" | "user";
 export type RegCustomerVariant = "credit" | "cash";
@@ -100,24 +101,7 @@ export function resolveRegFormHeader(company?: CompanyBranch | null): RegFormHea
 
 /** Loads /form-logos/<companyId>.png|.jpg as a data URL so it can be embedded offline. Returns null when absent. */
 export async function loadRegFormLogo(companyId: string): Promise<string | null> {
-  if (typeof fetch === "undefined" || typeof FileReader === "undefined") return null;
-  for (const ext of ["png", "jpg", "jpeg"]) {
-    try {
-      const res = await fetch(`/form-logos/${encodeURIComponent(companyId)}.${ext}`);
-      const type = res.headers.get("content-type") || "";
-      if (!res.ok || !type.startsWith("image/")) continue;
-      const blob = await res.blob();
-      return await new Promise<string>((resolve, reject) => {
-        const r = new FileReader();
-        r.onload = () => resolve(String(r.result));
-        r.onerror = reject;
-        r.readAsDataURL(blob);
-      });
-    } catch {
-      /* try the next extension */
-    }
-  }
-  return null;
+  return loadCompanyLogoDataUrl(companyId);
 }
 
 // ─── Form specs ────────────────────────────────────────────────────────────
@@ -434,7 +418,7 @@ export function buildRegFormHtml(
   .page { width: 210mm; min-height: 297mm; margin: 12px auto; padding: 10mm 10mm; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
   .frame { border: 2px solid #000; }
   .head { text-align: center; padding: 6px 4px 2px; }
-  .logo-img { max-height: 52px; max-width: 160px; object-fit: contain; display: block; margin: 0 auto 2px; }
+  .logo-img { max-height: 62px; max-width: 170px; object-fit: contain; display: block; margin: 0 auto 4px; }
   .logo-mark { display: block; margin: 0 auto 2px; }
   .co-name, .co-line { color: var(--brand); }
   .co-name { font-size: 22px; line-height: 1.2; }
@@ -649,7 +633,7 @@ export async function buildRegFormPdf(
   if (logoDataUrl) {
     try {
       const fmt = logoDataUrl.includes("image/png") ? "PNG" : "JPEG";
-      doc.addImage(logoDataUrl, fmt, 105 - 8, y + 1, 16, 12);
+      doc.addImage(logoDataUrl, fmt, 105 - 10, y + 0.5, 20, 14.9);
     } catch {
       /* fall back to monogram below */
       logoDataUrl = null;

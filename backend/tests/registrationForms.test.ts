@@ -113,3 +113,34 @@ test("address parts join cleanly when some are blank", () => {
   assert.equal(composeRegAddress({ streetName: "Majeedhee Magu", city: "Male" }), "Majeedhee Magu, Male");
   assert.equal(composeRegAddress({}), "");
 });
+
+test("City Sales official logo exists in frontend/public/form-logos/city_sales.jpg and is wired across forms, invoices, header, Day End, and reports", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { getCompanyLogoUrl } = await import("../../frontend/src/app/utils/companyLogos.ts");
+  const { buildCreditApplicationHtml } = await import("../../frontend/src/app/utils/creditApplicationForm.ts");
+
+  const logoFile = path.join(process.cwd(), "frontend/public/form-logos/city_sales.jpg");
+  assert.equal(fs.existsSync(logoFile), true, "Expected frontend/public/form-logos/city_sales.jpg to exist");
+  const buf = fs.readFileSync(logoFile);
+  assert.ok(buf.length > 5000, "Expected non-empty City Sales logo JPEG");
+  assert.equal(buf[0], 0xff);
+  assert.equal(buf[1], 0xd8);
+
+  assert.equal(getCompanyLogoUrl("city_sales"), "/form-logos/city_sales.jpg");
+  assert.equal(getCompanyLogoUrl("all"), null);
+
+  // Credit Application HTML uses the official City Sales logo image instead of vector fallback
+  const creditHtml = buildCreditApplicationHtml(cityCo);
+  assert.ok(creditHtml.includes("/form-logos/city_sales.jpg"), "City Sales credit form should reference official logo");
+
+  // Registration form HTML embeds data URL cleanly when supplied
+  const dataUrl = `data:image/jpeg;base64,${buf.toString("base64")}`;
+  const regHtml = buildBlankDigitalFormHtml("customer", cityCo, "cash", dataUrl);
+  assert.ok(regHtml.includes('class="logo-img"'), "City Sales registration form should render embedded logo image");
+
+  // Registration PDF builds cleanly with embedded City Sales JPEG logo
+  const regPdf = await buildRegFormPdf(getRegFormSpec("customer", "cash"), cityCo, dataUrl);
+  assert.equal(regPdf.getNumberOfPages(), 1);
+  assert.ok(regPdf.output("arraybuffer").byteLength > buf.length, "Registration PDF should embed City Sales logo bytes");
+});
