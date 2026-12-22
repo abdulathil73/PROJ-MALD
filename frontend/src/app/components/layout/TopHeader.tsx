@@ -287,7 +287,7 @@ function TopHeader({
           {getCompanyLogoUrl(activeCompanyId) ? (
             <img
               src={getCompanyLogoUrl(activeCompanyId)!}
-              alt={`${activeCompanyObj.name} logo`}
+              alt={`${activeCompObj?.name || "Company"} logo`}
               className="w-7 h-5 rounded-sm bg-white object-contain p-0.5 border border-border/60 shrink-0"
             />
           ) : (
