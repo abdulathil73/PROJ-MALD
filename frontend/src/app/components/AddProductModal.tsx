@@ -5,7 +5,7 @@ import type { Category, Product } from "../types";
 import {
   getAvailableMasterCategories
 } from "../utils/appUtils";
-import { Select } from "./SearchableSelect";
+import { Select, InlineTypeaheadSelect } from "./SearchableSelect";
 
 interface AddProductModalProps {
   isOpen: boolean;
@@ -114,12 +114,14 @@ function AddProductModal({ isOpen, onClose, onSave }: AddProductModalProps) {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-mono text-muted-foreground mb-1">Category</label>
-              <Select
-                value={category} onChange={e => setCategory(e.target.value as Category)}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
-              >
-                {getAvailableMasterCategories().map(c => <option key={c} value={c}>{c}</option>)}
-              </Select>
+              <InlineTypeaheadSelect
+                value={category}
+                options={getAvailableMasterCategories()}
+                onChange={val => setCategory(val as Category)}
+                placeholder="Type letter (e.g. D)..."
+                ariaLabel="Category"
+                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
+              />
             </div>
             <div>
               <label className="block font-mono text-muted-foreground mb-1">Stock Unit</label>

@@ -29,7 +29,7 @@ import {
   sanitizeCreditDaysInput,
   type CreditLimitFieldValue,
 } from "../utils/creditLimitUtils";
-import { Select } from "../components/SearchableSelect";
+import { Select, InlineTypeaheadSelect } from "../components/SearchableSelect";
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
 
@@ -3444,23 +3444,15 @@ export default function MasterConsoleView({
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Category Group</label>
-                        <Select
+                        <InlineTypeaheadSelect
                           value={itemForm.category}
-                          onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
-                          onFocus={e => e.target.showPicker?.()}
-                          className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold cursor-pointer"
-                        >
-                          {availableCategoryNames.length === 0 ? (
-                            <option value="">-- No Categories (Create in Categories Master) --</option>
-                          ) : (
-                            <>
-                              {!itemForm.category && <option value="">-- Select Category --</option>}
-                              {availableCategoryNames.map(catName => (
-                                <option key={catName} value={catName}>{catName}</option>
-                              ))}
-                            </>
-                          )}
-                        </Select>
+                          options={availableCategoryNames}
+                          onChange={val => setItemForm(prev => ({ ...prev, category: val }))}
+                          placeholder="Type letter (e.g. D)..."
+                          emptyPlaceholder="-- No Categories (Create in Categories Master) --"
+                          ariaLabel="Category Group"
+                          className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-primary/30"
+                        />
                       </div>
 
                       <div>
@@ -3941,22 +3933,15 @@ export default function MasterConsoleView({
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-0.5">Category Group</label>
-                        <Select
+                        <InlineTypeaheadSelect
                           value={itemForm.category}
-                          onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
-                          className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold"
-                        >
-                          {availableCategoryNames.length === 0 ? (
-                            <option value="">-- No Categories (Create in Categories Master) --</option>
-                          ) : (
-                            <>
-                              {!itemForm.category && <option value="">-- Select Category --</option>}
-                              {availableCategoryNames.map(catName => (
-                                <option key={catName} value={catName}>{catName}</option>
-                              ))}
-                            </>
-                          )}
-                        </Select>
+                          options={availableCategoryNames}
+                          onChange={val => setItemForm(prev => ({ ...prev, category: val }))}
+                          placeholder="Type letter (e.g. D)..."
+                          emptyPlaceholder="-- No Categories (Create in Categories Master) --"
+                          ariaLabel="Category Group"
+                          className="w-full px-2 py-1 border border-border rounded bg-input-background text-foreground text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-primary/30"
+                        />
                       </div>
 
                       <div>
@@ -4345,22 +4330,15 @@ export default function MasterConsoleView({
                     {/* Category Group */}
                     <div>
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Category Group</label>
-                      <Select
+                      <InlineTypeaheadSelect
                         value={itemForm.category}
-                        onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
-                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
-                      >
-                        {availableCategoryNames.length === 0 ? (
-                          <option value="">-- No Categories (Create in Categories Master) --</option>
-                        ) : (
-                          <>
-                            {!itemForm.category && <option value="">-- Select Category --</option>}
-                            {availableCategoryNames.map(catName => (
-                              <option key={catName} value={catName}>{catName}</option>
-                            ))}
-                          </>
-                        )}
-                      </Select>
+                        options={availableCategoryNames}
+                        onChange={val => setItemForm(prev => ({ ...prev, category: val }))}
+                        placeholder="Type letter (e.g. D)..."
+                        emptyPlaceholder="-- No Categories (Create in Categories Master) --"
+                        ariaLabel="Category Group"
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30"
+                      />
                     </div>
 
                     {/* Billing Unit */}
@@ -4735,22 +4713,15 @@ export default function MasterConsoleView({
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Category Group</label>
-                    <Select
+                    <InlineTypeaheadSelect
                       value={itemForm.category}
-                      onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
-                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
-                    >
-                      {availableCategoryNames.length === 0 ? (
-                        <option value="">-- No Categories (Create in Categories Master) --</option>
-                      ) : (
-                        <>
-                          {!itemForm.category && <option value="">-- Select Category --</option>}
-                          {availableCategoryNames.map(catName => (
-                            <option key={catName} value={catName}>{catName}</option>
-                          ))}
-                        </>
-                      )}
-                    </Select>
+                      options={availableCategoryNames}
+                      onChange={val => setItemForm(prev => ({ ...prev, category: val }))}
+                      placeholder="Type letter (e.g. D)..."
+                      emptyPlaceholder="-- No Categories (Create in Categories Master) --"
+                      ariaLabel="Category Group"
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    />
                   </div>
 
                   <div>
@@ -6515,22 +6486,15 @@ export default function MasterConsoleView({
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold mb-1">Category Group</label>
-                    <Select
+                    <InlineTypeaheadSelect
                       value={itemForm.category}
-                      onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
-                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold"
-                    >
-                      {availableCategoryNames.length === 0 ? (
-                        <option value="">-- No Categories (Create in Categories Master) --</option>
-                      ) : (
-                        <>
-                          {!itemForm.category && <option value="">-- Select Category --</option>}
-                          {availableCategoryNames.map(catName => (
-                            <option key={catName} value={catName}>{catName}</option>
-                          ))}
-                        </>
-                      )}
-                    </Select>
+                      options={availableCategoryNames}
+                      onChange={val => setItemForm(prev => ({ ...prev, category: val }))}
+                      placeholder="Type letter (e.g. D)..."
+                      emptyPlaceholder="-- No Categories (Create in Categories Master) --"
+                      ariaLabel="Category Group"
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    />
                   </div>
 
                   <div>
@@ -7571,22 +7535,15 @@ export default function MasterConsoleView({
                       </div>
                       <div>
                         <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Product Category Group</label>
-                        <Select
+                        <InlineTypeaheadSelect
                           value={itemForm.category}
-                          onChange={e => setItemForm(prev => ({ ...prev, category: e.target.value }))}
+                          options={availableCategoryNames}
+                          onChange={val => setItemForm(prev => ({ ...prev, category: val }))}
+                          placeholder="Type letter (e.g. D)..."
+                          emptyPlaceholder="-- No Categories (Create in Categories Master) --"
+                          ariaLabel="Product Category Group"
                           className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
-                        >
-                          {availableCategoryNames.length === 0 ? (
-                            <option value="">-- No Categories (Create in Categories Master) --</option>
-                          ) : (
-                            <>
-                              {!itemForm.category && <option value="">-- Select Category --</option>}
-                              {availableCategoryNames.map(catName => (
-                                <option key={catName} value={catName}>{catName}</option>
-                              ))}
-                            </>
-                          )}
-                        </Select>
+                        />
                       </div>
                       <div>
                         <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Standard Billing Unit</label>

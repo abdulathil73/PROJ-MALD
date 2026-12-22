@@ -8,6 +8,7 @@ import {
   extractSelectOptions,
   filterAndRankOptions,
   splitSelectContainerClasses,
+  stepInlineTypeahead,
 } from "../../frontend/src/app/components/SearchableSelect.tsx";
 
 test("extractSelectOptions reads options, optgroups, fragments, and disabled flags cleanly", () => {
@@ -101,4 +102,74 @@ test("Zero native <select> elements remain in frontend TSX files and selection d
       `Found dropdown arrow <ChevronDown> in ${rel}`
     );
   }
+});
+
+test("stepInlineTypeahead fills matching category inline on alphabet keypress, switches on new alphabet, and cycles matching letter options on ArrowDown/ArrowUp", () => {
+  const categories = [
+    "Rice&Flour",
+    "Dhal",
+    "Masala",
+    "Spices",
+    "Food Stuff",
+    "Dry Fruits",
+    "Sauces",
+    "Dairy Products",
+    "Packing Items",
+  ];
+
+  // Initial empty state -> press 'd' => fills 'Dhal' inline
+  let st = stepInlineTypeahead(
+    categories,
+    { activeLetter: "", matchIndex: 0, displayedValue: "" },
+    { type: "char", char: "d" }
+  );
+  assert.equal(st.displayedValue, "Dhal");
+  assert.equal(st.activeLetter, "d");
+
+  // Press Down Arrow => next category starting with 'D' ('Dry Fruits'), then 'Dairy Products', then wraps to 'Dhal'
+  st = stepInlineTypeahead(categories, st, { type: "next" });
+  assert.equal(st.displayedValue, "Dry Fruits");
+  st = stepInlineTypeahead(categories, st, { type: "next" });
+  assert.equal(st.displayedValue, "Dairy Products");
+  st = stepInlineTypeahead(categories, st, { type: "next" });
+  assert.equal(st.displayedValue, "Dhal");
+
+  // Press Up Arrow => previous category starting with 'D' ('Dairy Products')
+  st = stepInlineTypeahead(categories, st, { type: "prev" });
+  assert.equal(st.displayedValue, "Dairy Products");
+
+  // Press another alphabet 'r' => jumps immediately to 'Rice&Flour'
+  st = stepInlineTypeahead(categories, st, { type: "char", char: "r" });
+  assert.equal(st.displayedValue, "Rice&Flour");
+  assert.equal(st.activeLetter, "r");
+
+  // Press 's' => jumps to 'Spices', then Down Arrow => 'Sauces'
+  st = stepInlineTypeahead(categories, st, { type: "char", char: "s" });
+  assert.equal(st.displayedValue, "Spices");
+  st = stepInlineTypeahead(categories, st, { type: "next" });
+  assert.equal(st.displayedValue, "Sauces");
+
+  // Press 'p' right after 's' => jumps to 'Packing Items' (not trapped on 'Spices')
+  st = stepInlineTypeahead(categories, st, { type: "char", char: "p" });
+  assert.equal(st.displayedValue, "Packing Items");
+
+  // Press unmatched letter 'z' => keeps current category intact
+  st = stepInlineTypeahead(categories, st, { type: "char", char: "z" });
+  assert.equal(st.displayedValue, "Packing Items");
+
+  // Without an active letter, Down Arrow cycles through full list
+  let browse = stepInlineTypeahead(
+    categories,
+    { activeLetter: "", matchIndex: 0, displayedValue: "Dhal" },
+    { type: "next" }
+  );
+  assert.equal(browse.displayedValue, "Masala");
+
+  // Verify MasterConsoleView uses InlineTypeaheadSelect for Item Creation Category fields
+  const masterSrc = fs.readFileSync(
+    path.resolve("frontend/src/app/pages/MasterConsoleView.tsx"),
+    "utf8"
+  );
+  const inlineCount = (masterSrc.match(/<InlineTypeaheadSelect\b/g) || []).length;
+  assert.equal(inlineCount, 6, "All 6 Item Creation Category inputs in MasterConsoleView must use InlineTypeaheadSelect");
 });

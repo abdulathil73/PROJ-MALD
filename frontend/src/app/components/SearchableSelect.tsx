@@ -723,3 +723,289 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
     </div>
   );
 });
+
+export interface InlineTypeaheadState {
+  activeLetter: string;
+  matchIndex: number;
+  displayedValue: string;
+}
+
+/**
+ * Pure state machine for keyboard-first inline category selection (no dropdown):
+ * - Typing an alphabet (e.g. "D") immediately fills the first matching option ("Dhal").
+ * - Typing a different alphabet (e.g. "S", "R", "P") jumps immediately to the first option starting with that letter.
+ * - Typing the same alphabet again or pressing ArrowDown cycles to the NEXT option starting with that letter;
+ *   ArrowUp cycles to the previous matching option.
+ * - Pressing ArrowDown/ArrowUp before typing a letter cycles through all options.
+ */
+export function stepInlineTypeahead(
+  options: string[],
+  state: InlineTypeaheadState,
+  action:
+    | { type: "char"; char: string }
+    | { type: "next" }
+    | { type: "prev" }
+    | { type: "backspace" }
+    | { type: "reset"; value: string }
+): InlineTypeaheadState {
+  const cleanOptions = (options || []).map((o) => String(o || "").trim()).filter(Boolean);
+
+  if (action.type === "reset") {
+    return {
+      activeLetter: "",
+      matchIndex: 0,
+      displayedValue: String(action.value || ""),
+    };
+  }
+
+  if (action.type === "backspace") {
+    return {
+      activeLetter: "",
+      matchIndex: 0,
+      displayedValue: "",
+    };
+  }
+
+  if (cleanOptions.length === 0) {
+    return state;
+  }
+
+  if (action.type === "char") {
+    const ch = String(action.char || "").trim().toLowerCase();
+    if (!ch) return state;
+    const matches = cleanOptions.filter((o) => o.toLowerCase().startsWith(ch));
+    if (matches.length === 0) return state;
+
+    if (state.activeLetter === ch) {
+      const nextIdx = (state.matchIndex + 1) % matches.length;
+      return {
+        activeLetter: ch,
+        matchIndex: nextIdx,
+        displayedValue: matches[nextIdx],
+      };
+    }
+
+    return {
+      activeLetter: ch,
+      matchIndex: 0,
+      displayedValue: matches[0],
+    };
+  }
+
+  if (action.type === "next" || action.type === "prev") {
+    const dir = action.type === "next" ? 1 : -1;
+    if (state.activeLetter) {
+      const matches = cleanOptions.filter((o) => o.toLowerCase().startsWith(state.activeLetter));
+      if (matches.length > 0) {
+        const nextIdx = (state.matchIndex + dir + matches.length) % matches.length;
+        return {
+          activeLetter: state.activeLetter,
+          matchIndex: nextIdx,
+          displayedValue: matches[nextIdx],
+        };
+      }
+    }
+
+    const curIdx = cleanOptions.findIndex(
+      (o) => o.toLowerCase() === state.displayedValue.trim().toLowerCase()
+    );
+    const nextIdx =
+      curIdx >= 0
+        ? (curIdx + dir + cleanOptions.length) % cleanOptions.length
+        : dir > 0
+        ? 0
+        : cleanOptions.length - 1;
+    return {
+      activeLetter: "",
+      matchIndex: nextIdx,
+      displayedValue: cleanOptions[nextIdx],
+    };
+  }
+
+  return state;
+}
+
+export interface InlineTypeaheadSelectProps {
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+  placeholder?: string;
+  emptyPlaceholder?: string;
+  disabled?: boolean;
+  required?: boolean;
+  className?: string;
+  ariaLabel?: string;
+  title?: string;
+}
+
+/**
+ * Arrow-free, dropdown-free inline typeahead input box for rapid keyboard selection.
+ * Typing a letter fills the matching option directly in the box; Down/Up arrows cycle
+ * through options starting with that letter; Enter commits the shown option.
+ */
+export const InlineTypeaheadSelect = forwardRef<HTMLInputElement, InlineTypeaheadSelectProps>(
+  function InlineTypeaheadSelect(
+    {
+      value,
+      options,
+      onChange,
+      placeholder = "Type a letter (e.g. D)...",
+      emptyPlaceholder = "-- No Options --",
+      disabled = false,
+      required = false,
+      className = "",
+      ariaLabel,
+      title,
+    },
+    forwardedRef
+  ) {
+    const cleanOptions = useMemo(
+      () => (options || []).map((o) => String(o || "").trim()).filter(Boolean),
+      [options]
+    );
+
+    const [state, setState] = useState<InlineTypeaheadState>(() => ({
+      activeLetter: "",
+      matchIndex: 0,
+      displayedValue: value || "",
+    }));
+
+    const innerInputRef = useRef<HTMLInputElement>(null);
+    const lastCommittedRef = useRef<string>(value || "");
+
+    useImperativeHandle(forwardedRef, () => innerInputRef.current as HTMLInputElement);
+
+    useEffect(() => {
+      lastCommittedRef.current = value || "";
+      setState({
+        activeLetter: "",
+        matchIndex: 0,
+        displayedValue: value || "",
+      });
+    }, [value]);
+
+    // Highlight the auto-completed suffix after the typed letter so the user sees both letter + completion
+    useEffect(() => {
+      const el = innerInputRef.current;
+      if (!el || document.activeElement !== el) return;
+      if (state.activeLetter && state.displayedValue.length > state.activeLetter.length) {
+        try {
+          el.setSelectionRange(state.activeLetter.length, state.displayedValue.length);
+        } catch {}
+      }
+    }, [state]);
+
+    const commitValue = useCallback(
+      (nextVal: string) => {
+        const clean = String(nextVal || "").trim();
+        if (clean && clean !== lastCommittedRef.current) {
+          lastCommittedRef.current = clean;
+          onChange(clean);
+        } else if (!clean && lastCommittedRef.current !== "") {
+          lastCommittedRef.current = "";
+          onChange("");
+        }
+      },
+      [onChange]
+    );
+
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (disabled) return;
+      const isPlainEnter =
+        (e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey;
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setState((prev) => stepInlineTypeahead(cleanOptions, prev, { type: "next" }));
+        return;
+      }
+
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setState((prev) => stepInlineTypeahead(cleanOptions, prev, { type: "prev" }));
+        return;
+      }
+
+      if (isPlainEnter) {
+        e.preventDefault();
+        const chosen = state.displayedValue || (cleanOptions.length > 0 ? cleanOptions[0] : "");
+        if (chosen) {
+          commitValue(chosen);
+          setState({ activeLetter: "", matchIndex: 0, displayedValue: chosen });
+        }
+        return;
+      }
+
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setState({ activeLetter: "", matchIndex: 0, displayedValue: lastCommittedRef.current });
+        return;
+      }
+
+      if (e.key === "Backspace" || e.key === "Delete") {
+        e.preventDefault();
+        setState((prev) => stepInlineTypeahead(cleanOptions, prev, { type: "backspace" }));
+        return;
+      }
+
+      if (e.key === "Tab") {
+        if (state.displayedValue) {
+          commitValue(state.displayedValue);
+        }
+        return;
+      }
+
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setState((prev) => stepInlineTypeahead(cleanOptions, prev, { type: "char", char: e.key }));
+      }
+    };
+
+    // Fallback for soft/mobile keyboards that do not emit printable e.key in keyDown
+    const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (disabled) return;
+      const raw = e.target.value;
+      if (!raw) {
+        setState((prev) => stepInlineTypeahead(cleanOptions, prev, { type: "backspace" }));
+        return;
+      }
+      const typedChar = raw.slice(-1);
+      setState((prev) => stepInlineTypeahead(cleanOptions, prev, { type: "char", char: typedChar }));
+    };
+
+    return (
+      <input
+        ref={innerInputRef}
+        type="text"
+        autoComplete="off"
+        disabled={disabled || cleanOptions.length === 0}
+        required={required}
+        value={state.displayedValue}
+        onChange={handleInputChange}
+        onKeyDown={handleKeyDown}
+        onFocus={(e) => {
+          if (!disabled) {
+            try {
+              e.currentTarget.select();
+            } catch {}
+          }
+        }}
+        onBlur={() => {
+          if (state.displayedValue) {
+            commitValue(state.displayedValue);
+            setState({ activeLetter: "", matchIndex: 0, displayedValue: state.displayedValue });
+          } else {
+            setState({ activeLetter: "", matchIndex: 0, displayedValue: lastCommittedRef.current });
+          }
+        }}
+        placeholder={cleanOptions.length === 0 ? emptyPlaceholder : placeholder}
+        aria-label={ariaLabel || title || placeholder}
+        title={
+          title ||
+          "Type a letter to fill matching category, press Down/Up arrow for next match, press Enter to select"
+        }
+        className={className}
+      />
+    );
+  }
+);
