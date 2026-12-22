@@ -366,7 +366,7 @@ export class Database {
       this.getProducts(),
       this.getEntries(),
     ]);
-    const stockIndex = buildStockIndexFromEntries(entries);
+    const stockIndex = buildStockIndexFromEntries(entries, products);
     return products.map((p) => {
       const existingG = (p as any).godownStocks && typeof (p as any).godownStocks === "object" ? (p as any).godownStocks : {};
       const productGodownMap = stockIndex.byProductGodown.get(p.id);
@@ -1519,7 +1519,7 @@ export class Database {
       }
     }
 
-    const stockIndex = buildStockIndexFromEntries(entries);
+    const stockIndex = buildStockIndexFromEntries(entries, products);
     for (const p of products) {
       const item = productPL[p.id];
       if (item) {
@@ -1870,7 +1870,7 @@ export class Database {
       prodById.set(p.id, p);
     }
 
-    const beforeIndex = buildStockIndexFromEntries(beforeEntries);
+    const beforeIndex = buildStockIndexFromEntries(beforeEntries, prodById);
     const itemsToProcess = validItems.filter((it) => {
       if (!prodById.has(it.productId)) return false;
       if (!params.onlyWhenChanged) return true;
@@ -1906,7 +1906,7 @@ export class Database {
 
     // Recompute entries index without those replaced same-day adjustment rows
     const cleanedEntries = beforeEntries.filter((e) => !adjIdsToClear.includes(e.id));
-    const stockIndex = buildStockIndexFromEntries(cleanedEntries);
+    const stockIndex = buildStockIndexFromEntries(cleanedEntries, prodById);
 
     const updatedProducts: Array<{ productId: string; godown: string; stock: number; godownStocks: Record<string, number> }> = [];
 

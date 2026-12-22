@@ -324,11 +324,33 @@ export interface StockIndex {
  * Single O(E) pass over entries that computes per-product total stock,
  * per-(product, godown) stock, and per-godown analytics without O(P*G*E) rescans.
  */
-export function buildStockIndexFromEntries(entries: StockEntry[]): StockIndex {
+export function buildStockIndexFromEntries(
+  entries: StockEntry[],
+  products?: Product[] | Map<string, Product>
+): StockIndex {
   const entryGodowns = new Set<string>(ALL_GODOWNS);
   const totalByProduct = new Map<string, number>();
   const byProductGodown = new Map<string, Map<string, number>>();
   const godownTotals = new Map<string, { totalIn: number; totalOut: number; uniqueProductIds: Set<string> }>();
+
+  const prodUnitMap = new Map<string, string>();
+  if (products instanceof Map) {
+    for (const [id, p] of products.entries()) {
+      if (id && p?.unit) prodUnitMap.set(id, p.unit);
+    }
+  } else if (Array.isArray(products)) {
+    for (const p of products) {
+      if (p?.id && p.unit) prodUnitMap.set(p.id, p.unit);
+    }
+  }
+
+  const getEffQty = (productId: string | undefined, qty: unknown, packingType?: string, fallbackUnit?: string): number => {
+    const rawQty = Number(qty || 0);
+    if (!Number.isFinite(rawQty) || rawQty === 0) return 0;
+    const unit = (productId ? prodUnitMap.get(productId) : "") || fallbackUnit || "";
+    const mult = getServerPackingMultiplier(packingType, unit);
+    return Math.round((rawQty * mult + Number.EPSILON) * 10000) / 10000;
+  };
 
   const linkedBases = new Set<string>();
   for (const e of entries) {
@@ -379,11 +401,13 @@ export function buildStockIndexFromEntries(entries: StockEntry[]): StockIndex {
         for (const item of e.items) {
           if (item.godown) {
             entryGodowns.add(item.godown);
-            recordGodownStat(item.godown, item.productId, item.quantity || 0, e.type, e.subType);
+            const effQty = getEffQty(item.productId, item.quantity, (item as any).packingType, (item as any).unit);
+            recordGodownStat(item.godown, item.productId, effQty, e.type, e.subType);
           }
         }
       } else if (e.godown) {
-        recordGodownStat(e.godown, e.productId, e.quantity || 0, e.type, e.subType);
+        const effQty = getEffQty(e.productId, e.quantity, (e as any).packingType, (e as any).unit);
+        recordGodownStat(e.godown, e.productId, effQty, e.type, e.subType);
       }
     }
 
@@ -406,11 +430,13 @@ export function buildStockIndexFromEntries(entries: StockEntry[]): StockIndex {
             item.deliveryStatus === "delivered" || (!item.deliveryStatus && e.deliveryStatus === "delivered");
           if (!itemDelivered) continue;
         }
-        addStockDelta(item.productId, item.godown || "", (item.quantity || 0) * coeff);
+        const effQty = getEffQty(item.productId, item.quantity, (item as any).packingType, (item as any).unit);
+        addStockDelta(item.productId, item.godown || "", effQty * coeff);
       }
     } else if (e.productId) {
       if ((isGRN || isDN) && e.deliveryStatus !== "delivered") continue;
-      addStockDelta(e.productId, e.godown || "", (e.quantity || 0) * coeff);
+      const effQty = getEffQty(e.productId, e.quantity, (e as any).packingType, (e as any).unit);
+      addStockDelta(e.productId, e.godown || "", effQty * coeff);
     }
   }
 
