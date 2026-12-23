@@ -24,7 +24,16 @@ import TopHeader from "./components/layout/TopHeader";
 import IntroSplashScreen from "./pages/IntroSplashScreen";
 import { formatAccessDate, isOwnerAccount } from "./utils/userAccess";
 import { notifyMasterLedgersUpdated } from "./utils/masterLedgers";
+import {
+  formatLiveSyncToastMessage,
+  installLiveSyncFetchHeaders,
+  subscribeLiveSync,
+  type LiveSyncResource,
+  type LiveSyncStatus,
+} from "./utils/liveSyncClient";
 import LoginPage from "./pages/LoginPage";
+
+installLiveSyncFetchHeaders();
 
 // Route-level code splitting for all heavy workspace modules & on-demand modals
 const loadMasterConsoleView = () => import("./pages/MasterConsoleView");
@@ -603,35 +612,66 @@ export default function App() {
       const mainEl = document.querySelector("main") || document.getElementById("main-content") || document.body;
       if (!mainEl) return false;
 
-      // Prefer non-readonly, non-disabled input, select, textarea elements
-      let targets = Array.from(mainEl.querySelectorAll<HTMLElement>(
-        'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
-      ));
-
-      if (targets.length === 0) {
-        targets = Array.from(mainEl.querySelectorAll<HTMLElement>(
-          'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]), select:not([disabled]), textarea:not([disabled])'
-        ));
+      // Never steal focus if the active page or user already focused a field inside <main>
+      const currentActive = document.activeElement as HTMLElement | null;
+      if (
+        currentActive &&
+        mainEl.contains(currentActive) &&
+        currentActive !== mainEl &&
+        currentActive !== document.body
+      ) {
+        return true;
       }
 
-      for (const el of targets) {
-        const rect = el.getBoundingClientRect();
-        const style = window.getComputedStyle(el);
-        const isVisible = rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden";
-        if (isVisible) {
-          el.focus({ preventScroll: true });
-          if ("select" in el && typeof (el as any).select === "function" && (el as HTMLInputElement).type === "text") {
-            try {
-              (el as HTMLInputElement).select();
-            } catch (e) {}
-          }
-          return true;
+      const pickFirstVisible = (nodes: HTMLElement[]) => {
+        for (const el of nodes) {
+          const rect = el.getBoundingClientRect();
+          const style = window.getComputedStyle(el);
+          const isVisible =
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== "none" &&
+            style.visibility !== "hidden";
+          if (isVisible) return el;
         }
+        return null;
+      };
+
+      // Priority: explicit [data-first-field], then non-combobox inputs, then any editable input/textarea/select
+      const marked = Array.from(
+        mainEl.querySelectorAll<HTMLElement>(
+          '[data-first-field]:not([disabled]):not([readonly])'
+        )
+      );
+      const nonCombobox = Array.from(
+        mainEl.querySelectorAll<HTMLElement>(
+          'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]):not([readonly]):not([role="combobox"]), textarea:not([disabled]):not([readonly])'
+        )
+      );
+      const fallbackTargets = Array.from(
+        mainEl.querySelectorAll<HTMLElement>(
+          'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
+        )
+      );
+
+      const el =
+        pickFirstVisible(marked) ||
+        pickFirstVisible(nonCombobox) ||
+        pickFirstVisible(fallbackTargets);
+
+      if (el) {
+        el.focus({ preventScroll: true });
+        if ("select" in el && typeof (el as any).select === "function" && (el as HTMLInputElement).type === "text") {
+          try {
+            (el as HTMLInputElement).select();
+          } catch (e) {}
+        }
+        return true;
       }
       return false;
     };
 
-    const t1 = setTimeout(focusFirstInput, 80);
+    const t1 = setTimeout(focusFirstInput, 90);
     const t2 = setTimeout(focusFirstInput, 220);
 
     return () => {
@@ -706,6 +746,8 @@ export default function App() {
   // Company whose data is on screen. The full-page "Loading…" screen only shows on first load or a company
   // switch; refreshes after a save update in the background so the open form (and its cursor) stays put.
   const loadedCompanyRef = useRef<string | null>(null);
+  const [liveSyncStatus, setLiveSyncStatus] = useState<LiveSyncStatus>("reconnecting");
+  const [lastLiveSyncAt, setLastLiveSyncAt] = useState<string | null>(null);
 
   const loadData = async () => {
     const companyAtStart = activeCompanyId;
@@ -1026,6 +1068,192 @@ export default function App() {
     loadData();
   }, [activeCompanyId, appState]);
 
+  const syncResourcesSilently = useCallback(
+    async (resources: LiveSyncResource[]) => {
+      const companyAtStart = activeCompanyId;
+      if (companyAtStart === "all" || resources.includes("all")) {
+        await loadData();
+        return;
+      }
+
+      const need = new Set<LiveSyncResource>(resources);
+      const wantEntries = need.has("entries") || need.has("closing_stock");
+      const wantProducts = need.has("products") || wantEntries || need.has("spoilages");
+      const wantVouchers = need.has("vouchers");
+      const wantCustomers = need.has("customers");
+      const wantSuppliers = need.has("suppliers");
+      const wantSpoilages = need.has("spoilages");
+      const wantUsers = need.has("users");
+      const wantMaster = need.has("master");
+
+      if (
+        !wantEntries &&
+        !wantProducts &&
+        !wantVouchers &&
+        !wantCustomers &&
+        !wantSuppliers &&
+        !wantSpoilages &&
+        !wantUsers &&
+        !wantMaster
+      ) {
+        return;
+      }
+
+      const headers = { "X-Company-Id": companyAtStart };
+      const normalizeEntryGodowns = (e: StockEntry): StockEntry => {
+        if (e.subType === "logistics" || (e.invoiceNo && e.invoiceNo.toUpperCase().startsWith("LOG"))) {
+          return {
+            ...e,
+            godown: "",
+            items: e.items ? e.items.map(it => ({ ...it, godown: "", packingType: undefined })) : undefined,
+            subTotal: getStockEntrySubTotal(e),
+            grandTotal: getStockEntryGrandTotal(e),
+          };
+        }
+        const defaultG = getCompanyGodowns(companyAtStart)[0] || "";
+        const normalizedGodown = !e.godown || e.godown === "1" || e.godown === "Godown 1" ? defaultG : e.godown;
+        const normalizedItems = e.items
+          ? e.items.map(it => ({
+              ...it,
+              godown: !it.godown || it.godown === "1" || it.godown === "Godown 1" ? defaultG : it.godown,
+            }))
+          : undefined;
+        return {
+          ...e,
+          godown: normalizedGodown,
+          items: normalizedItems,
+          subTotal: getStockEntrySubTotal(e),
+          grandTotal: getStockEntryGrandTotal(e),
+        };
+      };
+
+      const normalizeProductGodowns = (p: Product): Product => {
+        if (!p || !p.name) return p;
+        const effectiveBuyPrice = typeof p.buyPrice === "number" && p.buyPrice > 0 ? p.buyPrice : 0;
+        const effectiveGodownStocks =
+          p.godownStocks && Object.keys(p.godownStocks).length > 0
+            ? p.godownStocks
+            : { CGD: 0, CGP: 0, CGU: 0, CSD: 0, CSU: 0 };
+        return {
+          ...p,
+          stock: typeof p.stock === "number" ? p.stock : 0,
+          buyPrice: effectiveBuyPrice,
+          godownStocks: effectiveGodownStocks,
+        };
+      };
+
+      try {
+        const [pRes, eRes, vRes, cRes, sRes, spRes, uRes, mRes] = await Promise.all([
+          wantProducts ? fetch("/api/products", { headers }).catch(() => null) : Promise.resolve(null),
+          wantEntries ? fetch("/api/entries", { headers }).catch(() => null) : Promise.resolve(null),
+          wantVouchers ? fetch("/api/vouchers", { headers }).catch(() => null) : Promise.resolve(null),
+          wantCustomers ? fetch("/api/customers", { headers }).catch(() => null) : Promise.resolve(null),
+          wantSuppliers ? fetch("/api/suppliers", { headers }).catch(() => null) : Promise.resolve(null),
+          wantSpoilages ? fetch("/api/spoilages", { headers }).catch(() => null) : Promise.resolve(null),
+          wantUsers ? fetch("/api/users", { headers }).catch(() => null) : Promise.resolve(null),
+          wantMaster ? fetch("/api/master/all", { headers }).catch(() => null) : Promise.resolve(null),
+        ]);
+
+        if (loadedCompanyRef.current !== companyAtStart) return;
+
+        if (pRes && pRes.ok) {
+          const raw = await pRes.json().catch(() => null);
+          if (Array.isArray(raw)) {
+            const list = raw.filter((p: any) => p && p.name);
+            unblacklistProducts(list);
+            const normalized = list.map(normalizeProductGodowns);
+            setProducts(normalized);
+            localStorage.setItem(`company_${companyAtStart}_products`, JSON.stringify(normalized));
+          }
+        }
+        if (eRes && eRes.ok) {
+          const raw = await eRes.json().catch(() => null);
+          if (Array.isArray(raw)) {
+            const normalized = raw.filter((e: any) => e && (e.id || e.invoiceNo)).map(normalizeEntryGodowns);
+            setEntries(normalized);
+            localStorage.setItem(`company_${companyAtStart}_stock_entries`, JSON.stringify(normalized));
+          }
+        }
+        if (vRes && vRes.ok) {
+          const raw = await vRes.json().catch(() => null);
+          if (Array.isArray(raw)) {
+            setVouchers(raw);
+            localStorage.setItem(`company_${companyAtStart}_vouchers`, JSON.stringify(raw));
+          }
+        }
+        if (cRes && cRes.ok) {
+          const raw = await cRes.json().catch(() => null);
+          if (Array.isArray(raw)) {
+            setCustomers(raw);
+            localStorage.setItem(`company_${companyAtStart}_customers`, JSON.stringify(raw));
+          }
+        }
+        if (sRes && sRes.ok) {
+          const raw = await sRes.json().catch(() => null);
+          if (Array.isArray(raw)) {
+            setSuppliers(raw);
+            localStorage.setItem(`company_${companyAtStart}_suppliers`, JSON.stringify(raw));
+          }
+        }
+        if (spRes && spRes.ok) {
+          const raw = await spRes.json().catch(() => null);
+          if (Array.isArray(raw)) setSpoilages(raw);
+        }
+        if (uRes && uRes.ok) {
+          const raw = await uRes.json().catch(() => null);
+          if (Array.isArray(raw)) {
+            setUsers(raw);
+            localStorage.setItem(`company_${companyAtStart}_users`, JSON.stringify(raw));
+          }
+        }
+        if (mRes && mRes.ok) {
+          const mData = await mRes.json().catch(() => null);
+          if (mData && typeof mData === "object") {
+            if (Array.isArray(mData.groups)) localStorage.setItem(`company_${companyAtStart}_master_groups`, JSON.stringify(mData.groups));
+            if (Array.isArray(mData.ledgers)) localStorage.setItem(`company_${companyAtStart}_master_ledgers`, JSON.stringify(mData.ledgers));
+            notifyMasterLedgersUpdated(companyAtStart);
+            if (Array.isArray(mData.categories)) localStorage.setItem(`company_${companyAtStart}_master_categories`, JSON.stringify(mData.categories));
+            if (Array.isArray(mData.units)) localStorage.setItem(`company_${companyAtStart}_master_units`, JSON.stringify(mData.units));
+            if (Array.isArray(mData.packings)) localStorage.setItem(`company_${companyAtStart}_master_packings`, JSON.stringify(mData.packings));
+            if (Array.isArray(mData.godowns)) {
+              localStorage.setItem(`company_${companyAtStart}_master_godowns`, JSON.stringify(mData.godowns));
+              if (mData.godowns.length > 0) {
+                const codes = mData.godowns.map((g: any) => String(g.code || "").trim().toUpperCase()).filter(Boolean);
+                localStorage.setItem(`company_${companyAtStart}_godowns_list`, JSON.stringify(codes));
+              }
+            }
+          }
+        }
+      } catch (err) {
+        console.warn("Silent live sync error:", err);
+      }
+    },
+    [activeCompanyId]
+  );
+
+  const syncResourcesSilentlyRef = useRef(syncResourcesSilently);
+  syncResourcesSilentlyRef.current = syncResourcesSilently;
+
+  // Real-time SSE live sync: instantly reflects changes made by other users without page refresh
+  useEffect(() => {
+    installLiveSyncFetchHeaders();
+    if (appState !== "main") {
+      setLiveSyncStatus("offline");
+      return;
+    }
+    return subscribeLiveSync({
+      companyId: activeCompanyId,
+      enabled: true,
+      onStatusChange: (status) => setLiveSyncStatus(status),
+      onRemoteBatch: (batch) => {
+        void syncResourcesSilentlyRef.current(batch.resources);
+        setLastLiveSyncAt(new Date().toISOString());
+        const msg = formatLiveSyncToastMessage(batch.events);
+        toast.info(msg, { id: "rjgoc-live-sync", duration: 3200 });
+      },
+    });
+  }, [activeCompanyId, appState]);
+
   const handleDeleteEntry = async (id: string): Promise<boolean> => {
     try {
       const response = await fetch(`/api/entries/${encodeURIComponent(id)}`, {
@@ -1152,24 +1380,6 @@ export default function App() {
     );
     return true;
   };
-
-  // Automatically focus the first visible input field whenever user navigates to ANY feature page
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const mainContainer = document.querySelector("main") || document.body;
-      const focusable = mainContainer.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
-        "input:not([type='hidden']):not([disabled]), select:not([disabled]), textarea:not([disabled])"
-      );
-      for (let i = 0; i < focusable.length; i++) {
-        const el = focusable[i];
-        if (el.offsetWidth > 0 && el.offsetHeight > 0 && getComputedStyle(el).visibility !== "hidden") {
-          el.focus();
-          break;
-        }
-      }
-    }, 120);
-    return () => clearTimeout(timer);
-  }, [page]);
 
   // Global Keyboard Shortcuts Listener (Comprehensive Tally & ERP Standard)
   useEffect(() => {
@@ -3667,6 +3877,8 @@ export default function App() {
           darkMode={darkMode}
           setDarkMode={setDarkMode}
           setAppState={setAppState}
+          liveSyncStatus={liveSyncStatus}
+          lastLiveSyncAt={lastLiveSyncAt}
         />
         {/* Content */}
         {activeCompanyId === "all" && (

@@ -10,6 +10,7 @@ import {
   DDMMYYYYDateInput
 } from "../components/SharedWidgets";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
+import { Select } from "../components/SearchableSelect";
 
 interface CartSpoilageItem {
   id: string;
@@ -551,7 +552,7 @@ function PurchaseSpoilagePage({
                 <label className="block text-[10px] text-muted-foreground mb-1 font-bold">
                   Primary Spoilage Cause <span className="text-red-500">*</span>
                 </label>
-                <select
+                <Select
                   value={reason}
                   ref={reasonRef}
                   onKeyDown={e => {
@@ -572,7 +573,7 @@ function PurchaseSpoilagePage({
                   <option value="Cold Storage Temperature Breach">Cold Storage Temperature Breach</option>
                   <option value="Packaging Leakage / Breakage">Packaging Leakage / Breakage</option>
                   <option value="Other Damage">Other Damage</option>
-                </select>
+                </Select>
               </div>
 
               {/* Inspector / Logged By */}
@@ -659,7 +660,7 @@ function PurchaseSpoilagePage({
                 </div>
 
                 <div className="flex items-center gap-3 w-full md:w-auto min-w-0">
-                  <select
+                  <Select
                     value={godown}
                     ref={godownRef}
                     onKeyDown={e => {
@@ -682,7 +683,7 @@ function PurchaseSpoilagePage({
                         </option>
                       );
                     })}
-                  </select>
+                  </Select>
                 </div>
               </div>
 
@@ -715,9 +716,9 @@ function PurchaseSpoilagePage({
 
             {/* STEP 2: PRODUCT, QUANTITY & COST INPUTS */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs items-end pt-1">
-              {/* Product Autocomplete Search inside selected Godown (5 cols) */}
-              <div className="md:col-span-5 relative">
-                <label className="block text-[10px] text-muted-foreground mb-1 uppercase font-bold flex items-center justify-between">
+              {/* Product Autocomplete Search inside selected Godown (6 cols) */}
+              <div className="md:col-span-6 relative">
+                <label className="block text-[11px] text-muted-foreground mb-1 uppercase font-bold flex items-center justify-between">
                   <span>Step 2: Product in Godown {godown}</span>
                   <span className="text-primary font-bold">{productsInGodown.length} available</span>
                 </label>
@@ -733,17 +734,27 @@ function PurchaseSpoilagePage({
                       if (productId) setProductId("");
                     }}
                     ref={productSearchRef}
-                    onFocus={() => setShowSuggestions(true)}
+                    onClick={() => setShowSuggestions(true)}
+                    onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
                     onKeyDown={e => {
                       const key = e.key;
                       if (key === "ArrowDown") {
                         e.preventDefault();
-                        setSuggestionIdx(prev => Math.min(filteredProducts.length - 1, prev + 1));
+                        if (!showSuggestions) {
+                          setShowSuggestions(true);
+                          setSuggestionIdx(0);
+                        } else {
+                          setSuggestionIdx(prev => Math.min(filteredProducts.length - 1, prev + 1));
+                        }
                         return;
                       }
                       if (key === "ArrowUp") {
                         e.preventDefault();
-                        setSuggestionIdx(prev => Math.max(0, prev - 1));
+                        if (!showSuggestions) {
+                          setShowSuggestions(true);
+                        } else {
+                          setSuggestionIdx(prev => Math.max(0, prev - 1));
+                        }
                         return;
                       }
                       if (key === "Escape") {
@@ -766,15 +777,15 @@ function PurchaseSpoilagePage({
                         setTimeout(() => quantityRef.current?.focus(), 0);
                       }
                     }}
-                    className="w-full pl-8 pr-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full pl-9 pr-3 py-2.5 min-h-[42px] border-2 border-border focus:border-primary rounded-lg bg-input-background text-foreground text-sm font-bold focus:outline-none focus:ring-2 focus:ring-ring"
                   />
-                  <Search size={14} className="absolute left-2.5 top-2.5 text-muted-foreground" />
+                  <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 </div>
 
                 {/* Dropdown Suggestions */}
                 {showSuggestions && filteredProducts.length > 0 && (
-                  <div className="absolute z-30 left-0 right-0 mt-1 bg-card border border-border rounded-lg shadow-xl max-h-56 overflow-y-auto divide-y divide-border">
-                    <div className="px-3 py-1.5 bg-secondary/50 text-[10px] font-bold text-muted-foreground flex items-center justify-between">
+                  <div className="absolute z-40 left-0 mt-1.5 w-full sm:min-w-[460px] max-w-[calc(100vw-2rem)] bg-card border-2 border-primary/35 rounded-lg shadow-2xl max-h-[360px] overflow-y-auto divide-y divide-border">
+                    <div className="px-4 py-2 bg-secondary/50 text-[11px] font-bold text-muted-foreground flex items-center justify-between">
                       <span>Products in Godown {godown}</span>
                       <span>Stock / Rate</span>
                     </div>
@@ -792,23 +803,23 @@ function PurchaseSpoilagePage({
                             setShowSuggestions(false);
                             setTimeout(() => quantityRef.current?.focus(), 0);
                           }}
-                          className={`p-2.5 cursor-pointer flex items-center justify-between text-xs ${isActive ? 'bg-primary/15 font-bold' : 'hover:bg-secondary/40'}`}
+                          className={`px-4 py-3 cursor-pointer flex items-center justify-between gap-3 text-sm ${isActive ? 'bg-primary/15 font-bold' : 'hover:bg-secondary/40'}`}
                         >
-                          <div>
-                            <div className="font-bold text-foreground">
+                          <div className="min-w-0">
+                            <div className="font-bold text-foreground text-sm">
                               {parts.map((pt, i) => pt.match ? (
                                 <span key={i} className="text-primary font-extrabold">{pt.text}</span>
                               ) : (
                                 <span key={i}>{pt.text}</span>
                               ))}
                             </div>
-                            <span className="text-[10px] text-muted-foreground">{p.category || "General"}</span>
+                            <span className="text-[11px] text-muted-foreground">{p.category || "General"}</span>
                           </div>
-                          <div className="text-right font-mono">
+                          <div className="text-right font-mono shrink-0">
                             <span className={`text-xs font-bold block ${gStock > 0 ? "text-primary" : "text-amber-500"}`}>
                               Godown {godown}: {gStock} {p.unit}
                             </span>
-                            <span className="text-[10px] text-muted-foreground">Buy: MVR {p.buyPrice}</span>
+                            <span className="text-[11px] text-muted-foreground">Buy: MVR {p.buyPrice}</span>
                           </div>
                         </div>
                       );
@@ -817,8 +828,8 @@ function PurchaseSpoilagePage({
                 )}
               </div>
 
-              {/* Quantity Spoiled (3 cols) */}
-              <div className="md:col-span-3">
+              {/* Quantity Spoiled (2 cols) */}
+              <div className="md:col-span-2">
                 <label className="block text-[10px] text-muted-foreground mb-1 uppercase font-bold flex items-center justify-between">
                   <span>Step 3: Spoiled Qty ({unit || "units"})</span>
                   {activeProduct && (
@@ -1049,7 +1060,7 @@ function PurchaseSpoilagePage({
               />
             </div>
 
-            <select
+            <Select
               value={historyGodownFilter}
               onChange={e => setHistoryGodownFilter(e.target.value)}
               className="px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
@@ -1058,7 +1069,7 @@ function PurchaseSpoilagePage({
               {availableGodowns.map(g => (
                 <option key={g} value={g}>Godown {g}</option>
               ))}
-            </select>
+            </Select>
           </div>
 
           {/* History Log Table */}

@@ -5,6 +5,7 @@ import type { Godown, Product, Customer, Supplier, InvoiceItem, StockEntry } fro
 import { getCompanyGodowns, getGodownDisplayName } from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "./SharedWidgets";
 import { preparePdfPageImagesIfScanned } from "../utils/pdfClientHelper";
+import { Select } from "./SearchableSelect";
 
 interface ExtractedInvoiceHeader {
   invoiceNumber: string | null;
@@ -871,7 +872,7 @@ function AIPdfInvoiceModal({
                           : "Unmatched supplier"}
                       </span>
                     </label>
-                    <select
+                    <Select
                       value={selectedSupplierId}
                       onChange={(e) => {
                         setSelectedSupplierId(e.target.value);
@@ -885,7 +886,7 @@ function AIPdfInvoiceModal({
                           {s.name} {s.gstNo ? `(${s.gstNo})` : ""}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
 
                   <div className="space-y-1">
@@ -945,7 +946,7 @@ function AIPdfInvoiceModal({
 
                   <div className="space-y-1">
                     <label className="text-[10px] uppercase text-muted-foreground font-bold">Payment Mode</label>
-                    <select
+                    <Select
                       value={paymentType}
                       onChange={(e) => setPaymentType(e.target.value as any)}
                       className="w-full p-2 rounded-lg bg-background border border-border text-xs font-bold"
@@ -954,7 +955,7 @@ function AIPdfInvoiceModal({
                       <option value="cash">Cash</option>
                       <option value="transfer">Transfer</option>
                       <option value="card">Card</option>
-                    </select>
+                    </Select>
                   </div>
 
                   <div className="space-y-1 lg:col-span-2">
@@ -1062,7 +1063,7 @@ function AIPdfInvoiceModal({
                             </td>
 
                             <td className="p-2 min-w-[220px]">
-                              <select
+                              <Select
                                 value={it.matchedProductId || ""}
                                 onChange={(e) =>
                                   updateLineItem(idx, { matchedProductId: e.target.value || null })
@@ -1088,11 +1089,11 @@ function AIPdfInvoiceModal({
                                     </option>
                                   ))}
                                 </optgroup>
-                              </select>
+                              </Select>
                             </td>
 
                             <td className="p-2">
-                              <select
+                              <Select
                                 value={it.godown || companyGodowns[0]}
                                 onChange={(e) => updateLineItem(idx, { godown: e.target.value })}
                                 className="p-1.5 rounded border border-border bg-background text-xs font-bold"
@@ -1102,11 +1103,11 @@ function AIPdfInvoiceModal({
                                     {getGodownDisplayName(activeCompanyId, g)}
                                   </option>
                                 ))}
-                              </select>
+                              </Select>
                             </td>
 
                             <td className="p-2">
-                              <select
+                              <Select
                                 value={it.packingType || ""}
                                 onChange={(e) => updateLineItem(idx, { packingType: e.target.value })}
                                 className="p-1.5 rounded border border-border bg-background text-xs font-bold min-w-[110px]"
@@ -1117,7 +1118,7 @@ function AIPdfInvoiceModal({
                                     {pt}
                                   </option>
                                 ))}
-                              </select>
+                              </Select>
                             </td>
 
                             <td className="p-2 text-right">

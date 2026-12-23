@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from "react";
 import { Mic, MicOff, X, CheckCheck, SlidersHorizontal, RefreshCw, AlertTriangle, Trash2, ChevronRight, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import type { Customer, Godown, InvoiceItem, Product, Supplier } from "../types";
+import { Select } from "./SearchableSelect";
 
 export type VoiceWidgetMode = "sales" | "purchase";
 export type VoiceWidgetSubType =
@@ -722,7 +723,7 @@ export default function FloatingVoiceBillingWidget({
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              <select
+              <Select
                 value={voiceLanguage}
                 onChange={(e) => setVoiceLanguage(e.target.value as any)}
                 disabled={isRecording}
@@ -735,7 +736,7 @@ export default function FloatingVoiceBillingWidget({
                 <option value="ta-IN">Tamil</option>
                 <option value="ml-IN">Malayalam</option>
                 <option value="auto">Auto-Detect</option>
-              </select>
+              </Select>
               <button
                 type="button"
                 onClick={() => {
@@ -836,7 +837,7 @@ export default function FloatingVoiceBillingWidget({
                         <span className="text-[9px] text-amber-500">Pick Match</span>
                       )}
                     </label>
-                    <select
+                    <Select
                       value={selectedPartyId}
                       onChange={(e) => {
                         setSelectedPartyId(e.target.value);
@@ -855,14 +856,14 @@ export default function FloatingVoiceBillingWidget({
                           {p.name}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
 
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold uppercase text-muted-foreground block">
                       Payment
                     </label>
-                    <select
+                    <Select
                       value={selectedPaymentType}
                       onChange={(e) => setSelectedPaymentType(e.target.value as any)}
                       className="w-full px-2 py-1.5 rounded-lg border border-border bg-background text-foreground text-xs uppercase font-bold"
@@ -871,7 +872,7 @@ export default function FloatingVoiceBillingWidget({
                       <option value="credit">Credit</option>
                       <option value="card">Card</option>
                       <option value="transfer">Transfer</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -908,7 +909,7 @@ export default function FloatingVoiceBillingWidget({
                                     Heard: "{it.rawName}"
                                   </span>
                                 </div>
-                                <select
+                                <Select
                                   value={it.matchedProductId || ""}
                                   onChange={(e) => handleSelectProductForRow(idx, e.target.value)}
                                   className={`w-full px-1.5 py-1 rounded border text-[11px] font-bold bg-background ${
@@ -923,7 +924,7 @@ export default function FloatingVoiceBillingWidget({
                                       {p.name} ({p.unit})
                                     </option>
                                   ))}
-                                </select>
+                                </Select>
                               </td>
                               <td className="px-1.5 py-1.5 text-right">
                                 <input
@@ -938,7 +939,7 @@ export default function FloatingVoiceBillingWidget({
                                 />
                               </td>
                               <td className="px-1.5 py-1.5">
-                                <select
+                                <Select
                                   value={it.godown}
                                   onChange={(e) => handleUpdateRowField(idx, { godown: e.target.value })}
                                   className="w-full px-1 py-1 rounded border border-border bg-background text-[10px]"
@@ -948,7 +949,7 @@ export default function FloatingVoiceBillingWidget({
                                       {g}
                                     </option>
                                   ))}
-                                </select>
+                                </Select>
                               </td>
                               <td className="px-1.5 py-1.5 text-right">
                                 <input

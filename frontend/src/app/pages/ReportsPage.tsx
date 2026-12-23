@@ -6,7 +6,7 @@ import { Package, TrendingUp, TrendingDown, Warehouse, ArrowDownToLine, ChevronR
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, StockEntry, Voucher, SpoilageRecord, Analytics } from "../types";
 import { getPackingMultiplier } from "../packingUtils";
-import SearchableSelect from "../components/SearchableSelect";
+import SearchableSelect, { Select } from "../components/SearchableSelect";
 import {
   PRECONFIGURED_COMPANIES, getCompanyGodowns, getGodownDisplayName, getPreconfiguredCompanyGodowns, isFinancialEntry, normalizeToISODate, fmt, formatDDMMYYYY
 } from "../utils/appUtils";
@@ -33,6 +33,7 @@ import {
   computeTradingProfitAndLoss,
 } from "../utils/financialStatementsUtils";
 import DayEndReportView from "../components/DayEndReportView";
+import { loadCompanyLogoDataUrl } from "../utils/companyLogos";
 
 // ─── Cargo Spoilage Audit Report View ────────────────────────────────────────
 
@@ -173,7 +174,7 @@ export function SpoilageReportView({
           />
         </div>
 
-        <select
+        <Select
           value={selectedGodown}
           onChange={e => setSelectedGodown(e.target.value)}
           className="px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
@@ -182,7 +183,7 @@ export function SpoilageReportView({
           {getCompanyGodowns(activeCompanyId).map(g => (
             <option key={g} value={g}>Godown {g}</option>
           ))}
-        </select>
+        </Select>
 
         <DDMMYYYYDateInput
           allowClear
@@ -1106,19 +1107,31 @@ function ReportsPage({
       const activeCompObj = PRECONFIGURED_COMPANIES.find(c => c && c.id === activeCompanyId) || PRECONFIGURED_COMPANIES.find(c => c.id === "city_sales") || PRECONFIGURED_COMPANIES[0];
       const activeCompName = activeCompObj.name;
       const compRgb = activeCompObj.rgb || [16, 185, 129];
+      const companyLogo = await loadCompanyLogoDataUrl(activeCompanyId);
 
       const drawHeader = (title: string) => {
         doc.setFillColor(compRgb[0], compRgb[1], compRgb[2]);
         doc.rect(0, 0, pageWidth, 24, "F");
 
+        let titleX = 14;
+        if (companyLogo) {
+          try {
+            const fmt = companyLogo.includes("image/png") ? "PNG" : "JPEG";
+            doc.setFillColor(255, 255, 255);
+            doc.roundedRect(14, 3.5, 21.5, 16.5, 1.4, 1.4, "F");
+            doc.addImage(companyLogo, fmt, 15.2, 4.3, 19.1, 14.3);
+            titleX = 39;
+          } catch {}
+        }
+
         doc.setFont("helvetica", "bold");
         doc.setFontSize(14);
         doc.setTextColor(255, 255, 255);
-        doc.text(activeCompName.toUpperCase(), 14, 11);
+        doc.text(activeCompName.toUpperCase(), titleX, 11);
 
         doc.setFont("helvetica", "normal");
         doc.setFontSize(8.5);
-        doc.text(title.toUpperCase(), 14, 17);
+        doc.text(title.toUpperCase(), titleX, 17);
 
         doc.setFontSize(7.5);
         doc.setTextColor(255, 255, 255);
@@ -4642,7 +4655,7 @@ function ReportsPage({
                   <span className="text-xs tabular-nums font-bold text-muted-foreground flex items-center gap-1">
                     <User size={14} className="text-primary" /> Sales Rep:
                   </span>
-                  <select
+                  <Select
                     value={selectedSalesPerson}
                     onChange={e => setSelectedSalesPerson(e.target.value)}
                     className="px-3 py-1.5 border border-primary/25 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:ring-2 focus:ring-primary/30"
@@ -4651,7 +4664,7 @@ function ReportsPage({
                     {allSalesPersons.map(sp => (
                       <option key={sp} value={sp}>{sp}</option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="relative flex-1 min-w-[200px]">
@@ -4881,7 +4894,7 @@ function ReportsPage({
                   <span className="text-xs tabular-nums font-bold text-muted-foreground flex items-center gap-1">
                     <User size={14} className="text-amber-500" /> Purchase Officer:
                   </span>
-                  <select
+                  <Select
                     value={selectedPurchasePerson}
                     onChange={e => setSelectedPurchasePerson(e.target.value)}
                     className="px-3 py-1.5 border border-amber-500/30 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:ring-2 focus:ring-amber-500"
@@ -4890,7 +4903,7 @@ function ReportsPage({
                     {allPurchasePersons.map(pp => (
                       <option key={pp} value={pp}>{pp}</option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="relative flex-1 min-w-[200px]">
@@ -5252,7 +5265,7 @@ function ReportsPage({
                   <span className="text-xs tabular-nums font-bold text-muted-foreground flex items-center gap-1">
                     <Warehouse size={14} className="text-red-500" /> Godown:
                   </span>
-                  <select
+                  <Select
                     value={undercostGodown}
                     onChange={e => setUndercostGodown(e.target.value)}
                     className="px-3 py-1.5 border border-red-500/30 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:ring-2 focus:ring-red-500"
@@ -5261,14 +5274,14 @@ function ReportsPage({
                     {getCompanyGodowns(activeCompanyId).map(g => (
                       <option key={g} value={g}>Godown {g}</option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <span className="text-xs tabular-nums font-bold text-muted-foreground flex items-center gap-1">
                     <Filter size={14} className="text-red-500" /> Loss Filter:
                   </span>
-                  <select
+                  <Select
                     value={undercostLossFilter}
                     onChange={e => setUndercostLossFilter(e.target.value as any)}
                     className="px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
@@ -5276,7 +5289,7 @@ function ReportsPage({
                     <option value="all">All Undercost Sales</option>
                     <option value="high">High Loss (&gt; MVR 100)</option>
                     <option value="critical">Critical Loss (&gt; MVR 500)</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="relative flex-1 min-w-[200px]">

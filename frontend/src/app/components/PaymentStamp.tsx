@@ -1,9 +1,11 @@
 import React, { useId } from "react";
-import citySalesPaidStamp from "../assets/stamps/city_sales-paid.png";
 
-/** Company rubber stamps (transparent PNG, ink only). Add more as <companyId>: import. */
+/**
+ * Company rubber stamps (transparent PNG, ink only). Add more as <companyId>: new URL(...).
+ * new URL(..., import.meta.url) lets Vite bundle the image while Node (page smoke tests) just sees a URL.
+ */
 const PAID_STAMP_IMAGES: Record<string, string> = {
-  city_sales: citySalesPaidStamp,
+  city_sales: new URL("../assets/stamps/city_sales-paid.png", import.meta.url).href,
 };
 
 /**

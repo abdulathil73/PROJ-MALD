@@ -11,6 +11,7 @@ import {
   Badge
 } from "../components/SharedWidgets";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
+import { Select } from "../components/SearchableSelect";
 
 // ─── Godowns Overview Page ───────────────────────────────────────────────────
 
@@ -795,7 +796,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
 
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1">Climate category</label>
-                <select
+                <Select
                   value={climateCategory}
                   onChange={e => setClimateCategory(e.target.value)}
                   className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-xs font-medium focus:outline-none focus:ring-2 focus:ring-ring"
@@ -805,7 +806,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
                   <option value="Dehumidified Spice Vault (<50% RH)">Dehumidified Spice Vault (&lt;50% RH)</option>
                   <option value="Controlled Atmosphere (N2 Purged)">Controlled Atmosphere (N2 Purged)</option>
                   <option value="Freezer Facility (-18°C)">Freezer Facility (-18°C)</option>
-                </select>
+                </Select>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

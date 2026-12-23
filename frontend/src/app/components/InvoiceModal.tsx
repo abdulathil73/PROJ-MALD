@@ -8,6 +8,7 @@ import {
   PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY
 } from "../utils/appUtils";
 import { buildInvoicePdf, invoicePdfFileName } from "../utils/invoicePdf";
+import { getCompanyLogoUrl } from "../utils/companyLogos";
 import ViberShareInvoiceModal from "./ViberShareInvoiceModal";
 import {
   PAYMENT_METHOD_LABELS,
@@ -290,6 +291,13 @@ function InvoiceModal({
         {/* Printable A4 Invoice Canvas */}
         <div className="p-4 space-y-2.5 print-area bg-white text-slate-900 font-sans text-xs">
           <div className="text-center pb-2 border-b-2 border-slate-900">
+            {getCompanyLogoUrl(postedCompanyId) && (
+              <img
+                src={getCompanyLogoUrl(postedCompanyId)!}
+                alt={`${companyName} logo`}
+                className="h-14 w-auto mx-auto mb-1 object-contain"
+              />
+            )}
             <h1 className="text-lg font-bold uppercase text-slate-950">
               {companyName}
             </h1>

@@ -3,6 +3,7 @@ import { Download, ExternalLink, Loader2, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Product, StockEntry } from "../types";
 import { buildInvoicePdf } from "../utils/invoicePdf";
+import { Select } from "./SearchableSelect";
 
 /** Country codes offered in the popup; Maldives is the default. */
 const COUNTRY_CODES: { code: string; label: string; minLen: number; maxLen: number }[] = [
@@ -186,7 +187,7 @@ export default function ViberShareInvoiceModal({
           <div className="grid grid-cols-[150px_1fr] gap-2">
             <div>
               <label htmlFor="viber-cc" className="block text-[11px] font-semibold text-muted-foreground mb-1">Country code</label>
-              <select
+              <Select
                 id="viber-cc"
                 value={countryCode}
                 onChange={(e) => setCountryCode(e.target.value)}
@@ -195,7 +196,7 @@ export default function ViberShareInvoiceModal({
                 {COUNTRY_CODES.map((c) => (
                   <option key={c.code} value={c.code}>{c.label}</option>
                 ))}
-              </select>
+              </Select>
             </div>
             <div>
               <label htmlFor="viber-mobile" className="block text-[11px] font-semibold text-muted-foreground mb-1">Customer mobile number</label>

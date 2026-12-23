@@ -23,7 +23,13 @@ import creditRecoveryRoutes from "./routes/creditRecovery.routes.js";
 import uploadsRoutes from "./routes/uploads.routes.js";
 import voiceBillingRoutes from "./routes/voiceBilling.routes.js";
 import brsRoutes from "./routes/brs.routes.js";
+import eventsRoutes from "./routes/events.routes.js";
 import { attachVoiceBillingWebSocket } from "./ws/voiceBillingSocket.js";
+import {
+  classifyMutationPath,
+  isLiveSyncMutationMethod,
+  liveSyncHub,
+} from "./services/liveSync.service.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -47,11 +53,38 @@ app.use((req, _res, next) => {
   }
   const companyId = normalizeCompanyId(rawCompany);
   console.log(`[${new Date().toISOString()}] ${req.method} ${req.path} [${companyId}]`);
+
+  // Broadcast successful API data mutations to all other live-connected clients for this company
+  if (isLiveSyncMutationMethod(req.method)) {
+    const reqUrlForSync = req.url;
+    const reqMethod = req.method;
+    const reqPath = req.path;
+    const senderClientId = String(req.headers["x-client-id"] || "").trim();
+    const actorName = String(req.headers["x-actor-name"] || "").trim();
+    _res.on("finish", () => {
+      if (_res.statusCode >= 200 && _res.statusCode < 300) {
+        const classified = classifyMutationPath(reqUrlForSync);
+        if (classified) {
+          liveSyncHub.broadcastChange({
+            companyId,
+            resource: classified.resource,
+            label: classified.label,
+            method: reqMethod,
+            path: reqPath,
+            clientId: senderClientId,
+            actorName,
+          });
+        }
+      }
+    });
+  }
+
   runWithCompany(companyId, () => next());
 });
 
 // Mount domain routers
 app.use("/", healthRoutes);
+app.use("/api/events", eventsRoutes);
 app.use("/api/products", productsRoutes);
 app.use("/api/customers", customersRoutes);
 app.use("/api/suppliers", suppliersRoutes);
@@ -69,6 +102,23 @@ app.use("/api/credit-recovery", creditRecoveryRoutes);
 app.use("/api/uploads", uploadsRoutes);
 app.use("/api/voice-billing", voiceBillingRoutes);
 app.use("/api/brs", brsRoutes);
+
+// Global error handler: log details server-side and never expose stack traces in HTTP error responses
+app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) {
+    return next(err);
+  }
+  console.error("[Server Error]", err);
+  const status =
+    typeof err?.status === "number" && err.status >= 400 && err.status < 600
+      ? err.status
+      : typeof err?.statusCode === "number" && err.statusCode >= 400 && err.statusCode < 600
+        ? err.statusCode
+        : 500;
+  res.status(status).json({
+    error: status >= 500 ? "Internal server error" : err?.message || "Request failed",
+  });
+});
 
 // Start scheduled background jobs
 startCreditRecoveryCron();

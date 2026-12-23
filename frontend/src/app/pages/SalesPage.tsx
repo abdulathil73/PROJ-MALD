@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import PaymentStamp from "../components/PaymentStamp";
 import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItemsTable";
-import { Package, Warehouse, SlidersHorizontal, ChevronDown, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, Unlock, Ban, User, Edit, Filter, CircleCheck, ShoppingCart, History, ArrowLeft, Activity, CreditCard, Send, FileCheck } from "lucide-react";
+import { Package, Warehouse, SlidersHorizontal, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, Unlock, Ban, User, Edit, Filter, CircleCheck, ShoppingCart, History, ArrowLeft, Activity, CreditCard, Send, FileCheck } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Analytics, ProductSuggestionItem } from "../types";
 import { getPackingMultiplier, formatPackedStock } from "../packingUtils";
@@ -47,6 +47,7 @@ import AIOrderSlipScannerModal from "../components/AIOrderSlipScannerModal";
 import FloatingVoiceBillingWidget from "../components/FloatingVoiceBillingWidget";
 import ViberShareInvoiceModal from "../components/ViberShareInvoiceModal";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
+import { Select } from "../components/SearchableSelect";
 
 function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
@@ -164,21 +165,26 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
   }, [activeCompanyId]);
 
-  // Auto-focus customer input and open dropdown suggestions when selecting/navigating to Sales feature or returning from history
+  const suppressPartnerOpenOnFocusRef = useRef(false);
+
+  // Auto-focus first input cleanly without flashing dropdown suggestions open on mount
   useEffect(() => {
     if (viewMode === "new" && !isInvoiceOpen) {
       let notified = false;
       const focusFirstInput = () => {
         if (transactionType === "stock_transfer") {
-          if (dateInputRef.current) {
-            dateInputRef.current.focus();
-          } else if (salesPersonInputRef.current) {
-            salesPersonInputRef.current.focus();
+          const target = sourceGodownInputRef.current || dateInputRef.current || salesPersonInputRef.current;
+          if (target && document.activeElement !== target) {
+            target.focus({ preventScroll: true });
           }
         } else {
           if (partnerInputRef.current) {
-            partnerInputRef.current.focus();
-            partnerInputRef.current.select();
+            if (document.activeElement !== partnerInputRef.current) {
+              suppressPartnerOpenOnFocusRef.current = true;
+              partnerInputRef.current.focus({ preventScroll: true });
+              partnerInputRef.current.select();
+              suppressPartnerOpenOnFocusRef.current = false;
+            }
             setShowCustomerSuggestions(false);
             if (!notified) {
               notified = true;
@@ -186,20 +192,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 id: "sales-partner-prompt",
               });
             }
-          } else if (productSearchRef.current) {
-            productSearchRef.current.focus();
+          } else if (productSearchRef.current && document.activeElement !== productSearchRef.current) {
+            productSearchRef.current.focus({ preventScroll: true });
           }
         }
       };
 
-      focusFirstInput();
-      const t1 = setTimeout(focusFirstInput, 50);
-      const t2 = setTimeout(focusFirstInput, 150);
-      const t3 = setTimeout(focusFirstInput, 300);
+      const rafId = typeof window !== "undefined" ? window.requestAnimationFrame(focusFirstInput) : 0;
       return () => {
-        clearTimeout(t1);
-        clearTimeout(t2);
-        clearTimeout(t3);
+        if (typeof window !== "undefined") window.cancelAnimationFrame(rafId);
       };
     }
   }, [viewMode, transactionType, isInvoiceOpen]);
@@ -266,20 +267,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     return d.toISOString().split("T")[0];
   });
   const [note, setNote] = useDraftState(`${__draftScope}.note`, "");
-
-  // Automatically focus first input field (Customer or Item search) on navigation / transaction type switch
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (partnerInputRef.current) {
-        partnerInputRef.current.focus();
-      } else if (productSearchRef.current) {
-        productSearchRef.current.focus();
-      }
-    }, 100);
-    return () => clearTimeout(timer);
-  }, [transactionType]);
-
-
 
   const salesHistoryEntries = useMemo(() => {
     return (entries || [])
@@ -876,6 +863,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   // Focus Refs
   const categoryInputRef = useRef<HTMLInputElement>(null);
+  const sourceGodownInputRef = useRef<HTMLInputElement>(null);
+  const destGodownInputRef = useRef<HTMLInputElement>(null);
   const partnerInputRef = useRef<HTMLInputElement>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
   const salesPersonInputRef = useRef<HTMLInputElement>(null);
@@ -908,10 +897,27 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // Godown autocomplete suggestions state
   const [showGodownSuggestions, setShowGodownSuggestions] = useState(false);
   const [godownSuggestionIdx, setGodownSuggestionIdx] = useState(0);
+  const [godownSearch, setGodownSearch] = useState("");
 
   // Packing Type suggestions state
   const [showPackingSuggestions, setShowPackingSuggestions] = useState(false);
   const [packingSuggestionIdx, setPackingSuggestionIdx] = useState(0);
+
+  // Ensure Stock Transfer always starts with a valid Source Godown (FROM) and a distinct Destination Godown (TO)
+  useEffect(() => {
+    if (transactionType !== "stock_transfer") return;
+    if (!companyGodownsList || companyGodownsList.length === 0) return;
+    const validSource = godown && companyGodownsList.includes(godown) ? godown : companyGodownsList[0];
+    if (validSource !== godown) {
+      setGodown(validSource);
+    }
+    if (!transferToGodown || !companyGodownsList.includes(transferToGodown) || transferToGodown === validSource) {
+      const nextTarget = companyGodownsList.find(g => g !== validSource) || validSource;
+      if (nextTarget !== transferToGodown) {
+        setTransferToGodown(nextTarget);
+      }
+    }
+  }, [transactionType, companyGodownsList, godown, transferToGodown]);
 
   // Clear all Sales form fields to ensure a completely clean form for new entries
   const clearSalesForm = () => {
@@ -1217,46 +1223,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
   };
 
-  const handleGodownKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      if (!showGodownSuggestions) {
-        setShowGodownSuggestions(true);
-        setGodownSuggestionIdx(0);
-      } else {
-        setGodownSuggestionIdx(prev => Math.min(availableGodownBatches.length - 1, prev + 1));
-      }
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      if (!showGodownSuggestions) {
-        setShowGodownSuggestions(true);
-        setGodownSuggestionIdx(Math.max(0, availableGodownBatches.length - 1));
-      } else {
-        setGodownSuggestionIdx(prev => Math.max(0, prev - 1));
-      }
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      if (showGodownSuggestions && availableGodownBatches.length > 0) {
-        const selected = availableGodownBatches[godownSuggestionIdx] || availableGodownBatches[0];
-        if (selected) {
-          setGodown(selected.godown);
-          if (selected.rawExpiryDate) setItemExpiryDate(selected.rawExpiryDate);
-          else if (selected.expiryDate) setItemExpiryDate(selected.expiryDate);
-        }
-        setShowGodownSuggestions(false);
-      }
-      if (unitInputRef.current) {
-        unitInputRef.current.focus();
-      } else if (packingTypeInputRef.current) {
-        packingTypeInputRef.current.focus();
-      } else {
-        quantityInputRef.current?.focus();
-      }
-    } else if (e.key === "Escape") {
-      setShowGodownSuggestions(false);
-    }
-  };
-
   // Auto-scroll active suggestion into view
   useEffect(() => {
     const activeEl = document.querySelector("[data-active='true']");
@@ -1277,7 +1243,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (!showCustomerSuggestions) {
-        if (customerSearch.trim().length > 0) {
+        if (customerSuggestions.length > 0 || customerSearch.trim().length > 0) {
           setShowCustomerSuggestions(true);
           setCustomerSuggestionIdx(0);
         }
@@ -1287,7 +1253,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       if (!showCustomerSuggestions) {
-        if (customerSearch.trim().length > 0) {
+        if (customerSuggestions.length > 0 || customerSearch.trim().length > 0) {
           setShowCustomerSuggestions(true);
           setCustomerSuggestionIdx(customerSuggestions.length);
         }
@@ -1369,6 +1335,59 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     if (!activeProduct) return [];
     return computeProductGodownBatches(activeProduct, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId);
   }, [activeProduct, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId]);
+
+  const filteredGodownBatches = useMemo(() => {
+    const q = godownSearch.trim().toLowerCase();
+    if (!q) return availableGodownBatches;
+    return availableGodownBatches.filter(b => {
+      const gLabel = `godown ${b.godown}`.toLowerCase();
+      const exp = String(b.expiryDate || b.rawExpiryDate || "").toLowerCase();
+      return b.godown.toLowerCase().includes(q) || gLabel.includes(q) || exp.includes(q);
+    });
+  }, [availableGodownBatches, godownSearch]);
+
+  const handleGodownKeyDown = (e: React.KeyboardEvent) => {
+    const list = filteredGodownBatches;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!showGodownSuggestions) {
+        setShowGodownSuggestions(true);
+        setGodownSuggestionIdx(0);
+      } else {
+        setGodownSuggestionIdx(prev => Math.min(Math.max(0, list.length - 1), prev + 1));
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!showGodownSuggestions) {
+        setShowGodownSuggestions(true);
+        setGodownSuggestionIdx(Math.max(0, list.length - 1));
+      } else {
+        setGodownSuggestionIdx(prev => Math.max(0, prev - 1));
+      }
+    } else if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      if (list.length > 0) {
+        const selected = list[godownSuggestionIdx] || list[0];
+        if (selected) {
+          setGodown(selected.godown);
+          if (selected.rawExpiryDate) setItemExpiryDate(selected.rawExpiryDate);
+          else if (selected.expiryDate) setItemExpiryDate(selected.expiryDate);
+        }
+        setGodownSearch("");
+        setShowGodownSuggestions(false);
+      }
+      if (unitInputRef.current) {
+        unitInputRef.current.focus();
+      } else if (packingTypeInputRef.current) {
+        packingTypeInputRef.current.focus();
+      } else {
+        quantityInputRef.current?.focus();
+      }
+    } else if (e.key === "Escape") {
+      setGodownSearch("");
+      setShowGodownSuggestions(false);
+    }
+  };
 
   // Autofill rate, GST and earliest expiring batch on product change
   useEffect(() => {
@@ -1719,7 +1738,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     // Clear item inputs and loop back to product search
     setProductId("");
     setProductSearch("");
-    setGodown("");
+    if (transactionType !== "stock_transfer") {
+      setGodown("");
+    }
     setQuantity("");
     setRate("");
     setCustomPrice("");
@@ -1952,6 +1973,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           toast.success(`Transferred ${cartItems.reduce((s, i) => s + i.quantity, 0)} units from Godown #${godown} to Godown #${transferToGodown}!`);
         }
         clearSalesForm();
+        setTimeout(() => sourceGodownInputRef.current?.focus({ preventScroll: true }), 0);
       }
       return;
     }
@@ -2770,9 +2792,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   <span className="block text-[10px] tabular-nums text-primary font-bold mb-0.5 flex items-center gap-1">
                     SOURCE GODOWN (FROM)
                   </span>
-                  <select
+                  <Select
+                    ref={sourceGodownInputRef}
+                    data-first-field
                     value={godown}
                     onChange={e => setGodown(e.target.value as Godown)}
+                    onKeyDown={e => {
+                      if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                        destGodownInputRef.current?.focus();
+                      }
+                    }}
                     className="w-full px-3 py-1.5 border border-border focus:border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none shadow-sm cursor-pointer"
                   >
                     {getCompanyGodowns(localStorage.getItem("active_company_id") || activeCompanyId || "fb_evening").map(g => (
@@ -2780,7 +2809,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         Godown #{g} (Source Hub)
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 {/* Arrow indicator */}
@@ -2793,9 +2822,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   <span className="block text-[10px] tabular-nums text-primary font-bold mb-0.5 flex items-center gap-1">
                     DESTINATION GODOWN (TO)
                   </span>
-                  <select
+                  <Select
+                    ref={destGodownInputRef}
                     value={transferToGodown}
                     onChange={e => setTransferToGodown(e.target.value)}
+                    onKeyDown={e => {
+                      if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                        dateInputRef.current?.focus();
+                      }
+                    }}
                     className="w-full px-3 py-1.5 border border-border focus:border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold cursor-pointer"
                   >
                     {getCompanyGodowns(localStorage.getItem("active_company_id") || activeCompanyId || "fb_evening").map(g => (
@@ -2803,7 +2838,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         Godown #{g} {g === godown ? "(Source Hub)" : "(Target Hub)"}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 {/* Transfer Date */}
@@ -2813,6 +2848,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     inputRef={dateInputRef}
                     value={date}
                     onChange={setDate}
+                    onEnterCommit={(_, e) => {
+                      e.preventDefault();
+                      salesPersonInputRef.current?.focus();
+                    }}
                     className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                   />
                 </div>
@@ -2825,6 +2864,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     type="text"
                     value={salesPerson}
                     onChange={e => setSalesPerson(e.target.value)}
+                    onKeyDown={e => {
+                      if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                        e.preventDefault();
+                        productSearchRef.current?.focus();
+                      }
+                    }}
                     placeholder="Driver / Staff name..."
                     className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
                   />
@@ -2872,25 +2917,17 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         setSelectedCustomerId("");
                         setShowCustomerSuggestions(true);
                       }}
-                      onFocus={() => setShowCustomerSuggestions(true)}
+                      onFocus={() => {
+                        if (!suppressPartnerOpenOnFocusRef.current) {
+                          setShowCustomerSuggestions(true);
+                        }
+                      }}
+                      onClick={() => setShowCustomerSuggestions(true)}
                       onBlur={() => setTimeout(() => setShowCustomerSuggestions(false), 200)}
                       onKeyDown={handleCustomerSearchKeyDown}
                       placeholder="Type customer name or phone to select..."
-                      className="w-full pl-3 pr-8 py-1.5 border border-border focus:border-primary rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
+                      className="w-full px-3 py-1.5 border border-border focus:border-primary rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
                     />
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onMouseDown={e => e.preventDefault()}
-                      onClick={() => {
-                        setShowCustomerSuggestions(!showCustomerSuggestions);
-                        if (!showCustomerSuggestions && partnerInputRef.current) partnerInputRef.current.focus();
-                      }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
-                      title="Toggle Customer Options"
-                    >
-                      <ChevronDown className="w-4 h-4" />
-                    </button>
                     {showCustomerSuggestions && customerSuggestions.length > 0 && (
                       <div className="absolute left-0 mt-1 w-full max-h-52 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
                         {customerSuggestions.map((c, idx) => (
@@ -3173,7 +3210,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                       )}
                     </div>
                     <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 min-w-0">
-                      <select
+                      <Select
                         value={selectedPullQuotationId}
                         onChange={e => handlePullQuotation(e.target.value)}
                         className="w-full sm:flex-1 min-w-0 px-2 py-1.5 sm:py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
@@ -3188,7 +3225,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             </option>
                           );
                         })}
-                      </select>
+                      </Select>
                       <button
                         type="button"
                         disabled={cancellingQuotation}
@@ -3231,7 +3268,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         </button>
                       )}
                     </div>
-                    <select
+                    <Select
                       value={selectedPullDeliveryNoteId}
                       onChange={e => handlePullDeliveryNote(e.target.value)}
                       className="w-full px-2 py-1 border border-blue-500/30 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
@@ -3246,7 +3283,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                           </option>
                         );
                       })}
-                    </select>
+                    </Select>
                   </div>
                   {/* AI Order Slip Scanner Button */}
                   <div>
@@ -3294,15 +3331,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           <div className="bg-secondary/30 border border-border p-2.5 sm:p-2 rounded-lg grid grid-cols-2 sm:grid-cols-4 xl:flex xl:flex-nowrap items-end gap-2 xl:gap-1.5 shadow-sm flex-shrink-0 relative z-30">
             
             {/* Barcode & Product Search */}
-            <div className="col-span-2 sm:col-span-4 xl:flex-1 xl:min-w-[180px] min-w-0">
-              <div className="flex items-center justify-between mb-0.5 gap-1.5 overflow-hidden">
-                <span className="text-[10px] tabular-nums font-bold text-foreground flex items-center gap-1 whitespace-nowrap shrink-0">
-                  <Activity size={12} className="text-primary shrink-0" /> SEARCH ITEM [CTRL+K]
+            <div className="col-span-2 sm:col-span-4 xl:flex-[2] xl:min-w-[280px] min-w-0">
+              <div className="flex items-center justify-between mb-1 gap-1.5 overflow-hidden">
+                <span className="text-[11px] tabular-nums font-bold text-foreground flex items-center gap-1 whitespace-nowrap shrink-0">
+                  <Activity size={13} className="text-primary shrink-0" /> SEARCH ITEM [CTRL+K]
                 </span>
                 {activeProduct && (
-                  <div className="flex items-center gap-1 overflow-hidden whitespace-nowrap truncate text-[9px] tabular-nums">
+                  <div className="flex items-center gap-1 overflow-hidden whitespace-nowrap truncate text-[10px] tabular-nums">
                     {activeProduct.category && (
-                      <span className="font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1 py-0.2 rounded border border-amber-500/20 shrink-0">
+                      <span className="font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 shrink-0">
                         {activeProduct.category}
                       </span>
                     )}
@@ -3311,7 +3348,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     </span>
                     {activeProductHeldQty > 0 && (
                       <span
-                        className="font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-1 py-0.2 rounded border border-amber-500/30 shrink-0"
+                        className="font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30 shrink-0"
                         title={`Held by quotation(s): ${Array.from(new Set(activeProductHoldingQuotations.map((h) => h.refNo))).join(", ")}`}
                       >
                         🔒 HELD: {activeProductHeldQty} {activeProduct.unit || "kg"}
@@ -3330,34 +3367,21 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
                   onKeyDown={handleProductSearchKeyDown}
                   placeholder="Scan barcode or type item name..."
-                  className="w-full pl-3 pr-8 py-2 border-2 border-primary/40 focus:border-primary rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-inner"
+                  className="w-full px-3.5 py-2.5 min-h-[42px] border-2 border-primary/40 focus:border-primary rounded-lg bg-input-background text-foreground text-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-inner"
                 />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onMouseDown={e => e.preventDefault()}
-                  onClick={() => {
-                    setShowSuggestions(!showSuggestions);
-                    if (!showSuggestions) productSearchRef.current?.focus();
-                  }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
-                  title="Toggle Dropdown Options"
-                >
-                  <ChevronDown className="w-4 h-4" />
-                </button>
                 {showSuggestions && suggestions.length > 0 && (
-                  <div className="absolute left-0 mt-1 w-full max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
+                  <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[380px] overflow-y-auto bg-card border-2 border-primary/35 rounded-lg shadow-2xl z-40 font-sans text-sm divide-y divide-border/50">
                     {suggestions.map((item, idx) => (
                       <button
                         key={item.id}
                         type="button"
                         onMouseDown={e => e.preventDefault()}
                         onClick={() => handleSelectSuggestion(item)}
-                        className={`w-full text-left px-3.5 py-2 hover:bg-secondary/60 flex items-center justify-between ${idx === suggestionIdx ? 'bg-primary/15 font-bold' : ''}`}
+                        className={`w-full text-left px-4 py-2.5 hover:bg-secondary/60 flex items-center justify-between gap-3 transition-colors ${idx === suggestionIdx ? 'bg-primary/15 font-bold' : ''}`}
                       >
-                        <div className="flex items-center gap-2 truncate">
-                          <span className="font-bold text-foreground truncate">{item.displayName}</span>
-                          <span className="text-[9px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20 flex-shrink-0">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <span className="font-bold text-foreground text-sm truncate">{item.displayName}</span>
+                          <span className="text-[11px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20 flex-shrink-0">
                             GST {item.product.gstPercent ?? 0}%
                           </span>
                         </div>
@@ -3366,12 +3390,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                           const heldSt = heldStockSummary.getHeldQty(item.product.id);
                           const freeSt = Math.max(0, totalSt - heldSt);
                           return (
-                            <div className="flex items-center gap-1 flex-shrink-0">
-                              <span className="tabular-nums text-[10px] text-primary font-bold bg-primary/10 px-1.5 py-0.5 rounded border border-primary/25">
+                            <div className="flex items-center gap-1.5 flex-shrink-0">
+                              <span className="tabular-nums text-xs text-primary font-bold bg-primary/10 px-2 py-0.5 rounded border border-primary/25">
                                 {formatPackedStock(freeSt, item.packingType, item.product?.unit)}
                               </span>
                               {heldSt > 0 && (
-                                <span className="tabular-nums text-[9.5px] text-amber-700 dark:text-amber-300 font-bold bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30">
+                                <span className="tabular-nums text-[11px] text-amber-700 dark:text-amber-300 font-bold bg-amber-500/15 px-2 py-0.5 rounded border border-amber-500/30">
                                   🔒 {heldSt} held
                                 </span>
                               )}
@@ -3401,15 +3425,23 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 <input
                   ref={godownInputRef}
                   type="text"
-                  value={godown ? `Godown ${godown}${itemExpiryDate ? ` [Exp: ${formatDDMMYYYY(itemExpiryDate)}]` : ''}` : ""}
-                  onFocus={() => setShowGodownSuggestions(true)}
-                  onBlur={() => setTimeout(() => setShowGodownSuggestions(false), 200)}
+                  autoComplete="off"
+                  value={showGodownSuggestions && godownSearch !== "" ? godownSearch : (godown ? `Godown ${godown}${itemExpiryDate ? ` [Exp: ${formatDDMMYYYY(itemExpiryDate)}]` : ''}` : "")}
+                  onChange={e => {
+                    setGodownSearch(e.target.value);
+                    setShowGodownSuggestions(true);
+                    setGodownSuggestionIdx(0);
+                  }}
+                  onFocus={e => {
+                    setShowGodownSuggestions(true);
+                    setGodownSearch("");
+                    e.currentTarget.select();
+                  }}
+                  onBlur={() => setTimeout(() => { setShowGodownSuggestions(false); setGodownSearch(""); }, 200)}
                   onKeyDown={handleGodownKeyDown}
-                  readOnly
-                  placeholder="Select the Godown"
-                  className="w-full h-9 pl-2.5 pr-7 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
+                  placeholder="Type to search Godown..."
+                  className="w-full h-9 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
                 />
-                <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
 
                 {showGodownSuggestions && (
                   <div className="absolute left-0 right-0 sm:right-auto mt-1 w-full sm:min-w-[300px] max-w-[calc(100vw-2rem)] max-h-64 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
@@ -3417,12 +3449,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                       <span>Godown & Expiry (Earliest First)</span>
                       <span>Stock Qty</span>
                     </div>
-                    {availableGodownBatches.length === 0 ? (
+                    {filteredGodownBatches.length === 0 ? (
                       <div className="p-3 text-center text-muted-foreground tabular-nums text-[11px]">
-                        No stock available in Godown Hub for this product
+                        No matching stock available in Godown Hub
                       </div>
                     ) : (
-                      availableGodownBatches.map((b, idx) => {
+                      filteredGodownBatches.map((b, idx) => {
                         const isActive = idx === godownSuggestionIdx;
                         const isEarliest = idx === 0;
                         return (
@@ -3434,6 +3466,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               setGodown(b.godown);
                               if (b.rawExpiryDate) setItemExpiryDate(b.rawExpiryDate);
                               else if (b.expiryDate) setItemExpiryDate(b.expiryDate);
+                              setGodownSearch("");
                               setShowGodownSuggestions(false);
                               quantityInputRef.current?.focus();
                             }}
@@ -3663,7 +3696,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                           <td className="px-4 py-1.5 font-bold text-foreground">{prod?.name || (item as any).productName || "Product Item"}</td>
                           <td className="px-3 py-1.5 text-center text-muted-foreground font-semibold">{item.packingType || "Standard"}</td>
                           <td className="px-3 py-1.5 text-center">
-                            <select
+                            <Select
                               value={item.godown}
                               onChange={e => handleUpdateCartItem(idx, { godown: e.target.value as Godown })}
                               className="tabular-nums font-bold text-xs bg-secondary/50 border border-border/80 rounded px-1.5 py-0.5 cursor-pointer text-foreground"
@@ -3671,7 +3704,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               {Array.from(new Set([item.godown, ...companyGodownsList].filter(Boolean))).map(g => (
                                 <option key={g} value={g}>Godown {g}</option>
                               ))}
-                            </select>
+                            </Select>
                           </td>
                           <td className="px-3 py-1.5 text-right font-mono font-bold text-foreground">
                             <div className="flex flex-col items-end">
@@ -3703,7 +3736,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             />
                           </td>
                           <td className="px-3 py-1.5 text-center font-mono">
-                            <select
+                            <Select
                               value={item.gstPercent !== undefined && item.gstPercent !== null ? item.gstPercent : (prod?.gstPercent ?? 0)}
                               onChange={e => handleUpdateCartItem(idx, { gstPercent: Number(e.target.value) })}
                               className="bg-secondary/40 tabular-nums text-xs font-bold text-foreground border border-border rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
@@ -3714,7 +3747,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               <option value="12">12% GST</option>
                               <option value="18">18% GST</option>
                               <option value="28">28% GST</option>
-                            </select>
+                            </Select>
                           </td>
                           <td className="px-3 py-1.5 text-center font-mono">
                             <DDMMYYYYDateInput

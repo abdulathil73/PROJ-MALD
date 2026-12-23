@@ -5,6 +5,7 @@ import type { Category, Product } from "../types";
 import {
   getAvailableMasterCategories
 } from "../utils/appUtils";
+import { Select, InlineTypeaheadSelect } from "./SearchableSelect";
 
 interface AddProductModalProps {
   isOpen: boolean;
@@ -113,12 +114,14 @@ function AddProductModal({ isOpen, onClose, onSave }: AddProductModalProps) {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-mono text-muted-foreground mb-1">Category</label>
-              <select
-                value={category} onChange={e => setCategory(e.target.value as Category)}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
-              >
-                {getAvailableMasterCategories().map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
+              <InlineTypeaheadSelect
+                value={category}
+                options={getAvailableMasterCategories()}
+                onChange={val => setCategory(val as Category)}
+                placeholder="Type letter (e.g. D)..."
+                ariaLabel="Category"
+                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
+              />
             </div>
             <div>
               <label className="block font-mono text-muted-foreground mb-1">Stock Unit</label>
@@ -179,7 +182,7 @@ function AddProductModal({ isOpen, onClose, onSave }: AddProductModalProps) {
             </div>
             <div>
               <label className="block font-mono text-muted-foreground mb-1">GST Tax (%)</label>
-              <select
+              <Select
                 value={gstPercent} onChange={e => setGstPercent(e.target.value)}
                 className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none font-bold text-primary"
               >
@@ -189,7 +192,7 @@ function AddProductModal({ isOpen, onClose, onSave }: AddProductModalProps) {
                 <option value="12">12% GST</option>
                 <option value="18">18% GST</option>
                 <option value="28">28% GST</option>
-              </select>
+              </Select>
             </div>
           </div>
           <div className="flex items-center justify-between border-t border-border pt-3">

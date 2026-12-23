@@ -3,6 +3,7 @@ import {
   PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY
 } from "./appUtils";
 import { PAYMENT_METHOD_LABELS, getNormalizedEntryPayments } from "./splitPaymentUtils";
+import { loadCompanyLogoDataUrl } from "./companyLogos";
 
 /** Download file name used by the existing "PDF" button, e.g. "INV-1001.pdf". */
 export function invoicePdfFileName(invoice: StockEntry): string {
@@ -50,10 +51,20 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
 
     const { jsPDF } = await import("jspdf");
     const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
+    const companyLogo = await loadCompanyLogoDataUrl(postedCompanyId);
 
     const compRgb = postedCompany?.rgb || [31, 84, 61];
     doc.setFillColor(compRgb[0], compRgb[1], compRgb[2]);
     doc.rect(0, 0, 210, 32, "F");
+
+    if (companyLogo) {
+      try {
+        const fmt = companyLogo.includes("image/png") ? "PNG" : "JPEG";
+        doc.setFillColor(255, 255, 255);
+        doc.roundedRect(14, 3, 21, 16, 1.5, 1.5, "F");
+        doc.addImage(companyLogo, fmt, 15.2, 3.8, 18.6, 13.9);
+      } catch {}
+    }
 
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");

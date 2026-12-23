@@ -1,4 +1,5 @@
 import type { Product, StockEntry } from "../types";
+import { getPackingMultiplier } from "../packingUtils";
 import { isFinancialEntry, normalizeToISODate } from "./appUtils";
 import {
   normalizeExpiryToISO,
@@ -117,18 +118,119 @@ function isStockTransferEntry(entry: StockEntry): boolean {
   return sub === "stock_transfer" || sub === "stock-transfer" || sub === "transfer";
 }
 
+function getEffectiveItemQty(
+  qty: unknown,
+  packingType?: string,
+  productUnit?: string,
+  fallbackUnit?: string
+): number {
+  const rawQty = Number(qty || 0);
+  if (!Number.isFinite(rawQty) || rawQty === 0) return 0;
+  const mult = getPackingMultiplier(packingType, productUnit || fallbackUnit);
+  return roundQty(rawQty * (mult || 1));
+}
+
+function getFinancialEntryAmount(e: StockEntry): number {
+  if (typeof e.grandTotal === "number" && e.grandTotal > 0) return e.grandTotal;
+  if (e.items && e.items.length > 0) {
+    return e.items.reduce(
+      (sum, item) =>
+        sum +
+        (item.grandTotal ||
+          item.subTotal ||
+          (item.quantity || 0) * (item.pricePerUnit || 0) * (1 + (item.gstPercent || 0) / 100)),
+      0
+    );
+  }
+  if (e.subTotal) return e.subTotal * (1 + (e.gstPercent || 12) / 100);
+  return (e.quantity || 0) * (e.pricePerUnit || 0) * (1 + (e.gstPercent || 12) / 100);
+}
+
+function isFinancialPurchaseEntry(e: StockEntry): boolean {
+  if (!e || e.type !== "in" || isCancelledEntry(e) || !isFinancialEntry(e)) return false;
+  const sub = (e.subType || "").toLowerCase();
+  const partner = (e.partner || "").toLowerCase();
+  const id = String(e.id || "");
+  const inv = String(e.invoiceNo || "").toUpperCase();
+  if (
+    sub === "initial" ||
+    sub === "opening" ||
+    sub === "stock-transfer" ||
+    sub === "transfer" ||
+    sub === "grn"
+  ) {
+    return false;
+  }
+  if (partner.includes("initial") || partner.includes("opening") || partner.includes("sample")) {
+    return false;
+  }
+  if (
+    id.startsWith("sample") ||
+    id.startsWith("init") ||
+    ["e1", "e2", "e3", "e4", "1", "2", "3", "4"].includes(id)
+  ) {
+    return false;
+  }
+  if (
+    inv.startsWith("GRN") ||
+    inv.startsWith("DN") ||
+    inv.startsWith("DLN") ||
+    inv.startsWith("QTN") ||
+    inv.startsWith("PO")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function allocateEntryLineCosts(e: StockEntry): number[] {
+  const items = Array.isArray(e.items) ? e.items : [];
+  if (items.length === 0) return [];
+  const billTotal = getFinancialEntryAmount(e);
+  const rawCosts = items.map((item) => {
+    if (!item) return 0;
+    if (typeof item.grandTotal === "number" && item.grandTotal > 0) return item.grandTotal;
+    if (typeof item.subTotal === "number" && item.subTotal > 0) {
+      return item.subTotal * (1 + (Number(item.gstPercent) || 0) / 100);
+    }
+    return (
+      (Number(item.quantity) || 0) *
+      (Number(item.pricePerUnit) || 0) *
+      (1 + (Number(item.gstPercent) || 0) / 100)
+    );
+  });
+  const rawSum = rawCosts.reduce((s, v) => s + v, 0);
+  if (rawSum > 0 && billTotal > 0) {
+    const scale = billTotal / rawSum;
+    return rawCosts.map((v) => v * scale);
+  }
+  if (billTotal > 0) {
+    const totalQty = items.reduce((s, it) => s + Math.max(0, Number(it?.quantity) || 0), 0);
+    if (totalQty > 0) {
+      return items.map((it) => (billTotal * Math.max(0, Number(it?.quantity) || 0)) / totalQty);
+    }
+    return items.map(() => billTotal / items.length);
+  }
+  return rawCosts;
+}
+
 /**
- * Computes net company-wide stock quantity delta per product across all stock-mutating entries
+ * Computes net company-wide stock quantity delta per product (in base units) across all stock-mutating entries
  * matching `predicate`. Mirrors `buildStockIndexFromEntries` deduplication (GRN/DN pairs,
  * undelivered docs, non-stock quotations/POs/logistics, and zero-net internal stock transfers)
- * so rolling back from live `product.stock` accurately reconstructs stock as of any date.
+ * and applies packing multipliers so rolling back from live `product.stock` accurately reconstructs stock.
  */
 export function computeStockDeltaByProduct(
   entries: StockEntry[] | null | undefined,
-  predicate: (entry: StockEntry, entryIso: string) => boolean
+  predicate: (entry: StockEntry, entryIso: string) => boolean,
+  products?: Product[] | null
 ): Map<string, number> {
   const list = Array.isArray(entries) ? entries : [];
   const deltas = new Map<string, number>();
+  const prodUnitMap = new Map<string, string>();
+  for (const p of products || []) {
+    if (p?.id && p.unit) prodUnitMap.set(p.id, p.unit);
+  }
 
   const linkedBases = new Set<string>();
   for (const e of list) {
@@ -182,11 +284,23 @@ export function computeStockDeltaByProduct(
             (!item.deliveryStatus && e.deliveryStatus === "delivered");
           if (!itemDelivered) continue;
         }
-        addDelta(item.productId, (Number(item.quantity) || 0) * coeff);
+        const effQty = getEffectiveItemQty(
+          item.quantity,
+          (item as any).packingType,
+          prodUnitMap.get(item.productId),
+          (item as any).unit
+        );
+        addDelta(item.productId, effQty * coeff);
       }
     } else if (e.productId) {
       if ((isGRN || isDN) && e.deliveryStatus !== "delivered") continue;
-      addDelta(e.productId, (Number(e.quantity) || 0) * coeff);
+      const effQty = getEffectiveItemQty(
+        e.quantity,
+        (e as any).packingType,
+        prodUnitMap.get(e.productId),
+        (e as any).unit
+      );
+      addDelta(e.productId, effQty * coeff);
     }
   }
 
@@ -276,9 +390,15 @@ export function computePostedClosingSnapshotOnDate(params: {
 }
 
 /**
- * Reconstructs company-wide inventory valuation as of `asOfDate` (YYYY-MM-DD) without double-counting.
- * - Rolls back live `products[].stock` by all stock-mutating entries dated strictly after `asOfDate`.
- * - If `asOfDate` is omitted (e.g., `all_time`), returns live `products[].stock`.
+ * Reconstructs company-wide inventory valuation as of `asOfDate` (YYYY-MM-DD) using
+ * moving weighted-average perpetual inventory costing:
+ * - Physical stock entries (`physical_adjustment` / `physical_stock`) enter/exit at product `buyPrice`.
+ * - Purchase Bills enter inventory at their ACTUAL billed line cost (matching `purchasesRevenue` in P&L,
+ *   accounting for case/pack multipliers, updated purchase rates, discounts, and GST).
+ * - Sales Bills exit inventory at the product's current moving weighted-average unit cost,
+ *   accounting for case/pack multipliers.
+ * - Deduplicates linked GRN/DN documents in favor of their financial Purchase/Sales Bills so stock
+ *   and P&L purchases/sales always align on the exact invoice date and amount without double-counting.
  * - Falls back to aggregated posted `closingRecords` across all godowns only when there are no stock entries at all.
  */
 export function computeStockValuationAsOfDate(params: {
@@ -305,9 +425,165 @@ export function computeStockValuationAsOfDate(params: {
     }
   }
 
-  const deltaAfter = asOfIso
-    ? computeStockDeltaByProduct(entryList, (_e, entryIso) => Boolean(entryIso && entryIso > asOfIso))
-    : new Map<string, number>();
+  const prodMap = new Map<string, Product>();
+  for (const p of productList) {
+    if (p?.id) prodMap.set(p.id, p);
+  }
+
+  // Baseline stock that predates all recorded entries (0 when all stock originates from entries)
+  const allTimePhysicalDelta = computeStockDeltaByProduct(entryList, () => true, productList);
+
+  type ValuationEvent = {
+    dateIso: string;
+    priority: number; // 0 = physical_in, 1 = purchase, 2 = out / physical_out
+    seq: number;
+    kind: "physical_in" | "physical_out" | "purchase" | "out";
+    qty: number;
+    cost: number; // total line cost (for purchase/physical_in/physical_out)
+  };
+
+  const eventsByProduct = new Map<string, ValuationEvent[]>();
+  const pushEvent = (productId: string, ev: ValuationEvent) => {
+    if (!productId || !Number.isFinite(ev.qty) || ev.qty <= 0) return;
+    let arr = eventsByProduct.get(productId);
+    if (!arr) {
+      arr = [];
+      eventsByProduct.set(productId, arr);
+    }
+    arr.push(ev);
+  };
+
+  let seq = 0;
+  for (const e of entryList) {
+    if (!e || isCancelledEntry(e)) continue;
+    const entryIso = getEntryIsoDate(e);
+    if (asOfIso && entryIso && entryIso > asOfIso) continue;
+
+    if (isPhysicalAdjustmentEntry(e)) {
+      const kind = e.type === "in" ? "physical_in" : "physical_out";
+      const priority = e.type === "in" ? 0 : 2;
+      if (Array.isArray(e.items) && e.items.length > 0) {
+        for (const item of e.items) {
+          if (!item?.productId) continue;
+          const p = prodMap.get(item.productId);
+          const effQty = getEffectiveItemQty(
+            item.quantity,
+            (item as any).packingType,
+            p?.unit,
+            (item as any).unit
+          );
+          const rate = Number(p?.buyPrice || (p as any)?.standardPurchaseCost || item.pricePerUnit || 0);
+          pushEvent(item.productId, {
+            dateIso: entryIso,
+            priority,
+            seq: seq++,
+            kind,
+            qty: effQty,
+            cost: effQty * rate,
+          });
+        }
+      } else if (e.productId) {
+        const p = prodMap.get(e.productId);
+        const effQty = getEffectiveItemQty(
+          e.quantity,
+          (e as any).packingType,
+          p?.unit,
+          (e as any).unit
+        );
+        const rate = Number(p?.buyPrice || (p as any)?.standardPurchaseCost || e.pricePerUnit || 0);
+        pushEvent(e.productId, {
+          dateIso: entryIso,
+          priority,
+          seq: seq++,
+          kind,
+          qty: effQty,
+          cost: effQty * rate,
+        });
+      }
+      continue;
+    }
+
+    if (isFinancialPurchaseEntry(e)) {
+      if (Array.isArray(e.items) && e.items.length > 0) {
+        const lineCosts = allocateEntryLineCosts(e);
+        e.items.forEach((item, idx) => {
+          if (!item?.productId) return;
+          const p = prodMap.get(item.productId);
+          const effQty = getEffectiveItemQty(
+            item.quantity,
+            (item as any).packingType,
+            p?.unit,
+            (item as any).unit
+          );
+          const lineCost = Number(lineCosts[idx]) || 0;
+          pushEvent(item.productId, {
+            dateIso: entryIso,
+            priority: 1,
+            seq: seq++,
+            kind: "purchase",
+            qty: effQty,
+            cost: lineCost,
+          });
+        });
+      } else if (e.productId) {
+        const p = prodMap.get(e.productId);
+        const effQty = getEffectiveItemQty(
+          e.quantity,
+          (e as any).packingType,
+          p?.unit,
+          (e as any).unit
+        );
+        pushEvent(e.productId, {
+          dateIso: entryIso,
+          priority: 1,
+          seq: seq++,
+          kind: "purchase",
+          qty: effQty,
+          cost: getFinancialEntryAmount(e),
+        });
+      }
+      continue;
+    }
+
+    if (e.type === "out" && isFinancialEntry(e)) {
+      if (Array.isArray(e.items) && e.items.length > 0) {
+        for (const item of e.items) {
+          if (!item?.productId) continue;
+          const p = prodMap.get(item.productId);
+          const effQty = getEffectiveItemQty(
+            item.quantity,
+            (item as any).packingType,
+            p?.unit,
+            (item as any).unit
+          );
+          pushEvent(item.productId, {
+            dateIso: entryIso,
+            priority: 2,
+            seq: seq++,
+            kind: "out",
+            qty: effQty,
+            cost: 0,
+          });
+        }
+      } else if (e.productId) {
+        const p = prodMap.get(e.productId);
+        const effQty = getEffectiveItemQty(
+          e.quantity,
+          (e as any).packingType,
+          p?.unit,
+          (e as any).unit
+        );
+        pushEvent(e.productId, {
+          dateIso: entryIso,
+          priority: 2,
+          seq: seq++,
+          kind: "out",
+          qty: effQty,
+          cost: 0,
+        });
+      }
+    }
+  }
 
   let totalValuationRaw = 0;
   let totalUnitsRaw = 0;
@@ -315,10 +591,42 @@ export function computeStockValuationAsOfDate(params: {
 
   for (const p of productList) {
     if (!p) continue;
+    const defaultBuyPrice = Number(p.buyPrice || (p as any).standardPurchaseCost || 0);
     const liveQty = Number(p.stock || 0);
-    const qtyAsOf = Math.max(0, roundQty(liveQty - (deltaAfter.get(p.id) || 0)));
-    const buyPrice = Number(p.buyPrice || (p as any).standardPurchaseCost || 0);
-    const itemVal = qtyAsOf * buyPrice;
+    const baselineQty = Math.max(0, roundQty(liveQty - (allTimePhysicalDelta.get(p.id) || 0)));
+
+    let qty = baselineQty;
+    let val = baselineQty * defaultBuyPrice;
+
+    const evs = eventsByProduct.get(p.id);
+    if (evs && evs.length > 0) {
+      evs.sort((a, b) => {
+        if (a.dateIso !== b.dateIso) return a.dateIso.localeCompare(b.dateIso);
+        if (a.priority !== b.priority) return a.priority - b.priority;
+        return a.seq - b.seq;
+      });
+
+      for (const ev of evs) {
+        if (ev.kind === "physical_in" || ev.kind === "purchase") {
+          qty = roundQty(qty + ev.qty);
+          val = val + ev.cost;
+        } else if (ev.kind === "physical_out") {
+          qty = Math.max(0, roundQty(qty - ev.qty));
+          val = qty <= 0 ? 0 : Math.max(0, val - ev.cost);
+        } else if (ev.kind === "out") {
+          if (qty > 0) {
+            const avgUnitCost = val / qty;
+            const deductQty = Math.min(qty, ev.qty);
+            qty = roundQty(qty - deductQty);
+            val = qty <= 0 ? 0 : Math.max(0, val - deductQty * avgUnitCost);
+          }
+        }
+      }
+    }
+
+    const qtyAsOf = Math.max(0, roundQty(qty));
+    const itemVal = qtyAsOf > 0 ? Math.max(0, val) : 0;
+    const effectiveUnitCost = qtyAsOf > 0 ? Math.round((itemVal / qtyAsOf) * 10000) / 10000 : defaultBuyPrice;
 
     totalUnitsRaw += qtyAsOf;
     totalValuationRaw += itemVal;
@@ -328,7 +636,7 @@ export function computeStockValuationAsOfDate(params: {
         productId: p.id,
         name: p.name,
         qty: qtyAsOf,
-        buyPrice,
+        buyPrice: effectiveUnitCost,
         totalVal: roundCurrency(itemVal),
       });
     }
@@ -371,13 +679,25 @@ export function computePeriodPhysicalAdjustmentVal(params: {
       for (const item of e.items) {
         if (!item) continue;
         const p = prodMap.get(item.productId);
+        const effQty = getEffectiveItemQty(
+          item.quantity,
+          (item as any).packingType,
+          p?.unit,
+          (item as any).unit
+        );
         const rate = Number(p?.buyPrice || (p as any)?.standardPurchaseCost || item.pricePerUnit || 0);
-        netVal += (Number(item.quantity) || 0) * rate * coeff;
+        netVal += effQty * rate * coeff;
       }
     } else if (e.productId) {
       const p = prodMap.get(e.productId);
+      const effQty = getEffectiveItemQty(
+        e.quantity,
+        (e as any).packingType,
+        p?.unit,
+        (e as any).unit
+      );
       const rate = Number(p?.buyPrice || (p as any)?.standardPurchaseCost || e.pricePerUnit || 0);
-      netVal += (Number(e.quantity) || 0) * rate * coeff;
+      netVal += effQty * rate * coeff;
     }
   }
 
@@ -440,61 +760,14 @@ export function computeTradingProfitAndLoss(params: {
     if (!e || isCancelledEntry(e) || !isFinancialEntry(e)) continue;
     if (!isEntryInPeriod(e.date)) continue;
 
-    const amt =
-      typeof e.grandTotal === "number" && e.grandTotal > 0
-        ? e.grandTotal
-        : e.items && e.items.length > 0
-        ? e.items.reduce(
-            (sum, item) =>
-              sum +
-              (item.grandTotal ||
-                item.subTotal ||
-                (item.quantity || 0) * (item.pricePerUnit || 0) * (1 + (item.gstPercent || 0) / 100)),
-            0
-          )
-        : e.subTotal
-        ? e.subTotal * (1 + (e.gstPercent || 12) / 100)
-        : (e.quantity || 0) * (e.pricePerUnit || 0) * (1 + (e.gstPercent || 12) / 100);
-
+    const amt = getFinancialEntryAmount(e);
     const qty = e.items ? e.items.reduce((sum, item) => sum + (item.quantity || 0), 0) : e.quantity || 0;
 
     if (e.type === "out") {
       salesRevenue += amt;
       salesCount += 1;
       salesQty += qty;
-    } else if (e.type === "in") {
-      const sub = (e.subType || "").toLowerCase();
-      const partner = (e.partner || "").toLowerCase();
-      const id = String(e.id || "");
-      const inv = String(e.invoiceNo || "").toUpperCase();
-      if (
-        sub === "initial" ||
-        sub === "opening" ||
-        sub === "stock-transfer" ||
-        sub === "transfer" ||
-        sub === "grn"
-      ) {
-        continue;
-      }
-      if (partner.includes("initial") || partner.includes("opening") || partner.includes("sample")) {
-        continue;
-      }
-      if (
-        id.startsWith("sample") ||
-        id.startsWith("init") ||
-        ["e1", "e2", "e3", "e4", "1", "2", "3", "4"].includes(id)
-      ) {
-        continue;
-      }
-      if (
-        inv.startsWith("GRN") ||
-        inv.startsWith("DN") ||
-        inv.startsWith("DLN") ||
-        inv.startsWith("QTN") ||
-        inv.startsWith("PO")
-      ) {
-        continue;
-      }
+    } else if (isFinancialPurchaseEntry(e)) {
       purchasesRevenue += amt;
       purchaseCount += 1;
       purchaseQty += qty;
@@ -698,6 +971,11 @@ export function computeGodownMovementStats(params: {
     map.set(code, roundQty((map.get(code) || 0) + delta));
   };
 
+  const prodUnitMap = new Map<string, string>();
+  for (const p of productList) {
+    if (p?.id && p.unit) prodUnitMap.set(p.id, p.unit);
+  }
+
   for (const e of entryList) {
     if (!e || isCancelledEntry(e)) continue;
     const sub = String(e.subType || "").toLowerCase().trim();
@@ -753,15 +1031,27 @@ export function computeGodownMovementStats(params: {
             (!item.deliveryStatus && e.deliveryStatus === "delivered");
           if (!itemDelivered) continue;
         }
+        const effQty = getEffectiveItemQty(
+          item.quantity,
+          (item as any).packingType,
+          item.productId ? prodUnitMap.get(item.productId) : undefined,
+          (item as any).unit
+        );
         recordLine(
           item.godown || e.godown,
-          Number(item.quantity) || 0,
+          effQty,
           (item as any).targetGodown || anyE.targetGodown
         );
       }
     } else if (e.godown) {
       if ((isGRN || isDN) && e.deliveryStatus !== "delivered") continue;
-      recordLine(e.godown, Number(e.quantity) || 0, anyE.targetGodown);
+      const effQty = getEffectiveItemQty(
+        e.quantity,
+        (e as any).packingType,
+        e.productId ? prodUnitMap.get(e.productId) : undefined,
+        (e as any).unit
+      );
+      recordLine(e.godown, effQty, anyE.targetGodown);
     }
   }
 

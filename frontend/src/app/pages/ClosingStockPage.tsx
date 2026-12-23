@@ -14,6 +14,7 @@ import {
   getPreconfiguredCompanyGodowns,
 } from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "../components/SharedWidgets";
+import { LIVE_SYNC_DOM_EVENT, type LiveSyncBatchDetail } from "../utils/liveSyncClient";
 import {
   collectAllPhysicalStockGodowns,
   computeGodownOverviewMetrics,
@@ -39,6 +40,7 @@ import {
   type PhysicalExpiryBatchSaved,
   type PhysicalGodownInfo,
 } from "../utils/physicalStockUtils";
+import { Select } from "../components/SearchableSelect";
 
 // ─── Daily Closing / Physical Stock Reconciliation & Opening Balance Ledger ───
 
@@ -306,8 +308,21 @@ function ClosingStockPage({
       } catch {}
     };
     void loadClosing();
+    const onLiveSync = (evt: Event) => {
+      const detail = (evt as CustomEvent<LiveSyncBatchDetail>)?.detail;
+      if (!detail || !Array.isArray(detail.resources)) return;
+      if (
+        detail.resources.includes("closing_stock") ||
+        detail.resources.includes("entries") ||
+        detail.resources.includes("all")
+      ) {
+        void loadClosing();
+      }
+    };
+    window.addEventListener(LIVE_SYNC_DOM_EVENT, onLiveSync);
     return () => {
       cancelled = true;
+      window.removeEventListener(LIVE_SYNC_DOM_EVENT, onLiveSync);
     };
   }, [activeCompanyId]);
 
@@ -1583,7 +1598,7 @@ function ClosingStockPage({
                 <label className="block text-xs font-medium text-muted-foreground mb-1">
                   Godown ({allGodowns.length})
                 </label>
-                <select
+                <Select
                   value={selectedGodown}
                   onChange={(e) => setSelectedGodown(e.target.value)}
                   className="w-full sm:w-auto px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
@@ -1594,12 +1609,12 @@ function ClosingStockPage({
                       {formatGodownOptionLabel(g)}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div className="min-w-0">
                 <label className="block text-xs font-medium text-muted-foreground mb-1">Category</label>
-                <select
+                <Select
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
                   className="w-full sm:w-auto px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
@@ -1610,12 +1625,12 @@ function ClosingStockPage({
                       {c}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div className="min-w-0">
                 <label className="block text-xs font-medium text-muted-foreground mb-1">Expiry status</label>
-                <select
+                <Select
                   value={expiryFilter}
                   onChange={(e) => setExpiryFilter(e.target.value as any)}
                   className="w-full sm:w-auto px-3 py-1.5 bg-input-background border border-border rounded-md text-base sm:text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
@@ -1625,7 +1640,7 @@ function ClosingStockPage({
                   <option value="soon">Expiring soon (≤ 30d)</option>
                   <option value="with_expiry">With expiry date</option>
                   <option value="no_expiry">No expiry set</option>
-                </select>
+                </Select>
               </div>
 
               <div

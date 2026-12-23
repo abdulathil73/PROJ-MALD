@@ -20,6 +20,7 @@ import {
   getProductStockForGodown,
   resolveProductExpiryInfo,
 } from "../utils/physicalStockUtils";
+import { Select } from "../components/SearchableSelect";
 
 // ─── Physical Stock Verification Entry Page ─────────────────────────────────
 function PhysicalStockPage({
@@ -196,7 +197,7 @@ function PhysicalStockPage({
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-muted-foreground mb-1.5">Product</label>
-            <select
+            <Select
               value={productId}
               onChange={(e) => setProductId(e.target.value)}
               required
@@ -208,7 +209,7 @@ function PhysicalStockPage({
                   {p.name} (Book stock: {p.stock} {p.unit})
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
           {selectedProduct && godownBreakdown.length > 0 && (
@@ -244,7 +245,7 @@ function PhysicalStockPage({
               <label className="block text-xs font-medium text-muted-foreground mb-1.5">
                 Godown ({allGodowns.length} available)
               </label>
-              <select
+              <Select
                 value={godown}
                 onChange={(e) => setGodown(e.target.value as Godown)}
                 className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-ring"
@@ -254,7 +255,7 @@ function PhysicalStockPage({
                     {formatGodownOptionLabel(g)}
                   </option>
                 ))}
-              </select>
+              </Select>
               {selectedProduct && (
                 <span className="text-xs text-muted-foreground tabular-nums mt-1 block">
                   System book stock:{" "}

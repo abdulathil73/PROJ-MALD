@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { ArrowLeftRight, Coins, RefreshCw } from "lucide-react";
+import { Select } from "../components/SearchableSelect";
 
 // ─── Currency & FX Exchange Rates Console ────────────────────────────────────
 
@@ -219,7 +220,7 @@ export function CurrencyPage({
             <label htmlFor="fx-from-curr" className="block text-xs text-muted-foreground mb-1 font-medium">
               From currency
             </label>
-            <select
+            <Select
               id="fx-from-curr"
               value={fromCurr}
               onChange={e => setFromCurr(e.target.value as "MVR" | "USD" | "EUR")}
@@ -228,7 +229,7 @@ export function CurrencyPage({
               <option value="MVR">MVR — Maldivian Rufiyaa</option>
               <option value="USD">USD — US Dollar ($)</option>
               <option value="EUR">EUR — Euro (€)</option>
-            </select>
+            </Select>
           </div>
 
           {/* To Currency */}
@@ -236,7 +237,7 @@ export function CurrencyPage({
             <label htmlFor="fx-to-curr" className="block text-xs text-muted-foreground mb-1 font-medium">
               To currency
             </label>
-            <select
+            <Select
               id="fx-to-curr"
               value={toCurr}
               onChange={e => setToCurr(e.target.value as "MVR" | "USD" | "EUR")}
@@ -245,7 +246,7 @@ export function CurrencyPage({
               <option value="MVR">MVR — Maldivian Rufiyaa</option>
               <option value="USD">USD — US Dollar ($)</option>
               <option value="EUR">EUR — Euro (€)</option>
-            </select>
+            </Select>
           </div>
 
           {/* Swap Button */}

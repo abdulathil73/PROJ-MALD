@@ -7,6 +7,7 @@ import {
   getCompanyGodowns, getExactPurchaseExpiryDate, getDaysRemainingFromExpiry, computeProductGodownBatches, formatDDMMYYYY,
   parseExpiryDateToTimestamp
 } from "../utils/appUtils";
+import { Select } from "../components/SearchableSelect";
 
 // ─── Expiry & Shelf Life Tracker Page ───────────────────────────────────────
 function ExpiryPage({
@@ -188,7 +189,7 @@ function ExpiryPage({
 
         <div className="flex items-center gap-2 w-full sm:w-auto min-w-0">
           <label className="text-xs tabular-nums text-muted-foreground font-bold whitespace-nowrap shrink-0">Filter Godown:</label>
-          <select
+          <Select
             value={filterGodown}
             onChange={e => setFilterGodown(e.target.value)}
             className="flex-1 sm:flex-initial min-w-0 px-3 py-2 text-xs border border-border rounded-lg bg-card tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
@@ -197,7 +198,7 @@ function ExpiryPage({
             {companyGodowns.map(g => (
               <option key={g} value={g}>{g}</option>
             ))}
-          </select>
+          </Select>
         </div>
       </div>
 

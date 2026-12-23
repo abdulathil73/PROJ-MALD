@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { Upload, Image as ImageIcon, SlidersHorizontal, X, CircleCheck, AlertCircle, Plus, Trash2, ZoomIn, ZoomOut, RotateCw, RefreshCw, FileText, CheckCheck, HelpCircle, ClipboardPaste, AlignLeft } from "lucide-react";
 import { toast } from "sonner";
 import { formatPackedStock } from "../packingUtils";
+import { Select } from "./SearchableSelect";
 
 export interface Product {
   id: string;
@@ -904,7 +905,7 @@ export default function AIOrderSlipScannerModal({
                 <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
                   CUSTOMER ACCOUNT
                 </label>
-                <select
+                <Select
                   value={selectedCustomerId}
                   onChange={e => {
                     setSelectedCustomerId(e.target.value);
@@ -918,7 +919,7 @@ export default function AIOrderSlipScannerModal({
                       {c.name} {c.phone ? `(${c.phone})` : ""}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               {/* Payment Method */}
@@ -926,14 +927,14 @@ export default function AIOrderSlipScannerModal({
                 <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
                   PAYMENT TYPE
                 </label>
-                <select
+                <Select
                   value={paymentType}
                   onChange={e => setPaymentType(e.target.value as "cash" | "credit")}
                   className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
                 >
                   <option value="cash">Cash Sale</option>
                   <option value="credit">Credit Sale</option>
-                </select>
+                </Select>
               </div>
 
               {/* Staff / Salesperson */}
@@ -1019,7 +1020,7 @@ export default function AIOrderSlipScannerModal({
 
                           {/* Product Selection */}
                           <td className="p-2">
-                            <select
+                            <Select
                               value={it.productId}
                               onChange={e => handleProductChange(it.id, e.target.value)}
                               className={`w-full px-2 py-1 border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary truncate ${
@@ -1032,7 +1033,7 @@ export default function AIOrderSlipScannerModal({
                                   {p.name} ({formatPackedStock(p.stock, (p as any).packingType, p.unit)})
                                 </option>
                               ))}
-                            </select>
+                            </Select>
                             {it.rawName && (
                               <span className="block text-[9px] tabular-nums text-muted-foreground truncate mt-0.5">
                                 Original slip text: "{it.rawName}"

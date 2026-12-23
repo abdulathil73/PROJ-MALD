@@ -567,3 +567,366 @@ test("computeGodownMovementStats and buildStockIndexFromEntries NEVER report Phy
   assert.equal(mixedStats[1].in, 50);
   assert.equal(mixedStats[1].out, 0);
 });
+
+test("City Sales 22/12/2026 regression: Closing Stock includes full Purchase Bill cost (case/pack multiplier, updated rate, and GST) so COGS=0 on zero-sale purchase day and weighted-avg COGS applies on subsequent sales", () => {
+  // Reproduces the exact City Sales Pvt Ltd 22/12/2026 P&L scenario:
+  // - 20/12: Physical stock 84 BOT of NESCAFE-12X200G @ MVR 177.01 = MVR 14,868.84
+  // - 21/12: Unbilled GRN-809390 for 2 PKT CHICKEN FRANKS @ 17.08 = MVR 34.16 (not financially billed yet)
+  // - 22/12: Purchase Bill PUR-911703 (from GRN-652481, NEW EROAD): 5x 12BOT-CASE (=60 BOT) NESCAFE @ 3,564/case + 8% GST = MVR 19,245.60
+  // - 22/12: Purchase Bill PUR-972158 (+ Auto-GRN, KAADU FIHARA):
+  //          2x 10KG-CASE (=20 kg) FRENCH FRIES @ 388.89/case + 8% GST = MVR 840.0024
+  //          3x 12KG-CASE (=36 kg) BREAST CHICKEN @ 587.96/case + 8% GST = MVR 1,904.9904
+  //          Total Purchases on 22/12 = MVR 21,990.59, Zero Sales on 22/12
+  const products: Product[] = [
+    {
+      id: "p_nescafe",
+      name: "NESCAFE-12X200G",
+      category: "FOOD STUFF",
+      unit: "BOT",
+      packingType: "1BOT, 12BOT-CASE",
+      buyPrice: 177.01,
+      sellPrice: 189.81,
+      isPerishable: false,
+      expiryDays: 0,
+      gstPercent: 8,
+      stock: 144, // 84 + (5 * 12)
+      godownStocks: { CSU: 144 },
+    },
+    {
+      id: "p_fries",
+      name: "FRENCH FRIES-10X1",
+      category: "FROZEN FOODS",
+      unit: "kg",
+      packingType: "1KG, 10KG-CASE",
+      buyPrice: 38.8888,
+      sellPrice: 42.5925,
+      isPerishable: false,
+      expiryDays: 0,
+      gstPercent: 8,
+      stock: 20, // 2 * 10
+      godownStocks: { CSD: 20 },
+    },
+    {
+      id: "p_chicken",
+      name: "BREAST CHICKEN-12X1",
+      category: "FROZEN FOODS",
+      unit: "kg",
+      packingType: "1KG, 12KG-CASE",
+      buyPrice: 48.99,
+      sellPrice: 53.7037,
+      isPerishable: false,
+      expiryDays: 0,
+      gstPercent: 8,
+      stock: 36, // 3 * 12
+      godownStocks: { CSD: 36 },
+    },
+    {
+      id: "p_franks",
+      name: "CHICKEN FRANKS(SAUSAGE)-24X340GM",
+      category: "FROZEN FOODS",
+      unit: "PKT",
+      packingType: "1PKT",
+      buyPrice: 17.08,
+      sellPrice: 20,
+      isPerishable: false,
+      expiryDays: 0,
+      gstPercent: 0,
+      stock: 2, // from unbilled GRN-809390
+      godownStocks: { CSD: 2 },
+    },
+  ];
+
+  const entries: StockEntry[] = [
+    {
+      id: "phys_20_nescafe",
+      productId: "p_nescafe",
+      godown: "CSU",
+      type: "in",
+      subType: "physical_adjustment",
+      quantity: 84,
+      pricePerUnit: 177.01,
+      date: "2026-12-20",
+      partner: "Physical Stock Reconciliation",
+      note: "Physical stock count",
+      invoiceNo: "PHY-261220-CSU",
+      items: [
+        {
+          productId: "p_nescafe",
+          godown: "CSU",
+          quantity: 84,
+          pricePerUnit: 177.01,
+          gstPercent: 0,
+          subTotal: 0,
+          grandTotal: 0,
+          deliveryStatus: "delivered",
+        } as any,
+      ],
+    },
+    {
+      id: "grn_21_unbilled",
+      productId: "p_franks",
+      godown: "CSD",
+      type: "in",
+      subType: "grn",
+      invoiceNo: "GRN-809390",
+      date: "2026-12-21",
+      partner: "WILD HARBOUR",
+      note: "Unbilled GRN",
+      quantity: 2,
+      pricePerUnit: 17.08,
+      subTotal: 34.16,
+      grandTotal: 34.16,
+      deliveryStatus: "delivered",
+      items: [
+        {
+          productId: "p_franks",
+          godown: "CSD",
+          unit: "PKT",
+          packingType: "1PKT",
+          quantity: 2,
+          pricePerUnit: 17.08,
+          gstPercent: 0,
+          subTotal: 34.16,
+          grandTotal: 34.16,
+          deliveryStatus: "delivered",
+        } as any,
+      ],
+    },
+    {
+      id: "grn_22_nescafe",
+      productId: "p_nescafe",
+      godown: "CSU",
+      type: "in",
+      subType: "grn",
+      invoiceNo: "GRN-652481",
+      date: "2026-12-22",
+      partner: "NEW EROAD",
+      note: "NER-IP-2026-997",
+      quantity: 5,
+      pricePerUnit: 3564,
+      subTotal: 17820,
+      grandTotal: 19245.6,
+      deliveryStatus: "delivered",
+      items: [
+        {
+          productId: "p_nescafe",
+          godown: "CSU",
+          unit: "BOT",
+          packingType: "12BOT-CASE",
+          quantity: 5,
+          pricePerUnit: 3564,
+          gstPercent: 8,
+          subTotal: 17820,
+          grandTotal: 19245.6,
+          deliveryStatus: "delivered",
+        } as any,
+      ],
+    },
+    {
+      id: "pur_22_nescafe",
+      productId: "p_nescafe",
+      godown: "CSU",
+      type: "in",
+      subType: "billing",
+      invoiceNo: "PUR-911703",
+      date: "2026-12-22",
+      partner: "NEW EROAD",
+      paymentType: "credit",
+      note: "Converted from GRN #GRN-652481",
+      quantity: 5,
+      pricePerUnit: 3564,
+      subTotal: 17820,
+      grandTotal: 19245.6,
+      deliveryStatus: "delivered",
+      grnNo: "GRN-652481",
+      pulledGrnId: "grn_22_nescafe",
+      isFromGrn: true,
+      items: [
+        {
+          productId: "p_nescafe",
+          godown: "CSU",
+          unit: "BOT",
+          packingType: "12BOT-CASE",
+          quantity: 5,
+          pricePerUnit: 3564,
+          gstPercent: 8,
+          subTotal: 17820,
+          grandTotal: 19245.6,
+          deliveryStatus: "delivered",
+        } as any,
+      ],
+    } as any,
+    {
+      id: "pur_22_kaadu",
+      productId: "p_fries",
+      godown: "CSD",
+      type: "in",
+      subType: "billing",
+      invoiceNo: "PUR-972158",
+      date: "2026-12-22",
+      partner: "KAADU FIHARA",
+      paymentType: "credit",
+      note: "22-12-26",
+      quantity: 2,
+      pricePerUnit: 388.89,
+      subTotal: 2541.66,
+      grandTotal: 2744.9928,
+      deliveryStatus: "delivered",
+      items: [
+        {
+          productId: "p_fries",
+          godown: "CSD",
+          unit: "kg",
+          packingType: "10KG-CASE",
+          quantity: 2,
+          pricePerUnit: 388.89,
+          gstPercent: 8,
+          subTotal: 777.78,
+          grandTotal: 840.0024,
+        } as any,
+        {
+          productId: "p_chicken",
+          godown: "CSD",
+          unit: "kg",
+          packingType: "12KG-CASE",
+          quantity: 3,
+          pricePerUnit: 587.96,
+          gstPercent: 8,
+          subTotal: 1763.88,
+          grandTotal: 1904.9904,
+        } as any,
+      ],
+    },
+    {
+      id: "entry_grn_22_kaadu",
+      productId: "p_fries",
+      godown: "CSD",
+      type: "in",
+      subType: "grn",
+      invoiceNo: "GRN-PUR-972158",
+      date: "2026-12-22",
+      partner: "KAADU FIHARA",
+      note: "Auto-generated Goods Receipt Note for Purchase Bill #PUR-972158",
+      quantity: 2,
+      pricePerUnit: 388.89,
+      subTotal: 2541.66,
+      grandTotal: 2744.9928,
+      deliveryStatus: "delivered",
+      items: [
+        {
+          productId: "p_fries",
+          godown: "CSD",
+          unit: "kg",
+          packingType: "10KG-CASE",
+          quantity: 2,
+          pricePerUnit: 388.89,
+          gstPercent: 8,
+          subTotal: 777.78,
+          grandTotal: 840.0024,
+          deliveryStatus: "delivered",
+        } as any,
+        {
+          productId: "p_chicken",
+          godown: "CSD",
+          unit: "kg",
+          packingType: "12KG-CASE",
+          quantity: 3,
+          pricePerUnit: 587.96,
+          gstPercent: 8,
+          subTotal: 1763.88,
+          grandTotal: 1904.9904,
+          deliveryStatus: "delivered",
+        } as any,
+      ],
+    },
+  ];
+
+  // 1. Backend stock index must multiply by packingType (12BOT-CASE -> 60, 10KG-CASE -> 20, 12KG-CASE -> 36)
+  const stockIdx = buildStockIndexFromEntries(entries, products);
+  assert.equal(stockIdx.totalByProduct.get("p_nescafe"), 144);
+  assert.equal(stockIdx.totalByProduct.get("p_fries"), 20);
+  assert.equal(stockIdx.totalByProduct.get("p_chicken"), 36);
+  assert.equal(stockIdx.totalByProduct.get("p_franks"), 2);
+
+  // 2. P&L on 22/12/2026 (zero sales, MVR 21,990.59 purchases): Closing Stock MUST equal Opening + Purchases, COGS = 0!
+  const pl22 = computeTradingProfitAndLoss({
+    products,
+    entries,
+    activeCompanyId: "city_sales",
+    startDate: "2026-12-22",
+    endDate: "2026-12-22",
+    periodPreset: "today",
+  });
+  assert.equal(pl22.openingStockValuation, 14868.84); // 84 * 177.01 (excludes unbilled GRN)
+  assert.equal(pl22.purchasesRevenue, 21990.59); // 19,245.60 + 2,744.9928
+  assert.equal(pl22.closingStockValuation, 36859.43); // 14,868.84 + 21,990.59 EXACTLY!
+  assert.equal(pl22.cogs, 0);
+  assert.equal(pl22.grossProfit, 0);
+  assert.equal(pl22.netProfit, 0);
+
+  // Balance Sheet on 22/12/2026: Stock Asset (+21,990.59) balances Credit Purchase Creditors (+21,990.59) cleanly
+  const bs22 = computeBalanceSheetSummary({
+    pl: pl22,
+    cashBalance: 0,
+    bankBalance: 0,
+    debtors: 0,
+    creditors: 21990.59,
+    ownerCapitalLedger: 0,
+  });
+  assert.equal(bs22.totalAssets, 36859.43);
+  assert.equal(bs22.creditors, 21990.59);
+  assert.equal(bs22.capitalAccount, 14868.84); // Exact opening stock capital untouched!
+  assert.equal(bs22.netProfitFromPl, 0);
+  assert.equal(bs22.isBalanced, true);
+
+  // 3. Subsequent day (23/12/2026): selling 1x 12BOT-CASE (=12 BOT) NESCAFE at MVR 4,200 uses weighted-avg cost (34,114.44 / 144 * 12 = 2,842.87)
+  const entriesWithSale23: StockEntry[] = [
+    ...entries,
+    {
+      id: "sal_23_nescafe",
+      productId: "p_nescafe",
+      godown: "CSU",
+      type: "out",
+      subType: "billing",
+      invoiceNo: "INV-23001",
+      date: "2026-12-23",
+      partner: "Customer X",
+      paymentType: "cash",
+      note: "Case sale",
+      quantity: 1,
+      pricePerUnit: 4200,
+      subTotal: 4200,
+      grandTotal: 4200,
+      deliveryStatus: "delivered",
+      items: [
+        {
+          productId: "p_nescafe",
+          godown: "CSU",
+          unit: "BOT",
+          packingType: "12BOT-CASE",
+          quantity: 1,
+          pricePerUnit: 4200,
+          gstPercent: 0,
+          subTotal: 4200,
+          grandTotal: 4200,
+        } as any,
+      ],
+    },
+  ];
+  const productsAfterSale23 = products.map((p) =>
+    p.id === "p_nescafe" ? { ...p, stock: 132, godownStocks: { CSU: 132 } } : p
+  );
+  const pl23 = computeTradingProfitAndLoss({
+    products: productsAfterSale23,
+    entries: entriesWithSale23,
+    activeCompanyId: "city_sales",
+    startDate: "2026-12-23",
+    endDate: "2026-12-23",
+    periodPreset: "today",
+  });
+  assert.equal(pl23.openingStockValuation, 36859.43);
+  assert.equal(pl23.salesRevenue, 4200);
+  assert.equal(pl23.cogs, 2842.87); // 12 * (34,114.44 / 144)
+  assert.equal(pl23.closingStockValuation, 34016.56); // 36,859.43 - 2,842.87
+  assert.equal(pl23.grossProfit, 1357.13); // 4,200.00 - 2,842.87
+});
