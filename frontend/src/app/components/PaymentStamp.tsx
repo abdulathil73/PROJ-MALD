@@ -1,10 +1,39 @@
 import React, { useId } from "react";
 
 /**
- * Rubber-stamp badge for an invoice's payment status.
- * Paid → green "PAID" with "THANK YOU" around the ring; not paid → red "NOT PAID" with "PAYMENT DUE".
+ * Company rubber stamps (transparent PNG, ink only). Add more as <companyId>: new URL(...).
+ * new URL(..., import.meta.url) lets Vite bundle the image while Node (page smoke tests) just sees a URL.
  */
-export default function PaymentStamp({ paid, size = 56, title }: { paid: boolean; size?: number; title?: string }) {
+const PAID_STAMP_IMAGES: Record<string, string> = {
+  city_sales: new URL("../assets/stamps/city_sales-paid.png", import.meta.url).href,
+};
+
+/**
+ * Payment status badge for an invoice row.
+ * Paid → the company's own PAID stamp (falls back to a drawn green PAID stamp); not paid → nothing.
+ */
+export default function PaymentStamp({ paid, size = 56, title, companyId }: { paid: boolean; size?: number; title?: string; companyId?: string }) {
+  if (!paid) return <span className="sr-only">{title || "Not paid"}</span>;
+  const image = companyId ? PAID_STAMP_IMAGES[companyId] : undefined;
+  if (image) {
+    return (
+      <img
+        src={image}
+        width={size}
+        height={size}
+        alt={title || "Paid"}
+        title={title || "Paid"}
+        draggable={false}
+        className="inline-block align-middle select-none"
+        style={{ transform: "rotate(-8deg)" }}
+      />
+    );
+  }
+  return <DrawnPaidStamp size={size} title={title} />;
+}
+
+function DrawnPaidStamp({ size, title }: { size: number; title?: string }) {
+  const paid = true;
   const uid = useId().replace(/:/g, "");
   const color = paid ? "#16a34a" : "#dc2626";
   const ringText = paid ? "THANK YOU" : "PAYMENT DUE";
