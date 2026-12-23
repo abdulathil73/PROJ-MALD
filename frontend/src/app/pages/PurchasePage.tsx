@@ -2023,6 +2023,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                               return (
                                 <PaymentStamp
                                   paid={isPaidBill}
+                                  companyId={(e as any).companyId || activeCompanyId}
                                   size={52}
                                   title={isPaidBill ? "Paid" : `Not paid — MVR ${dueAmt.toFixed(2)} due`}
                                 />
