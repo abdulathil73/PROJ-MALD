@@ -8,6 +8,7 @@ import {
 import {
   Badge
 } from "../components/SharedWidgets";
+import { buildViberDirectUrl, copyTextReliably, openViberProtocol } from "../utils/viberDirect";
 
 // ─── Dynamic Expiry Sale & Offers Cockpit ────────────────────────────────────
 
@@ -192,12 +193,11 @@ function ExpirySalePage({
   const handleCopyViberNotice = (item: typeof offerItems[0]) => {
     const activeCompName = (PRECONFIGURED_COMPANIES.find(c => c && c.id === (localStorage.getItem("active_company_id") || "fb_evening"))?.name || "F&B Evening Store Pvt Ltd").toUpperCase();
     const msg = `*VIBER EXPIRY SALE ALERT - ${activeCompName}*\n\n*${item.discountPercent}% OFF CLEARANCE DEAL!*\nProduct: ${item.product.name}\nOffer Price: MVR ${item.offerPrice}/${item.product.unit} (Was MVR ${item.originalPrice})\nWarehouse: Godown ${item.godown} (${item.stock} ${item.product.unit} in stock)\nExpiry Date: ${formatDDMMYYYY(item.expiryDate)} (${item.daysRemaining} days left)\n\nReply to claim deal!`;
-    
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(msg);
-    }
+
+    void copyTextReliably(msg);
+    openViberProtocol(buildViberDirectUrl("", msg));
     setCopiedId(item.product.id + item.godown + "_viber");
-    toast.success(`Viber Expiry Offer Notice copied for ${item.product.name}!`);
+    toast.success(`Opening Viber with Expiry Offer ready for ${item.product.name} — choose chat & press Enter.`);
     setTimeout(() => setCopiedId(null), 3000);
   };
 

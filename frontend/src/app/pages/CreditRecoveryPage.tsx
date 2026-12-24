@@ -8,6 +8,13 @@ import {
 } from "../utils/appUtils";
 import { getEntryCreditPaidAmount, getNormalizedEntryPayments } from "../utils/splitPaymentUtils";
 import { getFirstCreatedLedgerName } from "../utils/masterLedgers";
+import {
+  buildViberDirectUrl,
+  copyTextReliably,
+  openViberProtocol,
+  resolveCustomerViberPhone,
+  uploadPdfForViberLink,
+} from "../utils/viberDirect";
 
 // ─── Credit Recovery & Reminders Cockpit ─────────────────────────────────────
 
@@ -321,7 +328,10 @@ function CreditRecoveryPage({
 
   // One customer, one click: WhatsApp + Viber + Gmail tabs (opened inside the click so browsers allow them).
   const handleSendAllReminders = (p: typeof partnerSummaries[0]) => {
-    const phone = p.customer?.phone ? p.customer.phone.replace(/[^0-9+]/g, "") : "";
+    const rawWa = p.customer?.whatsappNumber || p.customer?.phone || "";
+    const waDigits = rawWa.replace(/[^0-9]/g, "");
+    const viberResolved = resolveCustomerViberPhone(p.customer);
+    const phone = viberResolved.phone || (waDigits ? `+${waDigits}` : "");
     const email = p.customer?.email ? p.customer.email.trim() : "";
 
     if (!phone && !email) {
@@ -330,12 +340,16 @@ function CreditRecoveryPage({
     }
 
     const msg = buildReminderMessage("whatsapp", p, companyName, bank);
+    const viberMsg = buildReminderMessage("viber", p, companyName, bank);
     const dispatched: string[] = [];
 
-    if (phone) {
-      window.open(`https://wa.me/${phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(msg)}`, "_blank");
+    if (waDigits) {
+      window.open(`https://wa.me/${waDigits}?text=${encodeURIComponent(msg)}`, "_blank");
       dispatched.push("Direct Chat");
-      setTimeout(() => window.open(`viber://chat?number=${encodeURIComponent(phone)}`, "_blank"), 300);
+    }
+    if (viberResolved.phone) {
+      const viberUrl = buildViberDirectUrl(viberResolved.phone, viberMsg);
+      setTimeout(() => openViberProtocol(viberUrl), 300);
       dispatched.push("Viber");
     }
     if (email) {
@@ -344,13 +358,13 @@ function CreditRecoveryPage({
       dispatched.push(`Email (${email})`);
     }
 
-    navigator.clipboard?.writeText?.(msg).catch(() => {});
+    void copyTextReliably(viberMsg);
     setCopiedPartner(p.partner + "_all");
 
     if (!phone) toast.info(`Phone number missing for ${p.partner}. Reminder opened for email (${email}) only.`);
     else if (!email) toast.info(`Email address missing for ${p.partner}. Reminder opened for phone (${phone}) via Direct Chat & Viber.`);
 
-    toast.success(phone ? `Reminder started for ${p.partner}: [${dispatched.join(" + ")}]. Email is sent automatically; press send in the opened chat windows.` : `Reminder started for ${p.partner}: [${dispatched.join(" + ")}].`);
+    toast.success(phone ? `Reminder started for ${p.partner}: [${dispatched.join(" + ")}]. Email is sent automatically; press Enter in the opened chat windows.` : `Reminder started for ${p.partner}: [${dispatched.join(" + ")}].`);
   };
 
   // Broadcast: send the overdue email through the server for every overdue customer (no popup tabs).
@@ -399,114 +413,134 @@ function CreditRecoveryPage({
     setTimeout(() => setCopiedPartner(null), 3000);
   };
 
+  const buildDemandNoticePdfDoc = async (p: typeof partnerSummaries[0]) => {
+    const { jsPDF } = await import("jspdf");
+    const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
+
+    // Header Banner
+    const compRgb = currentCompany?.rgb || [16, 185, 129];
+    doc.setFillColor(compRgb[0], compRgb[1], compRgb[2]);
+    doc.rect(0, 0, 210, 24, "F");
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(14);
+    doc.setTextColor(255, 255, 255);
+    doc.text(companyName.toUpperCase(), 14, 11);
+
+    doc.setFontSize(8.5);
+    doc.setFont("helvetica", "normal");
+    doc.text("OFFICIAL CREDIT RECOVERY & PAYMENT DEMAND NOTICE", 14, 17);
+
+    doc.setFontSize(7.5);
+    doc.text(`Date: ${formatDDMMYYYY(localToday())}`, 196, 11, { align: "right" });
+
+    // Customer info
+    let y = 34;
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "bold");
+    doc.text(`To: ${p.partner}`, 14, y);
+    doc.setFontSize(8);
+    doc.setFont("helvetica", "normal");
+    if (p.customer?.address) doc.text(p.customer.address, 14, y + 5);
+    if (p.customer?.phone) doc.text(`Phone: ${p.customer.phone}`, 14, y + 9);
+    if (p.customer?.gstNo) doc.text(`GSTIN: ${p.customer.gstNo}`, 14, y + 13);
+
+    y += 22;
+    doc.setFontSize(9);
+    doc.setFont("helvetica", "bold");
+    doc.text("SUBJECT: DEMAND FOR PAYMENT OF OVERDUE CREDIT BALANCE", 14, y);
+
+    y += 8;
+    doc.setFontSize(8);
+    doc.setFont("helvetica", "normal");
+    const textLines = doc.splitTextToSize(
+      `This is a formal statement notice from ${companyName} regarding your account ledger. As of ${formatDDMMYYYY(localToday())}, your account reflects an outstanding credit balance of MVR ${p.totalOutstanding.toLocaleString("en-US", { maximumFractionDigits: 2 })}, of which MVR ${p.overdueOutstanding.toLocaleString("en-US", { maximumFractionDigits: 2 })} is past due.`,
+      182
+    );
+    doc.text(textLines, 14, y);
+
+    y += textLines.length * 4 + 6;
+
+    // Table of Overdue Invoices
+    doc.setFillColor(15, 23, 42);
+    doc.rect(14, y, 182, 7, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    doc.text("Invoice No", 17, y + 4.5);
+    doc.text("Billing Date", 50, y + 4.5);
+    doc.text("Due Date", 85, y + 4.5);
+    doc.text("Overdue Days", 125, y + 4.5);
+    doc.text("Amount Due (MVR)", 193, y + 4.5, { align: "right" });
+
+    y += 7;
+    doc.setTextColor(30, 41, 59);
+    doc.setFont("helvetica", "normal");
+
+    p.entries.forEach((e, idx) => {
+      if (idx % 2 === 0) {
+        doc.setFillColor(248, 250, 252);
+        doc.rect(14, y, 182, 6, "F");
+      }
+      doc.text(e.invoiceNo || e.id.slice(0, 8), 17, y + 4);
+      doc.text(formatDDMMYYYY(e.date), 50, y + 4);
+      doc.text(formatDDMMYYYY(e.due), 85, y + 4);
+      doc.text(`${e.overdueDays} Days`, 125, y + 4);
+      doc.setFont("helvetica", "bold");
+      doc.text(`MVR ${e.remainingPayable.toLocaleString("en-US", { maximumFractionDigits: 2 })}`, 193, y + 4, { align: "right" });
+      doc.setFont("helvetica", "normal");
+      y += 6;
+    });
+
+    y += 10;
+    doc.setFont("helvetica", "bold");
+    doc.text(`TOTAL AMOUNT REMITTABLE: MVR ${p.totalOutstanding.toLocaleString("en-US", { maximumFractionDigits: 2 })}`, 193, y, { align: "right" });
+
+    const pdfBank = bankLines(bank, companyName);
+    if (pdfBank.length > 0) {
+      y += 12;
+      doc.setFontSize(8);
+      doc.setFont("helvetica", "bold");
+      doc.text("REMITTANCE INSTRUCTIONS:", 14, y);
+      doc.setFont("helvetica", "normal");
+      pdfBank.forEach((line, i) => doc.text(line, 14, y + 5 + i * 4));
+    }
+
+    return doc;
+  };
+
   const handleOpenWhatsApp = (p: typeof partnerSummaries[0]) => {
-    const phone = p.customer?.phone ? p.customer.phone.replace(/[^0-9]/g, "") : "";
+    const rawWa = p.customer?.whatsappNumber || p.customer?.phone || "";
+    const phone = rawWa.replace(/[^0-9]/g, "");
     const msg = buildReminderMessage("whatsapp", p, companyName, bank);
     window.open(phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank");
   };
 
-  const handleOpenViber = (p: typeof partnerSummaries[0]) => {
-    const phone = p.customer?.phone ? p.customer.phone.replace(/[^0-9+]/g, "") : "";
-    const msg = buildReminderMessage("viber", p, companyName, bank);
-    window.open(phone ? `viber://chat?number=${encodeURIComponent(phone)}` : `viber://forward?text=${encodeURIComponent(msg)}`, "_blank");
-    toast.success(`Opening Viber Reminder for ${p.partner}!`);
+  const handleOpenViber = async (p: typeof partnerSummaries[0]) => {
+    const { phone } = resolveCustomerViberPhone(p.customer);
+    const baseMsg = buildReminderMessage("viber", p, companyName, bank);
+    let pdfUrl: string | null = null;
+    try {
+      const doc = await buildDemandNoticePdfDoc(p);
+      pdfUrl = await uploadPdfForViberLink(doc, `Demand_Notice_${p.partner.replace(/\s+/g, "_")}.pdf`);
+    } catch {
+      pdfUrl = null;
+    }
+    const fullMsg = pdfUrl ? `${baseMsg}\n\nStatement Notice PDF:\n${pdfUrl}` : baseMsg;
+    await copyTextReliably(fullMsg);
+    openViberProtocol(buildViberDirectUrl(phone, fullMsg));
+    toast.success(
+      phone
+        ? `Opening Viber chat for ${p.partner} (${phone}) with statement & PDF link ready — press Enter in Viber to send.`
+        : `No Viber/phone number on file for ${p.partner}. Opening Viber forward with message ready.`,
+      { duration: 6000 }
+    );
   };
 
   const handleGeneratePDFNotice = async (p: typeof partnerSummaries[0]) => {
     try {
-      const { jsPDF } = await import("jspdf");
-      const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
-
-      // Header Banner
-      const compRgb = currentCompany?.rgb || [16, 185, 129];
-      doc.setFillColor(compRgb[0], compRgb[1], compRgb[2]);
-      doc.rect(0, 0, 210, 24, "F");
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(14);
-      doc.setTextColor(255, 255, 255);
-      doc.text(companyName.toUpperCase(), 14, 11);
-
-      doc.setFontSize(8.5);
-      doc.setFont("helvetica", "normal");
-      doc.text("OFFICIAL CREDIT RECOVERY & PAYMENT DEMAND NOTICE", 14, 17);
-
-      doc.setFontSize(7.5);
-      doc.text(`Date: ${formatDDMMYYYY(localToday())}`, 196, 11, { align: "right" });
-
-      // Customer info
-      let y = 34;
-      doc.setTextColor(15, 23, 42);
-      doc.setFontSize(10);
-      doc.setFont("helvetica", "bold");
-      doc.text(`To: ${p.partner}`, 14, y);
-      doc.setFontSize(8);
-      doc.setFont("helvetica", "normal");
-      if (p.customer?.address) doc.text(p.customer.address, 14, y + 5);
-      if (p.customer?.phone) doc.text(`Phone: ${p.customer.phone}`, 14, y + 9);
-      if (p.customer?.gstNo) doc.text(`GSTIN: ${p.customer.gstNo}`, 14, y + 13);
-
-      y += 22;
-      doc.setFontSize(9);
-      doc.setFont("helvetica", "bold");
-      doc.text("SUBJECT: DEMAND FOR PAYMENT OF OVERDUE CREDIT BALANCE", 14, y);
-
-      y += 8;
-      doc.setFontSize(8);
-      doc.setFont("helvetica", "normal");
-      const textLines = doc.splitTextToSize(
-        `This is a formal statement notice from ${companyName} regarding your account ledger. As of ${formatDDMMYYYY(localToday())}, your account reflects an outstanding credit balance of MVR ${p.totalOutstanding.toLocaleString("en-US", { maximumFractionDigits: 2 })}, of which MVR ${p.overdueOutstanding.toLocaleString("en-US", { maximumFractionDigits: 2 })} is past due.`,
-        182
-      );
-      doc.text(textLines, 14, y);
-
-      y += textLines.length * 4 + 6;
-
-      // Table of Overdue Invoices
-      doc.setFillColor(15, 23, 42);
-      doc.rect(14, y, 182, 7, "F");
-      doc.setTextColor(255, 255, 255);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(7.5);
-      doc.text("Invoice No", 17, y + 4.5);
-      doc.text("Billing Date", 50, y + 4.5);
-      doc.text("Due Date", 85, y + 4.5);
-      doc.text("Overdue Days", 125, y + 4.5);
-      doc.text("Amount Due (MVR)", 193, y + 4.5, { align: "right" });
-
-      y += 7;
-      doc.setTextColor(30, 41, 59);
-      doc.setFont("helvetica", "normal");
-
-      p.entries.forEach((e, idx) => {
-        if (idx % 2 === 0) {
-          doc.setFillColor(248, 250, 252);
-          doc.rect(14, y, 182, 6, "F");
-        }
-        doc.text(e.invoiceNo || e.id.slice(0, 8), 17, y + 4);
-        doc.text(formatDDMMYYYY(e.date), 50, y + 4);
-        doc.text(formatDDMMYYYY(e.due), 85, y + 4);
-        doc.text(`${e.overdueDays} Days`, 125, y + 4);
-        doc.setFont("helvetica", "bold");
-        doc.text(`MVR ${e.remainingPayable.toLocaleString("en-US", { maximumFractionDigits: 2 })}`, 193, y + 4, { align: "right" });
-        doc.setFont("helvetica", "normal");
-        y += 6;
-      });
-
-      y += 10;
-      doc.setFont("helvetica", "bold");
-      doc.text(`TOTAL AMOUNT REMITTABLE: MVR ${p.totalOutstanding.toLocaleString("en-US", { maximumFractionDigits: 2 })}`, 193, y, { align: "right" });
-
-      const pdfBank = bankLines(bank, companyName);
-      if (pdfBank.length > 0) {
-        y += 12;
-        doc.setFontSize(8);
-        doc.setFont("helvetica", "bold");
-        doc.text("REMITTANCE INSTRUCTIONS:", 14, y);
-        doc.setFont("helvetica", "normal");
-        pdfBank.forEach((line, i) => doc.text(line, 14, y + 5 + i * 4));
-      }
-
+      const doc = await buildDemandNoticePdfDoc(p);
       doc.save(`demand_notice_${p.partner.replace(/\s+/g, "_")}.pdf`);
       toast.success(`Formal AI Settlement Notice PDF created for ${p.partner}!`);
     } catch (err: any) {
@@ -644,6 +678,9 @@ function CreditRecoveryPage({
                   <div className="text-xs text-muted-foreground tabular-nums mt-1 flex items-center gap-4 flex-wrap">
                     <span>GSTIN: <strong>{p.customer?.gstNo || "Not Specified"}</strong></span>
                     <span>Phone: <strong>{p.customer?.phone || "N/A"}</strong></span>
+                    {p.customer?.viberNumber && (
+                      <span>Viber: <strong>{p.customer.viberNumber}</strong></span>
+                    )}
                     <span>Email: <strong>{p.customer?.email || "N/A"}</strong></span>
                     <span>Address: {p.customer?.address || "N/A"}</span>
                   </div>

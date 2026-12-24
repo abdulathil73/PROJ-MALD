@@ -1,8 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, ExternalLink, Loader2, Send, X } from "lucide-react";
+import { Download, Loader2, Send, Share2, X } from "lucide-react";
 import { toast } from "sonner";
-import type { Product, StockEntry } from "../types";
-import { buildInvoicePdf } from "../utils/invoicePdf";
+import type { Customer, Product, StockEntry } from "../types";
+import { buildInvoicePdf, invoicePdfFileName } from "../utils/invoicePdf";
+import {
+  buildInvoiceViberMessage,
+  buildViberDirectUrl,
+  copyTextReliably,
+  findCustomerForInvoice,
+  openViberProtocol,
+  resolveCustomerViberPhone,
+  uploadPdfForViberLink,
+} from "../utils/viberDirect";
 import { Select } from "./SearchableSelect";
 
 /** Country codes offered in the popup; Maldives is the default. */
@@ -36,60 +45,75 @@ export function validateMobile(countryCode: string, rawNumber: string): string {
   return "";
 }
 
-/** Customer number already on the invoice, split into country code + local number when possible. */
-function prefillFromInvoice(invoice: StockEntry): { code: string; number: string } {
-  const raw = String((invoice as any).partnerPhone || "").replace(/[^0-9+]/g, "");
-  if (!raw) return { code: "960", number: "" };
+/** Split a resolved E.164 phone number into country code + local number for the form fields. */
+function splitInitialPhone(invoice: StockEntry, customers?: Customer[]): { code: string; number: string } {
+  const matchedCustomer = findCustomerForInvoice(invoice, customers);
+  const resolved = resolveCustomerViberPhone(matchedCustomer, (invoice as any).partnerPhone);
+  const raw = resolved.phone || String((invoice as any).partnerPhone || "").replace(/[^0-9+]/g, "");
+  if (!raw || /^(n\/?a|none|-+)$/i.test(raw)) return { code: "960", number: "" };
   const digits = raw.replace(/^\+/, "").replace(/^00/, "");
-  const hit = [...COUNTRY_CODES].sort((a, b) => b.code.length - a.code.length).find((c) => (raw.startsWith("+") || raw.startsWith("00")) && digits.startsWith(c.code));
+  const hit = [...COUNTRY_CODES]
+    .sort((a, b) => b.code.length - a.code.length)
+    .find((c) => (raw.startsWith("+") || raw.startsWith("00") || digits.length > 7) && digits.startsWith(c.code));
   if (hit) return { code: hit.code, number: digits.slice(hit.code.length) };
   return { code: "960", number: digits };
 }
 
 /**
- * "Send Invoice via Viber": builds the invoice's existing PDF and hands it to the device's share sheet,
- * where the user picks Viber and the customer's chat. Free: no Viber API is used. Nothing about the
- * invoice is changed, and the entered number is not stored.
+ * Fallback modal used when a customer (such as a Walk-in Customer) has no saved Viber/phone number yet.
+ * Typing the number and pressing Enter uploads the invoice PDF, copies the ready message + PDF link,
+ * and jumps straight into the customer's 1-on-1 Viber chat with the message pre-filled.
  */
 export default function ViberShareInvoiceModal({
   invoice,
   products,
+  customers = [],
   activeCompanyId,
   onClose,
 }: {
   invoice: StockEntry;
   products: Product[];
+  customers?: Customer[];
   activeCompanyId?: string;
   onClose: () => void;
 }) {
-  const initial = useMemo(() => prefillFromInvoice(invoice), [invoice]);
+  const initial = useMemo(() => splitInitialPhone(invoice, customers), [invoice, customers]);
   const [countryCode, setCountryCode] = useState(initial.code);
   const [mobile, setMobile] = useState(initial.number);
   const [touched, setTouched] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(true);
   const [pdfError, setPdfError] = useState("");
-  const [sharing, setSharing] = useState(false);
-  const [fallback, setFallback] = useState(false);
-  const [viberHint, setViberHint] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sharingFile, setSharingFile] = useState(false);
   const docRef = useRef<any>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const invoiceNo = invoice.invoiceNo || `INV-${invoice.id.slice(0, 6)}`;
-  const fileName = `Invoice_${invoiceNo.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
+  const fileName = invoicePdfFileName(invoice);
   const error = validateMobile(countryCode, mobile);
   const fullNumber = `+${countryCode}${mobile.replace(/[\s\-().]/g, "").replace(/^0+/, "")}`;
 
-  // Build the exact invoice PDF up front, so the share sheet can open straight from the click.
+  // Build and host the exact invoice PDF up front so clicking Open in Viber / Enter is instant.
   useEffect(() => {
     let cancelled = false;
+    setPreparing(true);
     buildInvoicePdf(invoice, products, activeCompanyId)
-      .then((doc) => {
+      .then(async (doc) => {
         if (cancelled) return;
         docRef.current = doc;
         const blob: Blob = doc.output("blob");
         setFile(new File([blob], fileName, { type: "application/pdf" }));
+        const hostedUrl = await uploadPdfForViberLink(doc, fileName);
+        if (!cancelled) {
+          setPdfUrl(hostedUrl);
+        }
       })
-      .catch((err: any) => !cancelled && setPdfError(err?.message || "Could not prepare the invoice PDF."));
+      .catch((err: any) => !cancelled && setPdfError(err?.message || "Could not prepare the invoice PDF."))
+      .finally(() => {
+        if (!cancelled) setPreparing(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -108,7 +132,8 @@ export default function ViberShareInvoiceModal({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
-  const canShareFile = (f: File) => {
+  const canShareFile = (f: File | null) => {
+    if (!f) return false;
     try {
       return typeof navigator !== "undefined" && typeof navigator.share === "function" && !!navigator.canShare?.({ files: [f] });
     } catch {
@@ -116,51 +141,62 @@ export default function ViberShareInvoiceModal({
     }
   };
 
-  const handleShare = async () => {
+  /** Primary action: open the customer's exact Viber chat with pre-typed invoice + direct PDF link ready for Enter. */
+  const handleDirectViber = async () => {
     setTouched(true);
-    if (error || !file) return;
-    // Copy the number so it can be pasted into Viber's contact search if the customer isn't saved.
-    navigator.clipboard?.writeText?.(fullNumber).catch(() => {});
-    if (!canShareFile(file)) {
-      setFallback(true);
-      return;
+    if (error) return;
+    setSending(true);
+    try {
+      let resolvedPdfUrl = pdfUrl;
+      if (!resolvedPdfUrl && docRef.current) {
+        resolvedPdfUrl = await uploadPdfForViberLink(docRef.current, fileName);
+        if (resolvedPdfUrl) setPdfUrl(resolvedPdfUrl);
+      }
+      const message = buildInvoiceViberMessage({
+        invoice,
+        products,
+        activeCompanyId,
+        pdfUrl: resolvedPdfUrl,
+      });
+      await copyTextReliably(message);
+      const viberUrl = buildViberDirectUrl(fullNumber, message);
+      openViberProtocol(viberUrl);
+      toast.success(
+        resolvedPdfUrl
+          ? `Opening Viber chat for ${fullNumber} with invoice & PDF link ready — press Enter in Viber to send.`
+          : `Opening Viber chat for ${fullNumber} with invoice summary ready — press Enter in Viber to send.`,
+        { duration: 6000 }
+      );
+      onClose();
+    } finally {
+      setSending(false);
     }
-    setSharing(true);
+  };
+
+  const handleShareNativeFile = async () => {
+    if (!file || !canShareFile(file)) return;
+    setSharingFile(true);
     try {
       await navigator.share({ files: [file], title: `Invoice ${invoiceNo}`, text: `Invoice ${invoiceNo}` });
-      // The share sheet only reports that an app accepted the file, not that the message was sent.
-      toast.success(`Invoice PDF handed to the app you chose. In Viber, open ${fullNumber}'s chat and press Send.`, { duration: 9000 });
+      toast.success(`Invoice PDF handed to share sheet for ${fullNumber}.`);
       onClose();
     } catch (err: any) {
-      if (err?.name === "AbortError") {
-        toast.info("Sharing cancelled. Nothing was sent.");
-      } else {
-        toast.error(`Sharing failed: ${err?.message || "unknown error"}. You can download the PDF and attach it in Viber.`);
-        setFallback(true);
+      if (err?.name !== "AbortError") {
+        toast.error(`File sharing failed: ${err?.message || "unknown error"}.`);
       }
     } finally {
-      setSharing(false);
+      setSharingFile(false);
     }
   };
 
   const handleDownload = () => {
     if (!docRef.current) return;
     docRef.current.save(fileName);
-    toast.success(`Downloaded ${fileName}. Attach it in the customer's Viber chat.`);
-  };
-
-  const handleOpenViber = () => {
-    setViberHint("");
-    window.location.href = `viber://chat?number=${encodeURIComponent(fullNumber)}`;
-    // If the page is still in front after a moment, Viber most likely did not open.
-    window.setTimeout(() => {
-      if (document.visibilityState === "visible" && document.hasFocus()) {
-        setViberHint("If Viber did not open, it may not be installed on this device. Download the PDF and send it from a device that has Viber.");
-      }
-    }, 1800);
+    toast.success(`Downloaded ${fileName}.`);
   };
 
   const showError = touched && !!error;
+  const supportsFileShare = canShareFile(file);
 
   return (
     <div data-own-escape className="fixed inset-0 z-[120] bg-black/55 flex items-center justify-center p-3" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="viber-share-title">
@@ -172,7 +208,7 @@ export default function ViberShareInvoiceModal({
               {invoiceNo} · {invoice.partner || "Walk-in Customer"}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="p-1 rounded hover:bg-secondary text-muted-foreground" aria-label="Close">
+          <button type="button" onClick={onClose} className="p-1 rounded hover:bg-secondary text-muted-foreground cursor-pointer" aria-label="Close">
             <X size={16} />
           </button>
         </div>
@@ -181,7 +217,7 @@ export default function ViberShareInvoiceModal({
           className="px-5 py-4 space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            handleShare();
+            handleDirectViber();
           }}
         >
           <div className="grid grid-cols-[150px_1fr] gap-2">
@@ -199,7 +235,7 @@ export default function ViberShareInvoiceModal({
               </Select>
             </div>
             <div>
-              <label htmlFor="viber-mobile" className="block text-[11px] font-semibold text-muted-foreground mb-1">Customer mobile number</label>
+              <label htmlFor="viber-mobile" className="block text-[11px] font-semibold text-muted-foreground mb-1">Customer Viber / Mobile Number</label>
               <input
                 id="viber-mobile"
                 ref={inputRef}
@@ -217,47 +253,60 @@ export default function ViberShareInvoiceModal({
             </div>
           </div>
           <div id="viber-mobile-msg" className={`text-xs ${showError ? "text-red-600" : "text-muted-foreground"}`}>
-            {showError ? error : error ? "" : `Send to ${fullNumber}. The number is copied for you to search in Viber; it is not saved.`}
+            {showError
+              ? error
+              : error
+              ? "No Viber/mobile number saved on this customer. Enter it once and press Enter."
+              : `Opens Viber chat directly to ${fullNumber} with the invoice details & PDF link pre-typed — just press Enter in Viber to send.`}
           </div>
 
           <div className="text-[11px] text-muted-foreground bg-secondary/40 border border-border rounded-lg px-3 py-2 leading-relaxed">
-            Your device's share menu will open with <strong>{fileName}</strong> attached. Choose <strong>Viber</strong>, pick the
-            customer's chat, then press <strong>Send</strong> in Viber. The share menu cannot open a specific Viber chat
-            automatically, so you choose the customer there.
+            {preparing
+              ? `Preparing invoice PDF link (${fileName})…`
+              : pdfUrl
+              ? `Invoice PDF link ready (${fileName}). Pressing Enter opens Viber directly to ${!error ? fullNumber : "the customer"} with the message pre-filled (also copied to clipboard).`
+              : `Invoice summary ready. Pressing Enter opens Viber directly to ${!error ? fullNumber : "the customer"} with the message pre-filled.`}
           </div>
 
           {pdfError && <div className="text-xs text-red-600">Could not prepare the invoice PDF: {pdfError}</div>}
 
-          {fallback && (
-            <div className="text-xs border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 rounded-lg px-3 py-2.5 space-y-2">
-              <div>
-                This browser can't share files directly (common on desktop computers). Download the PDF, open Viber, and attach it
-                in the customer's chat.
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={handleDownload} className="px-2.5 py-1.5 rounded-md bg-card border border-border text-foreground font-semibold inline-flex items-center gap-1.5 hover:bg-secondary">
-                  <Download size={13} /> Download PDF
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleDownload}
+                disabled={!docRef.current}
+                className="px-2.5 py-2 rounded-lg border border-border bg-secondary/40 hover:bg-secondary text-foreground text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                title="Download raw PDF file"
+              >
+                <Download size={13} /> PDF
+              </button>
+              {supportsFileShare && (
+                <button
+                  type="button"
+                  onClick={handleShareNativeFile}
+                  disabled={!file || sharingFile}
+                  className="px-2.5 py-2 rounded-lg border border-border bg-secondary/40 hover:bg-secondary text-foreground text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                  title="Attach raw PDF file via device share menu"
+                >
+                  <Share2 size={13} /> Share File
                 </button>
-                <button type="button" onClick={handleOpenViber} disabled={!!error} className="px-2.5 py-1.5 rounded-md bg-[#7360f2] text-white font-semibold inline-flex items-center gap-1.5 hover:bg-[#5e4bd8] disabled:opacity-50">
-                  <ExternalLink size={13} /> Open Viber chat
-                </button>
-              </div>
-              {viberHint && <div>{viberHint}</div>}
+              )}
             </div>
-          )}
 
-          <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={onClose} className="px-3.5 py-2 rounded-lg border border-border text-sm font-semibold text-foreground hover:bg-secondary">
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!file || sharing}
-              className="px-3.5 py-2 rounded-lg bg-[#7360f2] hover:bg-[#5e4bd8] text-white text-sm font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
-            >
-              {!file || sharing ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-              {!file ? "Preparing PDF…" : "Share Invoice"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={onClose} className="px-3 py-2 rounded-lg border border-border text-xs font-semibold text-foreground hover:bg-secondary cursor-pointer">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={preparing || sending}
+                className="px-4 py-2 rounded-lg bg-[#7360f2] hover:bg-[#5e4bd8] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+              >
+                {preparing || sending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                {preparing ? "Preparing PDF…" : "Open in Viber"}
+              </button>
+            </div>
           </div>
         </form>
       </div>

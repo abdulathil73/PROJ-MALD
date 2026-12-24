@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  FileCheck, Printer, X, Download, Send
+  FileCheck, Printer, X, Download, Send, Loader2
 } from "lucide-react";
 import { toast } from "sonner";
-import type { Product, StockEntry } from "../types";
+import type { Customer, Product, StockEntry } from "../types";
 import {
   PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY
 } from "../utils/appUtils";
 import { buildInvoicePdf, invoicePdfFileName } from "../utils/invoicePdf";
 import { getCompanyLogoUrl } from "../utils/companyLogos";
 import ViberShareInvoiceModal from "./ViberShareInvoiceModal";
+import { sendInvoiceDirectToViber } from "../utils/viberDirect";
 import {
   PAYMENT_METHOD_LABELS,
   getNormalizedEntryPayments,
@@ -20,6 +21,7 @@ function InvoiceModal({
   onClose,
   invoice,
   products,
+  customers = [],
   activeCompanyId,
   onConvertQuotationToBill,
   onConvertDeliveryNoteToBill,
@@ -32,6 +34,7 @@ function InvoiceModal({
   onClose: () => void;
   invoice: StockEntry | null;
   products: Product[];
+  customers?: Customer[];
   activeCompanyId?: string;
   onConvertQuotationToBill?: (invoice: StockEntry) => void;
   onConvertDeliveryNoteToBill?: (invoice: StockEntry) => void;
@@ -41,10 +44,14 @@ function InvoiceModal({
   onConvertLogisticsToPurchaseBill?: (invoice: StockEntry) => void;
 }) {
   const nextButtonRef = useRef<HTMLButtonElement>(null);
-  // "Send via Viber" popup on top of this invoice view (offered right after a cash sale is created).
+  // Fallback "Send via Viber" popup (only shown if this customer has no saved Viber/phone number).
   const [viberOpen, setViberOpen] = useState(false);
+  const [viberLaunching, setViberLaunching] = useState(false);
   useEffect(() => {
-    if (!isOpen) setViberOpen(false);
+    if (!isOpen) {
+      setViberOpen(false);
+      setViberLaunching(false);
+    }
   }, [isOpen]);
 
   useEffect(() => {
@@ -77,10 +84,8 @@ function InvoiceModal({
   const isGrnDoc = invoice.subType === "grn" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("GRN"));
   const isPoDoc = invoice.subType === "purchase_order" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("PO"));
   const isLogisticsDoc = invoice.subType === "logistics" || (invoice.invoiceNo && invoice.invoiceNo.toUpperCase().startsWith("LOG"));
-  // Viber sharing is offered for cash sales bills (not quotations, delivery notes or credit bills).
-  const isCashSalesBill =
-    isSale && !isQuotationDoc && !isDeliveryNoteDoc && !isLogisticsDoc &&
-    (!invoice.subType || invoice.subType === "billing") && invoice.paymentType !== "credit";
+  // Direct 1-click Viber sending is available on all customer-facing Sales documents (invoices, quotations, delivery notes, credit notes).
+  const canSendViaViber = isSale && !isLogisticsDoc;
   const expectedEtaStr = formatDDMMYYYY(invoice.expectedDeliveryDate || invoice.items?.find(i => i.expectedDeliveryDate)?.expectedDeliveryDate);
 
   const postedCompanyId = (invoice as any)?.companyId || (invoice as any)?.branchId || (activeCompanyId && activeCompanyId !== "all" ? activeCompanyId : "fb_evening");
@@ -107,6 +112,31 @@ function InvoiceModal({
     : PAYMENT_METHOD_LABELS[
         (normalizedPayments[0]?.method || invoice.paymentType || "cash") as keyof typeof PAYMENT_METHOD_LABELS
       ] || (invoice.paymentType || "Cash").toUpperCase();
+
+  const handleSendViaViber = async () => {
+    if (viberLaunching) return;
+    setViberLaunching(true);
+    try {
+      const result = await sendInvoiceDirectToViber({
+        invoice,
+        products,
+        customers,
+        activeCompanyId,
+      });
+      if (result.status === "needs_phone") {
+        setViberOpen(true);
+        return;
+      }
+      toast.success(
+        result.pdfUrl
+          ? `Opening Viber chat for ${result.customerName} (${result.phone}) with invoice & PDF link ready — press Enter in Viber to send.`
+          : `Opening Viber chat for ${result.customerName} (${result.phone}) with invoice details ready — press Enter in Viber to send.`,
+        { duration: 6000 }
+      );
+    } finally {
+      setViberLaunching(false);
+    }
+  };
 
   const handleDownloadPdf = async () => {
     try {
@@ -242,14 +272,16 @@ function InvoiceModal({
                 </button>
               </>
             )}
-            {isCashSalesBill && (
+            {canSendViaViber && (
               <button
                 type="button"
-                onClick={() => setViberOpen(true)}
-                className="px-2.5 py-1.5 bg-[#7360f2] hover:bg-[#5e4bd8] text-white rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="Share this invoice's PDF through Viber"
+                onClick={handleSendViaViber}
+                disabled={viberLaunching}
+                className="px-2.5 py-1.5 bg-[#7360f2] hover:bg-[#5e4bd8] text-white rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                title="Open customer's Viber chat directly with invoice message & PDF link ready to send"
               >
-                <Send size={13} /> Send via Viber
+                {viberLaunching ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
+                {viberLaunching ? "Opening Viber…" : "Send via Viber"}
               </button>
             )}
             <button
@@ -458,6 +490,7 @@ function InvoiceModal({
         <ViberShareInvoiceModal
           invoice={invoice}
           products={products}
+          customers={customers}
           activeCompanyId={activeCompanyId}
           onClose={() => setViberOpen(false)}
         />

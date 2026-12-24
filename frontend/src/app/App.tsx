@@ -3959,6 +3959,7 @@ export default function App() {
             onClose={() => setIsInvoiceOpen(false)}
             invoice={activeInvoice}
             products={products}
+            customers={customers}
             activeCompanyId={activeCompanyId}
             onConvertQuotationToBill={(qtn) => {
               setActiveEditRecord(qtn);

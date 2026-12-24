@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import PaymentStamp from "../components/PaymentStamp";
 import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItemsTable";
-import { Package, Warehouse, SlidersHorizontal, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, Unlock, Ban, User, Edit, Filter, CircleCheck, ShoppingCart, History, ArrowLeft, Activity, CreditCard, Send, FileCheck } from "lucide-react";
+import { Package, Warehouse, SlidersHorizontal, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, Unlock, Ban, User, Edit, Filter, CircleCheck, ShoppingCart, History, ArrowLeft, Activity, CreditCard, Send, FileCheck, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Analytics, ProductSuggestionItem } from "../types";
 import { getPackingMultiplier, formatPackedStock } from "../packingUtils";
@@ -47,6 +47,7 @@ import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import AIOrderSlipScannerModal from "../components/AIOrderSlipScannerModal";
 import FloatingVoiceBillingWidget from "../components/FloatingVoiceBillingWidget";
 import ViberShareInvoiceModal from "../components/ViberShareInvoiceModal";
+import { sendInvoiceDirectToViber } from "../utils/viberDirect";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { Select } from "../components/SearchableSelect";
 
@@ -105,8 +106,33 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   }
 
   // View Mode: controlled from App or fallback to internal state
-  // "Send via Viber" (Billing Cash): the invoice whose PDF is being shared, or null.
+  // "Send via Viber": direct 1-click Viber launcher; modal opens only if customer has no saved number.
   const [viberShareInvoice, setViberShareInvoice] = useState<StockEntry | null>(null);
+  const [viberLaunchingId, setViberLaunchingId] = useState<string | null>(null);
+  const handleDirectViberSend = async (entry: StockEntry) => {
+    if (viberLaunchingId) return;
+    setViberLaunchingId(entry.id);
+    try {
+      const result = await sendInvoiceDirectToViber({
+        invoice: entry,
+        products,
+        customers,
+        activeCompanyId,
+      });
+      if (result.status === "needs_phone") {
+        setViberShareInvoice(entry);
+        return;
+      }
+      toast.success(
+        result.pdfUrl
+          ? `Opening Viber chat for ${result.customerName} (${result.phone}) with invoice & PDF link ready — press Enter in Viber to send.`
+          : `Opening Viber chat for ${result.customerName} (${result.phone}) with invoice details ready — press Enter in Viber to send.`,
+        { duration: 6000 }
+      );
+    } finally {
+      setViberLaunchingId(null);
+    }
+  };
   const [internalViewMode, setInternalViewMode] = useState<"history" | "new">("new");
   useEffect(() => {
     if (controlledViewMode !== undefined) {
@@ -2772,15 +2798,19 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             >
                               <Printer size={14} />
                             </button>
-                            {transactionType === "billing" && paymentType === "cash" && e.paymentType !== "credit" && (
+                            {transactionType !== "stock_transfer" && (
                               <button
                                 type="button"
-                                onClick={(ev) => { ev.stopPropagation(); setViberShareInvoice(e); }}
-                                className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-[#7360f2] hover:bg-[#5e4bd8] text-white"
-                                title="Send via Viber"
+                                disabled={viberLaunchingId === e.id}
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  void handleDirectViberSend(e);
+                                }}
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-md shadow-sm cursor-pointer transition-colors bg-[#7360f2] hover:bg-[#5e4bd8] text-white disabled:opacity-60"
+                                title="Send directly via Viber (auto-opens customer's chat with invoice & PDF link ready)"
                                 aria-label={`Send ${e.invoiceNo || "invoice"} via Viber`}
                               >
-                                <Send size={14} />
+                                {viberLaunchingId === e.id ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                               </button>
                             )}
                             {!isReadOnlyAll && (
@@ -2873,6 +2903,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           <ViberShareInvoiceModal
             invoice={viberShareInvoice}
             products={products}
+            customers={customers}
             activeCompanyId={activeCompanyId}
             onClose={() => setViberShareInvoice(null)}
           />

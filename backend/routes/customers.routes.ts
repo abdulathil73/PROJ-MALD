@@ -14,7 +14,19 @@ router.get("/", async (_req, res) => {
 
 router.post("/", async (req, res) => {
   try {
-    const { name, address, phone, gstNo, email, creditLimitDays, creditLimitAmount, viberId, id } = req.body;
+    const {
+      name,
+      address,
+      phone,
+      whatsappNumber,
+      viberNumber,
+      gstNo,
+      email,
+      creditLimitDays,
+      creditLimitAmount,
+      viberId,
+      id,
+    } = req.body;
     if (!name || !name.trim()) {
       return res.status(400).json({ error: "Customer Name is required." });
     }
@@ -25,6 +37,8 @@ router.post("/", async (req, res) => {
       name: name.trim(),
       address: (address && address.trim()) ? address.trim() : "N/A",
       phone: (phone && phone.trim()) ? phone.trim() : "N/A",
+      ...(whatsappNumber && String(whatsappNumber).trim() ? { whatsappNumber: String(whatsappNumber).trim() } : {}),
+      ...(viberNumber && String(viberNumber).trim() ? { viberNumber: String(viberNumber).trim() } : {}),
       gstNo: (gstNo && gstNo.trim()) ? gstNo.trim() : "URP",
       email: email || "",
       creditLimitDays: Number(creditLimitDays || 0),
