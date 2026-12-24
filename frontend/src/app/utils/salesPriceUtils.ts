@@ -70,3 +70,32 @@ export function resolveSalesLineBilling(params: {
     grandTotal,
   };
 }
+
+/**
+ * Resolves a product suggestion when a user types an exact product name/code/barcode
+ * (or narrows suggestions to a single match) and taps "+ Add to Cart" without first
+ * tapping an item in the dropdown.
+ */
+export function resolveMatchedProductSuggestion<
+  T extends {
+    displayName: string;
+    product: { id: string; name: string; itemCode?: string; barcode?: string };
+  }
+>(searchText: string, suggestions: T[]): T | null {
+  const q = String(searchText ?? "").trim().toLowerCase();
+  if (!q || !Array.isArray(suggestions) || suggestions.length === 0) return null;
+
+  const exact = suggestions.find((item) => {
+    const disp = String(item.displayName || "").trim().toLowerCase();
+    const name = String(item.product?.name || "").trim().toLowerCase();
+    const code = String(item.product?.itemCode || "").trim().toLowerCase();
+    const barcode = String(item.product?.barcode || "").trim().toLowerCase();
+    return disp === q || name === q || (code !== "" && code === q) || (barcode !== "" && barcode === q);
+  });
+  if (exact) return exact;
+
+  if (suggestions.length === 1) {
+    return suggestions[0];
+  }
+  return null;
+}

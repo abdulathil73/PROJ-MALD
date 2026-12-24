@@ -24,6 +24,7 @@ import { getFirstCreatedLedgerName } from "../utils/masterLedgers";
 import {
   divideSalesPriceBy108,
   formatDividedSalesPrice,
+  resolveMatchedProductSuggestion,
   resolveSalesLineBilling,
 } from "../utils/salesPriceUtils";
 import CashBillingPaymentPanel from "../components/CashBillingPaymentPanel";
@@ -819,6 +820,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [customPrice, setCustomPrice] = useState("");
   const [isCustomPriceConverted, setIsCustomPriceConverted] = useState(false);
   const isCustomPriceConvertedRef = useRef(false);
+  const latestCustomPriceRef = useRef<{ value: string; converted: boolean }>({ value: "", converted: false });
   const [gstPercent, setGstPercent] = useState<number>(12);
   const [itemExpiryDate, setItemExpiryDate] = useState("");
   const [packingType, setPackingType] = useState("");
@@ -881,6 +883,18 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const discountInputRef = useRef<HTMLInputElement>(null);
   const itemExpiryDateInputRef = useRef<HTMLInputElement>(null);
 
+  // Dropdown container refs & programmatic-focus guards so mobile touch scrolling/taps never drop selections
+  const customerDropdownWrapRef = useRef<HTMLDivElement>(null);
+  const salesPersonDropdownWrapRef = useRef<HTMLDivElement>(null);
+  const productDropdownWrapRef = useRef<HTMLDivElement>(null);
+  const godownDropdownWrapRef = useRef<HTMLDivElement>(null);
+  const suppressProductOpenOnFocusRef = useRef(false);
+
+  const isCoarseTouchPointer = () =>
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
+
   // Category selection / filter state
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [showCategorySuggestions, setShowCategorySuggestions] = useState(false);
@@ -902,6 +916,32 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // Packing Type suggestions state
   const [showPackingSuggestions, setShowPackingSuggestions] = useState(false);
   const [packingSuggestionIdx, setPackingSuggestionIdx] = useState(0);
+
+  // Reliable outside-tap closing for all custom autocomplete dropdowns (works smoothly on iOS/Android touch scroll)
+  useEffect(() => {
+    if (!showCustomerSuggestions && !showSalesPersonSuggestions && !showSuggestions && !showGodownSuggestions) {
+      return;
+    }
+    const handleOutsidePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (showCustomerSuggestions && !customerDropdownWrapRef.current?.contains(target)) {
+        setShowCustomerSuggestions(false);
+      }
+      if (showSalesPersonSuggestions && !salesPersonDropdownWrapRef.current?.contains(target)) {
+        setShowSalesPersonSuggestions(false);
+      }
+      if (showSuggestions && !productDropdownWrapRef.current?.contains(target)) {
+        setShowSuggestions(false);
+      }
+      if (showGodownSuggestions && !godownDropdownWrapRef.current?.contains(target)) {
+        setShowGodownSuggestions(false);
+        setGodownSearch("");
+      }
+    };
+    document.addEventListener("pointerdown", handleOutsidePointerDown);
+    return () => document.removeEventListener("pointerdown", handleOutsidePointerDown);
+  }, [showCustomerSuggestions, showSalesPersonSuggestions, showSuggestions, showGodownSuggestions]);
 
   // Ensure Stock Transfer always starts with a valid Source Godown (FROM) and a distinct Destination Godown (TO)
   useEffect(() => {
@@ -932,6 +972,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setCustomPrice("");
     setIsCustomPriceConverted(false);
     isCustomPriceConvertedRef.current = false;
+    latestCustomPriceRef.current = { value: "", converted: false };
     setNote("");
     setSalesPerson("");
     setSelectedCustomerId("");
@@ -1294,7 +1335,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       setDueDate(addDaysToDate(date, 30));
     }
 
-    dateInputRef.current?.focus();
+    if (!isCoarseTouchPointer()) {
+      dateInputRef.current?.focus();
+    }
   };
 
   // Synchronize Credit Due Date automatically when customer, billing date, or credit mode changes
@@ -1608,6 +1651,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setCustomPrice("");
     setIsCustomPriceConverted(false);
     isCustomPriceConvertedRef.current = false;
+    latestCustomPriceRef.current = { value: "", converted: false };
     if (prod.gstPercent !== undefined && prod.gstPercent !== null) {
       setGstPercent(Number(prod.gstPercent));
     } else {
@@ -1618,12 +1662,24 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
     const prodBatches = computeProductGodownBatches(prod, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId);
     if (prodBatches.length > 0) {
-      const firstAvail = prodBatches.find((b) => b.availableQty > 0) || prodBatches[0];
-      setGodown(firstAvail.godown);
+      const preferredTransferBatch =
+        transactionType === "stock_transfer" && godown
+          ? prodBatches.find((b) => b.godown === godown && b.availableQty > 0) ||
+            prodBatches.find((b) => b.godown === godown)
+          : undefined;
+      const firstAvail = preferredTransferBatch || prodBatches.find((b) => b.availableQty > 0) || prodBatches[0];
+      if (transactionType !== "stock_transfer" || !godown) {
+        setGodown(firstAvail.godown);
+      }
       setItemExpiryDate(firstAvail.rawExpiryDate || firstAvail.expiryDate);
     } else {
-      const bestGdn = getBestGodownForProduct(prod, undefined, activeCompanyId, entries, activeExcludeQuotationId);
-      setGodown(bestGdn);
+      const bestGdn =
+        transactionType === "stock_transfer" && godown
+          ? godown
+          : getBestGodownForProduct(prod, undefined, activeCompanyId, entries, activeExcludeQuotationId);
+      if (transactionType !== "stock_transfer" || !godown) {
+        setGodown(bestGdn);
+      }
       const purchaseExp = getExactPurchaseExpiryDate(prod.id, bestGdn, entries, prod.expiryDays);
       setItemExpiryDate(purchaseExp);
     }
@@ -1636,9 +1692,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
 
     setTimeout(() => {
-      if (godownInputRef.current) godownInputRef.current.focus();
-      else if (quantityInputRef.current) quantityInputRef.current.focus();
-    }, 50);
+      if (isCoarseTouchPointer()) {
+        // On touch devices, Godown & Expiry are already auto-filled — jump straight to QTY so user enters qty & taps + Add
+        quantityInputRef.current?.focus();
+      } else if (godownInputRef.current) {
+        godownInputRef.current.focus();
+      } else if (quantityInputRef.current) {
+        quantityInputRef.current.focus();
+      }
+    }, 40);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent, nextRef: React.RefObject<any>) => {
@@ -1654,88 +1716,186 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     if (transactionType !== "stock_transfer" && !selectedCustomerId && !customerSearch.trim()) {
       toast.error("Please select or enter Customer Name first!");
       if (partnerInputRef.current) {
+        partnerInputRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
         partnerInputRef.current.focus();
         setShowCustomerSuggestions(true);
       }
       return;
     }
-    if (!productId) {
-      toast.error("Please select a product first.");
-      productSearchRef.current?.focus();
+
+    // Auto-resolve exact product match (or unique suggestion) if user typed product name/barcode without tapping the list
+    let resolvedProductId = productId;
+    let resolvedProduct = activeProduct;
+    let resolvedGodown: Godown = godown;
+    let resolvedRateStr = rate;
+    let resolvedGst = gstPercent;
+    let resolvedPacking = packingType;
+    let resolvedUnit = selectedUnit;
+    let resolvedExpiry = itemExpiryDate;
+    let resolvedAvailableStock = availableStock;
+
+    if (!resolvedProductId && productSearch.trim()) {
+      const matched = resolveMatchedProductSuggestion(productSearch, suggestions);
+      if (matched) {
+        resolvedProduct = matched.product;
+        resolvedProductId = matched.product.id;
+        resolvedPacking = matched.packingType || getProductAllPackingTypes(matched.product)[0] || "";
+        resolvedUnit = matched.product.unit || resolvedUnit;
+        resolvedGst =
+          matched.product.gstPercent !== undefined && matched.product.gstPercent !== null
+            ? Number(matched.product.gstPercent)
+            : 0;
+        const recRate =
+          matched.rate && matched.rate > 0
+            ? matched.rate
+            : getProductRecordedSellPrice(matched.product, resolvedPacking);
+        if (!resolvedRateStr || Number(resolvedRateStr) <= 0) {
+          resolvedRateStr = String(recRate || 0);
+        }
+        const matchedBatches = computeProductGodownBatches(
+          matched.product,
+          entries,
+          companyGodownsList,
+          cartItems,
+          activeCompanyId,
+          activeExcludeQuotationId
+        );
+        if (!resolvedGodown) {
+          if (matchedBatches.length > 0) {
+            const firstAvail = matchedBatches.find((b) => b.availableQty > 0) || matchedBatches[0];
+            resolvedGodown = firstAvail.godown;
+            if (!resolvedExpiry) resolvedExpiry = firstAvail.rawExpiryDate || firstAvail.expiryDate;
+          } else {
+            resolvedGodown = getBestGodownForProduct(
+              matched.product,
+              undefined,
+              activeCompanyId,
+              entries,
+              activeExcludeQuotationId
+            );
+            if (!resolvedExpiry) {
+              resolvedExpiry = getExactPurchaseExpiryDate(
+                matched.product.id,
+                resolvedGodown,
+                entries,
+                matched.product.expiryDays
+              );
+            }
+          }
+        }
+        const matchedBatch =
+          resolvedExpiry && matchedBatches.length > 0
+            ? matchedBatches.find(
+                (b) => b.godown === resolvedGodown && (b.rawExpiryDate === resolvedExpiry || b.expiryDate === resolvedExpiry)
+              )
+            : undefined;
+        if (matchedBatch) {
+          resolvedAvailableStock = matchedBatch.availableQty;
+        } else {
+          const gdnTotal = matched.product.godownStocks?.[resolvedGodown] || 0;
+          const inCartQty = cartItems
+            .filter((it) => it.productId === resolvedProductId && it.godown === resolvedGodown)
+            .reduce((s, it) => s + it.quantity * getPackingMultiplier(it.packingType, matched.product.unit), 0);
+          const heldInGdn = heldStockSummary.getHeldQty(resolvedProductId, resolvedGodown);
+          resolvedAvailableStock = Math.max(0, gdnTotal - heldInGdn - inCartQty);
+        }
+      }
+    }
+
+    if (!resolvedProductId || !resolvedProduct) {
+      toast.error("Please select a product from the list first.");
+      if (productSearchRef.current) {
+        productSearchRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+        productSearchRef.current.focus();
+      }
+      setShowSuggestions(true);
       return;
     }
-    if (!godown) {
+    if (!resolvedGodown) {
       toast.error("Please select a Godown!");
-      godownInputRef.current?.focus();
+      if (godownInputRef.current) {
+        godownInputRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+        godownInputRef.current.focus();
+      }
       setShowGodownSuggestions(true);
       return;
     }
     if (!quantity || Number(quantity) <= 0) {
       toast.error("Please enter a valid quantity.");
-      quantityInputRef.current?.focus();
+      if (quantityInputRef.current) {
+        quantityInputRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+        quantityInputRef.current.focus();
+      }
       return;
     }
     const isZeroRateDoc = transactionType === "delivery_note" || transactionType === "stock_transfer";
+    // Read synchronized ref so tapping "+ Add to Cart" directly from PRICE never races with onBlur's ÷1.08 conversion
+    const liveCustomPrice = latestCustomPriceRef.current.value;
+    const liveIsPriceConverted = latestCustomPriceRef.current.converted;
     const resolvedBilling = resolveSalesLineBilling({
       quantity,
-      fixedRate: rate,
-      priceInput: customPrice,
-      isPriceConverted: isCustomPriceConvertedRef.current,
-      gstPercent: isZeroRateDoc ? 0 : gstPercent,
+      fixedRate: resolvedRateStr,
+      priceInput: liveCustomPrice,
+      isPriceConverted: liveIsPriceConverted,
+      gstPercent: isZeroRateDoc ? 0 : resolvedGst,
     });
     if (!isZeroRateDoc && resolvedBilling.effectiveUnitRate <= 0) {
       toast.error("Please enter a valid rate or price.");
-      rateInputRef.current?.focus();
+      if (rateInputRef.current) {
+        rateInputRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+        rateInputRef.current.focus();
+      }
       return;
     }
     const qtyVal = Number(quantity);
-    const packingMult = getPackingMultiplier(packingType, activeProduct?.unit);
+    const packingMult = getPackingMultiplier(resolvedPacking, resolvedProduct?.unit);
     const requiredStock = qtyVal * packingMult;
 
     const shouldEnforceStockCheck =
       transactionType !== "credit_note" &&
       (transactionType !== "quotation" || holdStock);
 
-    if (shouldEnforceStockCheck && (availableStock <= 0 || availableStock + 1e-6 < requiredStock)) {
-      if (activeProductHeldQty > 0) {
+    if (shouldEnforceStockCheck && (resolvedAvailableStock <= 0 || resolvedAvailableStock + 1e-6 < requiredStock)) {
+      const heldQtyForItem = resolvedProductId === productId ? activeProductHeldQty : heldStockSummary.getHeldQty(resolvedProductId, resolvedGodown);
+      if (heldQtyForItem > 0) {
         const refs = Array.from(new Set(activeProductHoldingQuotations.map((h) => h.refNo))).join(", ");
-        const totalInGdn = activeProduct?.godownStocks?.[godown] || 0;
+        const totalInGdn = resolvedProduct?.godownStocks?.[resolvedGodown] || 0;
         toast.error(
-          `🔒 STOCK HELD BY QUOTATION (${refs}): "${activeProduct?.name}" has ${totalInGdn} ${activeProduct?.unit || "units"} in Godown ${godown}, but ${activeProductHeldQty} ${activeProduct?.unit || "units"} is ON HOLD. Available: ${availableStock} ${activeProduct?.unit || "units"} (Requested: ${requiredStock}). Cancel the quotation in Pull Quotation to release stock.`
+          `🔒 STOCK HELD BY QUOTATION (${refs || "Active Quotation"}): "${resolvedProduct?.name}" has ${totalInGdn} ${resolvedProduct?.unit || "units"} in Godown ${resolvedGodown}, but ${heldQtyForItem} ${resolvedProduct?.unit || "units"} is ON HOLD. Available: ${resolvedAvailableStock} ${resolvedProduct?.unit || "units"} (Requested: ${requiredStock}). Cancel the quotation in Pull Quotation to release stock.`
         );
       } else {
-        toast.error(`CANNOT BILL PRODUCT: "${activeProduct?.name}" only has ${availableStock} ${activeProduct?.unit || "units"} available in Godown ${godown}${itemExpiryDate ? ` for expiry date ${formatDDMMYYYY(itemExpiryDate)}` : ''}! (Requested: ${requiredStock} ${activeProduct?.unit || "units"}). Please update quantity or select another batch.`);
+        toast.error(`CANNOT BILL PRODUCT: "${resolvedProduct?.name}" only has ${resolvedAvailableStock} ${resolvedProduct?.unit || "units"} available in Godown ${resolvedGodown}${resolvedExpiry ? ` for expiry date ${formatDDMMYYYY(resolvedExpiry)}` : ''}! (Requested: ${requiredStock} ${resolvedProduct?.unit || "units"}). Please update quantity or select another batch.`);
       }
       return;
     }
     const rateVal = isZeroRateDoc ? 0 : resolvedBilling.effectiveUnitRate;
-    const gstVal = isZeroRateDoc ? 0 : gstPercent;
+    const gstVal = isZeroRateDoc ? 0 : resolvedGst;
     const subTotalVal = isZeroRateDoc ? 0 : resolvedBilling.subTotal;
     const taxVal = isZeroRateDoc ? 0 : resolvedBilling.gstAmount;
 
-    if (activeProduct && transactionType !== "delivery_note" && rateVal > 0 && activeProduct.buyPrice > 0 && rateVal < activeProduct.buyPrice) {
-      const lossPerUnit = activeProduct.buyPrice - rateVal;
-      toast.warning(`Low Price Alert: "${activeProduct.name}" selling rate (MVR ${rateVal}) is lower than buying cost (MVR ${activeProduct.buyPrice})! Loss: MVR ${lossPerUnit.toFixed(2)}/unit.`);
+    if (resolvedProduct && transactionType !== "delivery_note" && rateVal > 0 && resolvedProduct.buyPrice > 0 && rateVal < resolvedProduct.buyPrice) {
+      const lossPerUnit = resolvedProduct.buyPrice - rateVal;
+      toast.warning(`Low Price Alert: "${resolvedProduct.name}" selling rate (MVR ${rateVal}) is lower than buying cost (MVR ${resolvedProduct.buyPrice})! Loss: MVR ${lossPerUnit.toFixed(2)}/unit.`);
     }
 
-    const chosenGodown = (!godown || godown === "1" || godown === "Godown 1") ? (companyGodownsList[0] || "A") : godown;
+    const chosenGodown = (!resolvedGodown || resolvedGodown === "1" || resolvedGodown === "Godown 1") ? (companyGodownsList[0] || "A") : resolvedGodown;
     const newItem: InvoiceItem = {
-      productId,
+      productId: resolvedProductId,
       godown: chosenGodown,
       quantity: qtyVal,
       pricePerUnit: rateVal,
       gstPercent: gstVal,
       subTotal: subTotalVal,
       grandTotal: subTotalVal + taxVal,
-      expiryDate: itemExpiryDate || getExactPurchaseExpiryDate(productId, godown, entries, activeProduct?.expiryDays) || undefined,
-      packingType: packingType || undefined,
-      unit: selectedUnit || activeProduct?.unit || "kg",
-      buyPrice: activeProduct?.buyPrice || 0,
+      expiryDate: resolvedExpiry || getExactPurchaseExpiryDate(resolvedProductId, resolvedGodown, entries, resolvedProduct?.expiryDays) || undefined,
+      packingType: resolvedPacking || undefined,
+      unit: resolvedUnit || resolvedProduct?.unit || "kg",
+      buyPrice: resolvedProduct?.buyPrice || 0,
     };
 
     setCartItems(prev => [...prev, newItem]);
     
-    // Clear item inputs and loop back to product search
+    // Clear item inputs and loop cleanly without slamming suggestion dropdowns open over the cart
     setProductId("");
     setProductSearch("");
     if (transactionType !== "stock_transfer") {
@@ -1746,11 +1906,22 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setCustomPrice("");
     setIsCustomPriceConverted(false);
     isCustomPriceConvertedRef.current = false;
+    latestCustomPriceRef.current = { value: "", converted: false };
     setItemExpiryDate("");
     setPackingType("");
     setShowSuggestions(false);
-    toast.success(`${activeProduct?.name} added to cart.`);
-    productSearchRef.current?.focus();
+    setShowGodownSuggestions(false);
+    toast.success(`${resolvedProduct?.name} added to cart.`);
+    if (isCoarseTouchPointer()) {
+      // On phones/tablets, dismiss the virtual keyboard so the added cart item is immediately visible
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    } else if (productSearchRef.current) {
+      suppressProductOpenOnFocusRef.current = true;
+      productSearchRef.current.focus();
+      suppressProductOpenOnFocusRef.current = false;
+    }
   };
 
   const handleRemoveItem = (index: number) => {
@@ -2906,11 +3077,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   )}
                 </div>
                 <div className="flex gap-2">
-                  <div className="relative flex-1">
+                  <div ref={customerDropdownWrapRef} className="relative flex-1">
                     <input
                       ref={partnerInputRef}
                       value={customerSearch}
                       autoComplete="off"
+                      enterKeyHint="search"
                       onChange={e => {
                         const val = e.target.value;
                         setCustomerSearch(val);
@@ -2923,7 +3095,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         }
                       }}
                       onClick={() => setShowCustomerSuggestions(true)}
-                      onBlur={() => setTimeout(() => setShowCustomerSuggestions(false), 200)}
+                      onBlur={e => {
+                        const next = e.relatedTarget as Node | null;
+                        if (next && !customerDropdownWrapRef.current?.contains(next)) {
+                          setShowCustomerSuggestions(false);
+                        }
+                      }}
                       onKeyDown={handleCustomerSearchKeyDown}
                       placeholder="Type customer name or phone to select..."
                       className="w-full px-3 py-1.5 border border-border focus:border-primary rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
@@ -3025,7 +3202,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-1 whitespace-nowrap truncate">
                   SALES STAFF / AGENT [ALT + X]
                 </span>
-                <div className="relative">
+                <div ref={salesPersonDropdownWrapRef} className="relative">
                   <input
                     ref={salesPersonInputRef}
                     type="text"
@@ -3036,7 +3213,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                       setSalesPersonSuggestionIdx(0);
                     }}
                     onFocus={() => setShowSalesPersonSuggestions(true)}
-                    onBlur={() => setTimeout(() => setShowSalesPersonSuggestions(false), 200)}
+                    onClick={() => setShowSalesPersonSuggestions(true)}
+                    onBlur={e => {
+                      const next = e.relatedTarget as Node | null;
+                      if (next && !salesPersonDropdownWrapRef.current?.contains(next)) {
+                        setShowSalesPersonSuggestions(false);
+                      }
+                    }}
                     onKeyDown={e => {
                       if (e.key === "ArrowDown") {
                         e.preventDefault();
@@ -3328,10 +3511,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           )}
 
           {/* 2. HORIZONTAL POS SCANNER RIBBON (Responsive Grid on Mobile/Tablet, Full-Width High-Speed Entry Row on XL Desktop) */}
-          <div className="bg-secondary/30 border border-border p-2.5 sm:p-2 rounded-lg grid grid-cols-2 sm:grid-cols-4 xl:flex xl:flex-nowrap items-end gap-2 xl:gap-1.5 shadow-sm flex-shrink-0 relative z-30">
+          <form
+            onSubmit={handleAddItem}
+            noValidate
+            data-no-entry-ready
+            className="bg-secondary/30 border border-border p-2.5 sm:p-2 rounded-lg grid grid-cols-2 sm:grid-cols-4 xl:flex xl:flex-nowrap items-end gap-2 xl:gap-1.5 shadow-sm flex-shrink-0 relative z-30"
+          >
             
             {/* Barcode & Product Search */}
-            <div className="col-span-2 sm:col-span-4 xl:flex-[2] xl:min-w-[280px] min-w-0">
+            <div className="col-span-2 sm:col-span-4 xl:flex-[2] xl:min-w-[260px] min-w-0">
               <div className="flex items-center justify-between mb-1 gap-1.5 overflow-hidden">
                 <span className="text-[11px] tabular-nums font-bold text-foreground flex items-center gap-1 whitespace-nowrap shrink-0">
                   <Activity size={13} className="text-primary shrink-0" /> SEARCH ITEM [CTRL+K]
@@ -3357,27 +3545,56 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   </div>
                 )}
               </div>
-              <div className="relative">
+              <div ref={productDropdownWrapRef} className="relative">
                 <input
                   ref={productSearchRef}
                   value={productSearch}
                   autoComplete="off"
+                  enterKeyHint="search"
                   onChange={e => handleProductSearchChange(e.target.value)}
-                  onFocus={e => { setShowSuggestions(true); e.target.select(); }}
-                  onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+                  onFocus={e => {
+                    if (!suppressProductOpenOnFocusRef.current) {
+                      setShowSuggestions(true);
+                    }
+                    e.target.select();
+                  }}
+                  onClick={() => setShowSuggestions(true)}
+                  onBlur={e => {
+                    const next = e.relatedTarget as Node | null;
+                    if (next && !productDropdownWrapRef.current?.contains(next)) {
+                      setShowSuggestions(false);
+                    }
+                  }}
                   onKeyDown={handleProductSearchKeyDown}
                   placeholder="Scan barcode or type item name..."
-                  className="w-full px-3.5 py-2.5 min-h-[42px] border-2 border-primary/40 focus:border-primary rounded-lg bg-input-background text-foreground text-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-inner"
+                  className={`w-full pl-3.5 ${productSearch ? "pr-9" : "pr-3.5"} py-2.5 min-h-[42px] border-2 border-primary/40 focus:border-primary rounded-lg bg-input-background text-foreground text-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-inner`}
                 />
+                {productSearch && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => {
+                      setProductId("");
+                      setProductSearch("");
+                      setShowSuggestions(true);
+                      productSearchRef.current?.focus();
+                    }}
+                    aria-label="Clear item search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary cursor-pointer"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
                 {showSuggestions && suggestions.length > 0 && (
-                  <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[380px] overflow-y-auto bg-card border-2 border-primary/35 rounded-lg shadow-2xl z-40 font-sans text-sm divide-y divide-border/50">
+                  <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[52dvh] sm:max-h-[380px] overflow-y-auto overscroll-contain bg-card border-2 border-primary/35 rounded-lg shadow-2xl z-40 font-sans text-sm divide-y divide-border/50">
                     {suggestions.map((item, idx) => (
                       <button
                         key={item.id}
                         type="button"
                         onMouseDown={e => e.preventDefault()}
                         onClick={() => handleSelectSuggestion(item)}
-                        className={`w-full text-left px-4 py-2.5 hover:bg-secondary/60 flex items-center justify-between gap-3 transition-colors ${idx === suggestionIdx ? 'bg-primary/15 font-bold' : ''}`}
+                        className={`w-full text-left px-4 py-3 sm:py-2.5 hover:bg-secondary/60 active:bg-primary/15 flex items-center justify-between gap-3 transition-colors ${idx === suggestionIdx ? 'bg-primary/15 font-bold' : ''}`}
                       >
                         <div className="flex items-center gap-2 min-w-0 flex-1">
                           <span className="font-bold text-foreground text-sm truncate">{item.displayName}</span>
@@ -3410,7 +3627,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             </div>
 
             {/* Warehouse Godown & Expiry Batch Classification */}
-            <div className="col-span-2 sm:col-span-4 xl:w-52 2xl:w-56 xl:shrink-0 min-w-0 relative">
+            <div className="col-span-2 sm:col-span-4 xl:w-48 2xl:w-56 xl:shrink-0 min-w-0 relative">
               <div className="flex items-center justify-between mb-0.5">
                 <span className="text-[10px] tabular-nums text-muted-foreground font-bold">
                   GODOWN & BATCH EXPIRY
@@ -3421,11 +3638,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   </span>
                 )}
               </div>
-              <div className="relative">
+              <div ref={godownDropdownWrapRef} className="relative">
                 <input
                   ref={godownInputRef}
                   type="text"
                   autoComplete="off"
+                  enterKeyHint="next"
                   value={showGodownSuggestions && godownSearch !== "" ? godownSearch : (godown ? `Godown ${godown}${itemExpiryDate ? ` [Exp: ${formatDDMMYYYY(itemExpiryDate)}]` : ''}` : "")}
                   onChange={e => {
                     setGodownSearch(e.target.value);
@@ -3433,18 +3651,27 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     setGodownSuggestionIdx(0);
                   }}
                   onFocus={e => {
-                    setShowGodownSuggestions(true);
+                    if (!isCoarseTouchPointer()) {
+                      setShowGodownSuggestions(true);
+                    }
                     setGodownSearch("");
                     e.currentTarget.select();
                   }}
-                  onBlur={() => setTimeout(() => { setShowGodownSuggestions(false); setGodownSearch(""); }, 200)}
+                  onClick={() => setShowGodownSuggestions(true)}
+                  onBlur={e => {
+                    const next = e.relatedTarget as Node | null;
+                    if (next && !godownDropdownWrapRef.current?.contains(next)) {
+                      setShowGodownSuggestions(false);
+                      setGodownSearch("");
+                    }
+                  }}
                   onKeyDown={handleGodownKeyDown}
                   placeholder="Type to search Godown..."
-                  className="w-full h-9 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
+                  className="w-full h-10 sm:h-9 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
                 />
 
                 {showGodownSuggestions && (
-                  <div className="absolute left-0 right-0 sm:right-auto mt-1 w-full sm:min-w-[300px] max-w-[calc(100vw-2rem)] max-h-64 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
+                  <div className="absolute left-0 right-0 sm:right-auto mt-1 w-full sm:min-w-[300px] max-w-[calc(100vw-2rem)] max-h-64 overflow-y-auto overscroll-contain bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
                     <div className="px-3 py-1.5 bg-secondary/50 text-[10px] tabular-nums font-bold text-muted-foreground flex justify-between items-center">
                       <span>Godown & Expiry (Earliest First)</span>
                       <span>Stock Qty</span>
@@ -3470,7 +3697,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               setShowGodownSuggestions(false);
                               quantityInputRef.current?.focus();
                             }}
-                            className={`w-full text-left px-3 py-2 hover:bg-secondary/60 flex items-center justify-between gap-2 transition-colors ${
+                            className={`w-full text-left px-3 py-2.5 sm:py-2 hover:bg-secondary/60 active:bg-primary/15 flex items-center justify-between gap-2 transition-colors ${
                               isActive ? 'bg-primary/15 font-bold text-primary' : ''
                             }`}
                             data-active={isActive}
@@ -3516,10 +3743,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 ref={quantityInputRef}
                 type="number"
                 inputMode="decimal"
+                step="any"
+                min="0"
+                enterKeyHint={transactionType === "delivery_note" || transactionType === "stock_transfer" ? "done" : "next"}
                 value={quantity}
                 onChange={e => setQuantity(e.target.value)}
                 onKeyDown={e => {
-                  if (e.key === "Enter") {
+                  if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
                     e.preventDefault();
                     if (transactionType === "delivery_note" || transactionType === "stock_transfer") {
                       handleAddItem();
@@ -3539,10 +3769,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 ref={rateInputRef}
                 type="number"
                 inputMode="decimal"
+                step="any"
+                min="0"
+                enterKeyHint="next"
                 value={rate}
                 onChange={e => setRate(e.target.value)}
                 onKeyDown={e => {
-                  if (e.key === "Enter") {
+                  if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
                     e.preventDefault();
                     customPriceInputRef.current?.focus();
                   }
@@ -3572,29 +3805,38 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 inputMode="decimal"
                 step="any"
                 min="0"
+                enterKeyHint="done"
                 value={customPrice}
                 onChange={e => {
-                  setCustomPrice(e.target.value);
+                  const val = e.target.value;
+                  setCustomPrice(val);
                   setIsCustomPriceConverted(false);
                   isCustomPriceConvertedRef.current = false;
+                  latestCustomPriceRef.current = { value: val, converted: false };
                 }}
                 onBlur={() => {
-                  if (customPrice.trim() && !isCustomPriceConvertedRef.current) {
-                    const divided = divideSalesPriceBy108(customPrice);
+                  const curVal = latestCustomPriceRef.current.value;
+                  if (curVal.trim() && !latestCustomPriceRef.current.converted) {
+                    const divided = divideSalesPriceBy108(curVal);
                     if (divided !== null) {
-                      setCustomPrice(formatDividedSalesPrice(divided));
+                      const formatted = formatDividedSalesPrice(divided);
+                      latestCustomPriceRef.current = { value: formatted, converted: true };
+                      setCustomPrice(formatted);
                       setIsCustomPriceConverted(true);
                       isCustomPriceConvertedRef.current = true;
                     }
                   }
                 }}
                 onKeyDown={e => {
-                  if (e.key === "Enter") {
+                  if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
                     e.preventDefault();
-                    if (customPrice.trim() && !isCustomPriceConvertedRef.current) {
-                      const divided = divideSalesPriceBy108(customPrice);
+                    const curVal = latestCustomPriceRef.current.value;
+                    if (curVal.trim() && !latestCustomPriceRef.current.converted) {
+                      const divided = divideSalesPriceBy108(curVal);
                       if (divided !== null) {
-                        setCustomPrice(formatDividedSalesPrice(divided));
+                        const formatted = formatDividedSalesPrice(divided);
+                        latestCustomPriceRef.current = { value: formatted, converted: true };
+                        setCustomPrice(formatted);
                         setIsCustomPriceConverted(true);
                         isCustomPriceConvertedRef.current = true;
                         return;
@@ -3619,7 +3861,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 gstPercent: (transactionType === "delivery_note" || transactionType === "stock_transfer") ? 0 : gstPercent,
               });
               return (
-                <div className="w-full xl:w-28 xl:shrink-0 min-w-0">
+                <div className="w-full xl:w-24 2xl:w-28 xl:shrink-0 min-w-0">
                   <span className="block text-[10px] tabular-nums text-primary uppercase font-bold mb-0.5 truncate">TOTAL</span>
                   <input
                     type="text"
@@ -3638,7 +3880,18 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               );
             })()}
 
-          </div>
+            {/* Explicit Add-to-Cart Button (essential for mobile touch keyboards & one-tap desktop add) */}
+            <button
+              type="submit"
+              data-sales-add-item
+              className="col-span-2 sm:col-span-4 xl:w-auto px-3.5 py-2.5 xl:py-2 min-h-[44px] xl:min-h-[38px] bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold shadow-sm flex items-center justify-center gap-1.5 cursor-pointer xl:shrink-0 whitespace-nowrap"
+            >
+              <Plus size={16} className="shrink-0" />
+              <span className="xl:hidden">ADD TO CART</span>
+              <span className="hidden xl:inline">ADD</span>
+            </button>
+
+          </form>
 
           {/* 3. CENTERPIECE: Widescreen Live Invoice Sheet Terminal (Full Width Table) */}
           <div className="flex-1 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-[200px] lg:min-h-0 shadow-sm">
@@ -3660,7 +3913,91 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               )}
             </div>
 
-            <div className="flex-1 overflow-auto overscroll-x-contain px-1.5 pb-1.5">
+            {/* Mobile-friendly Cart Cards (zero horizontal scrolling on phones) */}
+            <div className="md:hidden divide-y divide-border/60">
+              {cartItems.length === 0 ? (
+                <div className="py-10 px-4 text-center text-muted-foreground text-xs tabular-nums">
+                  <div className="flex flex-col items-center gap-2">
+                    <ShoppingCart size={28} className="opacity-30 text-primary" />
+                    <span className="font-bold text-foreground text-sm">Cart Ready</span>
+                    <span className="text-[11px] text-muted-foreground">Select a product above, enter quantity, and tap <strong>+ ADD TO CART</strong>.</span>
+                  </div>
+                </div>
+              ) : (
+                cartItems.map((item, idx) => {
+                  const prod = products.find(p => p && p.id === item.productId);
+                  return (
+                    <div key={idx} className="p-3 space-y-2.5 bg-card">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-mono font-bold text-muted-foreground bg-secondary px-1.5 py-0.5 rounded">#{idx + 1}</span>
+                            <span className="font-bold text-foreground text-xs truncate">{prod?.name || (item as any).productName || "Product Item"}</span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] text-muted-foreground font-semibold">
+                            <span>{item.packingType || "Standard"}</span>
+                            <span>•</span>
+                            <span>Godown {item.godown}</span>
+                            {item.expiryDate && (
+                              <>
+                                <span>•</span>
+                                <span className="text-primary">Exp {formatDDMMYYYY(item.expiryDate)}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveItem(idx)}
+                          className="text-red-500 hover:text-red-700 p-2 -m-1 hover:bg-red-500/10 rounded-lg shrink-0"
+                          title="Delete Line Item"
+                          aria-label="Delete Line Item"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 items-end">
+                        <div>
+                          <span className="block text-[9px] uppercase font-bold text-muted-foreground mb-0.5">Qty ({item.unit || "units"})</span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step="any"
+                            min="0.01"
+                            value={item.quantity}
+                            onChange={e => handleUpdateCartItem(idx, { quantity: Math.max(0.01, parseFloat(e.target.value) || 0) })}
+                            className="w-full px-2 py-1.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[9px] uppercase font-bold text-muted-foreground mb-0.5">Rate (MVR)</span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step="any"
+                            min="0"
+                            value={item.pricePerUnit}
+                            onChange={e => handleUpdateCartItem(idx, { pricePerUnit: Math.max(0, parseFloat(e.target.value) || 0) })}
+                            className="w-full px-2 py-1.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                          />
+                        </div>
+                        <div className="text-right">
+                          <span className="block text-[9px] uppercase font-bold text-muted-foreground mb-0.5">
+                            Total ({item.gstPercent ?? prod?.gstPercent ?? 0}% GST)
+                          </span>
+                          <div className="font-mono font-extrabold text-primary text-sm py-1">
+                            MVR {item.grandTotal.toFixed(2)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="hidden md:block flex-1 overflow-auto overscroll-x-contain px-1.5 pb-1.5">
               <table className="w-full text-left text-xs font-sans">
                 <thead className="bg-secondary text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border sticky top-0 z-20">
                   <tr>
@@ -3683,7 +4020,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         <div className="flex flex-col items-center gap-2">
                           <ShoppingCart size={32} className="opacity-30 text-primary" />
                           <span className="font-bold text-foreground text-sm">Widescreen Invoice Sheet Ready</span>
-                          <span className="text-[11px] text-muted-foreground">Scan barcode or select product in top scanner ribbon and press Enter to dispatch.</span>
+                          <span className="text-[11px] text-muted-foreground">Scan barcode or select product in top scanner ribbon and press Enter or click + ADD to dispatch.</span>
                         </div>
                       </td>
                     </tr>
