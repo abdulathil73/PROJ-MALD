@@ -381,33 +381,47 @@ export function buildStockIndexFromEntries(
 
   const addStockDelta = (productId: string, godown: string, delta: number) => {
     if (!productId || delta === 0) return;
-    totalByProduct.set(productId, (totalByProduct.get(productId) || 0) + delta);
+    const round4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
+    totalByProduct.set(productId, round4((totalByProduct.get(productId) || 0) + delta));
     if (godown) {
       let gMap = byProductGodown.get(productId);
       if (!gMap) {
         gMap = new Map<string, number>();
         byProductGodown.set(productId, gMap);
       }
-      gMap.set(godown, (gMap.get(godown) || 0) + delta);
+      gMap.set(godown, round4((gMap.get(godown) || 0) + delta));
     }
   };
 
   for (const e of entries) {
     if (e.godown) entryGodowns.add(e.godown);
+    const isStockTransfer = String(e.subType || "").toLowerCase().trim() === "stock_transfer";
+    if (isStockTransfer && (e as any).targetGodown) entryGodowns.add((e as any).targetGodown);
     const statSkip =
       e.subType === "quotation" || e.subType === "purchase_order" || e.subType === "logistics";
     if (!statSkip) {
       if (e.items && e.items.length > 0) {
         for (const item of e.items) {
+          const effQty = getEffQty(item.productId, item.quantity, (item as any).packingType, (item as any).unit);
           if (item.godown) {
             entryGodowns.add(item.godown);
-            const effQty = getEffQty(item.productId, item.quantity, (item as any).packingType, (item as any).unit);
-            recordGodownStat(item.godown, item.productId, effQty, e.type, e.subType);
+            recordGodownStat(item.godown, item.productId, effQty, isStockTransfer ? "out" : e.type, e.subType);
+          }
+          if (isStockTransfer) {
+            const tgt = (item as any).targetGodown || (e as any).targetGodown;
+            if (tgt) {
+              entryGodowns.add(tgt);
+              recordGodownStat(tgt, item.productId, effQty, "in", e.subType);
+            }
           }
         }
       } else if (e.godown) {
         const effQty = getEffQty(e.productId, e.quantity, (e as any).packingType, (e as any).unit);
-        recordGodownStat(e.godown, e.productId, effQty, e.type, e.subType);
+        recordGodownStat(e.godown, e.productId, effQty, isStockTransfer ? "out" : e.type, e.subType);
+        if (isStockTransfer && (e as any).targetGodown) {
+          entryGodowns.add((e as any).targetGodown);
+          recordGodownStat((e as any).targetGodown, e.productId, effQty, "in", e.subType);
+        }
       }
     }
 
@@ -421,6 +435,26 @@ export function buildStockIndexFromEntries(
       if (e.invoiceNo && linkedBases.has(String(e.invoiceNo).trim())) continue;
       if (e.deliveryStatus && e.deliveryStatus !== "delivered") continue;
     }
+
+    if (isStockTransfer) {
+      if (e.items && e.items.length > 0) {
+        for (const item of e.items) {
+          const effQty = getEffQty(item.productId, item.quantity, (item as any).packingType, (item as any).unit);
+          const srcG = item.godown || anyE.fromGodown || e.godown || "";
+          const tgtG = (item as any).targetGodown || anyE.targetGodown || "";
+          if (srcG) addStockDelta(item.productId, srcG, -effQty);
+          if (tgtG) addStockDelta(item.productId, tgtG, effQty);
+        }
+      } else if (e.productId) {
+        const effQty = getEffQty(e.productId, e.quantity, anyE.packingType, anyE.unit);
+        const srcG = anyE.fromGodown || e.godown || "";
+        const tgtG = anyE.targetGodown || "";
+        if (srcG) addStockDelta(e.productId, srcG, -effQty);
+        if (tgtG) addStockDelta(e.productId, tgtG, effQty);
+      }
+      continue;
+    }
+
     const coeff = e.type === "in" ? 1 : -1;
 
     if (e.items && e.items.length > 0) {
@@ -466,13 +500,13 @@ export function getServerPackingMultiplier(packingTypeStr?: string, productUnit?
     if (!Number.isNaN(numVal) && numVal > 0) {
       const pu = (match[2] || "").toLowerCase();
       if (["g", "gram", "grams", "gm"].includes(pu) && ["kg", "kilo", "kilograms"].includes(prodUnit)) {
-        return numVal / 1000;
+        return numVal < 1 ? numVal : numVal / 1000;
       }
       if (["kg", "kilo", "kilograms"].includes(pu) && ["g", "gram", "grams", "gm"].includes(prodUnit)) {
         return numVal * 1000;
       }
       if (["ml"].includes(pu) && ["l", "liter", "litres", "ltr"].includes(prodUnit)) {
-        return numVal / 1000;
+        return numVal < 1 ? numVal : numVal / 1000;
       }
       if (["l", "liter", "litres", "ltr"].includes(pu) && ["ml"].includes(prodUnit)) {
         return numVal * 1000;

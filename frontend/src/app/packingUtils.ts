@@ -22,8 +22,11 @@ export function getPackingMultiplier(packingTypeStr?: string, productUnit?: stri
 
       // Unit conversion logic:
       // A. Grams to Kg (when base unit is kg/kilo/kilograms)
+      //    Note: "100G" / "500GM" -> 100/1000 = 0.1 kg, 500/1000 = 0.5 kg.
+      //    If already written as a fractional kg decimal with a g/gm label (e.g. ".100GM", "0.100G", ".5G"),
+      //    keep the fractional kg value directly (0.1 kg = 100g, 0.5 kg = 500g) instead of dividing twice.
       if (["g", "gram", "grams", "gm"].includes(packingUnit) && ["kg", "kilo", "kilograms"].includes(prodUnit)) {
-        return numVal / 1000;
+        return numVal < 1 ? numVal : numVal / 1000;
       }
       // B. Kg to Grams (when base unit is g/gram/grams/gm)
       if (["kg", "kilo", "kilograms"].includes(packingUnit) && ["g", "gram", "grams", "gm"].includes(prodUnit)) {
@@ -31,7 +34,7 @@ export function getPackingMultiplier(packingTypeStr?: string, productUnit?: stri
       }
       // C. ml to Liters (when base unit is l/liter/litres/ltr)
       if (["ml"].includes(packingUnit) && ["l", "liter", "litres", "ltr"].includes(prodUnit)) {
-        return numVal / 1000;
+        return numVal < 1 ? numVal : numVal / 1000;
       }
       // D. Liters to ml (when base unit is ml)
       if (["l", "liter", "litres", "ltr"].includes(packingUnit) && ["ml"].includes(prodUnit)) {
@@ -252,18 +255,99 @@ export function resolvePackingEnterTarget(params: {
   return { action: "stay" };
 }
 
+/** Round stock quantities cleanly to 4 decimal places to avoid floating-point drift (e.g. 50 - 0.1 = 49.9). */
+export function roundStockQty(val: number): number {
+  const num = Number(val || 0);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round((num + Number.EPSILON) * 10000) / 10000;
+}
+
+/** Format a stock quantity cleanly (up to 3 decimals, no trailing zeros, localized thousands). */
+export function formatStockQty(val: number, maxDecimals = 2): string {
+  const clean = roundStockQty(val);
+  if (Math.abs(clean) < 1e-6) return "0";
+  return clean.toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: maxDecimals,
+  });
+}
+
+export interface PackingStockBreakdownItem {
+  packingType: string;
+  multiplier: number;
+  qty: number;
+  formattedQty: string;
+}
+
+/**
+ * Compute how much stock a product has expressed across ALL of its configured packing types
+ * (sorted largest packing first, e.g. 25KG-BAG: 3, 10KG-BAG: 7.5, 1KG: 75, 100G: 750).
+ */
+export function computeStockByPackingTypes(
+  baseStock: number,
+  product?: { unit?: string; packingType?: string; packingTypes?: string[] } | null
+): PackingStockBreakdownItem[] {
+  const safeStock = roundStockQty(Number(baseStock || 0));
+  const unit = (product?.unit || "").trim() || "units";
+
+  const rawList: string[] = [];
+  if (Array.isArray(product?.packingTypes) && product.packingTypes.length > 0) {
+    for (const pt of product.packingTypes) {
+      if (typeof pt === "string" && pt.trim()) rawList.push(pt.trim());
+    }
+  }
+  if (rawList.length === 0 && product?.packingType) {
+    for (const pt of String(product.packingType).split(",")) {
+      if (pt.trim()) rawList.push(pt.trim());
+    }
+  }
+
+  const seen = new Set<string>();
+  const items: PackingStockBreakdownItem[] = [];
+  for (const pt of rawList) {
+    if (!pt || pt === "0") continue;
+    const key = pt.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const mult = getPackingMultiplier(pt, unit);
+    const safeMult = mult > 0 && Number.isFinite(mult) ? mult : 1;
+    const qty = roundStockQty(safeStock / safeMult);
+    items.push({
+      packingType: pt,
+      multiplier: safeMult,
+      qty,
+      formattedQty: formatStockQty(qty, 2),
+    });
+  }
+
+  if (items.length === 0) {
+    return [
+      {
+        packingType: unit,
+        multiplier: 1,
+        qty: safeStock,
+        formattedQty: formatStockQty(safeStock, 2),
+      },
+    ];
+  }
+
+  // Sort largest packing size first (e.g. 25KG-BAG -> 10KG-BAG -> 1KG -> 100G)
+  items.sort((a, b) => b.multiplier - a.multiplier || a.packingType.localeCompare(b.packingType));
+  return items;
+}
+
 export function formatPackedStock(baseStock: number, packingTypeStr?: string, productUnit?: string, withPrefix: boolean = true): string {
   const mult = getPackingMultiplier(packingTypeStr, productUnit);
   let result = "";
   if (mult && !isNaN(mult) && mult > 0 && packingTypeStr && packingTypeStr.trim()) {
     const hasNumber = /\d/.test(packingTypeStr);
-    if (hasNumber || mult !== 1) {
-      const packedVal = (baseStock / mult).toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1");
+    if (hasNumber || Math.abs(mult - 1) > 1e-6) {
+      const packedVal = formatStockQty(baseStock / mult, 2);
       result = `${packedVal} ${packingTypeStr.trim()}`;
     }
   }
   if (!result) {
-    const formattedBase = (Math.round(baseStock * 100) / 100).toString();
+    const formattedBase = formatStockQty(baseStock, 2);
     const unit = productUnit || packingTypeStr || "kg";
     result = `${formattedBase} ${unit}`;
   }

@@ -6,6 +6,7 @@ import {
   CATEGORY_COLORS, fmt, getAvailableMasterCategories
 } from "../utils/appUtils";
 import { computeHeldStockSummary } from "../utils/quotationHoldUtils";
+import { computeStockByPackingTypes, formatStockQty } from "../packingUtils";
 import {
   Badge
 } from "../components/SharedWidgets";
@@ -121,20 +122,29 @@ function InventoryPage({
           const holdingRefs = heldQty > 0
             ? Array.from(new Set(heldStockSummary.getHoldingQuotations(p.id, gName).map((h) => h.refNo))).join(", ")
             : "";
+          const gBreakdown = computeStockByPackingTypes(qty, p);
+          const gBreakdownLabel = gBreakdown.map((b) => `${b.packingType}: ${b.formattedQty}`).join(" · ");
+          const primaryPack = gBreakdown[0];
+          const showPrimaryPack = primaryPack && Math.abs(primaryPack.multiplier - 1) > 1e-6;
           return (
             <span
               key={gName}
               className="px-1.5 py-0.5 rounded text-[11px] font-medium tabular-nums border border-border bg-secondary/70 text-foreground inline-flex items-center gap-1"
               title={
                 heldQty > 0
-                  ? `${qty} ${p.unit || "units"} in Godown ${gName} | 🔒 ${heldQty} held by quotation(s) [${holdingRefs}] | ${freeQty} available for billing`
-                  : `${qty} ${p.unit || "units"} stored in Godown ${gName}`
+                  ? `Godown ${gName}: ${gBreakdownLabel} (${formatStockQty(qty)} ${p.unit || "units"}) | 🔒 ${formatStockQty(heldQty)} held by quotation(s) [${holdingRefs}] | ${formatStockQty(freeQty)} available`
+                  : `Godown ${gName}: ${gBreakdownLabel} (${formatStockQty(qty)} ${p.unit || "units"})`
               }
             >
-              <span>{gName} <span className="text-muted-foreground">({qty})</span></span>
+              <span>
+                {gName}{" "}
+                <span className="text-muted-foreground">
+                  ({showPrimaryPack ? `${primaryPack.formattedQty} ${primaryPack.packingType}` : `${formatStockQty(qty)} ${p.unit || ""}`.trim()})
+                </span>
+              </span>
               {heldQty > 0 && (
                 <span className="px-1 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 text-[9.5px] font-mono font-bold">
-                  🔒 {heldQty} held
+                  🔒 {formatStockQty(heldQty)} held
                 </span>
               )}
             </span>
@@ -343,7 +353,7 @@ function InventoryPage({
                 <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Packing types</th>
                 <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Category</th>
                 <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Godown</th>
-                <th className="text-right px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Total stock</th>
+                <th className="text-right px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Stock (by packing)</th>
                 <th className="text-right px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Est. buy rate</th>
                 <th className="text-right px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Est. sell rate</th>
                 <th className="text-right px-3.5 py-2.5 text-xs font-medium text-foreground bg-secondary">Total stock cost value</th>
@@ -408,7 +418,37 @@ function InventoryPage({
                         {renderGodownBadges(p)}
                       </td>
                       <td className="px-3.5 py-2.5 text-right tabular-nums">
-                        <span className={`text-sm font-semibold ${p.stock === 0 ? "text-muted-foreground": "text-foreground"}`}>{p.stock}</span>
+                        {(() => {
+                          const breakdown = computeStockByPackingTypes(p.stock || 0, p);
+                          const hasBasePack = breakdown.some((b) => Math.abs(b.multiplier - 1) <= 1e-6);
+                          return (
+                            <div className="flex flex-col items-end gap-1">
+                              <div className="flex flex-wrap justify-end gap-1">
+                                {breakdown.map((b) => (
+                                  <span
+                                    key={b.packingType}
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-mono border ${
+                                      (p.stock || 0) <= 0
+                                        ? "bg-secondary/40 text-muted-foreground border-border/60"
+                                        : "bg-primary/10 text-foreground border-primary/25"
+                                    }`}
+                                    title={`${b.formattedQty} × ${b.packingType} (= ${formatStockQty(p.stock || 0)} ${p.unit || "units"})`}
+                                  >
+                                    <span className="text-muted-foreground font-semibold">{b.packingType}:</span>
+                                    <span className={`font-bold ${(p.stock || 0) <= 0 ? "text-muted-foreground" : "text-primary"}`}>
+                                      {b.formattedQty}
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                              {!hasBasePack && (
+                                <span className="text-[10px] text-muted-foreground font-mono">
+                                  ({formatStockQty(p.stock || 0)} {p.unit || "units"})
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="px-3.5 py-2.5 text-right tabular-nums text-sm text-muted-foreground">{fmt(p.buyPrice)}</td>
                       <td className="px-3.5 py-2.5 text-right tabular-nums text-sm text-primary font-medium">{fmt(p.sellPrice)}</td>

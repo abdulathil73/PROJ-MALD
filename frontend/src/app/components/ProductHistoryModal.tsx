@@ -4,6 +4,12 @@ import type { Godown, Product, Customer, Supplier, StockEntry } from "../types";
 import {
   fmt, formatDDMMYYYY
 } from "../utils/appUtils";
+import {
+  computeStockByPackingTypes,
+  formatStockQty,
+  getPackingMultiplier,
+  roundStockQty,
+} from "../packingUtils";
 
 // ─── 360 Product Audit & History Modal ──────────────────────────────────────
 
@@ -63,36 +69,52 @@ function ProductHistoryModal({
       godown: Godown;
       type: "in" | "out";
       qty: number;
+      billedQty: number;
+      packingType?: string;
+      isTransfer?: boolean;
       price: number;
       subTotal: number;
     }> = [];
 
     validEntries.forEach(e => {
+      const isTransfer = e.subType === "stock_transfer";
       if (e.items && e.items.length > 0) {
         e.items.forEach(it => {
           if (it.productId === product.id || (it.name && it.name.toLowerCase() === product.name.toLowerCase())) {
+            const mult = getPackingMultiplier((it as any).packingType, product.unit);
+            const baseQty = roundStockQty((Number(it.quantity) || 0) * mult);
+            const tgtG = (it as any).targetGodown || (e as any).targetGodown;
             list.push({
               id: `${e.id}_${it.godown}_${Math.random()}`,
               date: e.date,
               invoiceNo: e.invoiceNo || (e.id ? e.id.slice(0, 8) : "N/A"),
               partner: e.partner || (e.type === "in" ? "Supplier" : "Customer"),
-              godown: it.godown || e.godown || "A",
+              godown: isTransfer && tgtG ? `${it.godown || e.godown || "A"} ➔ ${tgtG}` : (it.godown || e.godown || "A"),
               type: e.type,
-              qty: it.quantity,
+              qty: baseQty,
+              billedQty: Number(it.quantity) || 0,
+              packingType: (it as any).packingType || undefined,
+              isTransfer,
               price: it.pricePerUnit || (it as any).rate || 0,
               subTotal: it.subTotal || (it.quantity * (it.pricePerUnit || (it as any).rate || 0)),
             });
           }
         });
       } else if (e.productId === product.id) {
+        const mult = getPackingMultiplier((e as any).packingType, product.unit);
+        const baseQty = roundStockQty((Number(e.quantity) || 0) * mult);
+        const tgtG = (e as any).targetGodown;
         list.push({
           id: e.id,
           date: e.date,
           invoiceNo: e.invoiceNo || e.id.slice(0, 8),
           partner: e.partner || (e.type === "in" ? "Supplier" : "Customer"),
-          godown: e.godown || "A",
+          godown: isTransfer && tgtG ? `${e.godown || "A"} ➔ ${tgtG}` : (e.godown || "A"),
           type: e.type,
-          qty: e.quantity,
+          qty: baseQty,
+          billedQty: Number(e.quantity) || 0,
+          packingType: (e as any).packingType || undefined,
+          isTransfer,
           price: e.pricePerUnit || 0,
           subTotal: e.subTotal || (e.quantity * (e.pricePerUnit || 0)),
         });
@@ -103,25 +125,28 @@ function ProductHistoryModal({
     const sortedDesc = list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
     // Backwards running stock starting from product.stock (current ground-truth total stock)
-    let currentStock = product.stock || 0;
+    let currentStock = roundStockQty(product.stock || 0);
     const withRunningStock = sortedDesc.map(item => {
       const rowStock = currentStock;
-      if (item.type === "in") {
-        currentStock -= item.qty;
-      } else {
-        currentStock += item.qty;
+      if (!item.isTransfer) {
+        if (item.type === "in") {
+          currentStock = roundStockQty(currentStock - item.qty);
+        } else {
+          currentStock = roundStockQty(currentStock + item.qty);
+        }
       }
       return {
         ...item,
-        totalStock: Math.max(0, rowStock)
+        totalStock: Math.max(0, roundStockQty(rowStock))
       };
     });
 
     return withRunningStock;
   }, [product, entries]);
 
-  const totalInwardsQty = unifiedMovements.filter(m => m.type === "in").reduce((sum, m) => sum + m.qty, 0);
-  const totalOutwardsQty = unifiedMovements.filter(m => m.type === "out").reduce((sum, m) => sum + m.qty, 0);
+  const totalInwardsQty = roundStockQty(unifiedMovements.filter(m => m.type === "in" && !m.isTransfer).reduce((sum, m) => sum + m.qty, 0));
+  const totalOutwardsQty = roundStockQty(unifiedMovements.filter(m => m.type === "out" && !m.isTransfer).reduce((sum, m) => sum + m.qty, 0));
+  const packingBreakdown = useMemo(() => computeStockByPackingTypes(product.stock || 0, product), [product]);
   const totalInwardsVal = unifiedMovements.filter(m => m.type === "in").reduce((sum, m) => sum + m.subTotal, 0);
   const totalOutwardsVal = unifiedMovements.filter(m => m.type === "out").reduce((sum, m) => sum + m.subTotal, 0);
 
@@ -155,7 +180,14 @@ function ProductHistoryModal({
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <div className="p-3 bg-secondary/30 border border-border rounded-lg">
             <span className="text-[10px] text-muted-foreground uppercase font-bold block">Current Total Stock</span>
-            <span className="text-lg font-extrabold text-foreground">{product.stock} {product.unit}s</span>
+            <span className="text-lg font-extrabold text-foreground">{formatStockQty(product.stock || 0)} {product.unit}</span>
+            <div className="flex flex-wrap gap-1 mt-1">
+              {packingBreakdown.map((b) => (
+                <span key={b.packingType} className="px-1.5 py-0.5 rounded bg-card border border-border text-[9.5px] font-bold text-primary">
+                  {b.packingType}: {b.formattedQty}
+                </span>
+              ))}
+            </div>
           </div>
 
           <div className="p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg">
@@ -230,8 +262,13 @@ function ProductHistoryModal({
                         {item.type === "in" ? (
                           <div>
                             <span className="text-primary font-extrabold">
-                              +{item.qty} {product.unit}
+                              +{formatStockQty(item.qty)} {product.unit}
                             </span>
+                            {item.packingType && Math.abs(item.qty - item.billedQty) > 1e-6 && (
+                              <span className="text-[9px] text-primary/80 block font-semibold">
+                                ({formatStockQty(item.billedQty)} × {item.packingType})
+                              </span>
+                            )}
                             <span className="text-[9px] text-muted-foreground block font-normal">
                               @ {fmt(item.price)}
                             </span>
@@ -246,8 +283,13 @@ function ProductHistoryModal({
                         {item.type === "out" ? (
                           <div>
                             <span className="text-amber-600 dark:text-amber-400 font-extrabold">
-                              -{item.qty} {product.unit}
+                              {item.isTransfer ? "⇄ " : "-"}{formatStockQty(item.qty)} {product.unit}
                             </span>
+                            {item.packingType && Math.abs(item.qty - item.billedQty) > 1e-6 && (
+                              <span className="text-[9px] text-amber-700 dark:text-amber-300 block font-semibold">
+                                ({formatStockQty(item.billedQty)} × {item.packingType})
+                              </span>
+                            )}
                             <span className="text-[9px] text-muted-foreground block font-normal">
                               @ {fmt(item.price)}
                             </span>

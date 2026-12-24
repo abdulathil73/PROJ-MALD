@@ -5,7 +5,7 @@ import {
 import { Toaster, toast } from "sonner";
 import type { Godown, Product, Customer, Supplier, InvoiceItem, StockEntry, Voucher, SpoilageRecord } from "./types";
 import { isRemovedProduct, unblacklistProduct, unblacklistProducts } from "./utils/storageBootstrap";
-import { getPackingMultiplier } from "./packingUtils";
+import { getPackingMultiplier, roundStockQty } from "./packingUtils";
 import {
   PRECONFIGURED_COMPANIES, ALL_COMPANIES_OBJECT, getCompanyGodowns, getStockEntrySubTotal, getStockEntryGrandTotal, isFinancialEntry, CATEGORIES, formatDDMMYYYY, NAV_ITEMS
 } from "./utils/appUtils";
@@ -2686,34 +2686,48 @@ export default function App() {
     })();
 
     if (shouldUpdateStock) {
+      const touchedIds = new Set<string>();
       newEntry.items.forEach(item => {
         const pIdx = updatedProducts.findIndex(p => p.id === item.productId);
         if (pIdx !== -1) {
           const p = { ...updatedProducts[pIdx] };
           const gStocks = { ...(p.godownStocks || {}) };
           const multiplier = getPackingMultiplier(item.packingType, p.unit);
-          const effectiveQty = (item.quantity || 0) * multiplier;
+          const effectiveQty = roundStockQty((item.quantity || 0) * multiplier);
           const targetG = item.targetGodown || newEntry.targetGodown;
 
           if (newEntry.subType === "stock_transfer" && targetG) {
             let fromG = item.godown || newEntry.fromGodown || "A";
             if (fromG === "1" || fromG === "Godown 1") fromG = "A";
-            gStocks[fromG] = Math.max(0, (Number(gStocks[fromG]) || 0) - effectiveQty);
-            gStocks[targetG] = (Number(gStocks[targetG]) || 0) + effectiveQty;
+            gStocks[fromG] = Math.max(0, roundStockQty((Number(gStocks[fromG]) || 0) - effectiveQty));
+            gStocks[targetG] = roundStockQty((Number(gStocks[targetG]) || 0) + effectiveQty);
           } else {
             const change = newEntry.type === "in" ? effectiveQty : -effectiveQty;
             const rawTgtG = item.godown || (newEntry.type === "in" ? "A" : "A");
             const tgtG = (rawTgtG === "1" || rawTgtG === "Godown 1") ? "A" : rawTgtG;
-            gStocks[tgtG] = Math.max(0, (Number(gStocks[tgtG]) || 0) + change);
+            gStocks[tgtG] = Math.max(0, roundStockQty((Number(gStocks[tgtG]) || 0) + change));
           }
 
           p.godownStocks = gStocks;
-          p.stock = Object.values(gStocks).reduce((a, b) => Number(a) + Number(b), 0);
+          p.stock = roundStockQty(Object.values(gStocks).reduce((a, b) => Number(a) + Number(b), 0));
           updatedProducts[pIdx] = p;
+          touchedIds.add(p.id);
         }
       });
       setProducts(updatedProducts);
       localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(updatedProducts));
+      // Persist updated godown/total stocks to PostgreSQL immediately (e.g. Stock Transfers, Credit/Debit Notes)
+      const syncHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
+      for (const pid of touchedIds) {
+        const updatedP = updatedProducts.find(x => x.id === pid);
+        if (updatedP) {
+          fetch(`/api/products/${encodeURIComponent(updatedP.id)}`, {
+            method: "PUT",
+            headers: syncHeaders,
+            body: JSON.stringify(updatedP),
+          }).catch(() => {});
+        }
+      }
     }
 
     const newEntriesList = [newEntry];
@@ -2922,10 +2936,10 @@ export default function App() {
           const targetGodown = item.godown || "A";
           const currentQty = gStocks[targetGodown] || 0;
           const multiplier = getPackingMultiplier(item.packingType, p.unit);
-          const effectiveQty = (item.quantity || 0) * multiplier;
-          gStocks[targetGodown] = Math.max(0, currentQty - effectiveQty);
+          const effectiveQty = roundStockQty((item.quantity || 0) * multiplier);
+          gStocks[targetGodown] = Math.max(0, roundStockQty(currentQty - effectiveQty));
           p.godownStocks = gStocks;
-          p.stock = Object.values(gStocks).reduce((a: number, b: any) => a + (parseFloat(b) || 0), 0);
+          p.stock = roundStockQty(Object.values(gStocks).reduce((a: number, b: any) => a + (parseFloat(b) || 0), 0));
           updatedProducts[pIdx] = p;
         }
       });
@@ -3188,7 +3202,7 @@ export default function App() {
         const p = { ...prodClone[pIdx] };
         const gStocks = { ...(p.godownStocks || {}) };
         const multiplier = getPackingMultiplier(item.packingType, p.unit);
-        const effectiveQty = (item.quantity || 0) * multiplier;
+        const effectiveQty = roundStockQty((item.quantity || 0) * multiplier);
 
         let delta = 0;
         if (isSales) {
@@ -3198,9 +3212,9 @@ export default function App() {
         }
 
         const currentGodownStock = Number(gStocks[itemGodown]) || 0;
-        gStocks[itemGodown] = Math.max(0, currentGodownStock + delta);
+        gStocks[itemGodown] = Math.max(0, roundStockQty(currentGodownStock + delta));
         p.godownStocks = gStocks;
-        p.stock = Object.values(gStocks).reduce((a: number, b: any) => a + (Number(b) || 0), 0);
+        p.stock = roundStockQty(Object.values(gStocks).reduce((a: number, b: any) => a + (Number(b) || 0), 0));
         prodClone[pIdx] = p;
       });
 

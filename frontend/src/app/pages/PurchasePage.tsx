@@ -4,7 +4,7 @@ import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItems
 import { Package, SlidersHorizontal, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CircleCheck, Receipt, History, PackageCheck, Activity, CreditCard, FileCheck } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Voucher, Analytics, ProductSuggestionItem } from "../types";
-import { getPackingMultiplier, getProductRecordedBuyPrice, formatPackedStock } from "../packingUtils";
+import { getPackingMultiplier, getProductRecordedBuyPrice, formatPackedStock, formatStockQty } from "../packingUtils";
 import {
   getCompanyGodowns, getStockEntryGrandTotal, ALL_GODOWNS, getBestGodownForProduct, fmt, getAvailableMasterUnits, getAvailableMasterCategories, getProductAllPackingTypes, expandProductsToPackingSuggestions, getAvailablePackingTypesForUnit, formatDDMMYYYY
 } from "../utils/appUtils";
@@ -3098,9 +3098,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                 />
                                 <span className="text-[10px] text-muted-foreground tabular-nums">{item.unit || prod?.unit || "units"}</span>
                               </div>
-                              {getPackingMultiplier(item.packingType, prod?.unit) > 1 && (
+                              {Math.abs(getPackingMultiplier(item.packingType, prod?.unit) - 1) > 1e-6 && (
                                 <span className="text-[9px] tabular-nums text-primary font-bold mt-0.5">
-                                  (= {(item.quantity * getPackingMultiplier(item.packingType, prod?.unit)).toFixed(2).replace(/\.00$/, "")} {prod?.unit || "kg"})
+                                  (= {formatStockQty(item.quantity * getPackingMultiplier(item.packingType, prod?.unit), 3)} {prod?.unit || "kg"})
                                 </span>
                               )}
                             </div>

@@ -4,7 +4,7 @@ import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItems
 import { Package, Warehouse, SlidersHorizontal, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, Unlock, Ban, User, Edit, Filter, CircleCheck, ShoppingCart, History, ArrowLeft, Activity, CreditCard, Send, FileCheck, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Analytics, ProductSuggestionItem } from "../types";
-import { getPackingMultiplier, formatPackedStock } from "../packingUtils";
+import { getPackingMultiplier, formatPackedStock, formatStockQty } from "../packingUtils";
 import {
   PRECONFIGURED_COMPANIES, getCompanyGodowns, getStockEntryGrandTotal, getExactPurchaseExpiryDate, computeProductGodownBatches, ALL_GODOWNS, getBestGodownForProduct, fmt, getAvailableMasterUnits, getAvailableMasterCategories, getProductAllPackingTypes, getProductRecordedSellPrice, expandProductsToPackingSuggestions, getAvailablePackingTypesForUnit, formatDDMMYYYY, addDaysToDate
 } from "../utils/appUtils";
@@ -2914,9 +2914,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {/* Top Navigation Bar with Back to History Button & AI PDF Reader */}
-      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 bg-card border border-border px-3 py-2 rounded-lg shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 bg-card border border-border px-3 py-1.5 rounded-lg shadow-sm">
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
@@ -2971,11 +2971,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         </div>
       </div>
 
-      <div className="flex flex-col bg-card border border-border rounded-lg shadow-sm p-2.5 sm:p-3 gap-2.5 font-sans text-foreground relative">
+      <div className="flex flex-col bg-card border border-border rounded-lg shadow-sm p-2 sm:p-2.5 gap-2 font-sans text-foreground relative">
           
           {/* 1. TOP HEADER RIBBON: Customer Account or Inter-Company Stock Transfer Controls */}
           {transactionType === "stock_transfer" ? (
-            <div className="bg-primary/10 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm relative z-40">
+            <div className="bg-primary/10 border border-border p-2.5 rounded-lg space-y-2 flex-shrink-0 shadow-sm relative z-40">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 {/* Sender Company */}
                 {/* Active Company Name */}
@@ -3079,7 +3079,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               </div>
             </div>
           ) : (
-            <div className="bg-secondary/20 border border-border p-2.5 rounded-lg space-y-2 flex-shrink-0 shadow-sm relative z-40">
+            <div className="bg-secondary/20 border border-border p-2 rounded-lg space-y-1.5 flex-shrink-0 shadow-sm relative z-40">
               
               {/* Upper Row: Main Details */}
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -3618,7 +3618,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   </button>
                 )}
                 {showSuggestions && suggestions.length > 0 && (
-                  <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[52dvh] sm:max-h-[380px] overflow-y-auto overscroll-contain bg-card border-2 border-primary/35 rounded-lg shadow-2xl z-40 font-sans text-sm divide-y divide-border/50">
+                  <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[55dvh] sm:max-h-[420px] overflow-y-auto overscroll-contain bg-card border-2 border-primary/35 rounded-lg shadow-2xl z-50 font-sans text-sm divide-y divide-border/50">
                     {suggestions.map((item, idx) => (
                       <button
                         key={item.id}
@@ -3924,8 +3924,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
           </form>
 
-          {/* 3. CENTERPIECE: Widescreen Live Invoice Sheet Terminal (Full Width Table) */}
-          <div className="border border-border rounded-lg bg-card flex flex-col min-h-[220px] shadow-sm">
+          {/* 3. CENTERPIECE: Widescreen Live Invoice Sheet Terminal (Full Width Table — at least 5 product rows clearly visible across all Sales screens) */}
+          <div data-sales-cart-panel className="border border-border rounded-lg bg-card flex flex-col min-h-[340px] shadow-sm">
             <div className="px-3 sm:px-4 py-2 bg-secondary/40 border-b border-border flex items-center justify-between gap-2 flex-shrink-0 rounded-t-lg">
               <div className="flex items-center gap-2 min-w-0">
                 <ShoppingCart size={16} className="text-primary shrink-0" />
@@ -4058,12 +4058,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   ) : (
                     cartItems.map((item, idx) => {
                       const prod = products.find(p => p && p.id === item.productId);
+                      const packMult = getPackingMultiplier(item.packingType, prod?.unit);
                       return (
                         <tr key={idx} className="hover:bg-secondary/30 transition-colors">
-                          <td className="px-2 py-2 font-bold text-muted-foreground text-center">{idx + 1}</td>
-                          <td className="px-2.5 py-2 font-bold text-foreground min-w-[180px]">{prod?.name || (item as any).productName || "Product Item"}</td>
-                          <td className="px-2 py-2 text-center text-muted-foreground font-semibold whitespace-nowrap">{item.packingType || "Standard"}</td>
-                          <td className="px-2 py-2 text-center whitespace-nowrap">
+                          <td className="px-2 py-2.5 font-bold text-muted-foreground text-center">{idx + 1}</td>
+                          <td className="px-2.5 py-2.5 font-bold text-foreground min-w-[200px] text-xs sm:text-[13px]">{prod?.name || (item as any).productName || "Product Item"}</td>
+                          <td className="px-2 py-2.5 text-center text-muted-foreground font-semibold whitespace-nowrap">{item.packingType || "Standard"}</td>
+                          <td className="px-2 py-2.5 text-center whitespace-nowrap">
                             <Select
                               value={item.godown}
                               onChange={e => handleUpdateCartItem(idx, { godown: e.target.value as Godown })}
@@ -4074,26 +4075,28 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               ))}
                             </Select>
                           </td>
-                          <td className="px-2 py-2 text-right font-mono font-bold text-foreground whitespace-nowrap">
+                          <td className="px-2 py-2.5 text-right font-mono font-bold text-foreground whitespace-nowrap">
                             <div className="flex flex-col items-end">
                               <div className="flex items-center justify-end gap-1">
                                 <input
                                   type="number"
-                                  min="1"
+                                  inputMode="decimal"
+                                  step="any"
+                                  min="0.01"
                                   value={item.quantity}
-                                  onChange={e => handleUpdateCartItem(idx, { quantity: Math.max(1, parseInt(e.target.value, 10) || 0) })}
-                                  className="w-14 px-1.5 py-0.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                                  onChange={e => handleUpdateCartItem(idx, { quantity: Math.max(0.01, parseFloat(e.target.value) || 0) })}
+                                  className="w-16 px-1.5 py-0.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
                                 />
                                 <span className="text-[10px] text-muted-foreground tabular-nums">{item.unit || "units"}</span>
                               </div>
-                              {getPackingMultiplier(item.packingType, prod?.unit) > 1 && (
-                                <span className="text-[9px] tabular-nums text-primary font-bold mt-0.5">
-                                  (= {(item.quantity * getPackingMultiplier(item.packingType, prod?.unit)).toFixed(2).replace(/\.00$/, "")} {prod?.unit || "kg"})
+                              {Math.abs(packMult - 1) > 1e-6 && (
+                                <span className="text-[9.5px] tabular-nums text-primary font-bold mt-0.5">
+                                  (= {formatStockQty(item.quantity * packMult, 3)} {prod?.unit || "kg"})
                                 </span>
                               )}
                             </div>
                           </td>
-                          <td className="px-2 py-2 text-right font-mono whitespace-nowrap">
+                          <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">
                             <input
                               type="number"
                               step="any"
@@ -4103,7 +4106,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               className="w-[4.5rem] px-1.5 py-0.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
                             />
                           </td>
-                          <td className="px-2 py-2 text-center font-mono whitespace-nowrap">
+                          <td className="px-2 py-2.5 text-center font-mono whitespace-nowrap">
                             <Select
                               value={item.gstPercent !== undefined && item.gstPercent !== null ? item.gstPercent : (prod?.gstPercent ?? 0)}
                               onChange={e => handleUpdateCartItem(idx, { gstPercent: Number(e.target.value) })}
@@ -4117,7 +4120,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               <option value="28">28% GST</option>
                             </Select>
                           </td>
-                          <td className="px-2 py-2 text-center font-mono whitespace-nowrap">
+                          <td className="px-2 py-2.5 text-center font-mono whitespace-nowrap">
                             <DDMMYYYYDateInput
                               allowClear
                               wrapperClassName="w-28"
@@ -4126,8 +4129,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               className="w-full px-1.5 py-0.5 text-center tabular-nums text-xs border border-border rounded bg-secondary/40"
                             />
                           </td>
-                          <td className="px-2.5 py-2 text-right font-bold text-primary text-xs sm:text-sm whitespace-nowrap">MVR {item.grandTotal.toFixed(2)}</td>
-                          <td className="px-2 py-2 text-center whitespace-nowrap">
+                          <td className="px-2.5 py-2.5 text-right font-bold text-primary text-xs sm:text-sm whitespace-nowrap">MVR {item.grandTotal.toFixed(2)}</td>
+                          <td className="px-2 py-2.5 text-center whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => handleRemoveItem(idx)}
