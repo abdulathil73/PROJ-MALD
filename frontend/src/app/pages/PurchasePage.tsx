@@ -15,7 +15,7 @@ import AddPartnerModal from "../components/AddPartnerModal";
 import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import FloatingVoiceBillingWidget from "../components/FloatingVoiceBillingWidget";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
-import { getFirstCreatedLedgerName } from "../utils/masterLedgers";
+import { getFirstCreatedLedgerName, getPreferredConnectedLedgerName } from "../utils/masterLedgers";
 import {
   collectUsedGrnRefsFromBills,
   filterAvailableGrnsForBilling,
@@ -1979,15 +1979,19 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                 const usdNote = e.currency === "USD"
                                   ? ` | USD $${amt.toFixed(2)} (≈ MVR ${(amt * (e.currencyRate || 15.42)).toFixed(2)})`
                                   : "";
+                                const pettyOrBankCredit =
+                                  getPreferredConnectedLedgerName(activeCompanyId, "petty_cash") ||
+                                  getFirstCreatedLedgerName(activeCompanyId, "bank");
+                                const isPettyCashCredit = /petty|cash/i.test(pettyOrBankCredit);
                                 const voucherPrefill = {
                                   source: "purchase-credit-pay",
                                   entryId: e.id,
                                   type: "payment" as const,
                                   date: new Date().toISOString().split("T")[0],
                                   debitAccount: e.partner || "Standard Supplier",
-                                  creditAccount: getFirstCreatedLedgerName(activeCompanyId, "bank"),
+                                  creditAccount: pettyOrBankCredit,
                                   amount: Number(remainingAmt.toFixed(2)),
-                                  mode: "bank" as const,
+                                  mode: (isPettyCashCredit ? "cash" : "bank") as "cash" | "bank",
                                   referenceNo: refNo,
                                   narration: `Credit purchase payment to ${e.partner || "Supplier"} against Bill #${displayRef} (Bill Date: ${formatDDMMYYYY(e.date)} | Items: ${itemSummary} | Bill Total: MVR ${amt.toFixed(2)}${paidAmt > 0 ? ` | Remaining: MVR ${remainingAmt.toFixed(2)}` : ""}${usdNote})`,
                                 };

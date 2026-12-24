@@ -577,7 +577,12 @@ export default function MasterConsoleView({
     const onLiveSync = (evt: Event) => {
       const detail = (evt as CustomEvent<LiveSyncBatchDetail>)?.detail;
       if (!detail || !Array.isArray(detail.resources)) return;
-      if (detail.resources.includes("master") || detail.resources.includes("all")) {
+      if (
+        detail.resources.includes("master") ||
+        detail.resources.includes("customers") ||
+        detail.resources.includes("suppliers") ||
+        detail.resources.includes("all")
+      ) {
         void loadMasterFromDb();
       }
     };
@@ -586,7 +591,7 @@ export default function MasterConsoleView({
       cancelled = true;
       window.removeEventListener(LIVE_SYNC_DOM_EVENT, onLiveSync);
     };
-  }, [activeCompanyId]);
+  }, [activeCompanyId, customers.length, suppliers.length]);
 
   // Tab controller state inside parent pages (synchronously synced to `page` so switching tabs never flashes a stale frame)
   const [subTabOverride, setSubTabOverride] = useState<{ forPage: string; tab: string } | null>(null);

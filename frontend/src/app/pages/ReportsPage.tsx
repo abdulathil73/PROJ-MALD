@@ -23,11 +23,15 @@ import {
   DDMMYYYYDateInput, StatCard
 } from "../components/SharedWidgets";
 import {
+  MASTER_LEDGERS_UPDATED_EVENT,
   computeMasterGroupReport,
   computeMasterLedgerStatement,
   computeMasterTrialBalance,
+  getConnectedLedgerBadge,
   useMasterLedgers,
 } from "../utils/masterLedgers";
+import { LIVE_SYNC_DOM_EVENT, type LiveSyncBatchDetail } from "../utils/liveSyncClient";
+import type { SavedDayEndReport } from "../utils/dayEndUtils";
 import {
   computeBalanceSheetSummary,
   computeTradingProfitAndLoss,
@@ -355,6 +359,7 @@ function ReportsPage({
   const [employeesList, setEmployeesList] = useState<{ id: string; employeeName?: string; username: string; role: string }[]>([]);
   const [reportServerGodowns, setReportServerGodowns] = useState<Array<{ id?: string; code?: string; name?: string; location?: string }>>([]);
   const [reportClosingRecords, setReportClosingRecords] = useState<ClosingStockRecordLike[]>([]);
+  const [reportDayEndReports, setReportDayEndReports] = useState<SavedDayEndReport[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -366,12 +371,14 @@ function ReportsPage({
 
       const fetchedGodowns: Array<{ id?: string; code?: string; name?: string; location?: string }> = [];
       const fetchedClosing: ClosingStockRecordLike[] = [];
+      const fetchedDayEnds: SavedDayEndReport[] = [];
 
       await Promise.all(
         targetCompanies.map(async (cId) => {
-          const [gRes, cRes] = await Promise.all([
+          const [gRes, cRes, dRes] = await Promise.all([
             fetch("/api/master/godowns", { headers: { "X-Company-Id": cId } }).catch(() => null),
             fetch("/api/features/closing-stocks", { headers: { "X-Company-Id": cId } }).catch(() => null),
+            fetch("/api/features/day-end", { headers: { "X-Company-Id": cId }, cache: "no-store" }).catch(() => null),
           ]);
           if (gRes && gRes.ok) {
             const gRows = await gRes.json().catch(() => []);
@@ -381,17 +388,41 @@ function ReportsPage({
             const cRows = await cRes.json().catch(() => []);
             if (Array.isArray(cRows)) fetchedClosing.push(...cRows);
           }
+          if (dRes && dRes.ok) {
+            const dRows = await dRes.json().catch(() => []);
+            if (Array.isArray(dRows)) fetchedDayEnds.push(...dRows);
+          }
         })
       );
 
       if (!cancelled) {
         setReportServerGodowns(fetchedGodowns);
         setReportClosingRecords(fetchedClosing);
+        setReportDayEndReports(fetchedDayEnds);
       }
     };
     void loadReportGodownsAndClosing();
+    const onMasterOrDayEndUpdate = () => {
+      void loadReportGodownsAndClosing();
+    };
+    const onLiveSync = (evt: Event) => {
+      const detail = (evt as CustomEvent<LiveSyncBatchDetail>)?.detail;
+      if (!detail || !Array.isArray(detail.resources)) return;
+      if (
+        detail.resources.includes("day_end") ||
+        detail.resources.includes("closing_stock") ||
+        detail.resources.includes("master") ||
+        detail.resources.includes("all")
+      ) {
+        void loadReportGodownsAndClosing();
+      }
+    };
+    window.addEventListener(MASTER_LEDGERS_UPDATED_EVENT, onMasterOrDayEndUpdate);
+    window.addEventListener(LIVE_SYNC_DOM_EVENT, onLiveSync);
     return () => {
       cancelled = true;
+      window.removeEventListener(MASTER_LEDGERS_UPDATED_EVENT, onMasterOrDayEndUpdate);
+      window.removeEventListener(LIVE_SYNC_DOM_EVENT, onLiveSync);
     };
   }, [activeCompanyId]);
   const [expandedPlSections, setExpandedPlSections] = useState<Record<string, boolean>>({
@@ -482,16 +513,18 @@ function ReportsPage({
       groups: masterGroups,
       entries,
       vouchers,
+      dayEndReports: reportDayEndReports,
     });
 
     return {
       options,
       matchedLedger,
+      connectedBadge: getConnectedLedgerBadge(matchedLedger, masterGroups),
       initialBalance: stmt.initialBalance,
       balanceType: stmt.balanceType,
       finalTxs: stmt.finalTxs,
     };
-  }, [selectedLedger, masterLedgers, masterGroups, entries, vouchers]);
+  }, [selectedLedger, masterLedgers, masterGroups, entries, vouchers, reportDayEndReports]);
 
   const handlePresetChange = (preset: typeof periodPreset) => {
     setPeriodPreset(preset);
@@ -1036,8 +1069,9 @@ function ReportsPage({
         groups: masterGroups,
         entries,
         vouchers,
+        dayEndReports: reportDayEndReports,
       }),
-    [masterLedgers, masterGroups, entries, vouchers]
+    [masterLedgers, masterGroups, entries, vouchers, reportDayEndReports]
   );
 
   const masterGroupSections = useMemo(
@@ -1047,8 +1081,9 @@ function ReportsPage({
         groups: masterGroups,
         entries,
         vouchers,
+        dayEndReports: reportDayEndReports,
       }),
-    [masterLedgers, masterGroups, entries, vouchers]
+    [masterLedgers, masterGroups, entries, vouchers, reportDayEndReports]
   );
 
   // Export to CSV
@@ -4127,9 +4162,16 @@ function ReportsPage({
           ) : (
             <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
               <div className="px-5 py-4 border-b border-border bg-secondary/20 flex justify-between items-center flex-wrap gap-2">
-                <span className="text-xs tabular-nums font-bold text-muted-foreground">
-                  Running Account Statement: {selectedLedger}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs tabular-nums font-bold text-muted-foreground">
+                    Running Account Statement: {selectedLedger}
+                  </span>
+                  {(ledgerDetails as any).connectedBadge && (
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                      {(ledgerDetails as any).connectedBadge}
+                    </span>
+                  )}
+                </div>
                 <span className="text-xs tabular-nums font-bold px-3 py-1 bg-primary/10 text-primary border border-primary/20 rounded-lg">
                   Opening Balance: {fmt(ledgerDetails.initialBalance)} ({ledgerDetails.balanceType})
                 </span>

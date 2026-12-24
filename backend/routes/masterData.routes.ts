@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { pool } from "../db/index.js";
+import { syncAllPartyLedgers } from "../services/partyLedgerSync.service.js";
 
 const router = Router();
 
@@ -71,6 +72,11 @@ const rowToGodown = (r: any) => ({
 // ─── COMBINED FETCH ──────────────────────────────────────────────────────────
 router.get("/all", async (_req, res) => {
   try {
+    try {
+      await syncAllPartyLedgers();
+    } catch (syncErr) {
+      console.warn("syncAllPartyLedgers(/all) warning:", syncErr);
+    }
     const [gRes, lRes, cRes, uRes, pkRes, gdRes] = await Promise.all([
       pool.query(`SELECT * FROM account_groups ORDER BY seq_order ASC`),
       pool.query(`SELECT * FROM account_ledgers ORDER BY seq_order ASC`),
@@ -156,6 +162,11 @@ router.delete("/groups/:id", async (req, res) => {
 // ─── ACCOUNT LEDGERS ─────────────────────────────────────────────────────────
 router.get("/ledgers", async (_req, res) => {
   try {
+    try {
+      await syncAllPartyLedgers();
+    } catch (syncErr) {
+      console.warn("syncAllPartyLedgers(/ledgers) warning:", syncErr);
+    }
     const { rows } = await pool.query(`SELECT * FROM account_ledgers ORDER BY seq_order ASC`);
     res.json(rows.map(rowToLedger));
   } catch (err: any) {

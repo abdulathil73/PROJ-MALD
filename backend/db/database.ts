@@ -1,6 +1,7 @@
 import type pg from "pg";
 import { ALL_COMPANY_IDS, ensureSchema, getActiveCompanyId, initCompanyPools, pool, runWithCompany, withTransaction } from "./pg.js";
 import { findDuplicateSupplierInvoice } from "../services/invoiceReader/invoiceValidator.service.js";
+import { deletePartyLedger, upsertPartyLedger } from "../services/partyLedgerSync.service.js";
 import {
   ALL_GODOWNS,
   PRODUCT_KNOWN_KEYS,
@@ -429,6 +430,11 @@ export class Database {
 
   static async deleteCustomer(id: string): Promise<boolean> {
     await pool.query(`DELETE FROM customers WHERE id = $1`, [id]);
+    try {
+      await deletePartyLedger("customer", id);
+    } catch (err) {
+      console.warn("deletePartyLedger(customer) warning:", err);
+    }
     return true;
   }
 
@@ -456,6 +462,11 @@ export class Database {
         JSON.stringify(pickExtra(newCustomer, CUSTOMER_KNOWN_KEYS)),
       ]
     );
+    try {
+      await upsertPartyLedger("customer", { id: newCustomer.id, name: newCustomer.name });
+    } catch (err) {
+      console.warn("upsertPartyLedger(customer) warning:", err);
+    }
     return newCustomer;
   }
 
@@ -483,6 +494,11 @@ export class Database {
         JSON.stringify(pickExtra(updated, CUSTOMER_KNOWN_KEYS)),
       ]
     );
+    try {
+      await upsertPartyLedger("customer", { id: current.id, name: updated.name, oldName: current.name });
+    } catch (err) {
+      console.warn("upsertPartyLedger(customer update) warning:", err);
+    }
     return updated;
   }
 
@@ -514,11 +530,21 @@ export class Database {
         JSON.stringify(pickExtra(newSupplier, SUPPLIER_KNOWN_KEYS)),
       ]
     );
+    try {
+      await upsertPartyLedger("supplier", { id: newSupplier.id, name: newSupplier.name });
+    } catch (err) {
+      console.warn("upsertPartyLedger(supplier) warning:", err);
+    }
     return newSupplier;
   }
 
   static async deleteSupplier(id: string): Promise<boolean> {
     await pool.query(`DELETE FROM suppliers WHERE id = $1`, [id]);
+    try {
+      await deletePartyLedger("supplier", id);
+    } catch (err) {
+      console.warn("deletePartyLedger(supplier) warning:", err);
+    }
     return true;
   }
 
@@ -544,6 +570,11 @@ export class Database {
         JSON.stringify(pickExtra(updated, SUPPLIER_KNOWN_KEYS)),
       ]
     );
+    try {
+      await upsertPartyLedger("supplier", { id: current.id, name: updated.name, oldName: current.name });
+    } catch (err) {
+      console.warn("upsertPartyLedger(supplier update) warning:", err);
+    }
     return updated;
   }
 

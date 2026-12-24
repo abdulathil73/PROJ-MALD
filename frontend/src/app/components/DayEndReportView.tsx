@@ -33,6 +33,7 @@ import {
 import { buildDayEndPdf, dayEndPdfFileName } from "../utils/dayEndPdf";
 import { getCompanyLogoUrl } from "../utils/companyLogos";
 import { LIVE_SYNC_DOM_EVENT, type LiveSyncBatchDetail } from "../utils/liveSyncClient";
+import { notifyMasterLedgersUpdated } from "../utils/masterLedgers";
 
 interface DayEndReportViewProps {
   entries: StockEntry[];
@@ -303,6 +304,7 @@ export default function DayEndReportView({
         return next;
       });
       setLoadedFromSavedId(savedRecord.id);
+      notifyMasterLedgersUpdated(activeCompanyId);
       toast.success(`Saved Day End #${savedRecord.sheetNo} for ${formatDayEndDateDash(selectedDate)}.`);
     } catch (err: any) {
       const fallback: SavedDayEndReport = {
@@ -344,6 +346,7 @@ export default function DayEndReportView({
     if (loadedFromSavedId === rec.id) {
       setLoadedFromSavedId(null);
     }
+    notifyMasterLedgersUpdated(activeCompanyId);
     toast.info(`Deleted Day End for ${formatDayEndDateDash(rec.date)}.`);
   };
 

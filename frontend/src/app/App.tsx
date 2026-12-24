@@ -1084,7 +1084,7 @@ export default function App() {
       const wantSuppliers = need.has("suppliers");
       const wantSpoilages = need.has("spoilages");
       const wantUsers = need.has("users");
-      const wantMaster = need.has("master");
+      const wantMaster = need.has("master") || wantCustomers || wantSuppliers;
 
       if (
         !wantEntries &&
@@ -2201,6 +2201,7 @@ export default function App() {
     const updated = [finalCust, ...customers.filter(c => c.id !== finalCust.id)];
     setCustomers(updated);
     localStorage.setItem(`company_${activeCompanyId}_customers`, JSON.stringify(updated));
+    notifyMasterLedgersUpdated(activeCompanyId);
     toast.success(`Saved Customer "${finalCust.name}" to PostgreSQL database!`);
     return finalCust;
   };
@@ -2268,6 +2269,7 @@ export default function App() {
     const updated = customers.map(c => c.id === targetId ? finalCust : c);
     setCustomers(updated);
     localStorage.setItem(`company_${activeCompanyId}_customers`, JSON.stringify(updated));
+    notifyMasterLedgersUpdated(activeCompanyId);
     toast.success(`Updated Customer "${finalCust.name || 'Account'}"`);
     return true;
   };
@@ -2284,6 +2286,7 @@ export default function App() {
       method: "DELETE",
       headers: { "X-Company-Id": activeCompanyId },
     }).catch(() => {});
+    notifyMasterLedgersUpdated(activeCompanyId);
     toast.success("Customer removed.");
     return true;
   };
@@ -2387,6 +2390,7 @@ export default function App() {
     const updated = [finalSupp, ...suppliers.filter(s => s.id !== finalSupp.id)];
     setSuppliers(updated);
     localStorage.setItem(`company_${activeCompanyId}_suppliers`, JSON.stringify(updated));
+    notifyMasterLedgersUpdated(activeCompanyId);
     toast.success(`Saved Supplier "${finalSupp.name}" to PostgreSQL database!`);
     return finalSupp;
   };
@@ -2454,6 +2458,7 @@ export default function App() {
     const updated = suppliers.map(s => s.id === targetId ? finalSupp : s);
     setSuppliers(updated);
     localStorage.setItem(`company_${activeCompanyId}_suppliers`, JSON.stringify(updated));
+    notifyMasterLedgersUpdated(activeCompanyId);
     toast.success(`Updated Supplier "${finalSupp.name || 'Account'}"`);
     return true;
   };
@@ -2470,6 +2475,7 @@ export default function App() {
       method: "DELETE",
       headers: { "X-Company-Id": activeCompanyId },
     }).catch(() => {});
+    notifyMasterLedgersUpdated(activeCompanyId);
     toast.success("Supplier removed.");
     return true;
   };

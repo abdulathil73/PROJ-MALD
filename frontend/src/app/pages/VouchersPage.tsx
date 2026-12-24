@@ -14,7 +14,7 @@ import {
   formatVoucherTypeLabel,
   getVoucherUsdDisplayInfo,
 } from "../utils/voucherUtils";
-import { classifyMasterLedgers, useMasterLedgers } from "../utils/masterLedgers";
+import { classifyMasterLedgers, findConnectedLedger, useMasterLedgers } from "../utils/masterLedgers";
 import { Select } from "../components/SearchableSelect";
 
 function voucherTypeToPage(type: VoucherType): string {
@@ -217,12 +217,15 @@ function VouchersPage({
     setFormNarration("");
     setLinkedEntryId(null);
 
+    const pettyCashLedger = findConnectedLedger(masterLedgers, "petty_cash");
+    const salesCashLedger = findConnectedLedger(masterLedgers, "sales_cash");
+
     if (type === "payment") {
       setFormDebit(nonBankCashAccounts[0] || "");
-      setFormCredit(bankAndCashAccounts[0] || "");
-      setFormMode("bank");
+      setFormCredit(pettyCashLedger?.name || bankAndCashAccounts[0] || "");
+      setFormMode(pettyCashLedger ? "cash" : "bank");
     } else if (type === "receipt") {
-      setFormDebit(bankAndCashAccounts[0] || "");
+      setFormDebit(salesCashLedger?.name || bankAndCashAccounts[0] || "");
       setFormCredit(nonBankCashAccounts[0] || "");
       setFormMode("cash");
     } else if (type === "contra") {
