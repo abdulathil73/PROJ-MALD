@@ -20,6 +20,7 @@ export interface CompanyBranch {
   fax?: string;
   email?: string;
   gstNo: string;
+  bankDetails?: string;
   colorName?: string;
   rgb?: [number, number, number];
   themeHex?: string;

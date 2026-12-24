@@ -188,6 +188,7 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
     doc.line(14, y + 2, 196, y + 2);
 
     y += 8;
+    const totalsTopY = y;
     doc.setFontSize(8.5);
     doc.setTextColor(71, 85, 105);
     doc.text(`Total Rate (${invCurrency}):`, 130, y);
@@ -211,6 +212,23 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
     doc.setFont("helvetica", "bold");
     doc.text(`GRAND TOTAL (${invCurrency}):`, 128, y + 2);
     doc.text(`${invSymbol}${effectiveGrandTotal.toFixed(2)}`, 192, y + 2, { align: "right" });
+
+    if (isSale && !isDeliveryNoteDoc && postedCompany?.bankDetails) {
+      const bankBoxY = totalsTopY - 3;
+      const bankBoxH = y + 5 - bankBoxY;
+      doc.setFillColor(248, 250, 252);
+      doc.rect(14, bankBoxY, 105, bankBoxH, "F");
+      doc.setDrawColor(203, 213, 225);
+      doc.rect(14, bankBoxY, 105, bankBoxH, "S");
+      doc.setTextColor(71, 85, 105);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.text("BANK DETAILS", 18, bankBoxY + 5.5);
+      doc.setTextColor(15, 23, 42);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      doc.text(postedCompany.bankDetails, 18, bankBoxY + 12.5);
+    }
 
     if (isUsd) {
       y += 8;

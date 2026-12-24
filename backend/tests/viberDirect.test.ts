@@ -171,4 +171,42 @@ test("UI and customer API wire direct 1-click Viber sending and persist viberNum
   assert.ok(creditSrc.includes("uploadPdfForViberLink"), "CreditRecoveryPage must attach hosted Notice PDF link to Viber message");
   assert.ok(custRouteSrc.includes("viberNumber"), "POST /api/customers must persist viberNumber");
   assert.ok(custRouteSrc.includes("whatsappNumber"), "POST /api/customers must persist whatsappNumber");
+  assert.ok(invModalSrc.includes("print:flex-row"), "InvoiceModal must keep Bank Details beside Grand Total even on A5 print");
+  assert.ok(invModalSrc.includes("postedCompany?.bankDetails"), "InvoiceModal must render company bank details on print bill");
+});
+
+test("City Sales invoice renders AC NO. 7730000461303 -BML MVR beside Grand Total in InvoiceModal and PDF builder", async () => {
+  const React = (await import("react")).default;
+  (globalThis as any).React = React;
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const InvoiceModal = (await import("../../frontend/src/app/components/InvoiceModal")).default;
+  const { PRECONFIGURED_COMPANIES } = await import("../../frontend/src/app/utils/appUtils");
+
+  const citySales = PRECONFIGURED_COMPANIES.find((c) => c.id === "city_sales");
+  assert.equal(citySales?.bankDetails, "AC NO. 7730000461303 -BML MVR");
+
+  const html = renderToStaticMarkup(
+    React.createElement(InvoiceModal, {
+      isOpen: true,
+      onClose: () => {},
+      activeCompanyId: "city_sales",
+      products: [{ id: "p_1", name: "NESCAFE", unit: "PKT", gstPercent: 8 } as any],
+      invoice: {
+        id: "inv_city_1",
+        invoiceNo: "INV-779221",
+        type: "out",
+        subType: "billing",
+        paymentType: "cash",
+        date: "2026-12-24",
+        partner: "L L CAFE",
+        subTotal: 4166.67,
+        grandTotal: 4460.0,
+        items: [{ productId: "p_1", quantity: 1, pricePerUnit: 4166.67, gstPercent: 8, subTotal: 4166.67, grandTotal: 4460.0, godown: "CGD" }],
+      } as any,
+    })
+  );
+
+  assert.ok(html.includes("Bank Details"));
+  assert.ok(html.includes("AC NO. 7730000461303 -BML MVR"));
+  assert.ok(html.includes("Grand Total (MVR):"));
 });

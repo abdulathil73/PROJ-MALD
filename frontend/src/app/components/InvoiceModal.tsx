@@ -437,31 +437,41 @@ function InvoiceModal({
             </tbody>
           </table>
 
-          <div className="flex flex-wrap justify-between items-start gap-3 border-t border-slate-300 pt-2">
-            {isBillingDoc && (isMultiPayment || invoice.paymentType) ? (
-              <div className="bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 text-[11px] tabular-nums min-w-[200px]">
-                <div className="text-[10px] font-bold uppercase text-slate-600 mb-1">
-                  {isMultiPayment ? "Payment Breakdown" : "Payment Mode"}
-                </div>
-                {isMultiPayment ? (
-                  <div className="space-y-0.5">
-                    {normalizedPayments.map((p, idx) => (
-                      <div key={`${p.method}-${idx}`} className="flex justify-between gap-4 text-slate-800">
-                        <span className="font-medium">{PAYMENT_METHOD_LABELS[p.method]}</span>
-                        <span className="font-mono font-bold text-slate-950">
-                          {invSymbol}{p.amount.toFixed(2)}
-                        </span>
-                      </div>
-                    ))}
+          <div className="flex flex-col sm:flex-row print:flex-row justify-between items-start gap-3 border-t border-slate-300 pt-2">
+            <div className="w-full sm:w-auto sm:flex-1 print:flex-1 min-w-0 space-y-1.5">
+              {isBillingDoc && (isMultiPayment || invoice.paymentType) && (
+                <div className="bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 text-[11px] tabular-nums">
+                  <div className="text-[10px] font-bold uppercase text-slate-600 mb-0.5">
+                    {isMultiPayment ? "Payment Breakdown" : "Payment Mode"}
                   </div>
-                ) : (
-                  <div className="font-bold uppercase text-slate-900">{displayPaymentSummary}</div>
-                )}
-              </div>
-            ) : (
-              <div />
-            )}
-            <div className="w-full sm:w-64 space-y-0.5 text-xs tabular-nums">
+                  {isMultiPayment ? (
+                    <div className="space-y-0.5">
+                      {normalizedPayments.map((p, idx) => (
+                        <div key={`${p.method}-${idx}`} className="flex justify-between gap-4 text-slate-800">
+                          <span className="font-medium">{PAYMENT_METHOD_LABELS[p.method]}</span>
+                          <span className="font-mono font-bold text-slate-950">
+                            {invSymbol}{p.amount.toFixed(2)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="font-bold uppercase text-slate-900">{displayPaymentSummary}</div>
+                  )}
+                </div>
+              )}
+              {isSale && !isDeliveryNoteDoc && postedCompany?.bankDetails && (
+                <div className="bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 text-[11px] tabular-nums">
+                  <div className="text-[10px] font-bold uppercase text-slate-600">
+                    Bank Details
+                  </div>
+                  <div className="font-mono font-bold text-slate-950 text-[11px] mt-0.5">
+                    {postedCompany.bankDetails}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="w-full sm:w-60 print:w-56 shrink-0 space-y-0.5 text-xs tabular-nums">
               <div className="flex justify-between text-slate-600">
                 <span>Total Rate ({invCurrency}):</span>
                 <span className="font-semibold text-slate-900">{invSymbol}{effectiveSubTotal.toFixed(2)}</span>

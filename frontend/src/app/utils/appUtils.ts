@@ -26,6 +26,7 @@ export const PRECONFIGURED_COMPANIES: CompanyBranch[] = [
     address: "Chaandhanee Magu, Male', Maldives",
     phone: "+960 334 4004",
     gstNo: "GST1004CITY",
+    bankDetails: "AC NO. 7730000461303 -BML MVR",
     colorName: "gold",
     rgb: [217, 119, 6],
     themeHex: "#d97706",
