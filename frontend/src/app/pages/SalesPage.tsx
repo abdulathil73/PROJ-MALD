@@ -2883,9 +2883,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Top Navigation Bar with Back to History Button & AI PDF Reader */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 bg-card border border-border p-3 rounded-lg shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 bg-card border border-border px-3 py-2 rounded-lg shadow-sm">
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
@@ -2940,7 +2940,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         </div>
       </div>
 
-      <div className="min-h-0 lg:h-[calc(100dvh-6.2rem)] flex flex-col bg-card border border-border rounded-lg shadow-sm p-2.5 sm:p-3 lg:pb-0 gap-2.5 font-sans text-foreground relative">
+      <div className="flex flex-col bg-card border border-border rounded-lg shadow-sm p-2.5 sm:p-3 gap-2.5 font-sans text-foreground relative">
           
           {/* 1. TOP HEADER RIBBON: Customer Account or Inter-Company Stock Transfer Controls */}
           {transactionType === "stock_transfer" ? (
@@ -3048,7 +3048,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               </div>
             </div>
           ) : (
-            <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm relative z-40">
+            <div className="bg-secondary/20 border border-border p-2.5 rounded-lg space-y-2 flex-shrink-0 shadow-sm relative z-40">
               
               {/* Upper Row: Main Details */}
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -3335,7 +3335,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             </div>
 
             {/* Lower Row: Hold Stock (Quotation), Pull Quotation + Cancel, Pull Delivery Note, Ledger Note */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border/50 pt-2">
               {transactionType === "quotation" && (
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
@@ -3894,8 +3894,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           </form>
 
           {/* 3. CENTERPIECE: Widescreen Live Invoice Sheet Terminal (Full Width Table) */}
-          <div className="flex-1 border border-border rounded-lg bg-card overflow-hidden flex flex-col min-h-[200px] lg:min-h-0 shadow-sm">
-            <div className="px-3 sm:px-4 py-2 bg-secondary/40 border-b border-border flex items-center justify-between gap-2 flex-shrink-0">
+          <div className="border border-border rounded-lg bg-card flex flex-col min-h-[220px] shadow-sm">
+            <div className="px-3 sm:px-4 py-2 bg-secondary/40 border-b border-border flex items-center justify-between gap-2 flex-shrink-0 rounded-t-lg">
               <div className="flex items-center gap-2 min-w-0">
                 <ShoppingCart size={16} className="text-primary shrink-0" />
                 <span className="text-xs tabular-nums font-bold text-foreground truncate">
@@ -3997,26 +3997,26 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               )}
             </div>
 
-            <div className="hidden md:block flex-1 overflow-auto overscroll-x-contain px-1.5 pb-1.5">
-              <table className="w-full text-left text-xs font-sans">
-                <thead className="bg-secondary text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border sticky top-0 z-20">
+            <div className="hidden md:block overflow-x-auto overscroll-x-contain">
+              <table className="w-full text-left text-xs font-sans border-collapse">
+                <thead className="bg-secondary/60 text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border">
                   <tr>
-                    <th className="px-3 py-2 font-bold text-center">LINE #</th>
-                    <th className="px-4 py-2 font-bold">PRODUCT DESCRIPTION</th>
-                    <th className="px-3 py-2 text-center font-bold">PACKING</th>
-                    <th className="px-3 py-2 text-center font-bold">GODOWN</th>
-                    <th className="px-4 py-2 text-right font-bold">QUANTITY</th>
-                    <th className="px-4 py-2 text-right font-bold">UNIT RATE (MVR)</th>
-                    <th className="px-3 py-2 text-right font-bold">TAX GST %</th>
-                    <th className="px-3 py-2 text-center font-bold">EXPIRY</th>
-                    <th className="px-4 py-2 text-right font-bold">GRAND TOTAL (MVR)</th>
-                    <th className="px-3 py-2 text-center font-bold">ACTIONS</th>
+                    <th className="px-2 py-2 font-bold text-center whitespace-nowrap w-10">#</th>
+                    <th className="px-2.5 py-2 font-bold min-w-[180px]">PRODUCT DESCRIPTION</th>
+                    <th className="px-2 py-2 text-center font-bold whitespace-nowrap">PACKING</th>
+                    <th className="px-2 py-2 text-center font-bold whitespace-nowrap">GODOWN</th>
+                    <th className="px-2 py-2 text-right font-bold whitespace-nowrap">QTY</th>
+                    <th className="px-2 py-2 text-right font-bold whitespace-nowrap">RATE (MVR)</th>
+                    <th className="px-2 py-2 text-center font-bold whitespace-nowrap">GST %</th>
+                    <th className="px-2 py-2 text-center font-bold whitespace-nowrap">EXPIRY</th>
+                    <th className="px-2.5 py-2 text-right font-bold whitespace-nowrap">TOTAL (MVR)</th>
+                    <th className="px-2 py-2 text-center font-bold whitespace-nowrap w-12">ACTION</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60 font-mono">
                   {cartItems.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-16 text-center text-muted-foreground text-xs tabular-nums">
+                      <td colSpan={10} className="py-12 text-center text-muted-foreground text-xs tabular-nums">
                         <div className="flex flex-col items-center gap-2">
                           <ShoppingCart size={32} className="opacity-30 text-primary" />
                           <span className="font-bold text-foreground text-sm">Widescreen Invoice Sheet Ready</span>
@@ -4029,10 +4029,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                       const prod = products.find(p => p && p.id === item.productId);
                       return (
                         <tr key={idx} className="hover:bg-secondary/30 transition-colors">
-                          <td className="px-3 py-1.5 font-bold text-muted-foreground text-center">{idx + 1}</td>
-                          <td className="px-4 py-1.5 font-bold text-foreground">{prod?.name || (item as any).productName || "Product Item"}</td>
-                          <td className="px-3 py-1.5 text-center text-muted-foreground font-semibold">{item.packingType || "Standard"}</td>
-                          <td className="px-3 py-1.5 text-center">
+                          <td className="px-2 py-2 font-bold text-muted-foreground text-center">{idx + 1}</td>
+                          <td className="px-2.5 py-2 font-bold text-foreground min-w-[180px]">{prod?.name || (item as any).productName || "Product Item"}</td>
+                          <td className="px-2 py-2 text-center text-muted-foreground font-semibold whitespace-nowrap">{item.packingType || "Standard"}</td>
+                          <td className="px-2 py-2 text-center whitespace-nowrap">
                             <Select
                               value={item.godown}
                               onChange={e => handleUpdateCartItem(idx, { godown: e.target.value as Godown })}
@@ -4043,7 +4043,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               ))}
                             </Select>
                           </td>
-                          <td className="px-3 py-1.5 text-right font-mono font-bold text-foreground">
+                          <td className="px-2 py-2 text-right font-mono font-bold text-foreground whitespace-nowrap">
                             <div className="flex flex-col items-end">
                               <div className="flex items-center justify-end gap-1">
                                 <input
@@ -4051,7 +4051,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                   min="1"
                                   value={item.quantity}
                                   onChange={e => handleUpdateCartItem(idx, { quantity: Math.max(1, parseInt(e.target.value, 10) || 0) })}
-                                  className="w-16 px-1.5 py-0.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                                  className="w-14 px-1.5 py-0.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
                                 />
                                 <span className="text-[10px] text-muted-foreground tabular-nums">{item.unit || "units"}</span>
                               </div>
@@ -4062,17 +4062,17 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               )}
                             </div>
                           </td>
-                          <td className="px-3 py-1.5 text-right font-mono">
+                          <td className="px-2 py-2 text-right font-mono whitespace-nowrap">
                             <input
                               type="number"
                               step="any"
                               min="0"
                               value={item.pricePerUnit}
                               onChange={e => handleUpdateCartItem(idx, { pricePerUnit: Math.max(0, parseFloat(e.target.value) || 0) })}
-                              className="w-20 px-1.5 py-0.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                              className="w-[4.5rem] px-1.5 py-0.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
                             />
                           </td>
-                          <td className="px-3 py-1.5 text-center font-mono">
+                          <td className="px-2 py-2 text-center font-mono whitespace-nowrap">
                             <Select
                               value={item.gstPercent !== undefined && item.gstPercent !== null ? item.gstPercent : (prod?.gstPercent ?? 0)}
                               onChange={e => handleUpdateCartItem(idx, { gstPercent: Number(e.target.value) })}
@@ -4086,17 +4086,17 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               <option value="28">28% GST</option>
                             </Select>
                           </td>
-                          <td className="px-3 py-1.5 text-center font-mono">
+                          <td className="px-2 py-2 text-center font-mono whitespace-nowrap">
                             <DDMMYYYYDateInput
                               allowClear
-                              wrapperClassName="w-32"
+                              wrapperClassName="w-28"
                               value={item.expiryDate || ""}
                               onChange={val => handleUpdateCartItem(idx, { expiryDate: val })}
                               className="w-full px-1.5 py-0.5 text-center tabular-nums text-xs border border-border rounded bg-secondary/40"
                             />
                           </td>
-                          <td className="px-4 py-1.5 text-right font-bold text-primary text-sm">MVR {item.grandTotal.toFixed(2)}</td>
-                          <td className="px-3 py-1.5 text-center">
+                          <td className="px-2.5 py-2 text-right font-bold text-primary text-xs sm:text-sm whitespace-nowrap">MVR {item.grandTotal.toFixed(2)}</td>
+                          <td className="px-2 py-2 text-center whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => handleRemoveItem(idx)}
@@ -4115,8 +4115,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             </div>
           </div>
 
-          {/* 3.5 + 4. Payment panel and totals dock: pinned on desktop (lg+), natural flow on mobile/tablet to prevent overlap */}
-          <div className="lg:sticky lg:bottom-0 lg:z-20 flex-shrink-0 flex flex-col gap-2 bg-card pt-1">
+          {/* 3.5 + 4. Payment panel and totals dock: natural document flow below the cart so cart rows are never overlapped */}
+          <div className="flex-shrink-0 flex flex-col gap-2.5 bg-card">
           {/* 3.5 MULTIPLE PAYMENT METHODS (ONLY IN SALES BILLING - CASH) */}
           {isCashSalesBilling && (
             <div className="flex-shrink-0">
@@ -4133,11 +4133,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           )}
 
           {/* 4. FOOTER COMMAND DOCK (Executive Summary & Action Buttons) */}
-          {/* Pinned at bottom on desktop; lg:pr-[188px] keeps Save button clear of the floating Voice Bill pill */}
-          <div className="border border-border p-3 lg:pr-[188px] rounded-lg flex-shrink-0 flex flex-wrap items-center justify-between gap-3 sm:gap-4 bg-card lg:shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.18)]">
+          {/* Natural flow below cart & split payment; lg:pr-[188px] keeps Save button clear of the floating Voice Bill pill */}
+          <div className="border border-border p-3 lg:pr-[188px] rounded-lg flex-shrink-0 flex flex-wrap items-center justify-between gap-3 sm:gap-4 bg-card">
             
             {/* Summary Counters */}
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 sm:gap-8">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 sm:gap-6">
               <div>
                 <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">ITEMS DISPATCHED</span>
                 <span className="text-base font-bold font-mono text-foreground">{cartItems.length} Line Items</span>

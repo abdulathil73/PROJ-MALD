@@ -147,4 +147,19 @@ test("All Sales features render an explicit noValidate item-entry form and ADD T
     true,
     "SalesPage must synchronize PRICE ref to prevent blur/click double-division races"
   );
+  assert.equal(
+    salesSrc.includes("lg:h-[calc(100dvh"),
+    false,
+    "SalesPage console must not clamp to 100dvh, which crushes the cart table on laptop screens"
+  );
+  assert.equal(
+    salesSrc.includes("lg:sticky lg:bottom-0"),
+    false,
+    "SalesPage payment/totals dock must stay in natural document flow so it never overlaps cart items"
+  );
+  assert.equal(
+    salesSrc.includes("min-h-[200px] lg:min-h-0"),
+    false,
+    "SalesPage cart card must keep a real minimum height instead of shrinking to 0 on desktop"
+  );
 });
