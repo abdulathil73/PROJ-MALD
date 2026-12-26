@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Upload, Image as ImageIcon, SlidersHorizontal, X, CircleCheck, AlertCircle, Plus, Trash2, ZoomIn, ZoomOut, RotateCw, RefreshCw, FileText, CheckCheck, HelpCircle, ClipboardPaste, AlignLeft } from "lucide-react";
 import { toast } from "sonner";
 import { formatPackedStock } from "../packingUtils";
+import { fmtAmount, getCompanyGodowns, getGodownDisplayName } from "../utils/appUtils";
+import { DDMMYYYYDateInput } from "./SharedWidgets";
 import { Select } from "./SearchableSelect";
 
 export interface Product {
@@ -32,6 +34,8 @@ export interface VerifiedItem {
   packingType: string;
   pricePerUnit: number;
   confidence: number; // 0 to 100
+  godown?: string;
+  expiryDate?: string;
 }
 
 interface AIOrderSlipScannerModalProps {
@@ -57,6 +61,8 @@ interface AIOrderSlipScannerModalProps {
       gstPercent: number;
       subTotal: number;
       grandTotal: number;
+      godown?: string;
+      expiryDate?: string;
     }>;
   }) => void;
 }
@@ -91,6 +97,23 @@ export default function AIOrderSlipScannerModal({
 
   // Verified Items Array
   const [items, setItems] = useState<VerifiedItem[]>([]);
+  const companyGodowns = useMemo(() => {
+    const list = getCompanyGodowns(activeCompanyId);
+    return list.length > 0 ? list : ["CGD"];
+  }, [activeCompanyId]);
+  const [bulkGodown, setBulkGodown] = useState<string>("");
+  const [bulkExpiryDate, setBulkExpiryDate] = useState<string>("");
+
+  const applyGodownToAll = (g: string) => {
+    setBulkGodown(g);
+    if (!g) return;
+    setItems(prev => prev.map(it => ({ ...it, godown: g })));
+  };
+
+  const applyExpiryToAll = (exp: string) => {
+    setBulkExpiryDate(exp);
+    setItems(prev => prev.map(it => ({ ...it, expiryDate: exp })));
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
@@ -371,6 +394,8 @@ export default function AIOrderSlipScannerModal({
         packingType: packing,
         pricePerUnit: rate,
         confidence: product ? confidence : 0,
+        godown: bulkGodown || companyGodowns[0] || "CGD",
+        expiryDate: bulkExpiryDate || "",
       };
     });
 
@@ -549,6 +574,8 @@ export default function AIOrderSlipScannerModal({
           packingType: packing,
           pricePerUnit: rate,
           confidence: product ? confidence : 0,
+          godown: bulkGodown || companyGodowns[0] || "CGD",
+          expiryDate: bulkExpiryDate || "",
         };
       });
 
@@ -615,6 +642,8 @@ export default function AIOrderSlipScannerModal({
       packingType: products[0]?.unit || "Unit",
       pricePerUnit: products[0]?.sellPrice || 0,
       confidence: 100,
+      godown: bulkGodown || companyGodowns[0] || "CGD",
+      expiryDate: bulkExpiryDate || "",
     };
     setItems(prev => [...prev, newItem]);
   };
@@ -646,6 +675,8 @@ export default function AIOrderSlipScannerModal({
         gstPercent: 0,
         subTotal,
         grandTotal: subTotal,
+        godown: it.godown || bulkGodown || companyGodowns[0] || "CGD",
+        expiryDate: it.expiryDate || undefined,
       };
     });
 
@@ -952,22 +983,49 @@ export default function AIOrderSlipScannerModal({
               </div>
             </div>
 
-            {/* Verification Table Title */}
-            <div className="flex items-center justify-between px-1">
+            {/* Verification Table Title + Bulk Godown & Expiry Controls */}
+            <div className="flex flex-wrap items-end justify-between gap-2 px-1">
               <span className="text-xs tabular-nums font-bold text-foreground flex items-center gap-1.5 uppercase">
                 <CircleCheck size={14} className="text-primary" /> VERIFIED PRODUCT ITEMS ({items.length})
               </span>
-              <button
-                type="button"
-                onClick={handleAddNewItem}
-                className="px-2.5 py-1 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 rounded-lg text-xs font-bold flex items-center gap-1 transition-all"
-              >
-                <Plus size={14} /> Add Extra Line
-              </button>
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">Godown:</span>
+                  <Select
+                    value={bulkGodown || companyGodowns[0] || ""}
+                    onChange={(e) => applyGodownToAll(e.target.value)}
+                    className="px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold min-w-[115px]"
+                  >
+                    {companyGodowns.map((g) => (
+                      <option key={g} value={g}>
+                        {getGodownDisplayName(activeCompanyId, g)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">Expiry:</span>
+                  <DDMMYYYYDateInput
+                    allowClear
+                    wrapperClassName="w-28"
+                    value={bulkExpiryDate}
+                    onChange={(val) => applyExpiryToAll(val)}
+                    ariaLabel="Default Expiry Date for all items"
+                    className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] tabular-nums font-bold"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddNewItem}
+                  className="px-2.5 py-1 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 rounded-lg text-xs font-bold flex items-center gap-1 transition-all"
+                >
+                  <Plus size={14} /> Add Extra Line
+                </button>
+              </div>
             </div>
 
             {/* Items Table Container */}
-            <div className="flex-1 overflow-y-auto border border-border rounded-lg bg-background shadow-inner">
+            <div className="flex-1 overflow-auto border border-border rounded-lg bg-background shadow-inner">
               {items.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center p-8 text-center text-muted-foreground space-y-1.5">
                   <HelpCircle size={28} className="text-muted-foreground/50" />
@@ -985,10 +1043,12 @@ export default function AIOrderSlipScannerModal({
                   <thead className="bg-secondary/60 sticky top-0 z-10 text-[10px] tabular-nums uppercase text-muted-foreground border-b border-border">
                     <tr>
                       <th className="p-2 pl-3">Status</th>
-                      <th className="p-2">Product in Stock</th>
-                      <th className="p-2 w-20 text-center">Qty</th>
-                      <th className="p-2 w-24">Unit</th>
-                      <th className="p-2 w-24 text-right">Rate</th>
+                      <th className="p-2 min-w-[180px]">Product in Stock</th>
+                      <th className="p-2 min-w-[115px]">Godown</th>
+                      <th className="p-2 min-w-[115px]">Expiry Date</th>
+                      <th className="p-2 w-16 text-center">Qty</th>
+                      <th className="p-2 w-20">Packing</th>
+                      <th className="p-2 w-20 text-right">Rate</th>
                       <th className="p-2 w-24 text-right">Total</th>
                       <th className="p-2 w-10 text-center"></th>
                     </tr>
@@ -1041,6 +1101,33 @@ export default function AIOrderSlipScannerModal({
                             )}
                           </td>
 
+                          {/* Godown */}
+                          <td className="p-2 min-w-[115px]">
+                            <Select
+                              value={it.godown || companyGodowns[0] || "CGD"}
+                              onChange={e => handleItemUpdate(it.id, "godown", e.target.value)}
+                              className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+                            >
+                              {companyGodowns.map(g => (
+                                <option key={g} value={g}>
+                                  {getGodownDisplayName(activeCompanyId, g)}
+                                </option>
+                              ))}
+                            </Select>
+                          </td>
+
+                          {/* Expiry Date */}
+                          <td className="p-2 min-w-[115px]">
+                            <DDMMYYYYDateInput
+                              allowClear
+                              wrapperClassName="w-28"
+                              value={it.expiryDate || ""}
+                              onChange={val => handleItemUpdate(it.id, "expiryDate", val)}
+                              ariaLabel={`Expiry Date for ${it.productName || "item"}`}
+                              className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-semibold"
+                            />
+                          </td>
+
                           {/* Quantity */}
                           <td className="p-2">
                             <input
@@ -1076,7 +1163,7 @@ export default function AIOrderSlipScannerModal({
 
                           {/* Total */}
                           <td className="p-2 text-right font-mono font-bold text-foreground">
-                            {(it.quantity * it.pricePerUnit).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                            {fmtAmount(it.quantity * it.pricePerUnit)}
                           </td>
 
                           {/* Delete */}
@@ -1103,7 +1190,7 @@ export default function AIOrderSlipScannerModal({
               <div>
                 <span className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold">TOTAL ESTIMATED BILL</span>
                 <span className="text-base font-bold font-mono text-primary">
-                  MVR {totalAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  MVR {fmtAmount(totalAmount)}
                 </span>
               </div>
 

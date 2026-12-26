@@ -3,10 +3,11 @@ import {
   FileCheck, Printer, X, Download, Send, Loader2
 } from "lucide-react";
 import { toast } from "sonner";
-import type { Customer, Product, StockEntry } from "../types";
+import type { Customer, Product, StockEntry, Supplier } from "../types";
 import {
-  PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY
+  PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY, fmtAmount
 } from "../utils/appUtils";
+import { formatStockQty } from "../packingUtils";
 import { buildInvoicePdf, invoicePdfFileName } from "../utils/invoicePdf";
 import { getCompanyLogoUrl } from "../utils/companyLogos";
 import ViberShareInvoiceModal from "./ViberShareInvoiceModal";
@@ -22,6 +23,7 @@ function InvoiceModal({
   invoice,
   products,
   customers = [],
+  suppliers = [],
   activeCompanyId,
   onConvertQuotationToBill,
   onConvertDeliveryNoteToBill,
@@ -35,6 +37,7 @@ function InvoiceModal({
   invoice: StockEntry | null;
   products: Product[];
   customers?: Customer[];
+  suppliers?: Supplier[];
   activeCompanyId?: string;
   onConvertQuotationToBill?: (invoice: StockEntry) => void;
   onConvertDeliveryNoteToBill?: (invoice: StockEntry) => void;
@@ -107,11 +110,24 @@ function InvoiceModal({
   const isMultiPayment = normalizedPayments.length > 1;
   const displayPaymentSummary = isMultiPayment
     ? normalizedPayments
-        .map((p) => `${PAYMENT_METHOD_LABELS[p.method]}: ${invSymbol}${p.amount.toFixed(2)}`)
+        .map((p) => `${PAYMENT_METHOD_LABELS[p.method]}: ${invSymbol}${fmtAmount(p.amount)}`)
         .join(" | ")
     : PAYMENT_METHOD_LABELS[
         (normalizedPayments[0]?.method || invoice.paymentType || "cash") as keyof typeof PAYMENT_METHOD_LABELS
       ] || (invoice.paymentType || "Cash").toUpperCase();
+
+  // Resolve Customer / Supplier address, phone & GSTIN cleanly from invoice or master directory
+  const cleanInfo = (val?: string | null) => {
+    const s = String(val || "").trim();
+    return !s || /^(n\/?a|none|null|undefined|-+|urp)$/i.test(s) ? "" : s;
+  };
+  const partnerNameKey = String(invoice.partner || "").trim().toLowerCase();
+  const matchedPartner = isSale
+    ? customers.find((c) => c && String(c.name || "").trim().toLowerCase() === partnerNameKey)
+    : suppliers.find((s) => s && String(s.name || "").trim().toLowerCase() === partnerNameKey);
+  const resolvedPartnerAddress = cleanInfo(invoice.partnerAddress) || cleanInfo(matchedPartner?.address);
+  const resolvedPartnerPhone = cleanInfo(invoice.partnerPhone) || cleanInfo(matchedPartner?.phone);
+  const resolvedPartnerGst = cleanInfo(invoice.partnerGST) || cleanInfo(matchedPartner?.gstNo);
 
   const handleSendViaViber = async () => {
     if (viberLaunching) return;
@@ -140,7 +156,7 @@ function InvoiceModal({
 
   const handleDownloadPdf = async () => {
     try {
-      const doc = await buildInvoicePdf(invoice, products, activeCompanyId);
+      const doc = await buildInvoicePdf(invoice, products, activeCompanyId, { customers, suppliers });
       const saveName = invoicePdfFileName(invoice);
       doc.save(saveName);
       toast.success(`Downloaded PDF invoice "${saveName}".`);
@@ -334,19 +350,36 @@ function InvoiceModal({
               {companyName}
             </h1>
             {postedCompany?.address && (
-              <p className="text-[10px] text-slate-600 mt-0.5">{postedCompany.address}</p>
+              <p className="text-[10px] text-slate-700 font-medium mt-0.5">{postedCompany.address}</p>
+            )}
+            {(postedCompany?.phone || postedCompany?.gstNo || postedCompany?.email) && (
+              <p className="text-[9.5px] text-slate-600 mt-0.5 tabular-nums">
+                {[
+                  postedCompany.phone ? `Tel: ${postedCompany.phone}` : "",
+                  postedCompany.email ? postedCompany.email : "",
+                  postedCompany.gstNo ? `TIN: ${postedCompany.gstNo}` : "",
+                ].filter(Boolean).join("  |  ")}
+              </p>
             )}
           </div>
 
-          <div className="flex justify-between items-start border-b border-gray-200 pb-2 pt-0.5">
-            <div>
+          <div className="flex justify-between items-start gap-4 border-b border-gray-200 pb-2 pt-0.5">
+            <div className="min-w-0 flex-1">
               <div className="text-[10px] font-semibold text-slate-500">
-                {isSale ? "Customer name:" : "Supplier name:"}
+                {isSale ? "Customer Details:" : "Supplier Details:"}
               </div>
               <h2 className="text-xs font-bold text-slate-950">{invoice.partner || "N/A"}</h2>
-              {invoice.partnerGST && (
+              {resolvedPartnerAddress && (
+                <p className="text-[10px] text-slate-700 mt-0.5 leading-snug">
+                  Address: <span className="font-medium text-slate-900">{resolvedPartnerAddress}</span>
+                </p>
+              )}
+              {(resolvedPartnerPhone || resolvedPartnerGst) && (
                 <p className="text-[10px] text-slate-600 mt-0.5 tabular-nums">
-                  GSTIN: <span className="font-semibold text-slate-900">{invoice.partnerGST}</span>
+                  {[
+                    resolvedPartnerPhone ? `Phone: ${resolvedPartnerPhone}` : "",
+                    resolvedPartnerGst ? `GSTIN: ${resolvedPartnerGst}` : "",
+                  ].filter(Boolean).join("  |  ")}
                 </p>
               )}
             </div>
@@ -378,19 +411,19 @@ function InvoiceModal({
             <thead>
               <tr className="border-b-2 border-slate-300 bg-slate-100 text-[10px] text-slate-700">
                 <th className="py-1 px-2 font-semibold">Product</th>
+                <th className="py-1 px-2 font-semibold text-center">Packing Type</th>
                 <th className="py-1 px-2 font-semibold text-center">Quantity</th>
-                <th className="py-1 px-2 font-semibold text-right">Rate</th>
-                <th className="py-1 px-2 font-semibold text-right">GST Amt</th>
+                {!isDeliveryNoteDoc && <th className="py-1 px-2 font-semibold text-right">Rate</th>}
+                {!isDeliveryNoteDoc && <th className="py-1 px-2 font-semibold text-right">GST Amt</th>}
                 <th className="py-1 px-2 font-semibold text-center">Expiry Date</th>
-                <th className="py-1 px-2 font-semibold text-right">Total Rate</th>
+                {!isDeliveryNoteDoc && <th className="py-1 px-2 font-semibold text-right">Total Rate</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200 text-[11px] tabular-nums">
               {invoice.items && invoice.items.length > 0 ? (
                 invoice.items.map((item, idx) => {
                   const prod = products.find(p => p && p.id === item.productId);
-                  const name = prod?.name || "Product Line Item";
-                  const unit = prod?.unit || "";
+                  const name = prod?.name || (item as any).productName || "Product Line Item";
                   const qty = item.quantity;
                   const rate = item.pricePerUnit;
                   const totalRate = item.subTotal || (qty * rate);
@@ -399,15 +432,17 @@ function InvoiceModal({
                   const expiry = formatDDMMYYYY(item.expiryDate || invoice.expiryDate) || "N/A";
                   return (
                     <tr key={idx} className="hover:bg-slate-50">
-                      <td className="py-1 px-2 font-semibold text-slate-900">
-                        {name}
-                        {item.packingType && <span className="text-[10px] text-slate-500 font-normal ml-1">({item.packingType})</span>}
+                      <td className="py-1 px-2 font-semibold text-slate-900">{name}</td>
+                      <td className="py-1 px-2 text-center text-slate-700 font-medium whitespace-nowrap">
+                        {item.packingType || "—"}
                       </td>
-                      <td className="py-1 px-2 text-center text-slate-800">{qty} {unit}</td>
-                      <td className="py-1 px-2 text-right text-slate-800">{rate.toFixed(2)}</td>
-                      <td className="py-1 px-2 text-right text-slate-800">{gstAmt.toFixed(2)}</td>
-                      <td className="py-1 px-2 text-center text-slate-700">{expiry}</td>
-                      <td className="py-1 px-2 text-right font-bold text-slate-900">{totalRate.toFixed(2)}</td>
+                      <td className="py-1 px-2 text-center font-semibold text-slate-900 whitespace-nowrap">
+                        {formatStockQty(qty, 3)}
+                      </td>
+                      {!isDeliveryNoteDoc && <td className="py-1 px-2 text-right text-slate-800">{fmtAmount(rate)}</td>}
+                      {!isDeliveryNoteDoc && <td className="py-1 px-2 text-right text-slate-800">{fmtAmount(gstAmt)}</td>}
+                      <td className="py-1 px-2 text-center text-slate-700 whitespace-nowrap">{expiry}</td>
+                      {!isDeliveryNoteDoc && <td className="py-1 px-2 text-right font-bold text-slate-900">{fmtAmount(totalRate)}</td>}
                     </tr>
                   );
                 })
@@ -419,17 +454,22 @@ function InvoiceModal({
                   return (
                     <tr>
                       <td className="py-1 px-2 font-semibold text-slate-900">
-                        {products.find(p => p && p.id === invoice.productId)?.name || "Product Line Item"}
+                        {products.find(p => p && p.id === invoice.productId)?.name || invoice.productName || "Product Line Item"}
                       </td>
-                      <td className="py-1 px-2 text-center text-slate-800">
-                        {invoice.quantity} {products.find(p => p && p.id === invoice.productId)?.unit || ""}
+                      <td className="py-1 px-2 text-center text-slate-700 font-medium whitespace-nowrap">
+                        {invoice.packingType || "—"}
                       </td>
-                      <td className="py-1 px-2 text-right text-slate-800">{(invoice.pricePerUnit || 0).toFixed(2)}</td>
-                      <td className="py-1 px-2 text-right text-slate-800">{gstAmt.toFixed(2)}</td>
-                      <td className="py-1 px-2 text-center text-slate-700">{formatDDMMYYYY(invoice.expiryDate) || "N/A"}</td>
-                      <td className="py-1 px-2 text-right font-bold text-slate-900">
-                        {totalRate.toFixed(2)}
+                      <td className="py-1 px-2 text-center font-semibold text-slate-900 whitespace-nowrap">
+                        {formatStockQty(invoice.quantity, 3)}
                       </td>
+                      {!isDeliveryNoteDoc && <td className="py-1 px-2 text-right text-slate-800">{fmtAmount(invoice.pricePerUnit || 0)}</td>}
+                      {!isDeliveryNoteDoc && <td className="py-1 px-2 text-right text-slate-800">{fmtAmount(gstAmt)}</td>}
+                      <td className="py-1 px-2 text-center text-slate-700 whitespace-nowrap">{formatDDMMYYYY(invoice.expiryDate) || "N/A"}</td>
+                      {!isDeliveryNoteDoc && (
+                        <td className="py-1 px-2 text-right font-bold text-slate-900">
+                          {fmtAmount(totalRate)}
+                        </td>
+                      )}
                     </tr>
                   );
                 })()
@@ -450,7 +490,7 @@ function InvoiceModal({
                         <div key={`${p.method}-${idx}`} className="flex justify-between gap-4 text-slate-800">
                           <span className="font-medium">{PAYMENT_METHOD_LABELS[p.method]}</span>
                           <span className="font-mono font-bold text-slate-950">
-                            {invSymbol}{p.amount.toFixed(2)}
+                            {invSymbol}{fmtAmount(p.amount)}
                           </span>
                         </div>
                       ))}
@@ -471,28 +511,30 @@ function InvoiceModal({
                 </div>
               )}
             </div>
-            <div className="w-full sm:w-60 print:w-56 shrink-0 space-y-0.5 text-xs tabular-nums">
-              <div className="flex justify-between text-slate-600">
-                <span>Total Rate ({invCurrency}):</span>
-                <span className="font-semibold text-slate-900">{invSymbol}{effectiveSubTotal.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between text-slate-600">
-                <span>Total GST:</span>
-                <span className="font-semibold text-slate-900">{invSymbol}{effectiveGst.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between font-bold text-xs text-slate-950 border-t border-slate-300 pt-1">
-                <span>Grand Total ({invCurrency}):</span>
-                <span className="text-slate-950 font-mono text-[13px] font-bold">{invSymbol}{effectiveGrandTotal.toFixed(2)}</span>
-              </div>
-              {isUsd && (
-                <div className="text-[10px] text-slate-500 text-right pt-1 border-t border-dashed border-slate-200">
-                  <span>Exchange Rate: 1 USD = {invRate} MVR</span><br />
-                  <span className="font-semibold text-slate-700">
-                    ≈ MVR {(effectiveGrandTotal * invRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
+            {!isDeliveryNoteDoc && (
+              <div className="w-full sm:w-60 print:w-56 shrink-0 space-y-0.5 text-xs tabular-nums">
+                <div className="flex justify-between text-slate-600">
+                  <span>Total Rate ({invCurrency}):</span>
+                  <span className="font-semibold text-slate-900">{invSymbol}{fmtAmount(effectiveSubTotal)}</span>
                 </div>
-              )}
-            </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Total GST:</span>
+                  <span className="font-semibold text-slate-900">{invSymbol}{fmtAmount(effectiveGst)}</span>
+                </div>
+                <div className="flex justify-between font-bold text-xs text-slate-950 border-t border-slate-300 pt-1">
+                  <span>Grand Total ({invCurrency}):</span>
+                  <span className="text-slate-950 font-mono text-[13px] font-bold">{invSymbol}{fmtAmount(effectiveGrandTotal)}</span>
+                </div>
+                {isUsd && (
+                  <div className="text-[10px] text-slate-500 text-right pt-1 border-t border-dashed border-slate-200">
+                    <span>Exchange Rate: 1 USD = {invRate} MVR</span><br />
+                    <span className="font-semibold text-slate-700">
+                      ≈ MVR {fmtAmount(effectiveGrandTotal * invRate)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

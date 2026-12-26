@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Voucher, Analytics, ProductSuggestionItem } from "../types";
 import { getPackingMultiplier, getProductRecordedBuyPrice, formatPackedStock, formatStockQty } from "../packingUtils";
 import {
-  getCompanyGodowns, getStockEntryGrandTotal, ALL_GODOWNS, getBestGodownForProduct, fmt, getAvailableMasterUnits, getAvailableMasterCategories, getProductAllPackingTypes, expandProductsToPackingSuggestions, getAvailablePackingTypesForUnit, formatDDMMYYYY
+  getCompanyGodowns, getStockEntryGrandTotal, ALL_GODOWNS, getBestGodownForProduct, fmt, fmtAmount, getAvailableMasterUnits, getAvailableMasterCategories, getProductAllPackingTypes, expandProductsToPackingSuggestions, getAvailablePackingTypesForUnit, formatDDMMYYYY
 } from "../utils/appUtils";
 import {
   DDMMYYYYDateInput, Badge
@@ -588,6 +588,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Double-click cart row editing state (active across PO, GRN, Purchase Billing, Debit Note)
+  const [editingCartIdx, setEditingCartIdx] = useState<number | null>(null);
 
   // Split payment state
   const [isSplitPayment, setIsSplitPayment] = useDraftState(`${__draftScope}.isSplitPayment`, false);
@@ -641,6 +643,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     if (setActiveEditRecord) setActiveEditRecord(null);
     setEditingEntryId("");
     setEditingInvoiceNo("");
+    setEditingCartIdx(null);
     setCartItems([]);
     setProductId("");
     setProductSearch("");
@@ -1380,7 +1383,13 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       unit: selectedUnit || resolvedProduct?.unit || "kg"
     };
 
-    setCartItems(prev => [...prev, newItem]);
+    const wasEditingIdx = editingCartIdx;
+    if (wasEditingIdx !== null && wasEditingIdx >= 0 && wasEditingIdx < cartItems.length) {
+      setCartItems(prev => prev.map((it, i) => (i === wasEditingIdx ? { ...it, ...newItem } : it)));
+      setEditingCartIdx(null);
+    } else {
+      setCartItems(prev => [...prev, newItem]);
+    }
     
     // Clear inputs and loop back to product search
     setProductId("");
@@ -1391,12 +1400,65 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     setItemExpiryDate("");
     setPackingType("");
     setShowSuggestions(false);
-    toast.success(`${resolvedProduct?.name || "Item"} added to cart.`);
+    toast.success(
+      wasEditingIdx !== null
+        ? `Updated Line #${wasEditingIdx + 1} (${resolvedProduct?.name || "Item"}).`
+        : `${resolvedProduct?.name || "Item"} added to cart.`
+    );
     productSearchRef.current?.focus();
+  };
+
+  const handleEditCartRow = (idx: number) => {
+    const item = cartItems[idx];
+    if (!item) return;
+    const prod = products.find(p => p && p.id === item.productId)
+      || (item.productName ? products.find(p => p && p.name.toLowerCase().trim() === item.productName!.toLowerCase().trim()) : undefined);
+    const displayLabel = prod
+      ? (item.packingType ? `${prod.name} (${item.packingType})` : prod.name)
+      : (item.productName || "");
+    setEditingCartIdx(idx);
+    setProductId(prod?.id || item.productId || "");
+    setProductSearch(displayLabel);
+    setPackingType(item.packingType || "");
+    setSelectedUnit(item.unit || prod?.unit || "kg");
+    setGodown(item.godown || (companyGodownsList[0] || "A"));
+    setQuantity(String(item.quantity ?? ""));
+    setRate(String(item.pricePerUnit ?? ""));
+    setGstPercent(item.gstPercent !== undefined && item.gstPercent !== null ? Number(item.gstPercent) : (prod?.gstPercent ?? 0));
+    setItemExpiryDate(item.expiryDate || "");
+    setShowSuggestions(false);
+    setShowGodownSuggestions(false);
+    toast.info(`Editing Line #${idx + 1} (${prod?.name || item.productName || "Item"}) — update fields above and press Enter or click UPDATE LINE.`);
+    setTimeout(() => {
+      const targetRef = quantityInputRef.current || productSearchRef.current;
+      if (targetRef) {
+        targetRef.scrollIntoView({ behavior: "smooth", block: "center" });
+        targetRef.focus();
+        targetRef.select?.();
+      }
+    }, 30);
+  };
+
+  const handleCancelEditCartRow = () => {
+    setEditingCartIdx(null);
+    setProductId("");
+    setProductSearch("");
+    setGodown(companyGodownsList[0] || "");
+    setQuantity("");
+    setRate("");
+    setItemExpiryDate("");
+    setPackingType("");
+    setShowSuggestions(false);
+    setShowGodownSuggestions(false);
   };
 
   const handleRemoveItem = (index: number) => {
     setCartItems(prev => prev.filter((_, i) => i !== index));
+    if (editingCartIdx === index) {
+      handleCancelEditCartRow();
+    } else if (editingCartIdx !== null && index < editingCartIdx) {
+      setEditingCartIdx(editingCartIdx - 1);
+    }
     toast.info("Item removed from cart.");
   };
 
@@ -1637,7 +1699,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
             <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">Cumulative Purchase Value</span>
             <span className="text-2xl font-bold font-mono text-primary">
-              MVR {totalHistoryAmount.toLocaleString("en-US", { maximumFractionDigits: 2 })}
+              MVR {fmtAmount(totalHistoryAmount)}
             </span>
           </div>
 
@@ -1843,8 +1905,17 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                         <td className="px-4 py-3 font-mono text-muted-foreground group-hover:text-foreground">
                           {formatDDMMYYYY(e.date)}
                         </td>
-                        <td className="px-4 py-3 font-semibold text-foreground group-hover:text-rose-600 group-hover:underline">
-                          {e.partner || "Standard Supplier"}
+                        <td className="px-4 py-3 font-semibold text-foreground group-hover:text-rose-600">
+                          <div className="group-hover:underline">{e.partner || "Standard Supplier"}</div>
+                          {(() => {
+                            const matchedS = suppliers.find(s => s && s.name.toLowerCase().trim() === (e.partner || "").toLowerCase().trim());
+                            const addr = (e.partnerAddress && e.partnerAddress !== "N/A" ? e.partnerAddress : "") || (matchedS?.address && matchedS.address !== "N/A" ? matchedS.address : "");
+                            return addr ? (
+                              <div className="text-[10px] font-normal text-muted-foreground truncate max-w-[220px]" title={addr}>
+                                {addr}
+                              </div>
+                            ) : null;
+                          })()}
                         </td>
                         <td className="px-4 py-3 text-left font-mono max-w-xs truncate" title={
                           e.items && e.items.length > 0 
@@ -1869,7 +1940,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                             }
                             {e.currency === "USD" && (
                               <div className="text-[10px] text-muted-foreground font-normal">
-                                (≈ MVR {(amt * (e.currencyRate || 15.42)).toLocaleString("en-US", { maximumFractionDigits: 2 })})
+                                (≈ MVR {fmtAmount(amt * (e.currencyRate || 15.42))})
                               </div>
                             )}
                           </td>
@@ -1961,7 +2032,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                               if (isReadOnlyAll) {
                                 return (
                                   <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] tabular-nums font-semibold text-amber-600 bg-amber-500/10 border border-amber-500/20">
-                                    Due MVR {remainingAmt.toFixed(2)}
+                                    Due MVR {fmtAmount(remainingAmt)}
                                   </span>
                                 );
                               }
@@ -1977,7 +2048,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                       .join(", ")
                                   : `${e.quantity || 1}x ${products.find(p => p && p.id === e.productId)?.name || "Product"}`;
                                 const usdNote = e.currency === "USD"
-                                  ? ` | USD $${amt.toFixed(2)} (≈ MVR ${(amt * (e.currencyRate || 15.42)).toFixed(2)})`
+                                  ? ` | USD $${fmtAmount(amt)} (≈ MVR ${fmtAmount(amt * (e.currencyRate || 15.42))})`
                                   : "";
                                 const pettyOrBankCredit =
                                   getPreferredConnectedLedgerName(activeCompanyId, "petty_cash") ||
@@ -1993,11 +2064,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                   amount: Number(remainingAmt.toFixed(2)),
                                   mode: (isPettyCashCredit ? "cash" : "bank") as "cash" | "bank",
                                   referenceNo: refNo,
-                                  narration: `Credit purchase payment to ${e.partner || "Supplier"} against Bill #${displayRef} (Bill Date: ${formatDDMMYYYY(e.date)} | Items: ${itemSummary} | Bill Total: MVR ${amt.toFixed(2)}${paidAmt > 0 ? ` | Remaining: MVR ${remainingAmt.toFixed(2)}` : ""}${usdNote})`,
+                                  narration: `Credit purchase payment to ${e.partner || "Supplier"} against Bill #${displayRef} (Bill Date: ${formatDDMMYYYY(e.date)} | Items: ${itemSummary} | Bill Total: MVR ${fmtAmount(amt)}${paidAmt > 0 ? ` | Remaining: MVR ${fmtAmount(remainingAmt)}` : ""}${usdNote})`,
                                 };
                                 if (setActiveEditRecord) setActiveEditRecord(voucherPrefill);
                                 if (setPage) setPage("vouchers-payment");
-                                toast.success(`Transferred Credit Purchase Bill #${displayRef} (MVR ${remainingAmt.toFixed(2)}) to Payment Voucher!`);
+                                toast.success(`Transferred Credit Purchase Bill #${displayRef} (MVR ${fmtAmount(remainingAmt)}) to Payment Voucher!`);
                               };
 
                               return (
@@ -2006,13 +2077,13 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                     type="button"
                                     onClick={handlePayPurchaseCredit}
                                     className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md text-[11px] tabular-nums font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
-                                    title={`Pay Credit Purchase Bill #${e.invoiceNo || e.id.slice(0, 6)} via Payment Voucher (MVR ${remainingAmt.toFixed(2)})`}
+                                    title={`Pay Credit Purchase Bill #${e.invoiceNo || e.id.slice(0, 6)} via Payment Voucher (MVR ${fmtAmount(remainingAmt)})`}
                                   >
                                     <CreditCard size={12} /> Pay
                                   </button>
                                   {paidAmt > 0 && (
                                     <span className="text-[9px] tabular-nums text-amber-700 dark:text-amber-400 font-semibold">
-                                      Bal: MVR {remainingAmt.toFixed(2)}
+                                      Bal: MVR {fmtAmount(remainingAmt)}
                                     </span>
                                   )}
                                 </div>
@@ -2032,7 +2103,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                   paid={isPaidBill}
                                   companyId={(e as any).companyId || activeCompanyId}
                                   size={52}
-                                  title={isPaidBill ? "Paid" : `Not paid — MVR ${dueAmt.toFixed(2)} due`}
+                                  title={isPaidBill ? "Paid" : `Not paid — MVR ${fmtAmount(dueAmt)} due`}
                                 />
                               );
                             })()}
@@ -2393,8 +2464,10 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                   </span>
                                 ) : null}
                               </div>
-                              {s.phone && (
-                                <span className="tabular-nums text-muted-foreground text-[10px]">{s.phone}</span>
+                              {(s.address || s.phone) && (
+                                <span className="tabular-nums text-muted-foreground text-[10px] truncate">
+                                  {[s.address, s.phone].filter(Boolean).join(" • ")}
+                                </span>
                               )}
                             </div>
                             {s.gstNo && (
@@ -2694,7 +2767,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       const amt = p.grandTotal || (p.subTotal ? p.subTotal * 1.12 : 0);
                       return (
                         <option key={p.id} value={p.id}>
-                          #{pRef} | {p.partner} | MVR {amt.toFixed(0)}
+                          #{pRef} | {p.partner} | MVR {fmtAmount(amt)}
                         </option>
                       );
                     })}
@@ -2736,7 +2809,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           : (g.subTotal || 0));
                         return (
                           <option key={g.id} value={g.id}>
-                            #{gRef} | {g.partner} | {g.currency || "MVR"} {amt.toFixed(0)}
+                            #{gRef} | {g.partner} | {g.currency || "MVR"} {fmtAmount(amt)}
                           </option>
                         );
                       })}
@@ -2924,7 +2997,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                         }
                       }
                     }}
-                    placeholder={activeProduct ? `MVR ${activeProduct.buyPrice}` : "Rate"}
+                    placeholder={activeProduct ? `MVR ${fmtAmount(activeProduct.buyPrice)}` : "Rate"}
                     className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                   />
                 </div>
@@ -2971,15 +3044,50 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               />
             </div>
 
-            <button type="button" onClick={handleAddItem} className="col-span-2 sm:col-span-3 md:col-span-1 xl:w-auto px-3 py-2 min-h-[38px] bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs tabular-nums font-bold shadow-sm transition-colors cursor-pointer xl:shrink-0 whitespace-nowrap flex items-center justify-center">
-              + ADD LINE
-            </button>
+            <div className="col-span-2 sm:col-span-3 md:col-span-1 xl:w-auto flex items-center gap-1.5 xl:shrink-0">
+              <button
+                type="button"
+                onClick={handleAddItem}
+                data-purchase-add-item
+                className={`flex-1 xl:flex-initial px-3 py-2 min-h-[38px] text-white rounded-lg text-xs tabular-nums font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 ${
+                  editingCartIdx !== null
+                    ? "bg-amber-600 hover:bg-amber-700"
+                    : "bg-rose-600 hover:bg-rose-700"
+                }`}
+              >
+                {editingCartIdx !== null ? (
+                  <>
+                    <Edit size={14} className="shrink-0" />
+                    <span>UPDATE #{editingCartIdx + 1}</span>
+                  </>
+                ) : (
+                  "+ ADD LINE"
+                )}
+              </button>
+              {editingCartIdx !== null && (
+                <button
+                  type="button"
+                  onClick={handleCancelEditCartRow}
+                  className="px-2.5 py-2 min-h-[38px] bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap"
+                  title="Cancel editing row"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
           </div>
 
           {/* 3. CART ITEMS TABLE */}
           <div className="bg-card border border-border rounded-lg shadow-sm flex flex-col min-h-[220px]">
             <div className="px-3 sm:px-4 py-2 bg-secondary/30 border-b border-border flex justify-between items-center gap-2 shrink-0 rounded-t-lg">
-              <span className="text-xs tabular-nums text-foreground font-bold truncate">Purchase Items Acquisition Ledger</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs tabular-nums text-foreground font-bold truncate">Purchase Items Acquisition Ledger</span>
+                {cartItems.length > 0 && (
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded bg-secondary text-[10px] font-medium text-muted-foreground border border-border/60 shrink-0">
+                    Double-click any row to edit
+                  </span>
+                )}
+              </div>
               <span className="text-xs tabular-nums font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/20 shrink-0">
                 {cartItems.length} {cartItems.length === 1 ? "line" : "lines"} added
               </span>
@@ -3014,9 +3122,27 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                         || (item.productName ? products.find(p => p && p.name.toLowerCase().trim() === item.productName!.toLowerCase().trim()) : undefined);
                       const effectiveProductId = prod?.id || item.productId || "";
                       const fallbackProductLabel = item.productName || prod?.name || item.productId || "Unknown Product";
+                      const isEditingThisRow = editingCartIdx === idx;
                       return (
-                        <tr key={idx} className="hover:bg-secondary/20 transition-colors">
-                          <td className="px-2 py-2 text-center font-mono font-bold text-muted-foreground">{idx + 1}</td>
+                        <tr
+                          key={idx}
+                          onDoubleClick={(e) => {
+                            if ((e.target as HTMLElement)?.closest("button")) return;
+                            handleEditCartRow(idx);
+                          }}
+                          title="Double-click row to edit in top bar"
+                          className={`transition-colors cursor-pointer ${
+                            isEditingThisRow
+                              ? "bg-amber-500/15 ring-1 ring-inset ring-amber-500/40"
+                              : "hover:bg-secondary/20"
+                          }`}
+                        >
+                          <td className="px-2 py-2 text-center font-mono font-bold text-muted-foreground">
+                            {idx + 1}
+                            {isEditingThisRow && (
+                              <span className="block text-[8px] font-sans uppercase text-amber-600 dark:text-amber-400 font-extrabold">EDIT</span>
+                            )}
+                          </td>
                           <td className="px-2 py-2 min-w-[240px]">
                             <Select
                               value={effectiveProductId}
@@ -3148,18 +3274,28 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           )}
                           {transactionType !== "grn" && (
                             <td className="px-2 py-1.5 text-right font-mono font-bold text-foreground">
-                              {item.grandTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                              {fmtAmount(item.grandTotal)}
                             </td>
                           )}
-                          <td className="px-2 py-1.5 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveItem(idx)}
-                              className="p-1 hover:bg-red-500/10 rounded text-red-500 transition-colors"
-                              title="Remove Item"
-                            >
-                              <Trash2 size={14} />
-                            </button>
+                          <td className="px-2 py-1.5 text-center whitespace-nowrap">
+                            <div className="inline-flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleEditCartRow(idx)}
+                                className="p-1 hover:bg-amber-500/10 rounded text-amber-600 transition-colors cursor-pointer"
+                                title="Edit Item (or double-click row)"
+                              >
+                                <Edit size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveItem(idx)}
+                                className="p-1 hover:bg-red-500/10 rounded text-red-500 transition-colors cursor-pointer"
+                                title="Remove Item"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -3206,7 +3342,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
               <button
                 type="button"
-                onClick={() => { setCartItems([]); toast.info("Cleared purchase sheet."); }}
+                onClick={() => { setCartItems([]); setEditingCartIdx(null); toast.info("Cleared purchase sheet."); }}
                 className="px-3.5 py-2.5 sm:py-2 min-h-[42px] sm:min-h-[38px] bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer"
               >
                 CLEAR SHEET

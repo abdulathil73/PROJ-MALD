@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from "react";
 import { Mic, MicOff, X, CheckCheck, SlidersHorizontal, RefreshCw, AlertTriangle, Trash2, ChevronRight, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import type { Customer, Godown, InvoiceItem, Product, Supplier } from "../types";
+import { fmtAmount } from "../utils/appUtils";
 import { Select } from "./SearchableSelect";
 
 export type VoiceWidgetMode = "sales" | "purchase";
@@ -964,7 +965,7 @@ export default function FloatingVoiceBillingWidget({
                                 />
                               </td>
                               <td className="px-2 py-1.5 text-right font-bold">
-                                {it.grandTotal.toFixed(2)}
+                                {fmtAmount(it.grandTotal)}
                               </td>
                               <td className="px-1 py-1.5 text-center">
                                 <button

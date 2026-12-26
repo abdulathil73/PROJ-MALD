@@ -99,7 +99,7 @@ export default function ViberShareInvoiceModal({
   useEffect(() => {
     let cancelled = false;
     setPreparing(true);
-    buildInvoicePdf(invoice, products, activeCompanyId)
+    buildInvoicePdf(invoice, products, activeCompanyId, { customers })
       .then(async (doc) => {
         if (cancelled) return;
         docRef.current = doc;

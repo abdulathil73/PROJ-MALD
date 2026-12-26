@@ -5,7 +5,7 @@ import {
 import { toast } from "sonner";
 import type { Godown, Product, StockEntry } from "../types";
 import {
-  CATEGORY_COLORS, formatDDMMYYYY, parseCustomDateString, getDaysRemainingFromExpiry, normalizeToISODate
+  CATEGORY_COLORS, fmtAmount, formatDDMMYYYY, parseCustomDateString, getDaysRemainingFromExpiry, normalizeToISODate
 } from "../utils/appUtils";
 
 export function DDMMYYYYDateInput({
@@ -619,10 +619,10 @@ export function PerishableMonitor({
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
                     <span className="text-[13px] font-mono font-semibold text-primary">
-                      MVR {b.suggestedClearanceRate}/{b.product.unit}
+                      MVR {fmtAmount(b.suggestedClearanceRate)}/{b.product.unit}
                     </span>
                     <span className="text-xs line-through text-muted-foreground">
-                      MVR {b.product.sellPrice}
+                      MVR {fmtAmount(b.product.sellPrice)}
                     </span>
                   </div>
                 </div>

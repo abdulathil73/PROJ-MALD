@@ -5,7 +5,7 @@ import type { VoucherType, Customer, Supplier, StockEntry, Voucher } from "../ty
 import {
   DDMMYYYYDateInput
 } from "../components/SharedWidgets";
-import { formatDDMMYYYY } from "../utils/appUtils";
+import { fmtAmount, formatDDMMYYYY } from "../utils/appUtils";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { getEntryCreditPaidAmount } from "../utils/splitPaymentUtils";
 import {
@@ -344,7 +344,7 @@ function VouchersPage({
           narration:
             formNarration.trim() ||
             (isUsdContraMode
-              ? `USD Contra transfer ($${usdContraCalc.usdAmount.toFixed(2)} USD @ ${usdContraCalc.exchangeRate} MVR)`
+              ? `USD Contra transfer ($${fmtAmount(usdContraCalc.usdAmount)} USD @ ${usdContraCalc.exchangeRate} MVR)`
               : `${typeLabel} voucher entry`),
           ...(isUsdContraMode
             ? {
@@ -753,7 +753,7 @@ function VouchersPage({
                   <option 
                     key={inv.invoiceNo} 
                     value={inv.invoiceNo} 
-                    label={`${inv.type}: ${inv.partner} | Bal: MVR ${inv.remaining.toFixed(2)}`} 
+                    label={`${inv.type}: ${inv.partner} | Bal: MVR ${fmtAmount(inv.remaining)}`} 
                   />
                 ))}
               </datalist>
@@ -805,7 +805,7 @@ function VouchersPage({
                     </div>
                     <div className="mt-2 pt-1.5 border-t border-border/30 flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-[10px] text-muted-foreground font-sans">
-                        Amount MVR {enteredAmt > 0 ? enteredAmt.toFixed(2) : "0.00"} will be subtracted from this invoice's {isSales ? "receivable" : "payable"} balance upon posting.
+                        Amount MVR {enteredAmt > 0 ? fmtAmount(enteredAmt) : "0.00"} will be subtracted from this invoice's {isSales ? "receivable" : "payable"} balance upon posting.
                       </span>
                       {currentBalance > 0 && (
                         <button
@@ -814,7 +814,7 @@ function VouchersPage({
                           className="px-2.5 py-1 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-[10px] font-bold transition-all cursor-pointer shadow-xs"
                           title="Auto-fill with remaining outstanding balance"
                         >
-                          Use Balance MVR {currentBalance.toFixed(2)}
+                          Use Balance MVR {fmtAmount(currentBalance)}
                         </button>
                       )}
                     </div>

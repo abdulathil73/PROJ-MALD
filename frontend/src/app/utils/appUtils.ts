@@ -23,9 +23,10 @@ export const PRECONFIGURED_COMPANIES: CompanyBranch[] = [
     code: "CITY",
     godownCount: 5,
     godowns: ["CGD", "CGP", "CGU", "CSD", "CSU"],
-    address: "Chaandhanee Magu, Male', Maldives",
-    phone: "+960 334 4004",
-    gstNo: "GST1004CITY",
+    address: "M.MOOSUM BAHAARU, GROUND FLOOR, MALE",
+    phone: "+960 756-2022/957-1424",
+    email: "sales.citysales@gmail.com",
+    gstNo: "1142902GST501",
     bankDetails: "AC NO. 7730000461303 -BML MVR",
     colorName: "gold",
     rgb: [217, 119, 6],
@@ -624,6 +625,16 @@ export function getBestGodownForProduct(product?: Product | null, preferredGodow
 export function fmt(n: number) {
   const num = typeof n === "number" && !isNaN(n) ? n : 0;
   return `MVR ${num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** Format any numeric amount with 1,000 comma separators and fixed decimals (default 2). */
+export function fmtAmount(n: number | string | null | undefined, decimals = 2): string {
+  const num = Number(n ?? 0);
+  const safe = Number.isFinite(num) ? num : 0;
+  return safe.toLocaleString("en-US", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
 }
 
 export function getAvailableMasterUnits(products: Product[] = []): { shortName: string; fullName: string }[] {

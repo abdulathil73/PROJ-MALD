@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Analytics, ProductSuggestionItem } from "../types";
 import { getPackingMultiplier, formatPackedStock, formatStockQty } from "../packingUtils";
 import {
-  PRECONFIGURED_COMPANIES, getCompanyGodowns, getStockEntryGrandTotal, getExactPurchaseExpiryDate, computeProductGodownBatches, ALL_GODOWNS, getBestGodownForProduct, fmt, getAvailableMasterUnits, getAvailableMasterCategories, getProductAllPackingTypes, getProductRecordedSellPrice, expandProductsToPackingSuggestions, getAvailablePackingTypesForUnit, formatDDMMYYYY, addDaysToDate
+  PRECONFIGURED_COMPANIES, getCompanyGodowns, getStockEntryGrandTotal, getExactPurchaseExpiryDate, computeProductGodownBatches, ALL_GODOWNS, getBestGodownForProduct, fmt, fmtAmount, getAvailableMasterUnits, getAvailableMasterCategories, getProductAllPackingTypes, getProductRecordedSellPrice, expandProductsToPackingSuggestions, getAvailablePackingTypesForUnit, formatDDMMYYYY, addDaysToDate
 } from "../utils/appUtils";
 import {
   computeHeldStockSummary,
@@ -417,6 +417,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       gstPercent: number;
       subTotal: number;
       grandTotal: number;
+      godown?: string;
+      expiryDate?: string;
     }>;
   }) => {
     if (data.customer) {
@@ -445,12 +447,18 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
     const newCartItems: InvoiceItem[] = data.items.map(it => {
       const p = products.find(prod => prod && prod.id === it.productId);
+      const chosenGodown = (it.godown && it.godown !== "1")
+        ? (it.godown as Godown)
+        : (godown && godown !== "1")
+        ? godown
+        : (companyGodownsList[0] || "A");
       return {
         productId: it.productId,
-        godown: (godown && godown !== "1") ? godown : (companyGodownsList[0] || "A"),
+        godown: chosenGodown,
         quantity: it.quantity,
         pricePerUnit: it.pricePerUnit || (p ? p.sellPrice : 0),
         packingType: it.packingType || (p ? p.unit : "Unit"),
+        expiryDate: it.expiryDate || undefined,
         gstPercent: 0,
         subTotal: it.subTotal,
         grandTotal: it.grandTotal,
@@ -458,6 +466,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     });
 
     setCartItems(newCartItems);
+    setEditingCartIdx(null);
   };
 
   const usedQuotationRefs = useMemo(() => getUsedQuotationRefs(entries), [entries]);
@@ -873,6 +882,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // In-place editing state so editing a posted bill updates that exact bill instead of creating a duplicate
   const [editingEntryId, setEditingEntryId] = useDraftState<string>(`${__draftScope}.editingEntryId`, "");
   const [editingInvoiceNo, setEditingInvoiceNo] = useDraftState<string>(`${__draftScope}.editingInvoiceNo`, "");
+  // Double-click cart row editing state (active across Quotation, Billing, Delivery Note, Stock Transfer, Credit Note)
+  const [editingCartIdx, setEditingCartIdx] = useState<number | null>(null);
+  const skipAutoBatchResetRef = useRef(false);
   const splitPayments = useMemo(
     () => parseSplitPaymentInputs(splitPaymentInputs),
     [splitPaymentInputs]
@@ -990,6 +1002,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     if (setActiveEditRecord) setActiveEditRecord(null);
     setEditingEntryId("");
     setEditingInvoiceNo("");
+    setEditingCartIdx(null);
     setCartItems([]);
     setProductId("");
     setProductSearch("");
@@ -1302,8 +1315,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   const customerSuggestions = useMemo(() => {
     const list = customers || [];
-    if (!customerSearch.trim()) return list;
-    return list.filter(c => c && c.name && c.name.toLowerCase().includes(customerSearch.toLowerCase()));
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      c =>
+        c &&
+        ((c.name && c.name.toLowerCase().includes(q)) ||
+          (c.phone && c.phone.toLowerCase().includes(q)) ||
+          (c.address && c.address.toLowerCase().includes(q)))
+    );
   }, [customerSearch, customers]);
 
   const handleCustomerSearchKeyDown = (e: React.KeyboardEvent) => {
@@ -1400,9 +1420,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     return companyGodownsList;
   }, [activeProduct, companyGodownsList]);
 
+  // Exclude the cart row currently being edited from in-cart stock deduction so updating a row is never falsely blocked
+  const cartItemsForStockCalc = useMemo(
+    () => (editingCartIdx !== null ? cartItems.filter((_, i) => i !== editingCartIdx) : cartItems),
+    [cartItems, editingCartIdx]
+  );
+
   const availableGodownBatches = useMemo(() => {
     if (!activeProduct) return [];
-    const batches = computeProductGodownBatches(activeProduct, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId);
+    const batches = computeProductGodownBatches(activeProduct, entries, companyGodownsList, cartItemsForStockCalc, activeCompanyId, activeExcludeQuotationId);
     if (batches.length === 0 && transactionType === "quotation") {
       // Only Sales Quotation permits quoting items with zero stock — expose all company godowns smoothly
       return companyGodownsList.map((g) => ({
@@ -1414,7 +1440,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       }));
     }
     return batches;
-  }, [activeProduct, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId, transactionType, heldStockSummary]);
+  }, [activeProduct, entries, companyGodownsList, cartItemsForStockCalc, activeCompanyId, activeExcludeQuotationId, transactionType, heldStockSummary]);
 
   const filteredGodownBatches = useMemo(() => {
     const q = godownSearch.trim().toLowerCase();
@@ -1472,6 +1498,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // Autofill rate, GST and earliest expiring batch on product change
   useEffect(() => {
     if (activeProduct) {
+      if (skipAutoBatchResetRef.current) {
+        skipAutoBatchResetRef.current = false;
+        return;
+      }
+      if (editingCartIdx !== null && cartItems[editingCartIdx]?.productId === productId) {
+        return;
+      }
       const recRate = getProductRecordedSellPrice(activeProduct, packingType);
       setRate(prev => {
         if (prev && Number(prev) > 0) return prev;
@@ -1543,13 +1576,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
 
     // Deduct held quotation stock + stock already added in the current session cart (in base stock units)
-    const cartQty = cartItems
+    const cartQty = cartItemsForStockCalc
       .filter(item => item.productId === productId && item.godown === godown)
       .reduce((sum, item) => sum + item.quantity * getPackingMultiplier(item.packingType, activeProduct.unit), 0);
 
     const dbQty = activeProduct.godownStocks?.[godown] || 0;
     return Math.max(0, dbQty - activeProductHeldQty - cartQty);
-  }, [activeProduct, godown, itemExpiryDate, availableGodownBatches, cartItems, productId, activeProductHeldQty]);
+  }, [activeProduct, godown, itemExpiryDate, availableGodownBatches, cartItemsForStockCalc, productId, activeProductHeldQty]);
 
   
   const handleDiscountChange = (val: string) => {
@@ -1793,7 +1826,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           matched.product,
           entries,
           companyGodownsList,
-          cartItems,
+          cartItemsForStockCalc,
           activeCompanyId,
           activeExcludeQuotationId
         );
@@ -1830,7 +1863,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           resolvedAvailableStock = matchedBatch.availableQty;
         } else {
           const gdnTotal = matched.product.godownStocks?.[resolvedGodown] || 0;
-          const inCartQty = cartItems
+          const inCartQty = cartItemsForStockCalc
             .filter((it) => it.productId === resolvedProductId && it.godown === resolvedGodown)
             .reduce((s, it) => s + it.quantity * getPackingMultiplier(it.packingType, matched.product.unit), 0);
           const heldInGdn = heldStockSummary.getHeldQty(resolvedProductId, resolvedGodown);
@@ -1917,7 +1950,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
     if (resolvedProduct && transactionType !== "delivery_note" && rateVal > 0 && resolvedProduct.buyPrice > 0 && rateVal < resolvedProduct.buyPrice) {
       const lossPerUnit = resolvedProduct.buyPrice - rateVal;
-      toast.warning(`Low Price Alert: "${resolvedProduct.name}" selling rate (MVR ${rateVal}) is lower than buying cost (MVR ${resolvedProduct.buyPrice})! Loss: MVR ${lossPerUnit.toFixed(2)}/unit.`);
+      toast.warning(`Low Price Alert: "${resolvedProduct.name}" selling rate (MVR ${fmtAmount(rateVal)}) is lower than buying cost (MVR ${fmtAmount(resolvedProduct.buyPrice)})! Loss: MVR ${fmtAmount(lossPerUnit)}/unit.`);
     }
 
     const chosenGodown = (!resolvedGodown || resolvedGodown === "1" || resolvedGodown === "Godown 1") ? (companyGodownsList[0] || "A") : resolvedGodown;
@@ -1935,7 +1968,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       buyPrice: resolvedProduct?.buyPrice || 0,
     };
 
-    setCartItems(prev => [...prev, newItem]);
+    const wasEditingIdx = editingCartIdx;
+    if (wasEditingIdx !== null && wasEditingIdx >= 0 && wasEditingIdx < cartItems.length) {
+      setCartItems(prev => prev.map((it, i) => (i === wasEditingIdx ? { ...it, ...newItem } : it)));
+      setEditingCartIdx(null);
+    } else {
+      setCartItems(prev => [...prev, newItem]);
+    }
     
     // Clear item inputs and loop cleanly without slamming suggestion dropdowns open over the cart
     setProductId("");
@@ -1953,7 +1992,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setPackingType("");
     setShowSuggestions(false);
     setShowGodownSuggestions(false);
-    toast.success(`${resolvedProduct?.name} added to cart.`);
+    toast.success(
+      wasEditingIdx !== null
+        ? `Updated Line #${wasEditingIdx + 1} (${resolvedProduct?.name || "Item"}).`
+        : `${resolvedProduct?.name} added to cart.`
+    );
     if (isCoarseTouchPointer()) {
       // On phones/tablets, dismiss the virtual keyboard so the added cart item is immediately visible
       if (document.activeElement instanceof HTMLElement) {
@@ -1966,8 +2009,67 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
   };
 
+  const handleEditCartRow = (idx: number) => {
+    const item = cartItems[idx];
+    if (!item) return;
+    const prod = products.find(p => p && p.id === item.productId);
+    const displayLabel = prod
+      ? (item.packingType ? `${prod.name} (${item.packingType})` : prod.name)
+      : ((item as any).productName || "");
+    skipAutoBatchResetRef.current = true;
+    setEditingCartIdx(idx);
+    setProductId(item.productId || "");
+    setProductSearch(displayLabel);
+    setPackingType(item.packingType || "");
+    setSelectedUnit(item.unit || prod?.unit || "kg");
+    setGodown(item.godown || (companyGodownsList[0] || "A"));
+    setGodownSearch("");
+    setItemExpiryDate(item.expiryDate || "");
+    setQuantity(String(item.quantity ?? ""));
+    setRate(String(item.pricePerUnit ?? ""));
+    setGstPercent(item.gstPercent !== undefined && item.gstPercent !== null ? Number(item.gstPercent) : (prod?.gstPercent ?? 0));
+    setCustomPrice("");
+    setIsCustomPriceConverted(false);
+    isCustomPriceConvertedRef.current = false;
+    latestCustomPriceRef.current = { value: "", converted: false };
+    setShowSuggestions(false);
+    setShowGodownSuggestions(false);
+    toast.info(`Editing Line #${idx + 1} (${prod?.name || (item as any).productName || "Item"}) — update fields above and press Enter or click UPDATE LINE.`);
+    setTimeout(() => {
+      const targetRef = quantityInputRef.current || productSearchRef.current;
+      if (targetRef) {
+        targetRef.scrollIntoView({ behavior: "smooth", block: "center" });
+        targetRef.focus();
+        targetRef.select?.();
+      }
+    }, 30);
+  };
+
+  const handleCancelEditCartRow = () => {
+    setEditingCartIdx(null);
+    setProductId("");
+    setProductSearch("");
+    if (transactionType !== "stock_transfer") setGodown("");
+    setGodownSearch("");
+    setQuantity("");
+    setRate("");
+    setCustomPrice("");
+    setIsCustomPriceConverted(false);
+    isCustomPriceConvertedRef.current = false;
+    latestCustomPriceRef.current = { value: "", converted: false };
+    setItemExpiryDate("");
+    setPackingType("");
+    setShowSuggestions(false);
+    setShowGodownSuggestions(false);
+  };
+
   const handleRemoveItem = (index: number) => {
     setCartItems(prev => prev.filter((_, i) => i !== index));
+    if (editingCartIdx === index) {
+      handleCancelEditCartRow();
+    } else if (editingCartIdx !== null && index < editingCartIdx) {
+      setEditingCartIdx(editingCartIdx - 1);
+    }
     toast.info("Item removed from cart.");
   };
 
@@ -2214,7 +2316,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
     if (creditAmount > 0 && activeCustomer?.creditLimitAmount && Number(activeCustomer.creditLimitAmount) > 0) {
       if (creditAmount > Number(activeCustomer.creditLimitAmount)) {
-        toast.warning(`Notice: Credit amount (MVR ${creditAmount.toFixed(2)}) exceeds customer credit limit (MVR ${Number(activeCustomer.creditLimitAmount).toFixed(2)})`);
+        toast.warning(`Notice: Credit amount (MVR ${fmtAmount(creditAmount)}) exceeds customer credit limit (MVR ${fmtAmount(activeCustomer.creditLimitAmount)})`);
       }
     }
 
@@ -2323,7 +2425,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
             <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">Cumulative Sales Value</span>
             <span className="text-2xl font-bold font-mono text-primary">
-              MVR {totalHistoryRevenue.toLocaleString("en-US", { maximumFractionDigits: 2 })}
+              MVR {fmtAmount(totalHistoryRevenue)}
             </span>
           </div>
 
@@ -2491,8 +2593,17 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         <td className="px-4 py-3 font-mono text-muted-foreground group-hover:text-foreground">
                           {formatDDMMYYYY(e.date)}
                         </td>
-                        <td className="px-4 py-3 font-semibold text-foreground group-hover:text-primary group-hover:underline">
-                          {e.partner || "Walk-in Customer"}
+                        <td className="px-4 py-3 font-semibold text-foreground group-hover:text-primary">
+                          <div className="group-hover:underline">{e.partner || "Walk-in Customer"}</div>
+                          {(() => {
+                            const matchedC = customers.find(c => c && c.name.toLowerCase().trim() === (e.partner || "").toLowerCase().trim());
+                            const addr = (e.partnerAddress && e.partnerAddress !== "N/A" ? e.partnerAddress : "") || (matchedC?.address && matchedC.address !== "N/A" ? matchedC.address : "");
+                            return addr ? (
+                              <div className="text-[10px] font-normal text-muted-foreground truncate max-w-[220px]" title={addr}>
+                                {addr}
+                              </div>
+                            ) : null;
+                          })()}
                         </td>
                         <td className="px-4 py-3 text-left font-mono max-w-xs truncate" title={
                           e.items && e.items.length > 0 
@@ -2590,7 +2701,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                                 : "bg-violet-500/10 text-violet-600 dark:text-violet-400 border-violet-500/30"
                                             }`}
                                           >
-                                            {PAYMENT_METHOD_LABELS[p.method]} {p.amount.toFixed(0)}
+                                            {PAYMENT_METHOD_LABELS[p.method]} {fmtAmount(p.amount)}
                                           </span>
                                         ))}
                                       </div>
@@ -2673,7 +2784,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               if (isReadOnlyAll) {
                                 return (
                                   <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] tabular-nums font-semibold text-amber-600 bg-amber-500/10 border border-amber-500/20">
-                                    Due MVR {remainingAmt.toFixed(2)}
+                                    Due MVR {fmtAmount(remainingAmt)}
                                   </span>
                                 );
                               }
@@ -2698,11 +2809,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                   amount: Number(remainingAmt.toFixed(2)),
                                   mode: "cash" as const,
                                   referenceNo: refNo,
-                                  narration: `Credit sales payment received from ${e.partner || "Customer"} against Invoice #${displayRef} (Bill Date: ${formatDDMMYYYY(e.date)} | Items: ${itemSummary} | Invoice Total: MVR ${amt.toFixed(2)}${paidAmt > 0 ? ` | Remaining: MVR ${remainingAmt.toFixed(2)}` : ""})`,
+                                  narration: `Credit sales payment received from ${e.partner || "Customer"} against Invoice #${displayRef} (Bill Date: ${formatDDMMYYYY(e.date)} | Items: ${itemSummary} | Invoice Total: MVR ${fmtAmount(amt)}${paidAmt > 0 ? ` | Remaining: MVR ${fmtAmount(remainingAmt)}` : ""})`,
                                 };
                                 if (setActiveEditRecord) setActiveEditRecord(voucherPrefill);
                                 if (setPage) setPage("vouchers-receipt");
-                                toast.success(`Transferred Credit Invoice #${displayRef} (MVR ${remainingAmt.toFixed(2)}) to Receipt Voucher!`);
+                                toast.success(`Transferred Credit Invoice #${displayRef} (MVR ${fmtAmount(remainingAmt)}) to Receipt Voucher!`);
                               };
 
                               return (
@@ -2711,13 +2822,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                     type="button"
                                     onClick={handlePayCredit}
                                     className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md text-[11px] tabular-nums font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
-                                    title={`Pay Credit Invoice #${e.invoiceNo || e.id.slice(0, 6)} via Receipt Voucher (MVR ${remainingAmt.toFixed(2)})`}
+                                    title={`Pay Credit Invoice #${e.invoiceNo || e.id.slice(0, 6)} via Receipt Voucher (MVR ${fmtAmount(remainingAmt)})`}
                                   >
                                     <CreditCard size={12} /> Pay
                                   </button>
                                   {paidAmt > 0 && (
                                     <span className="text-[9px] tabular-nums text-amber-700 dark:text-amber-400 font-semibold">
-                                      Bal: MVR {remainingAmt.toFixed(2)}
+                                      Bal: MVR {fmtAmount(remainingAmt)}
                                     </span>
                                   )}
                                 </div>
@@ -2740,7 +2851,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                   paid={isPaidBill}
                                   companyId={(e as any).companyId || activeCompanyId}
                                   size={52}
-                                  title={isPaidBill ? "Paid" : `Not paid — MVR ${dueAmt.toFixed(2)} due`}
+                                  title={isPaidBill ? "Paid" : `Not paid — MVR ${fmtAmount(dueAmt)} due`}
                                 />
                               );
                             })()}
@@ -3165,11 +3276,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                           >
                             <div className="flex flex-col min-w-0 pr-2">
                               <span className="font-bold text-foreground truncate">{c.name}</span>
+                              {(c.address || c.phone) && (
+                                <span className="text-[10px] text-muted-foreground truncate">
+                                  {[c.address, c.phone].filter(Boolean).join(" • ")}
+                                </span>
+                              )}
                               {(c.creditLimitDays || c.creditLimitAmount) ? (
                                 <span className="text-[9px] tabular-nums text-amber-600 dark:text-amber-400 font-medium">
                                   {c.creditLimitDays ? `${c.creditLimitDays} Days Credit` : ""}
                                   {c.creditLimitDays && c.creditLimitAmount ? " • " : ""}
-                                  {c.creditLimitAmount ? `Limit: MVR ${new Intl.NumberFormat("en-US").format(c.creditLimitAmount)}` : ""}
+                                  {c.creditLimitAmount ? `Limit: MVR ${fmtAmount(c.creditLimitAmount)}` : ""}
                                 </span>
                               ) : null}
                             </div>
@@ -3188,6 +3304,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     <Plus size={14} />
                   </button>
                 </div>
+                {activeCustomer && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums text-[10px] text-muted-foreground bg-secondary/40 border border-border/60 px-2.5 py-1 rounded-lg max-w-full">
+                    <span>Address: <strong className="text-foreground">{activeCustomer.address || "N/A"}</strong></span>
+                    <span className="text-border">|</span>
+                    <span>Phone: <strong className="text-foreground">{activeCustomer.phone || activeCustomer.viberNumber || "N/A"}</strong></span>
+                    <span className="text-border">|</span>
+                    <span>GSTIN: <strong className="text-primary font-bold">{activeCustomer.gstNo || "URP"}</strong></span>
+                  </div>
+                )}
               </div>
 
               {/* Billing Date */}
@@ -3373,10 +3498,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               {paymentType === "credit" && activeCustomer?.creditLimitAmount && invoiceTotals.grandTotal > activeCustomer.creditLimitAmount ? (
                 <div className="w-full px-3 py-1.5 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center justify-between text-xs tabular-nums text-amber-700 dark:text-amber-400">
                   <span className="font-bold flex items-center gap-1.5">
-                    CREDIT LIMIT EXCEEDED: Bill total MVR {invoiceTotals.grandTotal.toFixed(2)} exceeds customer's credit limit of MVR {new Intl.NumberFormat("en-US").format(activeCustomer.creditLimitAmount)}!
+                    CREDIT LIMIT EXCEEDED: Bill total MVR {fmtAmount(invoiceTotals.grandTotal)} exceeds customer's credit limit of MVR {fmtAmount(activeCustomer.creditLimitAmount)}!
                   </span>
                   <span className="font-bold text-[10px] bg-amber-500/20 px-2 py-0.5 rounded">
-                    Over by MVR {(invoiceTotals.grandTotal - activeCustomer.creditLimitAmount).toFixed(2)}
+                    Over by MVR {fmtAmount(invoiceTotals.grandTotal - activeCustomer.creditLimitAmount)}
                   </span>
                 </div>
               ) : null}
@@ -3452,7 +3577,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                           const amt = q.grandTotal || (q.subTotal ? q.subTotal * 1.12 : 0);
                           return (
                             <option key={q.id} value={q.id}>
-                              #{qRef} | {q.partner} | MVR {amt.toFixed(0)}{q.holdStock ? " [🔒 HOLD]" : ""}
+                              #{qRef} | {q.partner} | MVR {fmtAmount(amt)}{q.holdStock ? " [🔒 HOLD]" : ""}
                             </option>
                           );
                         })}
@@ -3510,7 +3635,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         const amt = d.grandTotal || (d.subTotal ? d.subTotal * 1.12 : 0);
                         return (
                           <option key={d.id} value={d.id}>
-                            #{dRef} | {d.partner} | MVR {amt.toFixed(0)}
+                            #{dRef} | {d.partner} | MVR {fmtAmount(amt)}
                           </option>
                         );
                       })}
@@ -3920,7 +4045,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-sm font-mono font-extrabold cursor-default text-right shadow-inner"
                     title={
                       linePreview.usedCustomPrice
-                        ? `Total = Quantity × Price (${linePreview.effectiveUnitRate.toFixed(2)}) | + ${gstPercent}% GST in Grand Total (${linePreview.grandTotal.toFixed(2)})`
+                        ? `Total = Quantity × Price (${fmtAmount(linePreview.effectiveUnitRate)}) | + ${gstPercent}% GST in Grand Total (${fmtAmount(linePreview.grandTotal)})`
                         : "Total Rate = Quantity × Fixed Rate"
                     }
                   />
@@ -3928,16 +4053,41 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               );
             })()}
 
-            {/* Explicit Add-to-Cart Button (essential for mobile touch keyboards & one-tap desktop add) */}
-            <button
-              type="submit"
-              data-sales-add-item
-              className="col-span-2 sm:col-span-4 xl:w-auto px-3.5 py-2.5 xl:py-2 min-h-[44px] xl:min-h-[38px] bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold shadow-sm flex items-center justify-center gap-1.5 cursor-pointer xl:shrink-0 whitespace-nowrap"
-            >
-              <Plus size={16} className="shrink-0" />
-              <span className="xl:hidden">ADD TO CART</span>
-              <span className="hidden xl:inline">ADD</span>
-            </button>
+            {/* Explicit Add/Update-to-Cart Button (essential for mobile touch keyboards & double-click line edits) */}
+            <div className="col-span-2 sm:col-span-4 xl:w-auto flex items-center gap-1.5 xl:shrink-0">
+              <button
+                type="submit"
+                data-sales-add-item
+                className={`flex-1 xl:flex-initial px-3.5 py-2.5 xl:py-2 min-h-[44px] xl:min-h-[38px] text-white rounded-lg text-xs tabular-nums font-bold shadow-sm flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  editingCartIdx !== null
+                    ? "bg-amber-600 hover:bg-amber-700"
+                    : "bg-primary hover:bg-primary/90"
+                }`}
+              >
+                {editingCartIdx !== null ? (
+                  <>
+                    <Edit size={15} className="shrink-0" />
+                    <span>UPDATE #{editingCartIdx + 1}</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus size={16} className="shrink-0" />
+                    <span className="xl:hidden">ADD TO CART</span>
+                    <span className="hidden xl:inline">ADD</span>
+                  </>
+                )}
+              </button>
+              {editingCartIdx !== null && (
+                <button
+                  type="button"
+                  onClick={handleCancelEditCartRow}
+                  className="px-2.5 py-2.5 xl:py-2 min-h-[44px] xl:min-h-[38px] bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap"
+                  title="Cancel editing row"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
 
           </form>
 
@@ -3949,11 +4099,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 <span className="text-xs tabular-nums font-bold text-foreground truncate">
                   WIDESCREEN INVOICE DISPATCH TERMINAL ({cartItems.length} ITEMS ADDED)
                 </span>
+                {cartItems.length > 0 && (
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded bg-secondary text-[10px] font-medium text-muted-foreground border border-border/60 shrink-0">
+                    Double-click any row to edit
+                  </span>
+                )}
               </div>
               {cartItems.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => { setCartItems([]); toast.info("Cleared all invoice items."); }}
+                  onClick={() => { setCartItems([]); setEditingCartIdx(null); toast.info("Cleared all invoice items."); }}
                   className="text-[10px] tabular-nums text-red-500 hover:text-red-700 underline font-bold shrink-0 cursor-pointer"
                 >
                   Clear Sheet
@@ -3974,13 +4129,27 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               ) : (
                 cartItems.map((item, idx) => {
                   const prod = products.find(p => p && p.id === item.productId);
+                  const isEditingThisRow = editingCartIdx === idx;
                   return (
-                    <div key={idx} className="p-3 space-y-2.5 bg-card">
+                    <div
+                      key={idx}
+                      onDoubleClick={(e) => {
+                        if ((e.target as HTMLElement)?.closest("button")) return;
+                        handleEditCartRow(idx);
+                      }}
+                      title="Double-click row to edit"
+                      className={`p-3 space-y-2.5 transition-colors ${isEditingThisRow ? "bg-amber-500/10 ring-1 ring-inset ring-amber-500/40" : "bg-card"}`}
+                    >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
                             <span className="text-[10px] font-mono font-bold text-muted-foreground bg-secondary px-1.5 py-0.5 rounded">#{idx + 1}</span>
                             <span className="font-bold text-foreground text-xs truncate">{prod?.name || (item as any).productName || "Product Item"}</span>
+                            {isEditingThisRow && (
+                              <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 shrink-0">
+                                Editing
+                              </span>
+                            )}
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] text-muted-foreground font-semibold">
                             <span>{item.packingType || "Standard"}</span>
@@ -3994,15 +4163,26 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             )}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveItem(idx)}
-                          className="text-red-500 hover:text-red-700 p-2 -m-1 hover:bg-red-500/10 rounded-lg shrink-0"
-                          title="Delete Line Item"
-                          aria-label="Delete Line Item"
-                        >
-                          <Trash2 size={16} />
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleEditCartRow(idx)}
+                            className="text-amber-600 hover:text-amber-700 p-2 -m-1 hover:bg-amber-500/10 rounded-lg"
+                            title="Edit Line Item (or double-click row)"
+                            aria-label="Edit Line Item"
+                          >
+                            <Edit size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveItem(idx)}
+                            className="text-red-500 hover:text-red-700 p-2 -m-1 hover:bg-red-500/10 rounded-lg"
+                            title="Delete Line Item"
+                            aria-label="Delete Line Item"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-3 gap-2 items-end">
@@ -4035,7 +4215,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             Total ({item.gstPercent ?? prod?.gstPercent ?? 0}% GST)
                           </span>
                           <div className="font-mono font-extrabold text-primary text-sm py-1">
-                            MVR {item.grandTotal.toFixed(2)}
+                            MVR {fmtAmount(item.grandTotal)}
                           </div>
                         </div>
                       </div>
@@ -4058,7 +4238,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     <th className="px-2 py-2 text-center font-bold whitespace-nowrap">GST %</th>
                     <th className="px-2 py-2 text-center font-bold whitespace-nowrap">EXPIRY</th>
                     <th className="px-2.5 py-2 text-right font-bold whitespace-nowrap">TOTAL (MVR)</th>
-                    <th className="px-2 py-2 text-center font-bold whitespace-nowrap w-12">ACTION</th>
+                    <th className="px-2 py-2 text-center font-bold whitespace-nowrap w-16">ACTION</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60 font-mono">
@@ -4076,9 +4256,27 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     cartItems.map((item, idx) => {
                       const prod = products.find(p => p && p.id === item.productId);
                       const packMult = getPackingMultiplier(item.packingType, prod?.unit);
+                      const isEditingThisRow = editingCartIdx === idx;
                       return (
-                        <tr key={idx} className="hover:bg-secondary/30 transition-colors">
-                          <td className="px-2 py-2.5 font-bold text-muted-foreground text-center">{idx + 1}</td>
+                        <tr
+                          key={idx}
+                          onDoubleClick={(e) => {
+                            if ((e.target as HTMLElement)?.closest("button")) return;
+                            handleEditCartRow(idx);
+                          }}
+                          title="Double-click row to edit in top bar"
+                          className={`transition-colors cursor-pointer ${
+                            isEditingThisRow
+                              ? "bg-amber-500/15 ring-1 ring-inset ring-amber-500/40"
+                              : "hover:bg-secondary/30"
+                          }`}
+                        >
+                          <td className="px-2 py-2.5 font-bold text-muted-foreground text-center">
+                            {idx + 1}
+                            {isEditingThisRow && (
+                              <span className="block text-[8px] font-sans uppercase text-amber-600 dark:text-amber-400 font-extrabold">EDIT</span>
+                            )}
+                          </td>
                           <td className="px-2.5 py-2.5 font-bold text-foreground min-w-[200px] text-xs sm:text-[13px]">{prod?.name || (item as any).productName || "Product Item"}</td>
                           <td className="px-2 py-2.5 text-center text-muted-foreground font-semibold whitespace-nowrap">{item.packingType || "Standard"}</td>
                           <td className="px-2 py-2.5 text-center whitespace-nowrap">
@@ -4146,16 +4344,26 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               className="w-full px-1.5 py-0.5 text-center tabular-nums text-xs border border-border rounded bg-secondary/40"
                             />
                           </td>
-                          <td className="px-2.5 py-2.5 text-right font-bold text-primary text-xs sm:text-sm whitespace-nowrap">MVR {item.grandTotal.toFixed(2)}</td>
+                          <td className="px-2.5 py-2.5 text-right font-bold text-primary text-xs sm:text-sm whitespace-nowrap">MVR {fmtAmount(item.grandTotal)}</td>
                           <td className="px-2 py-2.5 text-center whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveItem(idx)}
-                              className="text-red-500 hover:text-red-700 p-1 hover:bg-red-500/10 rounded transition-all"
-                              title="Delete Line Item"
-                            >
-                              <Trash2 size={15} />
-                            </button>
+                            <div className="inline-flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleEditCartRow(idx)}
+                                className="text-amber-600 hover:text-amber-700 p-1 hover:bg-amber-500/10 rounded transition-all cursor-pointer"
+                                title="Edit Line Item (or double-click row)"
+                              >
+                                <Edit size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveItem(idx)}
+                                className="text-red-500 hover:text-red-700 p-1 hover:bg-red-500/10 rounded transition-all cursor-pointer"
+                                title="Delete Line Item"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -4195,7 +4403,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               </div>
               <div>
                 <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">SUB TOTAL</span>
-                <span className="text-base font-bold font-mono text-foreground">MVR {invoiceTotals.subTotal.toFixed(2)}</span>
+                <span className="text-base font-bold font-mono text-foreground">MVR {fmtAmount(invoiceTotals.subTotal)}</span>
               </div>
               {/* DISCOUNT INPUT */}
               <div className="bg-primary/10 border border-primary/25 p-1 rounded-lg">
@@ -4221,14 +4429,14 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   </button>
                   {invoiceTotals.discountAmount > 0 && (
                     <span className="text-xs font-bold text-primary tabular-nums">
-                      -MVR {invoiceTotals.discountAmount.toFixed(2)}
+                      -MVR {fmtAmount(invoiceTotals.discountAmount)}
                     </span>
                   )}
                 </div>
               </div>
               <div>
                 <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">TAX GST (8%)</span>
-                <span className="text-base font-bold font-mono text-muted-foreground">MVR {invoiceTotals.tax.toFixed(2)}</span>
+                <span className="text-base font-bold font-mono text-muted-foreground">MVR {fmtAmount(invoiceTotals.tax)}</span>
               </div>
               
               {/* Grand Total / Total Qty Display */}
@@ -4239,7 +4447,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 <span className="text-2xl font-extrabold font-mono text-primary tracking-tight">
                   {transactionType === "stock_transfer" || transactionType === "delivery_note"
                     ? `${cartItems.reduce((s, i) => s + i.quantity, 0)} Units`
-                    : `MVR ${invoiceTotals.grandTotal.toFixed(2)}`}
+                    : `MVR ${fmtAmount(invoiceTotals.grandTotal)}`}
                 </span>
               </div>
             </div>
@@ -4248,7 +4456,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
               <button
                 type="button"
-                onClick={() => { setCartItems([]); setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS }); toast.info("Cleared transfer sheet."); }}
+                onClick={() => { setCartItems([]); setEditingCartIdx(null); setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS }); toast.info("Cleared transfer sheet."); }}
                 className="px-3.5 py-2.5 sm:py-2 min-h-[42px] sm:min-h-[38px] bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer"
               >
                 CLEAR SHEET
@@ -4371,6 +4579,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         <ViberShareInvoiceModal
           invoice={viberShareInvoice}
           products={products}
+          customers={customers}
           activeCompanyId={activeCompanyId}
           onClose={() => setViberShareInvoice(null)}
         />

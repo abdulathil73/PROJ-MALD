@@ -183,10 +183,12 @@ export function resolveBillingPayments(params: {
   const remaining = roundMoney(grandTotal - totalAllocated);
 
   if (Math.abs(totalAllocated - grandTotal) > 0.05) {
+    const fmtM = (v: number) =>
+      v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const diffMsg =
       remaining > 0
-        ? `Remaining MVR ${remaining.toFixed(2)} is still unpaid.`
-        : `Overpaid by MVR ${Math.abs(remaining).toFixed(2)}.`;
+        ? `Remaining MVR ${fmtM(remaining)} is still unpaid.`
+        : `Overpaid by MVR ${fmtM(Math.abs(remaining))}.`;
     return {
       payments,
       effectivePaymentType: "cash",
@@ -196,7 +198,7 @@ export function resolveBillingPayments(params: {
       totalAllocated,
       remaining,
       isValid: false,
-      error: `Split payment mismatch! ${diffMsg} Total entered: MVR ${totalAllocated.toFixed(2)}, Bill Total: MVR ${grandTotal.toFixed(2)}.`,
+      error: `Split payment mismatch! ${diffMsg} Total entered: MVR ${fmtM(totalAllocated)}, Bill Total: MVR ${fmtM(grandTotal)}.`,
     };
   }
 

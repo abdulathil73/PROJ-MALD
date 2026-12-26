@@ -7,6 +7,7 @@ import {
   RotateCcw,
   CircleCheck,
 } from "lucide-react";
+import { fmtAmount } from "../utils/appUtils";
 import {
   CASH_BILLING_PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
@@ -94,16 +95,16 @@ export default function CashBillingPaymentPanel({
               </span>
             ) : !hasAnyEntered ? (
               <span className="px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/25 text-[10px] font-bold">
-                Default: Full Cash (MVR {safeGrandTotal.toFixed(2)}) — or enter split amounts below
+                Default: Full Cash (MVR {fmtAmount(safeGrandTotal)}) — or enter split amounts below
               </span>
             ) : (
               <>
                 <span className="text-muted-foreground font-semibold">
                   Paid / Allocated:{" "}
                   <strong className="text-foreground font-mono">
-                    MVR {totalAllocated.toFixed(2)}
+                    MVR {fmtAmount(totalAllocated)}
                   </strong>{" "}
-                  / MVR {safeGrandTotal.toFixed(2)}
+                  / MVR {fmtAmount(safeGrandTotal)}
                 </span>
 
                 {isMatched ? (
@@ -113,11 +114,11 @@ export default function CashBillingPaymentPanel({
                   </span>
                 ) : isOver ? (
                   <span className="px-2 py-0.5 rounded bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30 text-[10px] font-bold">
-                    Over by MVR {Math.abs(diff).toFixed(2)}
+                    Over by MVR {fmtAmount(Math.abs(diff))}
                   </span>
                 ) : (
                   <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold">
-                    Remaining: MVR {diff.toFixed(2)}
+                    Remaining: MVR {fmtAmount(diff)}
                   </span>
                 )}
               </>
@@ -176,14 +177,14 @@ export default function CashBillingPaymentPanel({
                   className={`px-1.5 py-0.5 rounded border text-[9px] tabular-nums font-bold uppercase transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${meta.fillBtn}`}
                   title={
                     fillAmount > 0
-                      ? `Fill MVR ${fillAmount.toFixed(2)} into ${PAYMENT_METHOD_LABELS[method]}`
+                      ? `Fill MVR ${fmtAmount(fillAmount)} into ${PAYMENT_METHOD_LABELS[method]}`
                       : `No remaining balance to fill`
                   }
                 >
                   {!hasAnyEntered && safeGrandTotal > 0
                     ? "Full"
                     : fillAmount > 0 && !isPositive
-                    ? `+${fillAmount.toFixed(0)}`
+                    ? `+${fmtAmount(fillAmount, 0)}`
                     : "Fill"}
                 </button>
               </div>

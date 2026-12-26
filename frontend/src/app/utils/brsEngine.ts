@@ -1,4 +1,5 @@
 import type { StockEntry, Voucher } from "../types";
+import { fmtAmount } from "./appUtils";
 import { getNormalizedEntryPayments } from "./splitPaymentUtils";
 import { getVoucherUsdDisplayInfo } from "./voucherUtils";
 
@@ -1180,7 +1181,7 @@ export function reconcileBankStatement(params: {
         reason:
           bankRow.direction !== bookRow.direction
             ? `Manually linked with opposite direction (Bank ${bankRow.direction} vs Book ${bookRow.direction})`
-            : `Manually linked with amount variance of ${amtDiff >= 0 ? "+" : ""}${amtDiff.toFixed(2)}`,
+            : `Manually linked with amount variance of ${amtDiff >= 0 ? "+" : ""}${fmtAmount(amtDiff)}`,
       });
     }
   }
@@ -1232,7 +1233,7 @@ export function reconcileBankStatement(params: {
         score += Math.min(20, tokenOverlap * 8);
         reasons.push("Party/Narration match");
       }
-      reasons.push(amtDiff <= 0.01 ? "Exact amount" : `Within tolerance (${amtDiff.toFixed(2)})`);
+      reasons.push(amtDiff <= 0.01 ? "Exact amount" : `Within tolerance (${fmtAmount(amtDiff)})`);
 
       exactCandidates.push({
         bankRow,
@@ -1317,7 +1318,7 @@ export function reconcileBankStatement(params: {
 
       const diff = round2(bankRow.amount - bookRow.amount);
       parts.push(
-        `Bank ${bankRow.amount.toFixed(2)} vs Report ${bookRow.amount.toFixed(2)} (Diff: ${diff >= 0 ? "+" : ""}${diff.toFixed(2)})`
+        `Bank ${fmtAmount(bankRow.amount)} vs Report ${fmtAmount(bookRow.amount)} (Diff: ${diff >= 0 ? "+" : ""}${fmtAmount(diff)})`
       );
 
       mismatchCandidates.push({

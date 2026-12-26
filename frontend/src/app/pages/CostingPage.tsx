@@ -3,7 +3,7 @@ import { Package, Warehouse, ArrowDownToLine, ArrowUpFromLine, SlidersHorizontal
 import { toast } from "sonner";
 import type { Category, Product, Supplier, StockEntry } from "../types";
 import {
-  setupPdfWorker, PRECONFIGURED_COMPANIES, getBaseProductName, formatDDMMYYYY
+  setupPdfWorker, PRECONFIGURED_COMPANIES, fmtAmount, getBaseProductName, formatDDMMYYYY
 } from "../utils/appUtils";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { allocateInwardCostToItems, computeInwardCostingSummary } from "../utils/costingUtils";
@@ -405,15 +405,15 @@ function CostingPage({
       y += 8;
       doc.setFont("helvetica", "normal");
       doc.text("Base Purchase Invoice Amount", 18, y + 5);
-      doc.text(`${selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}${inwardSummary.baseForeignValue.toFixed(2)}`, 110, y + 5);
-      doc.text(`MVR ${basePurchaseMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 190, y + 5, { align: "right" });
+      doc.text(`${selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}${fmtAmount(inwardSummary.baseForeignValue)}`, 110, y + 5);
+      doc.text(`MVR ${fmtAmount(basePurchaseMvr)}`, 190, y + 5, { align: "right" });
 
       y += 7;
       doc.setFillColor(248, 250, 252);
       doc.rect(14, y, 182, 7, "F");
       doc.text("Freight Charges (USD)", 18, y + 5);
-      doc.text(`$${freightChargesUsdNum.toFixed(2)} USD`, 110, y + 5);
-      doc.text(`MVR ${freightChargesMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 190, y + 5, { align: "right" });
+      doc.text(`$${fmtAmount(freightChargesUsdNum)} USD`, 110, y + 5);
+      doc.text(`MVR ${fmtAmount(freightChargesMvr)}`, 190, y + 5, { align: "right" });
 
       y += 12;
       doc.setFont("helvetica", "bold");
@@ -992,7 +992,7 @@ function CostingPage({
                   <option value="">-- Manual {selectedCurrency} Invoice Entry --</option>
                   {purchaseBills.map(b => (
                     <option key={b.id} value={b.id}>
-                      #{b.invoiceNo || b.id.slice(0, 6)} | {b.partner} | MVR {(b.grandTotal || 0).toFixed(0)}
+                      #{b.invoiceNo || b.id.slice(0, 6)} | {b.partner} | MVR {fmtAmount(b.grandTotal || 0)}
                     </option>
                   ))}
                 </Select>
@@ -1035,7 +1035,7 @@ function CostingPage({
                   </label>
                   {parsedItems.length > 0 && (
                     <span className="text-[9px] tabular-nums text-muted-foreground">
-                      Items Sum: {itemsSubtotalUsd.toFixed(2)}
+                      Items Sum: {fmtAmount(itemsSubtotalUsd)}
                     </span>
                   )}
                 </div>
@@ -1198,7 +1198,7 @@ function CostingPage({
                           .filter(p => !quickAddSearch || p.name.toLowerCase().includes(quickAddSearch.toLowerCase()) || (p.category && p.category.toLowerCase().includes(quickAddSearch.toLowerCase())))
                           .map(p => {
                             const costMvr = Number(p.buyPrice) || Number((p as any).standardPurchaseCost) || 0;
-                            const costForeign = costMvr > 0 && activeRate > 0 ? (costMvr / activeRate).toFixed(2) : "0.00";
+                            const costForeign = costMvr > 0 && activeRate > 0 ? fmtAmount(costMvr / activeRate) : "0.00";
                             return (
                               <button
                                 key={p.id}
@@ -1218,7 +1218,7 @@ function CostingPage({
                                   <div className="font-extrabold text-primary">
                                     {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{costForeign}
                                   </div>
-                                  <div className="text-[9px] text-muted-foreground">MVR {costMvr.toFixed(2)}</div>
+                                  <div className="text-[9px] text-muted-foreground">MVR {fmtAmount(costMvr)}</div>
                                 </div>
                               </button>
                             );
@@ -1340,7 +1340,7 @@ function CostingPage({
                                 <datalist id={`costing-products-datalist-${item.id}`}>
                                   {allCreatedProducts.map(p => (
                                     <option key={p.id} value={p.name}>
-                                      {p.category ? `[${p.category}] ` : ""}{p.buyPrice ? `MVR ${p.buyPrice}` : ""}
+                                      {p.category ? `[${p.category}] ` : ""}{p.buyPrice ? `MVR ${fmtAmount(p.buyPrice)}` : ""}
                                     </option>
                                   ))}
                                 </datalist>
@@ -1352,7 +1352,7 @@ function CostingPage({
                                       .filter(p => !item.name || p.name.toLowerCase().includes(item.name.toLowerCase()) || (p.category && p.category.toLowerCase().includes(item.name.toLowerCase())))
                                       .map(p => {
                                         const costMvr = Number(p.buyPrice) || Number((p as any).standardPurchaseCost) || 0;
-                                        const costForeign = costMvr > 0 && activeRate > 0 ? (costMvr / activeRate).toFixed(2) : "0.00";
+                                        const costForeign = costMvr > 0 && activeRate > 0 ? fmtAmount(costMvr / activeRate) : "0.00";
                                         return (
                                           <button
                                             key={p.id}
@@ -1372,7 +1372,7 @@ function CostingPage({
                                               <div className="font-extrabold text-primary">
                                                 {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{costForeign}
                                               </div>
-                                              <div className="text-[9px] text-muted-foreground">MVR {costMvr.toFixed(2)}</div>
+                                              <div className="text-[9px] text-muted-foreground">MVR {fmtAmount(costMvr)}</div>
                                             </div>
                                           </button>
                                         );
@@ -1736,9 +1736,9 @@ function CostingPage({
                   onChange={e => {
                     const prod = allCreatedProducts.find(p => p.id === e.target.value);
                     if (prod) {
-                      const cost = (Number(prod.buyPrice) || Number((prod as any).standardPurchaseCost) || 0).toFixed(2);
-                      setOutwardBaseMvr(cost);
-                      toast.success(`Loaded domestic cost for "${prod.name}": MVR ${cost}`);
+                      const costNum = Number(prod.buyPrice) || Number((prod as any).standardPurchaseCost) || 0;
+                      setOutwardBaseMvr(costNum.toFixed(2));
+                      toast.success(`Loaded domestic cost for "${prod.name}": MVR ${fmtAmount(costNum)}`);
                     }
                   }}
                   className="w-full mb-2 px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
@@ -1746,7 +1746,7 @@ function CostingPage({
                   <option value="">-- Select Created Product to Load Cost --</option>
                   {allCreatedProducts.map(p => (
                     <option key={p.id} value={p.id}>
-                      {p.name} (Cost: MVR {(Number(p.buyPrice) || Number((p as any).standardPurchaseCost) || 0).toFixed(2)})
+                      {p.name} (Cost: MVR {fmtAmount(Number(p.buyPrice) || Number((p as any).standardPurchaseCost) || 0)})
                     </option>
                   ))}
                 </Select>
@@ -1823,18 +1823,18 @@ function CostingPage({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
               <div className="p-4 bg-card rounded-lg border border-border shadow-sm">
                 <span className="text-[10px] text-muted-foreground uppercase font-bold block">Total Outward Cost</span>
-                <span className="text-lg font-extrabold text-foreground mt-1 block">MVR {outwardTotalCostMvr.toFixed(2)}</span>
+                <span className="text-lg font-extrabold text-foreground mt-1 block">MVR {fmtAmount(outwardTotalCostMvr)}</span>
               </div>
 
               <div className="p-4 bg-card rounded-lg border border-primary/25 shadow-sm">
                 <span className="text-[10px] text-primary uppercase font-bold block">Selling Price (MVR)</span>
-                <span className="text-lg font-extrabold text-primary mt-1 block">MVR {outwardSellingPriceMvr.toFixed(2)}</span>
+                <span className="text-lg font-extrabold text-primary mt-1 block">MVR {fmtAmount(outwardSellingPriceMvr)}</span>
               </div>
 
               <div className="p-4 bg-card rounded-lg border border-blue-500/30 shadow-sm">
                 <span className="text-[10px] text-blue-600 uppercase font-bold block">Export Quote ({selectedCurrency})</span>
                 <span className="text-lg font-extrabold text-blue-600 mt-1 block">
-                  {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{outwardSellingPriceUsd.toFixed(2)} {selectedCurrency}
+                  {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{fmtAmount(outwardSellingPriceUsd)} {selectedCurrency}
                 </span>
               </div>
             </div>
@@ -1842,7 +1842,7 @@ function CostingPage({
             <div className="p-4 bg-primary text-white rounded-lg text-center font-bold text-xs flex flex-col sm:flex-row justify-between items-center px-6 gap-2 shadow-md">
               <span className="">NET PROFIT PER UNIT:</span>
               <span className="text-base font-extrabold">
-                MVR {outwardProfitMvr.toFixed(2)} ({selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{(outwardProfitMvr / activeRate).toFixed(2)} {selectedCurrency})
+                MVR {fmtAmount(outwardProfitMvr)} ({selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{fmtAmount(outwardProfitMvr / activeRate)} {selectedCurrency})
               </span>
             </div>
           </div>
@@ -1976,9 +1976,9 @@ function CostingPage({
                             <tr key={item.id} className="hover:bg-secondary/20">
                               <td className="p-2 font-semibold text-foreground">{item.name}</td>
                               <td className="p-2 text-right font-bold">{item.quantity}</td>
-                              <td className="p-2 text-right">{selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{item.unitPriceUsd.toFixed(2)}</td>
-                              <td className="p-2 text-right font-bold text-primary">MVR {amtMvr.toFixed(2)}</td>
-                              <td className="p-2 text-right font-black text-amber-700 bg-amber-500/10">MVR {stdCost.toFixed(2)}</td>
+                              <td className="p-2 text-right">{selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{fmtAmount(item.unitPriceUsd)}</td>
+                              <td className="p-2 text-right font-bold text-primary">MVR {fmtAmount(amtMvr)}</td>
+                              <td className="p-2 text-right font-black text-amber-700 bg-amber-500/10">MVR {fmtAmount(stdCost)}</td>
                             </tr>
                           );
                         })}

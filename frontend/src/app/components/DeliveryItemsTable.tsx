@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Camera, CircleCheck, ImagePlus, Loader2, Replace, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import type { InvoiceItem, Product, StockEntry } from "../types";
+import { formatStockQty } from "../packingUtils";
 
 type Status = "delivered" | "not_delivered" | "";
 
@@ -108,8 +109,8 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
   };
 
   const gridCols = readOnly
-    ? (allowPhoto ? "36px minmax(160px,2.2fr) 110px 90px 140px minmax(130px,1.4fr)" : "36px minmax(160px,2.2fr) 110px 90px 140px")
-    : (allowPhoto ? "36px minmax(160px,2.2fr) 110px 90px 140px 230px minmax(130px,1.4fr)" : "36px minmax(160px,2.2fr) 110px 90px 140px 230px");
+    ? (allowPhoto ? "36px minmax(150px,2fr) 110px 76px 84px 132px minmax(130px,1.3fr)" : "36px minmax(150px,2fr) 110px 76px 84px 132px")
+    : (allowPhoto ? "36px minmax(150px,2fr) 110px 76px 84px 132px 220px minmax(130px,1.3fr)" : "36px minmax(150px,2fr) 110px 76px 84px 132px 220px");
 
   return (
     <div className="overflow-x-auto" role="table">
@@ -123,7 +124,7 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
           onChange={(e) => handleFile(e.target.files?.[0])}
         />
       )}
-      <div className="min-w-[760px] text-[13px] font-sans">
+      <div className="min-w-[840px] text-[13px] font-sans">
         <div
           role="row"
           className="grid items-center gap-3 px-3 py-2 text-xs text-muted-foreground font-medium border-b border-border bg-secondary/60"
@@ -131,6 +132,7 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
         >
           <div>#</div>
           <div>Product</div>
+          <div>Packing Type</div>
           <div className="text-right">Quantity</div>
           <div>Godown</div>
           <div>Status</div>
@@ -153,8 +155,11 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
             >
               <div className="text-muted-foreground tabular-nums">{idx + 1}</div>
               <div className="font-medium text-foreground truncate" title={name}>{name}</div>
-              <div className="text-right whitespace-nowrap tabular-nums">
-                {item.quantity} {item.packingType || prod?.unit || "units"}
+              <div className="text-xs font-medium text-muted-foreground truncate" title={item.packingType || ""}>
+                {item.packingType || "—"}
+              </div>
+              <div className="text-right whitespace-nowrap tabular-nums font-semibold text-foreground">
+                {formatStockQty(item.quantity, 3)}
               </div>
               <div>
                 <span className="px-1.5 py-0.5 bg-secondary rounded border border-border text-[13px] font-mono">

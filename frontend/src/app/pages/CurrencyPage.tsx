@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { ArrowLeftRight, Coins, RefreshCw } from "lucide-react";
+import { fmtAmount } from "../utils/appUtils";
 import { Select } from "../components/SearchableSelect";
 
 // ─── Currency & FX Exchange Rates Console ────────────────────────────────────
@@ -180,7 +181,7 @@ export function CurrencyPage({
 
           <div className="text-xs text-muted-foreground flex justify-between pt-0.5 tabular-nums">
             <span>MVR 1,000.00</span>
-            <span className="font-semibold text-foreground">${usdRate > 0 ? (1000 / usdRate).toFixed(2) : "0.00"} USD</span>
+            <span className="font-semibold text-foreground">${usdRate > 0 ? fmtAmount(1000 / usdRate) : "0.00"} USD</span>
           </div>
         </div>
       </div>

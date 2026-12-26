@@ -3,7 +3,7 @@ import { TrendingDown, Warehouse, SlidersHorizontal, Search, CheckCheck, AlertTr
 import { toast } from "sonner";
 import type { Godown, Category, Product, StockEntry } from "../types";
 import {
-  PRECONFIGURED_COMPANIES, fmt, formatDDMMYYYY
+  PRECONFIGURED_COMPANIES, fmt, fmtAmount, formatDDMMYYYY
 } from "../utils/appUtils";
 import {
   Badge
@@ -170,7 +170,7 @@ function ExpirySalePage({
         })
       });
       if (res.ok) {
-        toast.success(`Updated Master Selling Price of ${item.product.name} to MVR ${item.offerPrice} (${item.discountPercent}% Expiry Offer)!`);
+        toast.success(`Updated Master Selling Price of ${item.product.name} to MVR ${fmtAmount(item.offerPrice)} (${item.discountPercent}% Expiry Offer)!`);
         onRefresh();
       }
     } catch (e: any) {
@@ -180,7 +180,7 @@ function ExpirySalePage({
 
   const handleCopyWhatsAppNotice = (item: typeof offerItems[0]) => {
     const activeCompName = (PRECONFIGURED_COMPANIES.find(c => c && c.id === (localStorage.getItem("active_company_id") || "fb_evening"))?.name || "F&B Evening Store Pvt Ltd").toUpperCase();
-    const msg = `*${activeCompName} - SPECIAL EXPIRY CLEARANCE SALE!* \n\nDear Valued Buyer,\n\nWe are offering a massive *${item.discountPercent}% DISCOUNT* on fresh stock approaching expiry date in Warehouse ${item.godown}:\n\n*Product:* ${item.product.name}\n*Original Price:* MVR ${item.originalPrice}/${item.product.unit}\n*SPECIAL OFFER PRICE:* MVR ${item.offerPrice}/${item.product.unit} (Save MVR ${item.savings}/${item.product.unit}!)\n*Days to Expiry:* ${item.daysRemaining} Days (${formatDDMMYYYY(item.expiryDate)})\n*Available Stock:* ${item.stock} ${item.product.unit}\n\n*Hurry, limited stock remaining! Call or message us to place order now.*`;
+    const msg = `*${activeCompName} - SPECIAL EXPIRY CLEARANCE SALE!* \n\nDear Valued Buyer,\n\nWe are offering a massive *${item.discountPercent}% DISCOUNT* on fresh stock approaching expiry date in Warehouse ${item.godown}:\n\n*Product:* ${item.product.name}\n*Original Price:* MVR ${fmtAmount(item.originalPrice)}/${item.product.unit}\n*SPECIAL OFFER PRICE:* MVR ${fmtAmount(item.offerPrice)}/${item.product.unit} (Save MVR ${fmtAmount(item.savings)}/${item.product.unit}!)\n*Days to Expiry:* ${item.daysRemaining} Days (${formatDDMMYYYY(item.expiryDate)})\n*Available Stock:* ${item.stock} ${item.product.unit}\n\n*Hurry, limited stock remaining! Call or message us to place order now.*`;
     
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(msg);
@@ -192,7 +192,7 @@ function ExpirySalePage({
 
   const handleCopyViberNotice = (item: typeof offerItems[0]) => {
     const activeCompName = (PRECONFIGURED_COMPANIES.find(c => c && c.id === (localStorage.getItem("active_company_id") || "fb_evening"))?.name || "F&B Evening Store Pvt Ltd").toUpperCase();
-    const msg = `*VIBER EXPIRY SALE ALERT - ${activeCompName}*\n\n*${item.discountPercent}% OFF CLEARANCE DEAL!*\nProduct: ${item.product.name}\nOffer Price: MVR ${item.offerPrice}/${item.product.unit} (Was MVR ${item.originalPrice})\nWarehouse: Godown ${item.godown} (${item.stock} ${item.product.unit} in stock)\nExpiry Date: ${formatDDMMYYYY(item.expiryDate)} (${item.daysRemaining} days left)\n\nReply to claim deal!`;
+    const msg = `*VIBER EXPIRY SALE ALERT - ${activeCompName}*\n\n*${item.discountPercent}% OFF CLEARANCE DEAL!*\nProduct: ${item.product.name}\nOffer Price: MVR ${fmtAmount(item.offerPrice)}/${item.product.unit} (Was MVR ${fmtAmount(item.originalPrice)})\nWarehouse: Godown ${item.godown} (${item.stock} ${item.product.unit} in stock)\nExpiry Date: ${formatDDMMYYYY(item.expiryDate)} (${item.daysRemaining} days left)\n\nReply to claim deal!`;
 
     void copyTextReliably(msg);
     openViberProtocol(buildViberDirectUrl("", msg));
@@ -346,16 +346,16 @@ function ExpirySalePage({
                 {/* Pricing & Discount Calculation */}
                 <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg flex justify-between items-center font-mono">
                   <div>
-                    <div className="text-[10px] text-muted-foreground line-through">Standard Price: MVR {item.originalPrice}</div>
+                    <div className="text-[10px] text-muted-foreground line-through">Standard Price: MVR {fmtAmount(item.originalPrice)}</div>
                     <div className="text-lg font-extrabold text-green-600 dark:text-green-400">
-                      MVR {item.offerPrice} <span className="text-xs font-normal">/{item.product.unit}</span>
+                      MVR {fmtAmount(item.offerPrice)} <span className="text-xs font-normal">/{item.product.unit}</span>
                     </div>
                   </div>
                   <div className="text-right">
                     <span className="text-xs font-extrabold text-amber-700 dark:text-amber-400 bg-amber-200 dark:bg-amber-950 px-2 py-0.5 rounded">
                       -{item.discountPercent}% OFF
                     </span>
-                    <div className="text-[10px] text-primary font-bold mt-1">Save MVR {item.savings}/{item.product.unit}</div>
+                    <div className="text-[10px] text-primary font-bold mt-1">Save MVR {fmtAmount(item.savings)}/{item.product.unit}</div>
                   </div>
                 </div>
               </div>

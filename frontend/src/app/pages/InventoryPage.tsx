@@ -3,7 +3,7 @@ import { Package, Search, X, PlusCircle, Keyboard, Lock, Filter, Boxes } from "l
 import { toast } from "sonner";
 import type { Product, StockEntry } from "../types";
 import {
-  CATEGORY_COLORS, fmt, getAvailableMasterCategories
+  CATEGORY_COLORS, fmt, fmtAmount, getAvailableMasterCategories
 } from "../utils/appUtils";
 import { computeHeldStockSummary } from "../utils/quotationHoldUtils";
 import { computeStockByPackingTypes, formatStockQty } from "../packingUtils";
@@ -402,7 +402,7 @@ function InventoryPage({
                               const pPrice = (p as any).packingPrices?.[pt];
                               return (
                                 <span key={idx} className="px-1.5 py-0.5 rounded text-[11px] font-medium tabular-nums bg-secondary text-foreground border border-border">
-                                  {pt} {pPrice ? `(MVR ${pPrice})`: ""}
+                                  {pt} {pPrice ? `(MVR ${fmtAmount(pPrice)})`: ""}
                                 </span>
                               );
                             })}

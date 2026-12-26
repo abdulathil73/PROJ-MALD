@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import type { Voucher } from "../types";
 import type { UserItem } from "./MasterConsoleView";
 import {
-  DEFAULT_EMPLOYEES
+  DEFAULT_EMPLOYEES, fmtAmount
 } from "../utils/appUtils";
 import { classifyMasterLedgers, useMasterLedgers } from "../utils/masterLedgers";
 import { Select } from "../components/SearchableSelect";
@@ -527,15 +527,15 @@ function SalarySheetPage({
               <div className="pt-2 flex justify-between"><span>Employee Name:</span><strong>{selectedPaySlipEmp.employeeName}</strong></div>
               <div className="pt-2 flex justify-between"><span>Employee ID:</span><strong>{selectedPaySlipEmp.employeeId}</strong></div>
               <div className="pt-2 flex justify-between"><span>Role:</span><strong>{selectedPaySlipEmp.role}</strong></div>
-              <div className="pt-2 flex justify-between"><span>Basic Salary:</span><span>MVR {selectedPaySlipEmp.basicSalary?.toLocaleString()}</span></div>
+              <div className="pt-2 flex justify-between"><span>Basic Salary:</span><span>MVR {fmtAmount(selectedPaySlipEmp.basicSalary)}</span></div>
               <div className="pt-2 flex justify-between"><span>Worked Days (of 30):</span><span>{selectedPaySlipEmp.workedDays} days</span></div>
-              <div className="pt-2 flex justify-between"><span>Earned Basic:</span><span>MVR {Math.round(selectedPaySlipEmp.earnedBasic)?.toLocaleString()}</span></div>
-              <div className="pt-2 flex justify-between"><span>Allowances:</span><span>MVR {selectedPaySlipEmp.allowances?.toLocaleString()}</span></div>
-              <div className="pt-2 flex justify-between"><span>Overtime Hours:</span><span>{selectedPaySlipEmp.overtimeHours} hrs (MVR {Math.round(selectedPaySlipEmp.earnedOt)})</span></div>
-              <div className="pt-2 flex justify-between text-red-500 font-bold"><span>Deductions:</span><span>-MVR {selectedPaySlipEmp.deductions?.toLocaleString()}</span></div>
+              <div className="pt-2 flex justify-between"><span>Earned Basic:</span><span>MVR {fmtAmount(selectedPaySlipEmp.earnedBasic)}</span></div>
+              <div className="pt-2 flex justify-between"><span>Allowances:</span><span>MVR {fmtAmount(selectedPaySlipEmp.allowances)}</span></div>
+              <div className="pt-2 flex justify-between"><span>Overtime Hours:</span><span>{selectedPaySlipEmp.overtimeHours} hrs (MVR {fmtAmount(selectedPaySlipEmp.earnedOt)})</span></div>
+              <div className="pt-2 flex justify-between text-red-500 font-bold"><span>Deductions:</span><span>-MVR {fmtAmount(selectedPaySlipEmp.deductions)}</span></div>
               <div className="pt-3 flex justify-between text-primary font-extrabold text-sm border-border">
                 <span>Net Pay Disbursed:</span>
-                <span>MVR {Math.round(selectedPaySlipEmp.net)?.toLocaleString()}</span>
+                <span>MVR {fmtAmount(selectedPaySlipEmp.net)}</span>
               </div>
             </div>
 

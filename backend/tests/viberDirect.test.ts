@@ -109,8 +109,8 @@ test("buildInvoiceViberMessage formats invoice details, payment mode, and PDF li
   assert.ok(msg.includes("CITY SALES PVT LTD"));
   assert.ok(msg.includes("TAX INVOICE #INV-2026-01"));
   assert.ok(msg.includes("HAFIL INVESTMENT"));
-  assert.ok(msg.includes("10 BOTTLE x NESCAFE-12X200G"));
-  assert.ok(msg.includes("MVR 1500.00"));
+  assert.ok(msg.includes("10 x NESCAFE-12X200G"));
+  assert.ok(msg.includes("MVR 1,500.00"));
   assert.ok(msg.includes("https://rjgoc.com/api/uploads/viber-pdfs/1234_INV-2026-01.pdf"));
 });
 
@@ -150,6 +150,7 @@ test("POST /api/uploads/viber-pdf validates PDF header, stores file, and serves 
     assert.equal(body, samplePdf);
   } finally {
     server.close();
+    (server as any).closeAllConnections?.();
     if (uploadedFileName) {
       const storedPath = path.resolve("backend/uploads/viber-pdfs", uploadedFileName);
       fs.rmSync(storedPath, { force: true });

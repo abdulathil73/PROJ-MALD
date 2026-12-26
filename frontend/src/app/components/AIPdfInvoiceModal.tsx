@@ -259,6 +259,8 @@ function AIPdfInvoiceModal({
     return d.toISOString().split("T")[0];
   });
   const [items, setItems] = useState<MatchedInvoiceItem[]>([]);
+  const [bulkGodown, setBulkGodown] = useState<string>("");
+  const [bulkExpiryDate, setBulkExpiryDate] = useState<string>("");
   const [validation, setValidation] = useState<InvoiceValidationResult | null>(null);
   const friendlyErrors = useMemo(() => toFriendlyErrors(validation?.errors || []), [validation]);
   // Only this warning is kept: prices in another currency would be booked unconverted.
@@ -306,6 +308,8 @@ function AIPdfInvoiceModal({
     setErrorMsg("");
     setSourceMeta(null);
     setItems([]);
+    setBulkGodown("");
+    setBulkExpiryDate("");
     setValidation(null);
     setSelectedSupplierId("");
   }, []);
@@ -495,7 +499,17 @@ function AIPdfInvoiceModal({
       setHeader(data.extracted.header);
       setMatchedSupplier(data.matchedSupplier);
       setSelectedSupplierId(data.matchedSupplier?.matchedSupplierId || "");
-      setItems((data.matchedItems || []).map((it: MatchedInvoiceItem) => ({ ...it, packingType: it.packingType ?? defaultPackingFor(it.matchedProductId, it) })));
+      const defaultGdn = companyGodowns[0] || "CGD";
+      setBulkGodown(defaultGdn);
+      setBulkExpiryDate("");
+      setItems(
+        (data.matchedItems || []).map((it: MatchedInvoiceItem) => ({
+          ...it,
+          godown: it.godown || defaultGdn,
+          expiryDate: it.expiryDate || null,
+          packingType: it.packingType ?? defaultPackingFor(it.matchedProductId, it),
+        }))
+      );
       setValidation(data.validation || null);
       setStep("review");
       toast.success(`Extracted ${data.matchedItems?.length || 0} item(s) from ${file.name}`);
@@ -537,6 +551,23 @@ function AIPdfInvoiceModal({
     const nextItems = items.filter((_, i) => i !== idx);
     setItems(nextItems);
     void revalidateOnServer(header, nextItems, selectedSupplierId);
+  };
+
+  const applyGodownToAllLines = (nextGodown: string) => {
+    setBulkGodown(nextGodown);
+    if (!nextGodown) return;
+    const nextItems = items.map((it) => ({ ...it, godown: nextGodown }));
+    setItems(nextItems);
+    toast.success(`Applied ${getGodownDisplayName(activeCompanyId, nextGodown)} to all ${nextItems.length} item(s).`);
+  };
+
+  const applyExpiryToAllLines = (nextExpiry: string) => {
+    setBulkExpiryDate(nextExpiry);
+    const nextItems = items.map((it) => ({ ...it, expiryDate: nextExpiry || null }));
+    setItems(nextItems);
+    if (nextExpiry) {
+      toast.success(`Applied expiry date to all ${nextItems.length} item(s).`);
+    }
   };
 
   const unmatchedCount = useMemo(() => items.filter((it) => !it.matchedProductId).length, [items]);
@@ -1008,13 +1039,46 @@ function AIPdfInvoiceModal({
 
               {/* Steps 4 & 5: Extracted Items & Catalogue Matching */}
               <div className="bg-secondary/15 border border-border rounded-lg p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-end justify-between gap-3">
                   <span className="text-[11px] tabular-nums font-bold text-muted-foreground">
                     Extracted Line Items ({items.length}) ·{" "}
                     <span className={unmatchedCount > 0 ? "text-amber-500" : "text-emerald-500"}>
                       {items.length - unmatchedCount} matched, {unmatchedCount} unmatched
                     </span>
                   </span>
+
+                  {/* Bulk Godown & Expiry Date assignment for all extracted rows */}
+                  <div className="flex flex-wrap items-end gap-2.5 bg-background/80 border border-border rounded-lg px-3 py-2">
+                    <div className="space-y-0.5">
+                      <label className="block text-[9.5px] uppercase font-bold text-muted-foreground">
+                        Set Godown (All Items)
+                      </label>
+                      <Select
+                        value={bulkGodown || companyGodowns[0] || ""}
+                        onChange={(e) => applyGodownToAllLines(e.target.value)}
+                        className="p-1.5 rounded border border-border bg-background text-xs font-bold min-w-[135px]"
+                      >
+                        {companyGodowns.map((g) => (
+                          <option key={g} value={g}>
+                            {getGodownDisplayName(activeCompanyId, g)}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div className="space-y-0.5">
+                      <label className="block text-[9.5px] uppercase font-bold text-muted-foreground">
+                        Set Expiry Date (All Items)
+                      </label>
+                      <DDMMYYYYDateInput
+                        allowClear
+                        wrapperClassName="w-36"
+                        value={bulkExpiryDate}
+                        onChange={(val) => applyExpiryToAllLines(val)}
+                        ariaLabel="Set Expiry Date for all extracted items"
+                        className="w-full p-1.5 rounded border border-border bg-background text-xs tabular-nums font-bold"
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 <div className="border border-border rounded-lg overflow-x-auto bg-background">
@@ -1024,6 +1088,7 @@ function AIPdfInvoiceModal({
                         <th className="p-2.5">Extracted Product / SKU / HSN</th>
                         <th className="p-2.5">Catalogue Match</th>
                         <th className="p-2.5">Godown</th>
+                        <th className="p-2.5">Expiry Date</th>
                         <th className="p-2.5">Packing Type</th>
                         <th className="p-2.5 text-right">Qty</th>
                         <th className="p-2.5">Unit</th>
@@ -1092,11 +1157,11 @@ function AIPdfInvoiceModal({
                               </Select>
                             </td>
 
-                            <td className="p-2">
+                            <td className="p-2 min-w-[130px]">
                               <Select
                                 value={it.godown || companyGodowns[0]}
                                 onChange={(e) => updateLineItem(idx, { godown: e.target.value })}
-                                className="p-1.5 rounded border border-border bg-background text-xs font-bold"
+                                className="w-full p-1.5 rounded border border-border bg-background text-xs font-bold min-w-[120px]"
                               >
                                 {companyGodowns.map((g) => (
                                   <option key={g} value={g}>
@@ -1104,6 +1169,17 @@ function AIPdfInvoiceModal({
                                   </option>
                                 ))}
                               </Select>
+                            </td>
+
+                            <td className="p-2 min-w-[135px]">
+                              <DDMMYYYYDateInput
+                                allowClear
+                                wrapperClassName="w-32"
+                                value={it.expiryDate || ""}
+                                onChange={(val) => updateLineItem(idx, { expiryDate: val || null })}
+                                ariaLabel={`Expiry Date for ${it.productName || `line ${idx + 1}`}`}
+                                className="w-full p-1.5 rounded border border-border bg-background text-xs tabular-nums font-semibold"
+                              />
                             </td>
 
                             <td className="p-2">
@@ -1299,7 +1375,7 @@ function AIPdfInvoiceModal({
                 disabled={unmatchedCount > 0 || invalidQtyOrPriceCount > 0 || Boolean(validation?.hasDuplicates)}
                 className="px-5 py-2 rounded-lg bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow flex items-center gap-2 cursor-pointer"
               >
-                <CircleCheck size={14} /> Auto-Fill Purchase Cart (Review & Save)
+                <CircleCheck size={14} /> Auto-Fill {mode === "sales" ? "Sales" : "Purchase"} Cart (Review & Save)
               </button>
             </div>
           </div>

@@ -1,7 +1,8 @@
-import type { Product, StockEntry } from "../types";
+import type { Customer, Product, StockEntry, Supplier } from "../types";
 import {
-  PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY
+  PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY, fmtAmount
 } from "./appUtils";
+import { formatStockQty } from "../packingUtils";
 import { PAYMENT_METHOD_LABELS, getNormalizedEntryPayments } from "./splitPaymentUtils";
 import { loadCompanyLogoDataUrl } from "./companyLogos";
 
@@ -14,7 +15,12 @@ export function invoicePdfFileName(invoice: StockEntry): string {
  * Builds the invoice PDF exactly as the invoice view's "PDF" button does (moved here unchanged so the
  * download and the Viber share produce the same document).
  */
-export async function buildInvoicePdf(invoice: StockEntry, products: Product[], activeCompanyId?: string) {
+export async function buildInvoicePdf(
+  invoice: StockEntry,
+  products: Product[],
+  activeCompanyId?: string,
+  partners?: { customers?: Customer[]; suppliers?: Supplier[] }
+) {
   const isSale = invoice.type === "out";
   const isQuotationDoc = invoice.subType === "quotation" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("QTN"));
   const isDeliveryNoteDoc = invoice.subType === "delivery_note" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("DN"));
@@ -42,11 +48,23 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
   const isMultiPayment = normalizedPayments.length > 1;
   const displayPaymentSummary = isMultiPayment
     ? normalizedPayments
-        .map((p) => `${PAYMENT_METHOD_LABELS[p.method]}: ${invSymbol}${p.amount.toFixed(2)}`)
+        .map((p) => `${PAYMENT_METHOD_LABELS[p.method]}: ${invSymbol}${fmtAmount(p.amount)}`)
         .join(" | ")
     : PAYMENT_METHOD_LABELS[
         (normalizedPayments[0]?.method || invoice.paymentType || "cash") as keyof typeof PAYMENT_METHOD_LABELS
       ] || (invoice.paymentType || "Cash").toUpperCase();
+
+  const cleanInfo = (val?: string | null) => {
+    const s = String(val || "").trim();
+    return !s || /^(n\/?a|none|null|undefined|-+|urp)$/i.test(s) ? "" : s;
+  };
+  const partnerNameKey = String(invoice.partner || "").trim().toLowerCase();
+  const matchedPartner = isSale
+    ? (partners?.customers || []).find((c) => c && String(c.name || "").trim().toLowerCase() === partnerNameKey)
+    : (partners?.suppliers || []).find((s) => s && String(s.name || "").trim().toLowerCase() === partnerNameKey);
+  const resolvedPartnerAddress = cleanInfo(invoice.partnerAddress) || cleanInfo(matchedPartner?.address);
+  const resolvedPartnerPhone = cleanInfo(invoice.partnerPhone) || cleanInfo(matchedPartner?.phone);
+  const resolvedPartnerGst = cleanInfo(invoice.partnerGST) || cleanInfo(matchedPartner?.gstNo);
 
 
     const { jsPDF } = await import("jspdf");
@@ -71,10 +89,18 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
     doc.setFontSize(13);
     doc.text(companyName.toUpperCase(), 105, 9, { align: "center" });
 
-    doc.setFontSize(8);
+    doc.setFontSize(7.5);
     doc.setFont("helvetica", "normal");
     if (postedCompany?.address) {
-      doc.text(postedCompany.address, 105, 14, { align: "center" });
+      doc.text(postedCompany.address, 105, 13.5, { align: "center" });
+    }
+    const compContactLine = [
+      postedCompany?.phone ? `Tel: ${postedCompany.phone}` : "",
+      postedCompany?.gstNo ? `TIN: ${postedCompany.gstNo}` : "",
+    ].filter(Boolean).join("  |  ");
+    if (compContactLine) {
+      doc.setFontSize(7);
+      doc.text(compContactLine, 105, 17.5, { align: "center" });
     }
 
     doc.setFont("helvetica", "bold");
@@ -103,50 +129,73 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
     }
 
     let y = 38;
+    const partnerBoxH = resolvedPartnerAddress ? 21 : 16;
     doc.setFillColor(248, 250, 252);
-    doc.rect(14, y, 182, 16, "F");
+    doc.rect(14, y, 182, partnerBoxH, "F");
     doc.setDrawColor(226, 232, 240);
-    doc.rect(14, y, 182, 16, "S");
+    doc.rect(14, y, 182, partnerBoxH, "S");
 
     doc.setFillColor(isSale ? 31 : 35, isSale ? 84 : 82, isSale ? 61 : 124);
-    doc.rect(14, y, 2.5, 16, "F");
+    doc.rect(14, y, 2.5, partnerBoxH, "F");
 
     doc.setTextColor(100, 116, 139);
-    doc.setFontSize(8);
+    doc.setFontSize(7.5);
     doc.setFont("helvetica", "bold");
-    doc.text((isSale ? "CUSTOMER NAME:" : "SUPPLIER NAME:").toUpperCase(), 20, y + 5);
+    doc.text((isSale ? "CUSTOMER DETAILS:" : "SUPPLIER DETAILS:").toUpperCase(), 20, y + 4.8);
 
     doc.setTextColor(15, 23, 42);
-    doc.setFontSize(11);
-    doc.text(invoice.partner || "N/A", 20, y + 11);
+    doc.setFontSize(10.5);
+    doc.text(invoice.partner || "N/A", 20, y + 10.5);
 
-    if (invoice.partnerGST) {
-      doc.setTextColor(100, 116, 139);
-      doc.setFontSize(8);
-      doc.text(`GSTIN: ${invoice.partnerGST}`, 190, y + 10, { align: "right" });
+    if (resolvedPartnerAddress) {
+      doc.setTextColor(71, 85, 105);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.5);
+      const addrLine = resolvedPartnerAddress.length > 78 ? resolvedPartnerAddress.slice(0, 78) + "..." : resolvedPartnerAddress;
+      doc.text(`Address: ${addrLine}`, 20, y + 16.5);
     }
 
-    y += 22;
+    if (resolvedPartnerGst) {
+      doc.setTextColor(100, 116, 139);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.text(`GSTIN: ${resolvedPartnerGst}`, 190, y + 9, { align: "right" });
+    }
+    if (resolvedPartnerPhone) {
+      doc.setTextColor(71, 85, 105);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.5);
+      doc.text(`Phone: ${resolvedPartnerPhone}`, 190, y + 14.5, { align: "right" });
+    }
+
+    y += partnerBoxH + 5;
     doc.setFillColor(15, 23, 42);
     doc.rect(14, y, 182, 8, "F");
 
     doc.setTextColor(255, 255, 255);
-    doc.setFontSize(7.5);
+    doc.setFontSize(7.2);
     doc.setFont("helvetica", "bold");
-    doc.text("PRODUCT DESCRIPTION", 18, y + 5.5);
-    doc.text("QTY", 88, y + 5.5, { align: "center" });
-    doc.text("RATE", 112, y + 5.5, { align: "right" });
-    doc.text("GST AMT", 138, y + 5.5, { align: "right" });
-    doc.text("EXPIRY", 162, y + 5.5, { align: "center" });
-    doc.text("TOTAL RATE", 192, y + 5.5, { align: "right" });
+    doc.text("PRODUCT DESCRIPTION", 17, y + 5.5);
+    doc.text("PACKING TYPE", 82, y + 5.5, { align: "center" });
+    doc.text("QTY", 104, y + 5.5, { align: "center" });
+    if (!isDeliveryNoteDoc) {
+      doc.text("RATE", 124, y + 5.5, { align: "right" });
+      doc.text("GST AMT", 145, y + 5.5, { align: "right" });
+    }
+    doc.text("EXPIRY", 164, y + 5.5, { align: "center" });
+    if (!isDeliveryNoteDoc) {
+      doc.text("TOTAL RATE", 193, y + 5.5, { align: "right" });
+    }
 
     y += 8;
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(8.5);
+    doc.setFontSize(8.2);
     doc.setTextColor(15, 23, 42);
 
     const itemsList = (invoice.items && invoice.items.length > 0) ? invoice.items : [{
       productId: invoice.productId,
+      productName: invoice.productName,
+      packingType: invoice.packingType,
       quantity: invoice.quantity || 1,
       pricePerUnit: invoice.pricePerUnit || 0,
       gstPercent: invoice.gstPercent || 0,
@@ -156,30 +205,36 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
 
     itemsList.forEach((item: any, idx: number) => {
       const prod = products.find(p => p && p.id === item.productId);
-      const pName = prod?.name || "Product Line Item";
-      const unit = prod?.unit || "";
-      const qtyStr = `${item.quantity} ${unit}`.trim();
-      const rateStr = (item.pricePerUnit || 0).toFixed(2);
+      const pName = prod?.name || item.productName || "Product Line Item";
+      const packStr = item.packingType || "-";
+      // Show ONLY numeric quantity (no base unit label); Packing Type is in its own column
+      const qtyStr = formatStockQty(Number(item.quantity || 0), 3);
+      const rateStr = fmtAmount(item.pricePerUnit || 0);
       const itemSub = item.subTotal || (item.quantity * (item.pricePerUnit || 0));
       const itemGstPct = item.gstPercent ?? prod?.gstPercent ?? invoice.gstPercent ?? 0;
       const itemGstAmt = (itemSub * itemGstPct) / 100;
-      const gstStr = itemGstAmt.toFixed(2);
+      const gstStr = fmtAmount(itemGstAmt);
       const expStr = formatDDMMYYYY(item.expiryDate || invoice.expiryDate) || "N/A";
-      const totStr = itemSub.toFixed(2);
+      const totStr = fmtAmount(itemSub);
 
       if (idx % 2 === 1) {
         doc.setFillColor(248, 250, 252);
         doc.rect(14, y, 182, 7, "F");
       }
 
-      doc.text(pName.length > 30 ? pName.substring(0, 30) + "..." : pName, 18, y + 5);
-      doc.text(qtyStr, 88, y + 5, { align: "center" });
-      doc.text(rateStr, 112, y + 5, { align: "right" });
-      doc.text(gstStr, 138, y + 5, { align: "right" });
-      doc.text(expStr, 162, y + 5, { align: "center" });
-      doc.setFont("helvetica", "bold");
-      doc.text(totStr, 192, y + 5, { align: "right" });
-      doc.setFont("helvetica", "normal");
+      doc.text(pName.length > 26 ? pName.substring(0, 26) + "..." : pName, 17, y + 5);
+      doc.text(packStr.length > 14 ? packStr.substring(0, 14) : packStr, 82, y + 5, { align: "center" });
+      doc.text(qtyStr, 104, y + 5, { align: "center" });
+      if (!isDeliveryNoteDoc) {
+        doc.text(rateStr, 124, y + 5, { align: "right" });
+        doc.text(gstStr, 145, y + 5, { align: "right" });
+      }
+      doc.text(expStr, 164, y + 5, { align: "center" });
+      if (!isDeliveryNoteDoc) {
+        doc.setFont("helvetica", "bold");
+        doc.text(totStr, 193, y + 5, { align: "right" });
+        doc.setFont("helvetica", "normal");
+      }
 
       y += 7;
     });
@@ -187,55 +242,57 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
     doc.setDrawColor(203, 213, 225);
     doc.line(14, y + 2, 196, y + 2);
 
-    y += 8;
-    const totalsTopY = y;
-    doc.setFontSize(8.5);
-    doc.setTextColor(71, 85, 105);
-    doc.text(`Total Rate (${invCurrency}):`, 130, y);
-    doc.setTextColor(15, 23, 42);
-    doc.setFont("helvetica", "bold");
-    doc.text(`${invSymbol}${effectiveSubTotal.toFixed(2)}`, 192, y, { align: "right" });
-
-    y += 5.5;
-    doc.setFont("helvetica", "normal");
-    doc.setTextColor(71, 85, 105);
-    doc.text("Total GST Tax:", 130, y);
-    doc.setTextColor(15, 23, 42);
-    doc.setFont("helvetica", "bold");
-    doc.text(`${invSymbol}${effectiveGst.toFixed(2)}`, 192, y, { align: "right" });
-
-    y += 7.5;
-    doc.setFillColor(15, 23, 42);
-    doc.rect(125, y - 4, 71, 9, "F");
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(9.5);
-    doc.setFont("helvetica", "bold");
-    doc.text(`GRAND TOTAL (${invCurrency}):`, 128, y + 2);
-    doc.text(`${invSymbol}${effectiveGrandTotal.toFixed(2)}`, 192, y + 2, { align: "right" });
-
-    if (isSale && !isDeliveryNoteDoc && postedCompany?.bankDetails) {
-      const bankBoxY = totalsTopY - 3;
-      const bankBoxH = y + 5 - bankBoxY;
-      doc.setFillColor(248, 250, 252);
-      doc.rect(14, bankBoxY, 105, bankBoxH, "F");
-      doc.setDrawColor(203, 213, 225);
-      doc.rect(14, bankBoxY, 105, bankBoxH, "S");
+    if (!isDeliveryNoteDoc) {
+      y += 8;
+      const totalsTopY = y;
+      doc.setFontSize(8.5);
       doc.setTextColor(71, 85, 105);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(7.5);
-      doc.text("BANK DETAILS", 18, bankBoxY + 5.5);
+      doc.text(`Total Rate (${invCurrency}):`, 130, y);
       doc.setTextColor(15, 23, 42);
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(9);
-      doc.text(postedCompany.bankDetails, 18, bankBoxY + 12.5);
-    }
+      doc.text(`${invSymbol}${fmtAmount(effectiveSubTotal)}`, 192, y, { align: "right" });
 
-    if (isUsd) {
-      y += 8;
-      doc.setFontSize(7.5);
-      doc.setFont("helvetica", "italic");
-      doc.setTextColor(100, 116, 139);
-      doc.text(`(Exchange Rate: 1 USD = ${invRate} MVR  ≈ MVR ${(effectiveGrandTotal * invRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`, 192, y + 1, { align: "right" });
+      y += 5.5;
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(71, 85, 105);
+      doc.text("Total GST Tax:", 130, y);
+      doc.setTextColor(15, 23, 42);
+      doc.setFont("helvetica", "bold");
+      doc.text(`${invSymbol}${fmtAmount(effectiveGst)}`, 192, y, { align: "right" });
+
+      y += 7.5;
+      doc.setFillColor(15, 23, 42);
+      doc.rect(125, y - 4, 71, 9, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(9.5);
+      doc.setFont("helvetica", "bold");
+      doc.text(`GRAND TOTAL (${invCurrency}):`, 128, y + 2);
+      doc.text(`${invSymbol}${fmtAmount(effectiveGrandTotal)}`, 192, y + 2, { align: "right" });
+
+      if (isSale && postedCompany?.bankDetails) {
+        const bankBoxY = totalsTopY - 3;
+        const bankBoxH = y + 5 - bankBoxY;
+        doc.setFillColor(248, 250, 252);
+        doc.rect(14, bankBoxY, 105, bankBoxH, "F");
+        doc.setDrawColor(203, 213, 225);
+        doc.rect(14, bankBoxY, 105, bankBoxH, "S");
+        doc.setTextColor(71, 85, 105);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(7.5);
+        doc.text("BANK DETAILS", 18, bankBoxY + 5.5);
+        doc.setTextColor(15, 23, 42);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(9);
+        doc.text(postedCompany.bankDetails, 18, bankBoxY + 12.5);
+      }
+
+      if (isUsd) {
+        y += 8;
+        doc.setFontSize(7.5);
+        doc.setFont("helvetica", "italic");
+        doc.setTextColor(100, 116, 139);
+        doc.text(`(Exchange Rate: 1 USD = ${invRate} MVR  ≈ MVR ${fmtAmount(effectiveGrandTotal * invRate)})`, 192, y + 1, { align: "right" });
+      }
     }
 
     if (isBillingDoc && (isMultiPayment || invoice.paymentType)) {
@@ -262,7 +319,7 @@ export async function buildInvoicePdf(invoice: StockEntry, products: Product[], 
           doc.text(`${PAYMENT_METHOD_LABELS[p.method]}:`, 22, py);
           doc.setFont("helvetica", "bold");
           doc.setTextColor(15, 23, 42);
-          doc.text(`${invSymbol}${p.amount.toFixed(2)}`, 80, py, { align: "right" });
+          doc.text(`${invSymbol}${fmtAmount(p.amount)}`, 80, py, { align: "right" });
           doc.setFont("helvetica", "normal");
           py += 4.5;
         });

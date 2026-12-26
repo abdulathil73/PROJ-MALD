@@ -10,7 +10,7 @@ import {
   validateItemPackingOptions,
 } from "../packingUtils";
 import { isRemovedProduct } from "../utils/storageBootstrap";
-import { PRECONFIGURED_COMPANIES, formatDDMMYYYY } from "../utils/appUtils";
+import { PRECONFIGURED_COMPANIES, fmtAmount, formatDDMMYYYY } from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 import { MasterFormUploadModal } from "../components/MasterFormUploadModal";
 import {
@@ -1073,7 +1073,7 @@ export default function MasterConsoleView({
       })
     ) {
       toast.error(
-        `Selling price is lower than Standard Purchase Cost (MVR ${purchaseCost}) in ${optionLabel}.`,
+        `Selling price is lower than Standard Purchase Cost (MVR ${fmtAmount(purchaseCost)}) in ${optionLabel}.`,
         { id: "low-selling-price-error" }
       );
     }
@@ -1486,7 +1486,7 @@ export default function MasterConsoleView({
 
         if (lowSellingPriceOptions.length > 0) {
           toast.error(
-            `Selling price is lower than Standard Purchase Cost (MVR ${purchaseCost}) in ${lowSellingPriceOptions.map(o => o.label).join(", ")}. Cannot create record.`,
+            `Selling price is lower than Standard Purchase Cost (MVR ${fmtAmount(purchaseCost)}) in ${lowSellingPriceOptions.map(o => o.label).join(", ")}. Cannot create record.`,
             { id: "low-selling-price-error" }
           );
           return;
@@ -2995,7 +2995,7 @@ export default function MasterConsoleView({
                             <span className="text-[10px] text-primary font-bold">UNDER: {l.group}</span>
                           </div>
                           <div className="grid grid-cols-2 gap-2 text-[11px]">
-                            <div><span className="text-muted-foreground">OPENING BAL:</span> <span className="font-bold text-primary">MVR {l.openingBalance}</span></div>
+                            <div><span className="text-muted-foreground">OPENING BAL:</span> <span className="font-bold text-primary">MVR {fmtAmount(l.openingBalance)}</span></div>
                             <div><span className="text-muted-foreground">LEDGER CODE:</span> <span className="font-bold">{l.code || "N/A"}</span></div>
                           </div>
                         </div>
@@ -3213,7 +3213,7 @@ export default function MasterConsoleView({
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
                           <div><span className="text-muted-foreground">EMP ID:</span> <span className="font-bold text-primary">{u.employeeId}</span></div>
                           <div><span className="text-muted-foreground">USERNAME:</span> <span className="font-bold">{u.username || "N/A"}</span></div>
-                          <div><span className="text-muted-foreground">SALARY:</span> <span className="font-bold">MVR {u.totalSalary || u.basicSalary || 0}</span></div>
+                          <div><span className="text-muted-foreground">SALARY:</span> <span className="font-bold">MVR {fmtAmount(u.totalSalary || u.basicSalary || 0)}</span></div>
                           <div><span className="text-muted-foreground">PASSPORT:</span> <span className="font-semibold">{u.passportNumber || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">VISA:</span> <span className="font-semibold">{u.visaNumber || "N/A"}</span></div>
                           <div><span className="text-muted-foreground">JOIN DATE:</span> <span className="font-semibold">{formatDDMMYYYY(u.dateOfJoin) || "N/A"}</span></div>
@@ -3428,8 +3428,8 @@ export default function MasterConsoleView({
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
                           <div><span className="text-muted-foreground">UNIT:</span> <span className="font-bold">{item.unit}</span></div>
-                          <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">MVR {item.buyPrice}</span></div>
-                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-primary">MVR {item.sellPrice}</span></div>
+                          <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">MVR {fmtAmount(item.buyPrice)}</span></div>
+                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-primary">MVR {fmtAmount(item.sellPrice)}</span></div>
                           <div><span className="text-muted-foreground">GST TAX:</span> <span className="font-bold text-primary">{item.gstPercent ?? 0}%</span></div>
                         </div>
                       </div>
@@ -3558,7 +3558,7 @@ export default function MasterConsoleView({
                           />
                           <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
-                            <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
+                            <span className="font-bold text-foreground">MVR {fmtAmount(cost)}</span>
                           </div>
                           <input
                             type="number"
@@ -3597,7 +3597,7 @@ export default function MasterConsoleView({
                           />
                           <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
-                            <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
+                            <span className="font-bold text-foreground">MVR {fmtAmount(cost)}</span>
                           </div>
                           <input
                             type="number"
@@ -3636,7 +3636,7 @@ export default function MasterConsoleView({
                           />
                           <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
-                            <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
+                            <span className="font-bold text-foreground">MVR {fmtAmount(cost)}</span>
                           </div>
                           <input
                             type="number"
@@ -3695,7 +3695,7 @@ export default function MasterConsoleView({
 
                 <div className="p-2 bg-primary/10 border border-primary/25 rounded-lg text-xs tabular-nums text-primary font-bold flex items-center justify-between">
                   <span>AVG ITEM COST:</span>
-                  <span>MVR {products.length ? (products.reduce((acc, p) => acc + (p.buyPrice || 0), 0) / products.length).toFixed(2) : "0.00"}</span>
+                  <span>MVR {products.length ? fmtAmount(products.reduce((acc, p) => acc + (p.buyPrice || 0), 0) / products.length) : "0.00"}</span>
                 </div>
               </div>
 
@@ -3746,8 +3746,8 @@ export default function MasterConsoleView({
                           <td className="py-1.5 px-2 font-bold text-foreground">{p.name}</td>
                           <td className="py-1.5 px-2 text-primary font-semibold">{p.category}</td>
                           <td className="py-1.5 px-2 text-muted-foreground">{p.unit}</td>
-                          <td className="py-1.5 px-2 text-right text-muted-foreground font-bold">MVR {p.buyPrice}</td>
-                          <td className="py-1.5 px-2 text-right font-bold text-primary">MVR {p.sellPrice}</td>
+                          <td className="py-1.5 px-2 text-right text-muted-foreground font-bold">MVR {fmtAmount(p.buyPrice)}</td>
+                          <td className="py-1.5 px-2 text-right font-bold text-primary">MVR {fmtAmount(p.sellPrice)}</td>
                           <td className="py-1.5 px-2 text-right font-bold text-primary">{p.gstPercent ?? 0}%</td>
                           <td className="py-1.5 px-1 text-center">
                             {onDeleteProduct && (
@@ -3915,8 +3915,8 @@ export default function MasterConsoleView({
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
                           <div><span className="text-muted-foreground">UNIT:</span> <span className="font-bold">{item.unit}</span></div>
-                          <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">MVR {item.buyPrice}</span></div>
-                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-primary">MVR {item.sellPrice}</span></div>
+                          <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">MVR {fmtAmount(item.buyPrice)}</span></div>
+                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-primary">MVR {fmtAmount(item.sellPrice)}</span></div>
                           <div><span className="text-muted-foreground">GST TAX:</span> <span className="font-bold text-primary">{item.gstPercent ?? 0}%</span></div>
                         </div>
                       </div>
@@ -4035,7 +4035,7 @@ export default function MasterConsoleView({
                           />
                           <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
-                            <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
+                            <span className="font-bold text-foreground">MVR {fmtAmount(cost)}</span>
                           </div>
                           <input
                             type="number"
@@ -4064,7 +4064,7 @@ export default function MasterConsoleView({
                           />
                           <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
-                            <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
+                            <span className="font-bold text-foreground">MVR {fmtAmount(cost)}</span>
                           </div>
                           <input
                             type="number"
@@ -4093,7 +4093,7 @@ export default function MasterConsoleView({
                           />
                           <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
-                            <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
+                            <span className="font-bold text-foreground">MVR {fmtAmount(cost)}</span>
                           </div>
                           <input
                             type="number"
@@ -4152,7 +4152,7 @@ export default function MasterConsoleView({
 
                 <div className="p-2 bg-primary/10 border border-primary/25 rounded-lg text-xs tabular-nums text-primary font-bold flex items-center justify-between">
                   <span>AVG ITEM BUY COST:</span>
-                  <span>MVR {products.length ? (products.reduce((acc, p) => acc + (p.buyPrice || 0), 0) / products.length).toFixed(2) : "0.00"}</span>
+                  <span>MVR {products.length ? fmtAmount(products.reduce((acc, p) => acc + (p.buyPrice || 0), 0) / products.length) : "0.00"}</span>
                 </div>
               </div>
 
@@ -4203,8 +4203,8 @@ export default function MasterConsoleView({
                           <td className="py-1.5 px-2 font-bold text-foreground">{p.name}</td>
                           <td className="py-1.5 px-2 text-primary font-semibold">{p.category}</td>
                           <td className="py-1.5 px-2 text-muted-foreground">{p.unit}</td>
-                          <td className="py-1.5 px-2 text-right text-muted-foreground font-bold">MVR {p.buyPrice}</td>
-                          <td className="py-1.5 px-2 text-right font-bold text-primary">MVR {p.sellPrice}</td>
+                          <td className="py-1.5 px-2 text-right text-muted-foreground font-bold">MVR {fmtAmount(p.buyPrice)}</td>
+                          <td className="py-1.5 px-2 text-right font-bold text-primary">MVR {fmtAmount(p.sellPrice)}</td>
                           <td className="py-1.5 px-2 text-right font-bold text-primary">{p.gstPercent ?? 0}%</td>
                           <td className="py-1.5 px-1 text-center">
                             {onDeleteProduct && (
@@ -4311,8 +4311,8 @@ export default function MasterConsoleView({
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
                           <div><span className="text-muted-foreground">UNIT:</span> <span className="font-bold">{item.unit}</span></div>
-                          <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">MVR {item.buyPrice}</span></div>
-                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-primary">MVR {item.sellPrice}</span></div>
+                          <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">MVR {fmtAmount(item.buyPrice)}</span></div>
+                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-primary">MVR {fmtAmount(item.sellPrice)}</span></div>
                           <div><span className="text-muted-foreground">PACKING:</span> <span className="font-bold">{item.packingType || "Standard"}</span></div>
                         </div>
                       </div>
@@ -4432,7 +4432,7 @@ export default function MasterConsoleView({
                           />
                           <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
-                            <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
+                            <span className="font-bold text-foreground">MVR {fmtAmount(cost)}</span>
                           </div>
                           <input
                             type="number"
@@ -4461,7 +4461,7 @@ export default function MasterConsoleView({
                           />
                           <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
-                            <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
+                            <span className="font-bold text-foreground">MVR {fmtAmount(cost)}</span>
                           </div>
                           <input
                             type="number"
@@ -4490,7 +4490,7 @@ export default function MasterConsoleView({
                           />
                           <div className="flex items-center justify-between text-[10px] tabular-nums px-0.5">
                             <span className="text-muted-foreground">SPC Cost:</span>
-                            <span className="font-bold text-foreground">MVR {cost.toFixed(2)}</span>
+                            <span className="font-bold text-foreground">MVR {fmtAmount(cost)}</span>
                           </div>
                           <input
                             type="number"
@@ -4567,8 +4567,8 @@ export default function MasterConsoleView({
                             <div>{p.name}</div>
                             <div className="text-[9px] text-primary font-semibold">{p.category} ({p.unit})</div>
                           </td>
-                          <td className="py-2 px-2 text-right text-muted-foreground font-bold">MVR {p.buyPrice}</td>
-                          <td className="py-2 px-2 text-right font-bold text-primary">MVR {p.sellPrice}</td>
+                          <td className="py-2 px-2 text-right text-muted-foreground font-bold">MVR {fmtAmount(p.buyPrice)}</td>
+                          <td className="py-2 px-2 text-right font-bold text-primary">MVR {fmtAmount(p.sellPrice)}</td>
                           <td className="py-2 px-2 text-right font-bold text-primary">{p.gstPercent ?? 0}%</td>
                           <td className="py-2 px-1 text-center">
                             {onDeleteProduct && (
@@ -4673,8 +4673,8 @@ export default function MasterConsoleView({
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
                           <div><span className="text-muted-foreground">UNIT:</span> <span className="font-bold">{item.unit}</span></div>
-                          <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">MVR {item.buyPrice}</span></div>
-                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-primary">MVR {item.sellPrice}</span></div>
+                          <div><span className="text-muted-foreground">BUY COST:</span> <span className="font-bold">MVR {fmtAmount(item.buyPrice)}</span></div>
+                          <div><span className="text-muted-foreground">SELL RATE:</span> <span className="font-bold text-primary">MVR {fmtAmount(item.sellPrice)}</span></div>
                           <div><span className="text-muted-foreground">PACKING:</span> <span className="font-bold">{item.packingType || "Standard"}</span></div>
                         </div>
                       </div>
@@ -4904,7 +4904,7 @@ export default function MasterConsoleView({
                                   const priceVal = (p as any).packingPrices?.[pt];
                                   return (
                                     <span key={idx} className="px-1.5 py-0.5 rounded text-[9px] tabular-nums font-bold bg-primary/10 text-primary border border-primary/25">
-                                      {pt} {priceVal ? `(MVR ${priceVal})` : ""}
+                                      {pt} {priceVal ? `(MVR ${fmtAmount(priceVal)})` : ""}
                                     </span>
                                   );
                                 })}
@@ -4913,8 +4913,8 @@ export default function MasterConsoleView({
                               <span className="text-muted-foreground italic text-[10px]">Standard ({p.unit})</span>
                             )}
                           </td>
-                          <td className="py-2 px-3 text-right text-muted-foreground font-bold">MVR {p.buyPrice}</td>
-                          <td className="py-2 px-3 text-right font-bold text-primary">MVR {p.sellPrice}</td>
+                          <td className="py-2 px-3 text-right text-muted-foreground font-bold">MVR {fmtAmount(p.buyPrice)}</td>
+                          <td className="py-2 px-3 text-right font-bold text-primary">MVR {fmtAmount(p.sellPrice)}</td>
                           <td className="py-2 px-3 text-right font-bold text-primary">{p.gstPercent ?? 0}%</td>
                           <td className="py-2 px-2 text-center">
                             {onDeleteProduct && (
@@ -6323,7 +6323,7 @@ export default function MasterConsoleView({
                                 </div>
                                 <div className="flex items-center gap-3 text-[11px] tabular-nums text-muted-foreground shrink-0">
                                   <span>{p.unit}</span>
-                                  <span className="font-semibold text-foreground">MVR {p.sellPrice}</span>
+                                  <span className="font-semibold text-foreground">MVR {fmtAmount(p.sellPrice)}</span>
                                 </div>
                               </button>
                             );
@@ -6379,7 +6379,7 @@ export default function MasterConsoleView({
                           <div><span className="text-muted-foreground">LEDGER ID:</span> <span className="font-bold">{item.id}</span></div>
                           <div><span className="text-muted-foreground">LEDGER NAME:</span> <span className="text-foreground font-bold">{item.name}</span></div>
                           <div><span className="text-muted-foreground">PARENT GROUP:</span> <span className="text-foreground font-bold">{item.group}</span></div>
-                          <div><span className="text-muted-foreground">OPENING BALANCE:</span> <span className="text-green-500 font-bold">MVR {item.openingBalance}</span></div>
+                          <div><span className="text-muted-foreground">OPENING BALANCE:</span> <span className="text-green-500 font-bold">MVR {fmtAmount(item.openingBalance)}</span></div>
                           <div><span className="text-muted-foreground">DESCRIPTION:</span> <span className="text-foreground">{item.description}</span></div>
                         </>
                       ) : null;
@@ -6673,7 +6673,7 @@ export default function MasterConsoleView({
                                   const priceVal = (p as any).packingPrices?.[pt];
                                   return (
                                     <span key={idx} className="px-1.5 py-0.5 rounded text-[9px] tabular-nums font-bold bg-primary/10 text-primary border border-primary/25">
-                                      {pt} {priceVal ? `(MVR ${priceVal})` : ""}
+                                      {pt} {priceVal ? `(MVR ${fmtAmount(priceVal)})` : ""}
                                     </span>
                                   );
                                 })}
@@ -6682,8 +6682,8 @@ export default function MasterConsoleView({
                               <span className="text-muted-foreground italic text-[10px]">Standard ({p.unit})</span>
                             )}
                           </td>
-                          <td className="py-2 px-3 text-right text-muted-foreground font-bold">MVR {p.buyPrice}</td>
-                          <td className="py-2 px-3 text-right font-bold text-primary">MVR {p.sellPrice}</td>
+                          <td className="py-2 px-3 text-right text-muted-foreground font-bold">MVR {fmtAmount(p.buyPrice)}</td>
+                          <td className="py-2 px-3 text-right font-bold text-primary">MVR {fmtAmount(p.sellPrice)}</td>
                           <td className="py-2 px-2 text-center">
                             {onDeleteProduct && (
                               <button
@@ -6718,8 +6718,8 @@ export default function MasterConsoleView({
               {item.packingType && (
                 <div><span className="text-muted-foreground">PACKING TYPES:</span> <span className="text-foreground font-semibold">{item.packingType}</span></div>
               )}
-              <div><span className="text-muted-foreground">STANDARD BUY RATE:</span> <span className="text-foreground">MVR {item.buyPrice}</span></div>
-              <div><span className="text-muted-foreground">STANDARD SELL RATE:</span> <span className="text-foreground">MVR {item.sellPrice}</span></div>
+              <div><span className="text-muted-foreground">STANDARD BUY RATE:</span> <span className="text-foreground">MVR {fmtAmount(item.buyPrice)}</span></div>
+              <div><span className="text-muted-foreground">STANDARD SELL RATE:</span> <span className="text-foreground">MVR {fmtAmount(item.sellPrice)}</span></div>
               <div><span className="text-muted-foreground">GST RATE:</span> <span className="text-foreground">{item.gstPercent ?? 0}%</span></div>
             </>
           ) : null;
@@ -6872,7 +6872,7 @@ export default function MasterConsoleView({
                                 </div>
                                 <div className="flex items-center gap-3 text-[11px] tabular-nums text-muted-foreground shrink-0">
                                   <span>{p.unit}</span>
-                                  <span className="font-semibold text-foreground">MVR {p.sellPrice}</span>
+                                  <span className="font-semibold text-foreground">MVR {fmtAmount(p.sellPrice)}</span>
                                 </div>
                               </button>
                             );
@@ -7022,7 +7022,7 @@ export default function MasterConsoleView({
                                 </div>
                                 <div className="flex items-center gap-3 text-[11px] tabular-nums text-muted-foreground shrink-0">
                                   <span>{p.unit}</span>
-                                  <span className="font-semibold text-foreground">MVR {p.sellPrice}</span>
+                                  <span className="font-semibold text-foreground">MVR {fmtAmount(p.sellPrice)}</span>
                                 </div>
                               </button>
                             );
@@ -7643,7 +7643,7 @@ export default function MasterConsoleView({
                             />
                             {lowerPackingSellingPrices.price1 ? (
                               <p className="mt-1 text-[10px] font-semibold text-red-600 leading-snug">
-                                Selling price is lower than Standard Purchase Cost (MVR {Number(itemForm.buyPrice) || 0}).
+                                Selling price is lower than Standard Purchase Cost (MVR {fmtAmount(Number(itemForm.buyPrice) || 0)}).
                               </p>
                             ) : activeAction === "create" &&
                               String(itemForm.price1 ?? "").trim() !== "" &&
@@ -7693,7 +7693,7 @@ export default function MasterConsoleView({
                             />
                             {lowerPackingSellingPrices.price2 ? (
                               <p className="mt-1 text-[10px] font-semibold text-red-600 leading-snug">
-                                Selling price is lower than Standard Purchase Cost (MVR {Number(itemForm.buyPrice) || 0}).
+                                Selling price is lower than Standard Purchase Cost (MVR {fmtAmount(Number(itemForm.buyPrice) || 0)}).
                               </p>
                             ) : activeAction === "create" &&
                               String(itemForm.price2 ?? "").trim() !== "" &&
@@ -7743,7 +7743,7 @@ export default function MasterConsoleView({
                             />
                             {lowerPackingSellingPrices.price3 ? (
                               <p className="mt-1 text-[10px] font-semibold text-red-600 leading-snug">
-                                Selling price is lower than Standard Purchase Cost (MVR {Number(itemForm.buyPrice) || 0}).
+                                Selling price is lower than Standard Purchase Cost (MVR {fmtAmount(Number(itemForm.buyPrice) || 0)}).
                               </p>
                             ) : activeAction === "create" &&
                               String(itemForm.price3 ?? "").trim() !== "" &&
@@ -8233,7 +8233,7 @@ export default function MasterConsoleView({
                             const priceVal = (p as any).packingPrices?.[pt];
                             return (
                               <span key={idx} className="px-2 py-0.5 rounded text-[10px] tabular-nums font-bold bg-blue-500/10 text-blue-600 border border-blue-500/30 shadow-sm">
-                                {pt} {priceVal ? `(MVR ${priceVal})` : ""}
+                                {pt} {priceVal ? `(MVR ${fmtAmount(priceVal)})` : ""}
                               </span>
                             );
                           })}
@@ -8245,7 +8245,7 @@ export default function MasterConsoleView({
                             const priceVal = (p as any).packingPrices?.[trimmed];
                             return (
                               <span key={idx} className="px-2 py-0.5 rounded text-[10px] tabular-nums font-bold bg-blue-500/10 text-blue-600 border border-blue-500/30 shadow-sm">
-                                {trimmed} {priceVal ? `(MVR ${priceVal})` : ""}
+                                {trimmed} {priceVal ? `(MVR ${fmtAmount(priceVal)})` : ""}
                               </span>
                             );
                           })}
@@ -8254,8 +8254,8 @@ export default function MasterConsoleView({
                         <span className="text-muted-foreground italic text-[10px]">Standard ({p.unit})</span>
                       )}
                     </td>
-                    <td className="py-2 text-right">MVR {p.buyPrice}</td>
-                    <td className="py-2 text-right font-semibold text-green-500">MVR {p.sellPrice}</td>
+                    <td className="py-2 text-right">MVR {fmtAmount(p.buyPrice)}</td>
+                    <td className="py-2 text-right font-semibold text-green-500">MVR {fmtAmount(p.sellPrice)}</td>
                     <td className="py-2 text-center">
                       <div className="flex items-center justify-center gap-1">
                         <button type="button" onClick={() => { setActiveAction("edit"); setSelectedId(p.id); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Item"><Edit size={14} /></button>

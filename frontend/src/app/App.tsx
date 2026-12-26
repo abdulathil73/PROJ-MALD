@@ -7,7 +7,7 @@ import type { Godown, Product, Customer, Supplier, InvoiceItem, StockEntry, Vouc
 import { isRemovedProduct, unblacklistProduct, unblacklistProducts } from "./utils/storageBootstrap";
 import { getPackingMultiplier, roundStockQty } from "./packingUtils";
 import {
-  PRECONFIGURED_COMPANIES, ALL_COMPANIES_OBJECT, getCompanyGodowns, getStockEntrySubTotal, getStockEntryGrandTotal, isFinancialEntry, CATEGORIES, formatDDMMYYYY, NAV_ITEMS
+  PRECONFIGURED_COMPANIES, ALL_COMPANIES_OBJECT, getCompanyGodowns, getStockEntrySubTotal, getStockEntryGrandTotal, isFinancialEntry, CATEGORIES, fmtAmount, formatDDMMYYYY, NAV_ITEMS
 } from "./utils/appUtils";
 import {
   computeHeldStockSummary,
@@ -3382,7 +3382,7 @@ export default function App() {
 
   const handleApplyClearancePromo = (prod: Product, godown: Godown, rate: number, qty: number) => {
     setPage("sales-billing");
-    toast.success(`Clearance deal applied for ${prod.name} at MVR ${rate}`);
+    toast.success(`Clearance deal applied for ${prod.name} at MVR ${fmtAmount(rate)}`);
   };
 
   const isFeaturePermitted = (featKey: string, action?: 'edit' | 'display' | 'delete') => {
@@ -3975,6 +3975,7 @@ export default function App() {
             invoice={activeInvoice}
             products={products}
             customers={customers}
+            suppliers={suppliers}
             activeCompanyId={activeCompanyId}
             onConvertQuotationToBill={(qtn) => {
               setActiveEditRecord(qtn);

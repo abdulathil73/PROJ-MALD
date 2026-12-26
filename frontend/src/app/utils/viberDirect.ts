@@ -1,6 +1,7 @@
 import type { Customer, Product, StockEntry } from "../types";
 import {
   PRECONFIGURED_COMPANIES,
+  fmtAmount,
   formatDDMMYYYY,
   getStockEntryGrandTotal,
 } from "./appUtils";
@@ -213,8 +214,8 @@ export function buildInvoiceViberMessage({
     const unit = it.unit || prod?.unit || "";
     const lineTotal = Number(it.grandTotal ?? it.subTotal ?? qty * Number(it.pricePerUnit || 0));
     return isDeliveryNote
-      ? `• ${qty}${unit ? ` ${unit}` : ""} x ${name}`
-      : `• ${qty}${unit ? ` ${unit}` : ""} x ${name} — ${sym}${lineTotal.toFixed(2)}`;
+      ? `• ${qty}${it.packingType ? ` (${it.packingType})` : ""} x ${name}`
+      : `• ${qty}${it.packingType ? ` (${it.packingType})` : ""} x ${name} — ${sym}${fmtAmount(lineTotal)}`;
   });
   if (itemsList.length > maxPreviewLines) {
     itemLines.push(`• ...and ${itemsList.length - maxPreviewLines} more item(s)`);
@@ -224,7 +225,7 @@ export function buildInvoiceViberMessage({
   const paymentSummary =
     normalizedPays.length > 1
       ? normalizedPays
-          .map((p) => `${PAYMENT_METHOD_LABELS[p.method]} ${sym}${p.amount.toFixed(2)}`)
+          .map((p) => `${PAYMENT_METHOD_LABELS[p.method]} ${sym}${fmtAmount(p.amount)}`)
           .join(" + ")
       : PAYMENT_METHOD_LABELS[
           (normalizedPays[0]?.method || invoice.paymentType || "cash") as keyof typeof PAYMENT_METHOD_LABELS
@@ -242,7 +243,7 @@ export function buildInvoiceViberMessage({
   }
 
   if (!isDeliveryNote) {
-    lines.push("", `*Grand Total: ${sym}${grandTotal.toFixed(2)}*`);
+    lines.push("", `*Grand Total: ${sym}${fmtAmount(grandTotal)}*`);
     if (!isQuotation && !isCreditNote) {
       lines.push(`Payment: ${paymentSummary}`);
     }
@@ -377,7 +378,7 @@ export async function sendInvoiceDirectToViber({
 
   let pdfUrl: string | null = null;
   try {
-    const doc = await buildInvoicePdf(invoice, products, activeCompanyId);
+    const doc = await buildInvoicePdf(invoice, products, activeCompanyId, { customers });
     const fileName = invoicePdfFileName(invoice);
     pdfUrl = await uploadPdfForViberLink(doc, fileName);
   } catch {

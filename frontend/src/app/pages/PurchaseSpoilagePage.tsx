@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import type { Godown, Product, Voucher, SpoilageRecord } from "../types";
 import { getProductRecordedBuyPrice } from "../packingUtils";
 import {
-  PRECONFIGURED_COMPANIES, getCompanyGodowns, fmt, formatDDMMYYYY
+  PRECONFIGURED_COMPANIES, getCompanyGodowns, fmt, fmtAmount, formatDDMMYYYY
 } from "../utils/appUtils";
 import {
   DDMMYYYYDateInput
@@ -819,7 +819,7 @@ function PurchaseSpoilagePage({
                             <span className={`text-xs font-bold block ${gStock > 0 ? "text-primary" : "text-amber-500"}`}>
                               Godown {godown}: {gStock} {p.unit}
                             </span>
-                            <span className="text-[11px] text-muted-foreground">Buy: MVR {p.buyPrice}</span>
+                            <span className="text-[11px] text-muted-foreground">Buy: MVR {fmtAmount(p.buyPrice)}</span>
                           </div>
                         </div>
                       );
@@ -911,7 +911,7 @@ function PurchaseSpoilagePage({
                   <span className="text-primary font-bold">
                     Godown {godown} Stock: <strong>{currentStockInGodown} {activeProduct.unit}</strong>
                   </span>
-                  <span>Buy Price: <strong>MVR {activeProduct.buyPrice}</strong></span>
+                  <span>Buy Price: <strong>MVR {fmtAmount(activeProduct.buyPrice)}</strong></span>
                 </div>
               </div>
             )}
