@@ -124,23 +124,30 @@ function InventoryPage({
             : "";
           const gBreakdown = computeStockByPackingTypes(qty, p);
           const gBreakdownLabel = gBreakdown.map((b) => `${b.packingType}: ${b.formattedQty}`).join(" · ");
-          const primaryPack = gBreakdown[0];
-          const showPrimaryPack = primaryPack && Math.abs(primaryPack.multiplier - 1) > 1e-6;
+          const unitLower = String(p.unit || "units").trim().toLowerCase();
+          const packingExtras = gBreakdown.filter(
+            (b) => Math.abs(b.multiplier - 1) > 1e-6 || b.packingType.trim().toLowerCase() !== unitLower
+          );
+          const baseLabel = `${formatStockQty(qty)} ${p.unit || ""}`.trim();
+          const packingLabel = packingExtras.map((b) => `${b.packingType}: ${b.formattedQty}`).join(" · ");
           return (
             <span
               key={gName}
-              className="px-1.5 py-0.5 rounded text-[11px] font-medium tabular-nums border border-border bg-secondary/70 text-foreground inline-flex items-center gap-1"
+              className="px-1.5 py-0.5 rounded text-[11px] font-medium tabular-nums border border-border bg-secondary/70 text-foreground inline-flex flex-wrap items-center gap-1"
               title={
                 heldQty > 0
-                  ? `Godown ${gName}: ${gBreakdownLabel} (${formatStockQty(qty)} ${p.unit || "units"}) | 🔒 ${formatStockQty(heldQty)} held by quotation(s) [${holdingRefs}] | ${formatStockQty(freeQty)} available`
-                  : `Godown ${gName}: ${gBreakdownLabel} (${formatStockQty(qty)} ${p.unit || "units"})`
+                  ? `Godown ${gName}: ${baseLabel}${packingLabel ? ` | ${packingLabel}` : ""} | 🔒 ${formatStockQty(heldQty)} held by quotation(s) [${holdingRefs}] | ${formatStockQty(freeQty)} available`
+                  : `Godown ${gName}: ${baseLabel}${packingLabel ? ` | ${gBreakdownLabel}` : ""}`
               }
             >
               <span>
                 {gName}{" "}
-                <span className="text-muted-foreground">
-                  ({showPrimaryPack ? `${primaryPack.formattedQty} ${primaryPack.packingType}` : `${formatStockQty(qty)} ${p.unit || ""}`.trim()})
-                </span>
+                <span className="font-semibold text-foreground">({baseLabel})</span>
+                {packingLabel && (
+                  <span className="ml-1 text-[10px] font-mono text-primary">
+                    [{packingLabel}]
+                  </span>
+                )}
               </span>
               {heldQty > 0 && (
                 <span className="px-1 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 text-[9.5px] font-mono font-bold">

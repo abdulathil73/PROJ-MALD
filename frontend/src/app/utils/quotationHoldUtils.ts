@@ -96,13 +96,170 @@ export function matchesQuotationIdentifier(q: StockEntry, identifier?: string): 
   return target === qId || (Boolean(qInv) && target === qInv) || target === qShort;
 }
 
-/** Quotations eligible to appear in Sales Billing -> Pull Quotation (excludes billed and cancelled). */
-export function getPullableQuotations(entries: StockEntry[] = []): StockEntry[] {
-  const usedRefs = getUsedQuotationRefs(entries);
-  return (entries || []).filter((q) => {
+export function normalizePartnerNameKey(raw?: string | null): string {
+  return String(raw || "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+export function entryMatchesActiveCompany(
+  entry?: StockEntry | null,
+  activeCompanyId?: string
+): boolean {
+  if (!entry) return false;
+  if (!activeCompanyId || activeCompanyId === "all") return true;
+  const entryCompanyId = String((entry as any).companyId || "").trim().toLowerCase();
+  if (!entryCompanyId) return true;
+  return entryCompanyId === String(activeCompanyId).trim().toLowerCase();
+}
+
+/** Quotations eligible to appear in Sales Billing -> Pull Quotation (excludes billed, cancelled, other companies, and other customers when a customer is selected). */
+export function getPullableQuotations(
+  entries: StockEntry[] = [],
+  options?: {
+    activeCompanyId?: string;
+    customerName?: string;
+  }
+): StockEntry[] {
+  const companyScoped = (entries || []).filter((e) =>
+    entryMatchesActiveCompany(e, options?.activeCompanyId)
+  );
+  const usedRefs = getUsedQuotationRefs(companyScoped);
+  const targetPartnerKey = normalizePartnerNameKey(options?.customerName);
+
+  return companyScoped.filter((q) => {
     if (!isQuotationEntry(q)) return false;
     if (isQuotationCancelled(q)) return false;
     if (isQuotationBilled(q, usedRefs)) return false;
+    if (targetPartnerKey) {
+      return normalizePartnerNameKey(q.partner) === targetPartnerKey;
+    }
+    return true;
+  });
+}
+
+/** Delivery notes eligible to appear in Sales Billing -> Pull Delivery Note (excludes billed, auto-generated, other companies, and other customers when a customer is selected). */
+export function getPullableDeliveryNotes(
+  entries: StockEntry[] = [],
+  options?: {
+    activeCompanyId?: string;
+    customerName?: string;
+  }
+): StockEntry[] {
+  const companyScoped = (entries || []).filter((e) =>
+    entryMatchesActiveCompany(e, options?.activeCompanyId)
+  );
+  const usedDNRefs = new Set<string>();
+
+  companyScoped.forEach((en) => {
+    if (!en || en.type !== "out") return;
+    const isSalesBill = en.subType === "billing" || en.subType === "sales" || !en.subType;
+    if (!isSalesBill) return;
+
+    if (en.deliveryNoteNo) {
+      const raw = en.deliveryNoteNo.trim();
+      const clean = raw.toLowerCase().replace(/^(dn|inv|dln)-?/, "");
+      usedDNRefs.add(raw);
+      usedDNRefs.add(raw.toLowerCase());
+      if (clean) usedDNRefs.add(clean);
+    }
+    if (en.note) {
+      const matches = en.note.match(/(?:Delivery Note|DN) #?([A-Za-z0-9\/\-\.]+)/gi);
+      if (matches) {
+        matches.forEach((m) => {
+          const cleaned = m.replace(/^(?:Delivery Note|DN) #?/i, "").trim();
+          if (cleaned) {
+            usedDNRefs.add(cleaned);
+            usedDNRefs.add(cleaned.toLowerCase());
+            usedDNRefs.add(cleaned.toLowerCase().replace(/^(dn|inv|dln)-?/, ""));
+          }
+        });
+      }
+      const numMatches = en.note.match(/\d{5,}/g);
+      if (numMatches) {
+        numMatches.forEach((num) => usedDNRefs.add(num));
+      }
+    }
+  });
+
+  const targetPartnerKey = normalizePartnerNameKey(options?.customerName);
+
+  return companyScoped.filter((e) => {
+    if (!e || e.type !== "out") return false;
+    if ((e as any).isBilled || (e as any).billedInvoiceNo) return false;
+
+    const isDN =
+      e.subType === "delivery_note" ||
+      e.subType === "sales-delivery" ||
+      Boolean(e.invoiceNo && (e.invoiceNo.startsWith("DLN") || e.invoiceNo.startsWith("DN"))) ||
+      Boolean(e.note && e.note.toLowerCase().includes("delivery note"));
+    if (!isDN) return false;
+
+    // Exclude auto-generated DN entries created when posting direct Sales Bills
+    if (e.note && e.note.toLowerCase().includes("auto-generated")) return false;
+
+    if (targetPartnerKey && normalizePartnerNameKey(e.partner) !== targetPartnerKey) {
+      return false;
+    }
+
+    const eInv = (e.invoiceNo || "").trim();
+    const eInvLower = eInv.toLowerCase();
+    const eCleanNum = eInvLower.replace(/^(dn|inv|dln)-?/, "");
+    const eId = (e.id || "").toLowerCase();
+
+    if (
+      (eInv && usedDNRefs.has(eInv)) ||
+      (eInvLower && usedDNRefs.has(eInvLower)) ||
+      (eCleanNum && usedDNRefs.has(eCleanNum)) ||
+      (eId && usedDNRefs.has(eId))
+    ) {
+      return false;
+    }
+
+    const hasConvertedBill = companyScoped.some((other) => {
+      if (!other || other.id === e.id || other.type !== "out") return false;
+      const isSalesBill = other.subType === "billing" || other.subType === "sales" || !other.subType;
+      if (!isSalesBill) return false;
+
+      const oDN = (other.deliveryNoteNo || "").toLowerCase().trim();
+      const oDNClean = oDN.replace(/^(dn|inv|dln)-?/, "");
+      const oNote = (other.note || "").toLowerCase();
+
+      if (
+        (oDN && (oDN === eInvLower || oDN === eId)) ||
+        (oDNClean && eCleanNum && oDNClean === eCleanNum) ||
+        (oNote && eInv && oNote.includes(eInvLower)) ||
+        (oNote && eCleanNum && oNote.includes(eCleanNum)) ||
+        (oNote && eId && oNote.includes(eId))
+      ) {
+        return true;
+      }
+
+      if (
+        other.partner &&
+        e.partner &&
+        normalizePartnerNameKey(other.partner) === normalizePartnerNameKey(e.partner)
+      ) {
+        const otherItems = other.items || [];
+        const eItems = e.items || [];
+
+        if (otherItems.length > 0 && eItems.length > 0) {
+          const otherTotalQty = otherItems.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
+          const eTotalQty = eItems.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
+
+          if (otherItems.length === eItems.length && Math.abs(otherTotalQty - eTotalQty) < 0.01) {
+            return true;
+          }
+        } else if (other.quantity && e.quantity && Number(other.quantity) === Number(e.quantity)) {
+          return true;
+        }
+      }
+
+      return false;
+    });
+
+    if (hasConvertedBill) return false;
     return true;
   });
 }

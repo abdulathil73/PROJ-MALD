@@ -158,6 +158,10 @@ export default function App() {
   }, [activeCompanyId]);
 
   const handleSelectCompany = (id: string) => {
+    if (id !== activeCompanyId) {
+      // Immediately clear previous company's entries so quotations & delivery notes never flash across branches
+      setEntries([]);
+    }
     setActiveCompanyId(id);
     localStorage.setItem("active_company_id", id);
     if (id === "all") {
@@ -1080,7 +1084,10 @@ export default function App() {
             })();
       const finalEntries = (rawEntries || [])
         .filter(e => e && (e.id || e.invoiceNo))
-        .map(e => normalizeEntryGodowns(e));
+        .map(e => ({
+          ...normalizeEntryGodowns(e),
+          companyId: (e as any).companyId || activeCompanyId,
+        }));
       setEntries(finalEntries);
       localStorage.setItem(keyEntries, JSON.stringify(finalEntries));
       if (serverEntries !== null && finalEntries.length === 0) {

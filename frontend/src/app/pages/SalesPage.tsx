@@ -10,12 +10,14 @@ import {
 } from "../utils/appUtils";
 import {
   computeHeldStockSummary,
+  getPullableDeliveryNotes,
   getPullableQuotations,
   getQuotationRefNo,
   getUsedQuotationRefs,
   isQuotationBilled,
   isQuotationCancelled,
   normalizeHoldGodown,
+  normalizePartnerNameKey,
 } from "../utils/quotationHoldUtils";
 import {
   DDMMYYYYDateInput
@@ -78,7 +80,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   setViewMode?: React.Dispatch<React.SetStateAction<"history" | "new">>;
 }) {
   // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
-  const __draftScope = `sales.${transactionType}`;
+  const __draftScope = `sales.${activeCompanyId}.${transactionType}`;
   useDraftRestoredNotice(__draftScope, "bill");
   const activeCompany = useMemo(() => {
     return PRECONFIGURED_COMPANIES.find(c => c && c.id === activeCompanyId) || PRECONFIGURED_COMPANIES[0];
@@ -89,7 +91,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   let headerAccent = "border-l-4 border-l-emerald-500 pl-3";
   if (transactionType === "quotation") {
     pageTitle = "Sales Quotation (Cotation)";
-    pageSub = "Create and print customer sales quotations — Hold the Stock reserves quoted qty until billed or cancelled";
+    pageSub = "Create and print customer sales quotations — optional Hold Stock toggle lets you reserve qty when needed";
     headerAccent = "border-l-4 border-l-indigo-500 pl-3";
   } else if (transactionType === "delivery_note") {
     pageTitle = "Sales Delivery Note";
@@ -393,7 +395,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // Pull Quotation, Quotation Hold Stock & Delivery Note State
   const [cashTendered, setCashTendered] = useDraftState(`${__draftScope}.cashTendered`, "");
   const [selectedPullQuotationId, setSelectedPullQuotationId] = useDraftState(`${__draftScope}.selectedPullQuotationId`, "");
-  const [holdStock, setHoldStock] = useState<boolean>(true);
+  const [holdStock, setHoldStock] = useState<boolean>(false);
   const [cancellingQuotation, setCancellingQuotation] = useState<boolean>(false);
   const [selectedPullDeliveryNoteId, setSelectedPullDeliveryNoteId] = useDraftState(`${__draftScope}.selectedPullDeliveryNoteId`, "");
   const [selectedPullDeliveryNoteNo, setSelectedPullDeliveryNoteNo] = useDraftState(`${__draftScope}.selectedPullDeliveryNoteNo`, "");
@@ -475,19 +477,17 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   const usedQuotationRefs = useMemo(() => getUsedQuotationRefs(entries), [entries]);
 
-  const quotationEntries = useMemo(() => getPullableQuotations(entries), [entries]);
+  const companyQuotationEntries = useMemo(
+    () => getPullableQuotations(entries, { activeCompanyId }),
+    [entries, activeCompanyId]
+  );
 
   const selectedPulledQuotation = useMemo(
     () =>
-      quotationEntries.find(
+      companyQuotationEntries.find(
         (q) => q && (q.id === selectedPullQuotationId || q.invoiceNo === selectedPullQuotationId)
       ) || null,
-    [quotationEntries, selectedPullQuotationId]
-  );
-
-  const heldQuotationsCount = useMemo(
-    () => quotationEntries.filter((q) => Boolean(q.holdStock)).length,
-    [quotationEntries]
+    [companyQuotationEntries, selectedPullQuotationId]
   );
 
   const activeExcludeQuotationId =
@@ -503,110 +503,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     [entries, products, activeExcludeQuotationId, companyGodownsList, activeCompanyId]
   );
 
-  const deliveryNoteEntries = useMemo(() => {
-    const usedDNRefs = new Set<string>();
-
-    (entries || []).forEach(en => {
-      if (!en || en.type !== "out") return;
-      const isSalesBill = en.subType === "billing" || en.subType === "sales" || !en.subType;
-      if (isSalesBill) {
-        if (en.deliveryNoteNo) {
-          const raw = en.deliveryNoteNo.trim();
-          const clean = raw.toLowerCase().replace(/^(dn|inv|dln)-?/, "");
-          usedDNRefs.add(raw);
-          usedDNRefs.add(raw.toLowerCase());
-          if (clean) usedDNRefs.add(clean);
-        }
-        if (en.note) {
-          const matches = en.note.match(/(?:Delivery Note|DN) #?([A-Za-z0-9\/\-\.]+)/gi);
-          if (matches) {
-            matches.forEach(m => {
-              const cleaned = m.replace(/^(?:Delivery Note|DN) #?/i, "").trim();
-              if (cleaned) {
-                usedDNRefs.add(cleaned);
-                usedDNRefs.add(cleaned.toLowerCase());
-                usedDNRefs.add(cleaned.toLowerCase().replace(/^(dn|inv|dln)-?/, ""));
-              }
-            });
-          }
-          const numMatches = en.note.match(/\d{5,}/g);
-          if (numMatches) {
-            numMatches.forEach(num => usedDNRefs.add(num));
-          }
-        }
-      }
-    });
-
-    return (entries || []).filter(e => {
-      if (!e || e.type !== "out") return false;
-      if ((e as any).isBilled || (e as any).billedInvoiceNo) return false;
-
-      const isDN = e.subType === "delivery_note" || 
-                   e.subType === "sales-delivery" || 
-                   (e.invoiceNo && (e.invoiceNo.startsWith("DLN") || e.invoiceNo.startsWith("DN"))) || 
-                   (e.note && e.note.toLowerCase().includes("delivery note"));
-      if (!isDN) return false;
-
-      // Exclude auto-generated DN entries created when posting direct Sales Bills
-      if (e.note && e.note.toLowerCase().includes("auto-generated")) return false;
-
-      const eInv = (e.invoiceNo || "").trim();
-      const eInvLower = eInv.toLowerCase();
-      const eCleanNum = eInvLower.replace(/^(dn|inv|dln)-?/, "");
-      const eId = (e.id || "").toLowerCase();
-
-      if (
-        (eInv && usedDNRefs.has(eInv)) ||
-        (eInvLower && usedDNRefs.has(eInvLower)) ||
-        (eCleanNum && usedDNRefs.has(eCleanNum)) ||
-        (eId && usedDNRefs.has(eId))
-      ) {
-        return false;
-      }
-
-      const hasConvertedBill = (entries || []).some(other => {
-        if (!other || other.id === e.id || other.type !== "out") return false;
-        const isSalesBill = other.subType === "billing" || other.subType === "sales" || !other.subType;
-        if (!isSalesBill) return false;
-
-        const oDN = (other.deliveryNoteNo || "").toLowerCase().trim();
-        const oDNClean = oDN.replace(/^(dn|inv|dln)-?/, "");
-        const oNote = (other.note || "").toLowerCase();
-
-        if (
-          (oDN && (oDN === eInvLower || oDN === eId)) ||
-          (oDNClean && eCleanNum && oDNClean === eCleanNum) ||
-          (oNote && eInv && oNote.includes(eInvLower)) ||
-          (oNote && eCleanNum && oNote.includes(eCleanNum)) ||
-          (oNote && eId && oNote.includes(eId))
-        ) {
-          return true;
-        }
-
-        if (other.partner && e.partner && other.partner.toLowerCase().trim() === e.partner.toLowerCase().trim()) {
-          const otherItems = other.items || [];
-          const eItems = e.items || [];
-          
-          if (otherItems.length > 0 && eItems.length > 0) {
-            const otherTotalQty = otherItems.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
-            const eTotalQty = eItems.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
-
-            if (otherItems.length === eItems.length && Math.abs(otherTotalQty - eTotalQty) < 0.01) {
-              return true;
-            }
-          } else if (other.quantity && e.quantity && Number(other.quantity) === Number(e.quantity)) {
-            return true;
-          }
-        }
-
-        return false;
-      });
-
-      if (hasConvertedBill) return false;
-
-      return true;
-    });
-  }, [entries]);
+  const companyDeliveryNoteEntries = useMemo(
+    () => getPullableDeliveryNotes(entries, { activeCompanyId }),
+    [entries, activeCompanyId]
+  );
 
   const handlePullQuotation = (quotationId: string) => {
     setSelectedPullQuotationId(quotationId);
@@ -614,7 +514,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setSelectedPullDeliveryNoteNo("");
     if (!quotationId) return;
 
-    const qtn = quotationEntries.find(q => q && (q.id === quotationId || q.invoiceNo === quotationId));
+    const qtn = companyQuotationEntries.find(q => q && (q.id === quotationId || q.invoiceNo === quotationId));
     if (!qtn) {
       toast.error("Selected quotation not found.");
       return;
@@ -751,7 +651,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       return;
     }
 
-    const dNote = (entries || []).find(d => d && (d.id === deliveryNoteId || d.invoiceNo === deliveryNoteId));
+    const dNote =
+      companyDeliveryNoteEntries.find(d => d && (d.id === deliveryNoteId || d.invoiceNo === deliveryNoteId)) ||
+      (entries || []).find(d => d && (d.id === deliveryNoteId || d.invoiceNo === deliveryNoteId));
     if (!dNote) {
       toast.error("Selected Delivery Note not found.");
       return;
@@ -1024,7 +926,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setCustomerSearch("");
     setCustomerViberNumber("");
     setSelectedPullQuotationId("");
-    setHoldStock(true);
+    setHoldStock(false);
     setSelectedPullDeliveryNoteId("");
     setSelectedPullDeliveryNoteNo("");
     setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
@@ -1103,7 +1005,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
     const refStr = activeEditRecord.invoiceNo || (activeEditRecord.id ? `INV-${activeEditRecord.id.slice(0, 6)}` : "");
     if (transactionType === "quotation" && isQtn) {
-      setHoldStock(activeEditRecord.holdStock !== false);
+      setHoldStock(Boolean(activeEditRecord.holdStock));
     }
     if (transactionType === "billing" && isQtn) {
       setEditingEntryId("");
@@ -1155,6 +1057,63 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
     return null;
   }, [selectedCustomerId, customerSearch, customers]);
+
+  // Same company (active branch + selected customer/company) quotations and delivery notes only in Billing
+  const billingCustomerFilterName = (activeCustomer?.name || customerSearch || "").trim();
+
+  const quotationEntries = useMemo(
+    () =>
+      getPullableQuotations(entries, {
+        activeCompanyId,
+        customerName: transactionType === "billing" ? billingCustomerFilterName : undefined,
+      }),
+    [entries, activeCompanyId, transactionType, billingCustomerFilterName]
+  );
+
+  const heldQuotationsCount = useMemo(
+    () => quotationEntries.filter((q) => Boolean(q.holdStock)).length,
+    [quotationEntries]
+  );
+
+  const deliveryNoteEntries = useMemo(
+    () =>
+      getPullableDeliveryNotes(entries, {
+        activeCompanyId,
+        customerName: transactionType === "billing" ? billingCustomerFilterName : undefined,
+      }),
+    [entries, activeCompanyId, transactionType, billingCustomerFilterName]
+  );
+
+  // If the user switches to a different customer in Billing, clear any pulled quotation/DN belonging to another customer
+  useEffect(() => {
+    if (transactionType !== "billing") return;
+    const targetKey = normalizePartnerNameKey(billingCustomerFilterName);
+    if (!targetKey) return;
+    if (selectedPullQuotationId) {
+      const pulledQ = companyQuotationEntries.find(
+        (q) => q && (q.id === selectedPullQuotationId || q.invoiceNo === selectedPullQuotationId)
+      );
+      if (pulledQ && normalizePartnerNameKey(pulledQ.partner) !== targetKey) {
+        setSelectedPullQuotationId("");
+      }
+    }
+    if (selectedPullDeliveryNoteId) {
+      const pulledD = companyDeliveryNoteEntries.find(
+        (d) => d && (d.id === selectedPullDeliveryNoteId || d.invoiceNo === selectedPullDeliveryNoteId)
+      );
+      if (pulledD && normalizePartnerNameKey(pulledD.partner) !== targetKey) {
+        setSelectedPullDeliveryNoteId("");
+        setSelectedPullDeliveryNoteNo("");
+      }
+    }
+  }, [
+    transactionType,
+    billingCustomerFilterName,
+    selectedPullQuotationId,
+    selectedPullDeliveryNoteId,
+    companyQuotationEntries,
+    companyDeliveryNoteEntries,
+  ]);
 
   const activeProduct = useMemo(() => {
     return products.find(p => p && p.id === productId) || null;
@@ -2378,6 +2337,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       date,
       dueDate: creditAmount > 0 ? (dueDate || undefined) : undefined,
       partner: activeCustomer ? activeCustomer.name : customerSearch.trim(),
+      ...(activeCompanyId && activeCompanyId !== "all" ? { companyId: activeCompanyId } : {}),
       salesPerson: salesPerson.trim() || undefined,
       note: note || (transactionType === "quotation" ? (holdStock ? "Sales Quotation (Stock Held)" : "Sales Quotation") : transactionType === "delivery_note" ? "Delivery Note" : transactionType === "credit_note" ? "Credit Note Return" : "Multi-product Sale"),
       paymentType: effectivePaymentType,
@@ -3665,7 +3625,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     title="Reserve quoted product quantities so they cannot be used for other billing unless this quotation is cancelled"
                   >
                     {holdStock ? <Lock size={13} className="text-amber-600 dark:text-amber-400" /> : <Unlock size={13} />}
-                    <span>HOLD THE STOCK: {holdStock ? "ON" : "OFF"}</span>
+                    <span>{holdStock ? "HOLD THE STOCK: ON" : "HOLD THE STOCK (OPTIONAL): OFF"}</span>
                   </button>
                   <span className="text-[10px] font-mono text-muted-foreground hidden lg:inline">
                     {holdStock
@@ -3680,10 +3640,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   {/* Pull Quotation Dropdown + Cancel Quotation Button */}
                   <div className="w-full sm:flex-1 sm:min-w-[260px] min-w-0">
                     <div className="flex items-center justify-between gap-2 mb-0.5">
-                      <span className="text-[10px] tabular-nums text-primary font-bold flex items-center gap-1">
-                        <SlidersHorizontal size={11} /> PULL QUOTATION
+                      <span className="text-[10px] tabular-nums text-primary font-bold flex items-center gap-1 truncate">
+                        <SlidersHorizontal size={11} className="shrink-0" /> PULL QUOTATION
+                        {billingCustomerFilterName && (
+                          <span className="text-[9px] text-muted-foreground font-semibold truncate max-w-[120px]" title={`Showing quotations for ${billingCustomerFilterName}`}>
+                            ({billingCustomerFilterName})
+                          </span>
+                        )}
                         {heldQuotationsCount > 0 && (
-                          <span className="ml-1 px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9px]">
+                          <span className="ml-1 px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9px] shrink-0">
                             🔒 {heldQuotationsCount} Held
                           </span>
                         )}
@@ -3744,8 +3709,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   {/* Pull Delivery Note Dropdown */}
                   <div className="w-full sm:w-56 min-w-0">
                     <div className="flex items-center justify-between mb-0.5">
-                      <span className="text-[10px] tabular-nums text-blue-600 dark:text-blue-400 font-bold flex items-center gap-1">
-                        <Truck size={11} /> PULL DELIVERY NOTE
+                      <span className="text-[10px] tabular-nums text-blue-600 dark:text-blue-400 font-bold flex items-center gap-1 truncate">
+                        <Truck size={11} className="shrink-0" /> PULL DELIVERY NOTE
+                        {billingCustomerFilterName && (
+                          <span className="text-[9px] text-muted-foreground font-semibold truncate max-w-[95px]" title={`Showing delivery notes for ${billingCustomerFilterName}`}>
+                            ({billingCustomerFilterName})
+                          </span>
+                        )}
                       </span>
                       {selectedPullDeliveryNoteId && (
                         <button

@@ -7,6 +7,7 @@ import type { Godown, Product, Analytics } from "../types";
 import {
   PRECONFIGURED_COMPANIES, getCompanyGodowns, CATEGORY_COLORS
 } from "../utils/appUtils";
+import { computeStockByPackingTypes, formatStockQty } from "../packingUtils";
 import {
   Badge
 } from "../components/SharedWidgets";
@@ -317,6 +318,22 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
 
   const currentActiveStats = godownStats.find(gs => gs.godown === activeGodown);
 
+  // Compute packing type quantities for a product's base stock in a godown
+  const getPackingBreakdownForGodown = (qty: number, product: Product) => {
+    const unitLower = String(product.unit || "units").trim().toLowerCase();
+    const all = computeStockByPackingTypes(qty, product);
+    // Keep all configured packing types; only hide the synthetic fallback when it is literally the same as base unit
+    const hasConfiguredPackings =
+      (Array.isArray(product.packingTypes) && product.packingTypes.some((pt) => String(pt || "").trim())) ||
+      Boolean(product.packingType && String(product.packingType).trim());
+    if (!hasConfiguredPackings) {
+      return all.filter(
+        (b) => Math.abs(b.multiplier - 1) > 1e-6 || b.packingType.trim().toLowerCase() !== unitLower
+      );
+    }
+    return all;
+  };
+
   return (
     <div className="space-y-4">
       {/* Header Bar */}
@@ -386,7 +403,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
 
         <div className="bg-card border border-border p-3.5 rounded-lg space-y-1">
           <span className="text-xs font-medium text-muted-foreground">Total units stored</span>
-          <div className="text-[22px] leading-tight font-semibold tabular-nums tracking-[-0.02em] text-foreground">{totalsSummary.grandQty.toLocaleString()} units</div>
+          <div className="text-[22px] leading-tight font-semibold tabular-nums tracking-[-0.02em] text-foreground">{formatStockQty(totalsSummary.grandQty)} units</div>
           <span className="text-xs text-muted-foreground block">Consolidated physical inventory</span>
         </div>
 
@@ -454,7 +471,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
               >
                 <div className="text-xs font-semibold">{g}</div>
                 <div className="text-[11px] truncate tabular-nums mt-0.5 opacity-85">
-                  {currentQty > 0 ? `${currentQty}` : "0"}
+                  {currentQty > 0 ? `${formatStockQty(currentQty)}` : "0"}
                 </div>
               </button>
             );
@@ -514,7 +531,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
                             <span className={`text-[11px] font-medium tabular-nums px-2 py-0.5 rounded border ${
                               totalQty > 0 ? "bg-primary/10 text-primary border-primary/25" : "bg-secondary text-muted-foreground border-border"
                             }`}>
-                              {totalQty > 0 ? `${totalQty} units` : "Empty"}
+                              {totalQty > 0 ? `${formatStockQty(totalQty)} units` : "Empty"}
                             </span>
                           </div>
                           <span className="text-xs text-muted-foreground block mt-0.5">
@@ -541,26 +558,45 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
                             <span className="text-[11px] text-muted-foreground mt-0.5">Post a purchase entry or stock transfer to allocate units here</span>
                           </div>
                         ) : (
-                          items.map(({ product: p, qty }) => (
-                            <div
-                              key={p.id}
-                              className="p-2 bg-secondary/30 hover:bg-secondary/55 border border-border/60 rounded-md flex justify-between items-center transition-colors text-xs"
-                            >
-                              <div className="flex items-center gap-2 truncate">
-                                <span className="font-medium text-foreground truncate">{p.name}</span>
-                                <Badge label={p.category} color={CATEGORY_COLORS[p.category]} />
-                              </div>
+                          items.map(({ product: p, qty }) => {
+                            const packingBreakdown = getPackingBreakdownForGodown(qty, p);
+                            return (
+                              <div
+                                key={p.id}
+                                className="p-2 bg-secondary/30 hover:bg-secondary/55 border border-border/60 rounded-md flex justify-between items-start gap-2 transition-colors text-xs"
+                              >
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex items-center gap-1.5 truncate">
+                                    <span className="font-medium text-foreground truncate">{p.name}</span>
+                                    <Badge label={p.category} color={CATEGORY_COLORS[p.category]} />
+                                  </div>
+                                  {packingBreakdown.length > 0 && (
+                                    <div className="flex flex-wrap gap-1">
+                                      {packingBreakdown.map((b) => (
+                                        <span
+                                          key={b.packingType}
+                                          className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-primary/10 text-foreground border border-primary/25"
+                                          title={`${b.formattedQty} × ${b.packingType} (= ${formatStockQty(qty)} ${p.unit || "units"})`}
+                                        >
+                                          <span className="text-muted-foreground font-semibold">{b.packingType}:</span>
+                                          <span className="font-bold text-primary">{b.formattedQty}</span>
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
 
-                              <div className="text-right tabular-nums flex-shrink-0 ml-2">
-                                <span className="font-semibold text-foreground text-xs block">
-                                  {qty} {p.unit}
-                                </span>
-                                <span className="text-[11px] text-muted-foreground">
-                                  MVR {(qty * (p.sellPrice || 0)).toLocaleString("en-US")}
-                                </span>
+                                <div className="text-right tabular-nums flex-shrink-0">
+                                  <span className="font-semibold text-foreground text-xs block">
+                                    {formatStockQty(qty)} {p.unit}
+                                  </span>
+                                  <span className="text-[11px] text-muted-foreground">
+                                    MVR {(qty * (p.sellPrice || 0)).toLocaleString("en-US")}
+                                  </span>
+                                </div>
                               </div>
-                            </div>
-                          ))
+                            );
+                          })
                         )}
                       </div>
                     </div>
@@ -635,6 +671,7 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
               {activeProducts.map(p => {
                 const totalGodownStock = currentActiveStats?.current || 1;
                 const pctOfGodown = Math.round((p.current / totalGodownStock) * 100);
+                const packingBreakdown = getPackingBreakdownForGodown(p.current, p);
                 return (
                   <div key={p.id} className="py-3 flex items-center gap-4">
                     <div className="flex-1 min-w-0">
@@ -653,9 +690,22 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
                           style={{ width: `${pctOfGodown}%`, background: CATEGORY_COLORS[p.category] || "#1F543D" }}
                         />
                       </div>
+                      {packingBreakdown.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {packingBreakdown.map((b) => (
+                            <span
+                              key={b.packingType}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-mono bg-primary/10 text-foreground border border-primary/25"
+                            >
+                              <span className="text-muted-foreground font-semibold">{b.packingType}:</span>
+                              <span className="font-bold text-primary">{b.formattedQty}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                     <div className="text-right flex-shrink-0 tabular-nums">
-                      <div className="text-sm font-semibold text-foreground">{p.current} {p.unit}</div>
+                      <div className="text-sm font-semibold text-foreground">{formatStockQty(p.current)} {p.unit}</div>
                       <div className="text-xs text-muted-foreground">{pctOfGodown}% of godown units</div>
                     </div>
                   </div>
@@ -724,20 +774,54 @@ function GodownsPage({ products, analytics, activeCompanyId = "fb_evening" }: { 
                         <td className="px-3.5 py-2.5">
                           <Badge label={p.category} color={CATEGORY_COLORS[p.category]} />
                         </td>
-                        <td className="px-3.5 py-2.5 text-right tabular-nums font-semibold text-primary">
-                          {totalQty} {p.unit}
+                        <td className="px-3.5 py-2.5 text-right tabular-nums font-semibold text-primary align-top">
+                          <div>{formatStockQty(totalQty)} {p.unit}</div>
+                          {totalQty > 0 && (() => {
+                            const totalPackings = getPackingBreakdownForGodown(totalQty, p);
+                            if (totalPackings.length === 0) return null;
+                            return (
+                              <div className="flex flex-wrap justify-end gap-1 mt-1">
+                                {totalPackings.map((b) => (
+                                  <span
+                                    key={b.packingType}
+                                    className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[10px] font-mono bg-primary/10 text-foreground border border-primary/25 font-normal"
+                                  >
+                                    <span className="text-muted-foreground">{b.packingType}:</span>
+                                    <span className="font-bold text-primary">{b.formattedQty}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </td>
 
                         {godownsList.map(g => {
                           const val = p.godownStocks?.[g as Godown] || 0;
+                          const cellPackings = val > 0 ? getPackingBreakdownForGodown(val, p) : [];
                           return (
                             <td
                               key={g}
-                              className={`px-2.5 py-2.5 text-center border-l border-border/50 tabular-nums font-medium ${
+                              className={`px-2.5 py-2.5 text-center border-l border-border/50 tabular-nums font-medium align-top ${
                                 val > 0 ? "bg-primary/10 text-primary font-semibold" : "text-muted-foreground/40"
                               }`}
                             >
-                              {val > 0 ? val : "—"}
+                              {val > 0 ? (
+                                <div className="space-y-0.5">
+                                  <div>{formatStockQty(val)} {p.unit}</div>
+                                  {cellPackings.length > 0 && (
+                                    <div className="flex flex-col items-center gap-0.5">
+                                      {cellPackings.map((b) => (
+                                        <span
+                                          key={b.packingType}
+                                          className="text-[9.5px] font-mono font-normal text-muted-foreground leading-tight whitespace-nowrap"
+                                        >
+                                          {b.packingType}: <strong className="text-foreground">{b.formattedQty}</strong>
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : "—"}
                             </td>
                           );
                         })}
