@@ -3440,7 +3440,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
         </div>
 
-      <AddPartnerModal isOpen={isModalOpen} onClose={handleCloseModal} onSave={handleSaveSupplier} type="Supplier" />
+      <AddPartnerModal isOpen={isModalOpen} onClose={handleCloseModal} onSave={handleSaveSupplier} type="Supplier" existingCustomers={customers} existingSuppliers={suppliers} />
       <AIPdfInvoiceModal
         isOpen={isPdfModalOpen}
         onClose={() => setIsPdfModalOpen(false)}

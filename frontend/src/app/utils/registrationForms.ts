@@ -164,7 +164,7 @@ const SUPPLIER_SPEC: RegFormSpec = {
         { label: "AREA NAME", key: "areaName" },
         { label: "CITY", key: "city" },
         { label: "ISLAND CODE", key: "islandCode" },
-        { label: "COUNTRY", key: "country" },
+        { label: "COUNTRY", key: "country", defaultValue: "MALDIVES" },
         { label: "CREDIT TERMS (DAYS)", key: "creditLimitDays", type: "number" },
         { label: "CREDIT LIMIT AMOUNT", key: "creditLimitAmount", type: "number" },
       ],

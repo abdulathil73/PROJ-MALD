@@ -31,6 +31,13 @@ import {
 } from "../utils/creditLimitUtils";
 import { Select, InlineTypeaheadSelect } from "../components/SearchableSelect";
 import { LIVE_SYNC_DOM_EVENT, type LiveSyncBatchDetail } from "../utils/liveSyncClient";
+import {
+  DEFAULT_PARTNER_COUNTRY,
+  combineAddressWithCountry,
+  findDuplicateGstMatches,
+  normalizePartnerCountry,
+} from "../utils/partnerGstUtils";
+import { DuplicateGstWarningBanner } from "../components/DuplicateGstWarningBanner";
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
 
@@ -57,6 +64,7 @@ interface Customer {
   /** Viber user id, used by automatic credit reminders (customer must subscribe to the company Viber bot). */
   viberId?: string;
   address?: string;
+  country?: string;
   gstNo?: string;
   creditLimitDays?: number;
   creditLimitAmount?: number;
@@ -66,6 +74,7 @@ interface Supplier {
   id: string;
   name: string;
   address: string;
+  country?: string;
   phone: string;
   gstNo: string;
   currency?: "USD" | "MVR" | string;
@@ -927,14 +936,14 @@ export default function MasterConsoleView({
     creditLimitAmount?: CreditLimitFieldValue;
   };
 
-  const [customerForm, setCustomerForm] = useDraftState<CustomerFormState>(`${__draftScope}.customerForm`, { name: "", email: "", phone: "", whatsappNumber: "", viberNumber: "", address: "", gstNo: "", creditLimitDays: "", creditLimitAmount: "" }, { paused: Boolean(selectedId) });
+  const [customerForm, setCustomerForm] = useDraftState<CustomerFormState>(`${__draftScope}.customerForm`, { name: "", email: "", phone: "", whatsappNumber: "", viberNumber: "", address: "", country: DEFAULT_PARTNER_COUNTRY, gstNo: "", creditLimitDays: "", creditLimitAmount: "" }, { paused: Boolean(selectedId) });
   const [addressLine1, setAddressLine1] = useState("");
   const [addressLine2, setAddressLine2] = useState("");
   const [addressLine3, setAddressLine3] = useState("");
   const [addressLine4, setAddressLine4] = useState("");
 
   // Custom supplier add states (credit limit days & amount start blank and accept 0)
-  const [supplierForm, setSupplierForm] = useDraftState<SupplierFormState>(`${__draftScope}.supplierForm`, { name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: "", creditLimitAmount: "" }, { paused: Boolean(selectedId) });
+  const [supplierForm, setSupplierForm] = useDraftState<SupplierFormState>(`${__draftScope}.supplierForm`, { name: "", email: "", phone: "", address: "", country: DEFAULT_PARTNER_COUNTRY, gstNo: "", currency: "MVR", creditLimitDays: "", creditLimitAmount: "" }, { paused: Boolean(selectedId) });
   const [supAddressLine1, setSupAddressLine1] = useState("");
   const [supAddressLine2, setSupAddressLine2] = useState("");
   const [supAddressLine3, setSupAddressLine3] = useState("");
@@ -1028,6 +1037,32 @@ export default function MasterConsoleView({
     );
   }, [effectiveSubPage, activeAction, itemForm.name, activeInventoryProducts, selectedId]);
 
+  const duplicateCustomerGstMatches = useMemo(() => {
+    if (effectiveSubPage !== "master-accounts-customer" || (activeAction !== "create" && activeAction !== "edit")) {
+      return [];
+    }
+    return findDuplicateGstMatches({
+      gstNo: customerForm.gstNo,
+      customers,
+      suppliers,
+      excludeId: activeAction === "edit" ? selectedId : undefined,
+      excludeRole: "Customer",
+    });
+  }, [effectiveSubPage, activeAction, customerForm.gstNo, customers, suppliers, selectedId]);
+
+  const duplicateSupplierGstMatches = useMemo(() => {
+    if (effectiveSubPage !== "master-accounts-supplier" || (activeAction !== "create" && activeAction !== "edit")) {
+      return [];
+    }
+    return findDuplicateGstMatches({
+      gstNo: supplierForm.gstNo,
+      customers,
+      suppliers,
+      excludeId: activeAction === "edit" ? selectedId : undefined,
+      excludeRole: "Supplier",
+    });
+  }, [effectiveSubPage, activeAction, supplierForm.gstNo, customers, suppliers, selectedId]);
+
   const lowerPackingSellingPrices = useMemo(() => {
     if (effectiveSubPage !== "master-inventory-items" || activeAction !== "create") {
       return { price1: false, price2: false, price3: false, invalidLabels: [] as string[] };
@@ -1113,6 +1148,7 @@ export default function MasterConsoleView({
     } else if (effectiveSubPage === "master-accounts-customer") {
       const found = customers.find(x => x.id === selectedId);
       if (found) {
+        const foundCountry = normalizePartnerCountry((found as any).country);
         setCustomerForm({
           name: found.name,
           email: found.email || "",
@@ -1120,12 +1156,16 @@ export default function MasterConsoleView({
           whatsappNumber: found.whatsappNumber || "",
           viberNumber: found.viberNumber || "",
           address: found.address || "",
+          country: foundCountry,
           gstNo: found.gstNo || "",
           viberId: found.viberId || "",
           creditLimitDays: formatCreditLimitForEdit(found.creditLimitDays),
           creditLimitAmount: formatCreditLimitForEdit(found.creditLimitAmount),
         });
-        const parts = (found.address || "").split(",").map(s => s.trim());
+        const parts = (found.address || "").split(",").map(s => s.trim()).filter(Boolean);
+        if (parts.length > 0 && parts[parts.length - 1].toLowerCase() === foundCountry.toLowerCase()) {
+          parts.pop();
+        }
         setAddressLine1(parts[0] || "");
         setAddressLine2(parts[1] || "");
         setAddressLine3(parts[2] || "");
@@ -1134,17 +1174,22 @@ export default function MasterConsoleView({
     } else if (effectiveSubPage === "master-accounts-supplier") {
       const found = suppliers.find(x => x.id === selectedId);
       if (found) {
+        const foundCountry = normalizePartnerCountry((found as any).country);
         setSupplierForm({
           name: found.name,
           email: (found as any).email || "",
           phone: found.phone || "",
           address: found.address || "",
+          country: foundCountry,
           gstNo: found.gstNo || "",
           currency: found.currency || "MVR",
           creditLimitDays: formatCreditLimitForEdit(found.creditLimitDays),
           creditLimitAmount: formatCreditLimitForEdit(found.creditLimitAmount),
         });
-        const parts = (found.address || "").split(",").map(s => s.trim());
+        const parts = (found.address || "").split(",").map(s => s.trim()).filter(Boolean);
+        if (parts.length > 0 && parts[parts.length - 1].toLowerCase() === foundCountry.toLowerCase()) {
+          parts.pop();
+        }
         setSupAddressLine1(parts[0] || "");
         setSupAddressLine2(parts[1] || "");
         setSupAddressLine3(parts[2] || "");
@@ -1412,15 +1457,21 @@ export default function MasterConsoleView({
         toast.success(`Ledger "${saved.name}" saved to PostgreSQL!`);
         setLedgerForm({ code: "", name: "", group: groups[0]?.name || "", openingBalance: 0, description: "" });
       } else if (effectiveSubPage === "master-accounts-customer") {
+        const resolvedCountry = normalizePartnerCountry(customerForm.country);
+        const combinedAddress =
+          combineAddressWithCountry([addressLine1, addressLine2, addressLine3, addressLine4], resolvedCountry) ||
+          combineAddressWithCountry([customerForm.address], resolvedCountry);
         const customerPayload: Omit<Customer, "id"> = {
           ...customerForm,
+          country: resolvedCountry,
+          address: combinedAddress,
           creditLimitDays: parseOptionalCreditDays(customerForm.creditLimitDays),
           creditLimitAmount: parseOptionalCreditAmount(customerForm.creditLimitAmount),
         };
         const ok = await onAddCustomer(customerPayload);
         if (ok) {
           toast.success(`Customer "${customerForm.name}" added to backend!`);
-          setCustomerForm({ name: "", email: "", phone: "", whatsappNumber: "", viberNumber: "", address: "", gstNo: "", viberId: "", creditLimitDays: "", creditLimitAmount: "" });
+          setCustomerForm({ name: "", email: "", phone: "", whatsappNumber: "", viberNumber: "", address: "", country: DEFAULT_PARTNER_COUNTRY, gstNo: "", viberId: "", creditLimitDays: "", creditLimitAmount: "" });
           setAddressLine1("");
           setAddressLine2("");
           setAddressLine3("");
@@ -1428,15 +1479,21 @@ export default function MasterConsoleView({
         }
       } else if (effectiveSubPage === "master-accounts-supplier") {
         if (onAddSupplier) {
+          const resolvedCountry = normalizePartnerCountry(supplierForm.country);
+          const combinedAddress =
+            combineAddressWithCountry([supAddressLine1, supAddressLine2, supAddressLine3, supAddressLine4], resolvedCountry) ||
+            combineAddressWithCountry([supplierForm.address], resolvedCountry);
           const supplierPayload: Omit<Supplier, "id"> = {
             ...supplierForm,
+            country: resolvedCountry,
+            address: combinedAddress,
             creditLimitDays: parseOptionalCreditDays(supplierForm.creditLimitDays),
             creditLimitAmount: parseOptionalCreditAmount(supplierForm.creditLimitAmount),
           };
           const ok = await onAddSupplier(supplierPayload);
           if (ok) {
             toast.success(`Supplier "${supplierForm.name}" registered in database!`);
-            setSupplierForm({ name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: "", creditLimitAmount: "" });
+            setSupplierForm({ name: "", email: "", phone: "", address: "", country: DEFAULT_PARTNER_COUNTRY, gstNo: "", currency: "MVR", creditLimitDays: "", creditLimitAmount: "" });
             setSupAddressLine1("");
             setSupAddressLine2("");
             setSupAddressLine3("");
@@ -1687,16 +1744,20 @@ export default function MasterConsoleView({
         }
       } else if (effectiveSubPage === "master-accounts-customer") {
         if (onUpdateCustomer && selectedId) {
-          const combinedAddress = [addressLine1, addressLine2, addressLine3, addressLine4].filter(Boolean).join(", ") || customerForm.address;
+          const resolvedCountry = normalizePartnerCountry(customerForm.country);
+          const combinedAddress =
+            combineAddressWithCountry([addressLine1, addressLine2, addressLine3, addressLine4], resolvedCountry) ||
+            combineAddressWithCountry([customerForm.address], resolvedCountry);
           const ok = await onUpdateCustomer(selectedId, {
             ...customerForm,
+            country: resolvedCountry,
             address: combinedAddress,
             creditLimitDays: parseOptionalCreditDays(customerForm.creditLimitDays),
             creditLimitAmount: parseOptionalCreditAmount(customerForm.creditLimitAmount),
           });
           if (ok) {
             toast.success(`Customer "${customerForm.name}" updated!`);
-            setCustomerForm({ name: "", email: "", phone: "", whatsappNumber: "", viberNumber: "", address: "", gstNo: "", viberId: "", creditLimitDays: "", creditLimitAmount: "" });
+            setCustomerForm({ name: "", email: "", phone: "", whatsappNumber: "", viberNumber: "", address: "", country: DEFAULT_PARTNER_COUNTRY, gstNo: "", viberId: "", creditLimitDays: "", creditLimitAmount: "" });
             setAddressLine1("");
             setAddressLine2("");
             setAddressLine3("");
@@ -1705,16 +1766,20 @@ export default function MasterConsoleView({
         }
       } else if (effectiveSubPage === "master-accounts-supplier") {
         if (onUpdateSupplier && selectedId) {
-          const combinedAddress = [supAddressLine1, supAddressLine2, supAddressLine3, supAddressLine4].filter(Boolean).join(", ") || supplierForm.address;
+          const resolvedCountry = normalizePartnerCountry(supplierForm.country);
+          const combinedAddress =
+            combineAddressWithCountry([supAddressLine1, supAddressLine2, supAddressLine3, supAddressLine4], resolvedCountry) ||
+            combineAddressWithCountry([supplierForm.address], resolvedCountry);
           const ok = await onUpdateSupplier(selectedId, {
             ...supplierForm,
+            country: resolvedCountry,
             address: combinedAddress,
             creditLimitDays: parseOptionalCreditDays(supplierForm.creditLimitDays),
             creditLimitAmount: parseOptionalCreditAmount(supplierForm.creditLimitAmount),
           });
           if (ok) {
             toast.success(`Supplier "${supplierForm.name}" updated!`);
-            setSupplierForm({ name: "", email: "", phone: "", address: "", gstNo: "", currency: "MVR", creditLimitDays: "", creditLimitAmount: "" });
+            setSupplierForm({ name: "", email: "", phone: "", address: "", country: DEFAULT_PARTNER_COUNTRY, gstNo: "", currency: "MVR", creditLimitDays: "", creditLimitAmount: "" });
             setSupAddressLine1("");
             setSupAddressLine2("");
             setSupAddressLine3("");
@@ -1913,6 +1978,7 @@ export default function MasterConsoleView({
         viberNumber: String(data.viberNumber || "").trim() || undefined,
         email: String(data.email || "").trim(),
         address: String(data.address || "").trim(),
+        country: normalizePartnerCountry(data.country || data.registrationForm?.country),
         gstNo: String(data.gstNo || "").trim(),
         creditLimitDays: isCredit ? Number(data.creditLimitDays) || 0 : 0,
         creditLimitAmount: isCredit ? Number(data.creditLimitAmount) || 0 : 0,
@@ -1932,6 +1998,7 @@ export default function MasterConsoleView({
         phone: String(data.phone || "").trim(),
         email: String(data.email || "").trim(),
         address: String(data.address || "").trim(),
+        country: normalizePartnerCountry(data.country || data.registrationForm?.country),
         gstNo: String(data.gstNo || "").trim(),
         currency: String(data.currency || "MVR").toUpperCase() === "USD" ? "USD" : "MVR",
         creditLimitDays: Number(data.creditLimitDays) || 0,
@@ -6399,6 +6466,7 @@ export default function MasterConsoleView({
                           <div><span className="text-muted-foreground">CREDIT LIMIT (DAYS):</span> <span className="text-amber-500 font-bold">{item.creditLimitDays ? `${item.creditLimitDays} Days` : "No limit"}</span></div>
                           <div><span className="text-muted-foreground">CREDIT LIMIT (AMOUNT):</span> <span className="text-primary font-bold">{item.creditLimitAmount ? `MVR ${new Intl.NumberFormat("en-US").format(item.creditLimitAmount)}` : "No limit"}</span></div>
                           <div><span className="text-muted-foreground">BILLING ADDRESS:</span> <span className="text-foreground">{item.address || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">COUNTRY:</span> <span className="text-foreground font-semibold">{(item as any).country || DEFAULT_PARTNER_COUNTRY}</span></div>
                         </>
                       ) : null;
                     })()}
@@ -6418,6 +6486,7 @@ export default function MasterConsoleView({
                           <div><span className="text-muted-foreground">CREDIT LIMIT (DAYS):</span> <span className="font-bold text-amber-500">{item.creditLimitDays ? `${item.creditLimitDays} Days` : "None (0)"}</span></div>
                           <div><span className="text-muted-foreground">CREDIT LIMIT (AMOUNT):</span> <span className="font-bold text-primary">{item.creditLimitAmount ? `${item.currency === "USD" ? "$" : "MVR"} ${item.creditLimitAmount.toLocaleString()}` : "No Limit"}</span></div>
                           <div><span className="text-muted-foreground">PHYSICAL ADDRESS:</span> <span className="text-foreground">{item.address || "N/A"}</span></div>
+                          <div><span className="text-muted-foreground">COUNTRY:</span> <span className="text-foreground font-semibold">{(item as any).country || DEFAULT_PARTNER_COUNTRY}</span></div>
                         </>
                       ) : null;
                     })()}
@@ -7237,7 +7306,15 @@ export default function MasterConsoleView({
                         placeholder="GSTIN / TIN (optional)"
                         value={customerForm.gstNo}
                         onChange={e => setCustomerForm(prev => ({ ...prev, gstNo: e.target.value }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
+                        className={`w-full px-3 py-1.5 border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 tabular-nums font-semibold ${
+                          duplicateCustomerGstMatches.length > 0
+                            ? "border-amber-500 focus:ring-amber-500/30"
+                            : "border-border focus:ring-ring"
+                        }`}
+                      />
+                      <DuplicateGstWarningBanner
+                        gstNo={customerForm.gstNo || ""}
+                        matches={duplicateCustomerGstMatches}
                       />
                     </div>
                     <div>
@@ -7318,10 +7395,10 @@ export default function MasterConsoleView({
                           />
                         </div>
                         <div>
-                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase mb-0.5 font-bold">Address Line 4 (State / Postal Code / Country)</label>
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase mb-0.5 font-bold">Address Line 4 (State / Postal Code)</label>
                           <input
                             type="text"
-                            placeholder="e.g. Maldives 20014"
+                            placeholder="e.g. 20014"
                             value={addressLine4}
                             onChange={e => {
                               const val = e.target.value;
@@ -7329,6 +7406,16 @@ export default function MasterConsoleView({
                               const combined = [addressLine1, addressLine2, addressLine3, val].filter(Boolean).join(", ");
                               setCustomerForm(prev => ({ ...prev, address: combined }));
                             }}
+                            className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
+                          />
+                        </div>
+                        <div className="md:col-span-2">
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase mb-0.5 font-bold">Country</label>
+                          <input
+                            type="text"
+                            placeholder="Maldives"
+                            value={customerForm.country ?? DEFAULT_PARTNER_COUNTRY}
+                            onChange={e => setCustomerForm(prev => ({ ...prev, country: e.target.value }))}
                             className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
                           />
                         </div>
@@ -7377,7 +7464,15 @@ export default function MasterConsoleView({
                         placeholder="GSTIN / TIN (optional)"
                         value={supplierForm.gstNo}
                         onChange={e => setSupplierForm(prev => ({ ...prev, gstNo: e.target.value }))}
-                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring tabular-nums font-semibold"
+                        className={`w-full px-3 py-1.5 border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 tabular-nums font-semibold ${
+                          duplicateSupplierGstMatches.length > 0
+                            ? "border-amber-500 focus:ring-amber-500/30"
+                            : "border-border focus:ring-ring"
+                        }`}
+                      />
+                      <DuplicateGstWarningBanner
+                        gstNo={supplierForm.gstNo || ""}
+                        matches={duplicateSupplierGstMatches}
                       />
                     </div>
                     <div>
@@ -7499,10 +7594,10 @@ export default function MasterConsoleView({
                           />
                         </div>
                         <div>
-                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase mb-0.5 font-bold">Address Line 4 (State / Postal Code / Country)</label>
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase mb-0.5 font-bold">Address Line 4 (State / Postal Code)</label>
                           <input
                             type="text"
-                            placeholder="e.g. Kerala 682001, India"
+                            placeholder="e.g. 20014"
                             value={supAddressLine4}
                             onChange={e => {
                               const val = e.target.value;
@@ -7510,6 +7605,16 @@ export default function MasterConsoleView({
                               const combined = [supAddressLine1, supAddressLine2, supAddressLine3, val].filter(Boolean).join(", ");
                               setSupplierForm(prev => ({ ...prev, address: combined }));
                             }}
+                            className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
+                          />
+                        </div>
+                        <div className="md:col-span-2">
+                          <label className="block text-[9px] tabular-nums text-muted-foreground uppercase mb-0.5 font-bold">Country</label>
+                          <input
+                            type="text"
+                            placeholder="Maldives"
+                            value={supplierForm.country ?? DEFAULT_PARTNER_COUNTRY}
+                            onChange={e => setSupplierForm(prev => ({ ...prev, country: e.target.value }))}
                             className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
                           />
                         </div>
@@ -8697,6 +8802,8 @@ export default function MasterConsoleView({
               ? suppliers.map((s) => s.name)
               : users.map((u) => u.employeeName)
           }
+          existingCustomers={customers}
+          existingSuppliers={suppliers}
           onClose={() => setFormUploadModalType(null)}
           onConfirmCreate={(data) => handleConfirmMasterFormCreate(formUploadModalType, data)}
         />

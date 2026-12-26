@@ -2051,7 +2051,7 @@ function LogisticsPage({
           </div>
         </div>
 
-      <AddPartnerModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} onSave={handleSaveSupplier} type="Supplier" />
+      <AddPartnerModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} onSave={handleSaveSupplier} type="Supplier" existingCustomers={customers} existingSuppliers={suppliers} />
       <AIPdfInvoiceModal
         isOpen={isPdfModalOpen}
         onClose={() => setIsPdfModalOpen(false)}

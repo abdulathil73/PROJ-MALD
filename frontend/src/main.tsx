@@ -4,6 +4,13 @@ import App from "./app/App.tsx";
 import "./styles/index.css";
 import { installStickyKeyColumns } from "./app/utils/stickyKeyColumn";
 import { installEntryReady } from "./app/utils/entryReady";
+import {
+  installGlobalChunkRecovery,
+  isChunkLoadError,
+  triggerChunkRecoveryReload,
+} from "./app/utils/chunkRecovery";
+
+installGlobalChunkRecovery();
 
 // Automatically route all backend /api/* requests through the active company's dedicated route
 // (/api/company/<companyId>/...) and attach X-Company-Id so each of the 4 companies uses its own isolated DB.
@@ -53,22 +60,32 @@ window.addEventListener("unhandledrejection", (event) => {
   console.error("Unhandled Rejection:", event.reason);
 });
 
-class GlobalErrorBoundary extends Component<{ children: React.ReactNode }, { hasError: boolean; error: any }> {
+class GlobalErrorBoundary extends Component<
+  { children: React.ReactNode },
+  { hasError: boolean; error: any; reloading: boolean }
+> {
   constructor(props: any) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = { hasError: false, error: null, reloading: false };
   }
 
   static getDerivedStateFromError(error: any) {
-    return { hasError: true, error };
+    return { hasError: true, error, reloading: isChunkLoadError(error) };
   }
 
   componentDidCatch(error: any, errorInfo: any) {
     console.error("GlobalErrorBoundary caught error:", error, errorInfo);
+    if (isChunkLoadError(error)) {
+      const triggered = triggerChunkRecoveryReload();
+      if (!triggered) {
+        this.setState({ reloading: false });
+      }
+    }
   }
 
   render() {
     if (this.state.hasError) {
+      const isUpdating = this.state.reloading && isChunkLoadError(this.state.error);
       return (
         <div
           role="alert"
@@ -100,7 +117,7 @@ class GlobalErrorBoundary extends Component<{ children: React.ReactNode }, { has
           >
             <h2
               style={{
-                color: "#B42318",
+                color: isUpdating ? "#1F543D" : "#B42318",
                 margin: "0 0 12px 0",
                 paddingBottom: "12px",
                 borderBottom: "1px solid #D6DDD8",
@@ -108,11 +125,29 @@ class GlobalErrorBoundary extends Component<{ children: React.ReactNode }, { has
                 fontWeight: 600,
               }}
             >
-              Something went wrong
+              {isUpdating ? "Updating to latest version…" : "Something went wrong"}
             </h2>
-            <p style={{ color: "#526058", fontSize: "14px", lineHeight: 1.5, margin: 0 }}>
-              Try again in a moment
+            <p style={{ color: "#526058", fontSize: "14px", lineHeight: 1.5, margin: "0 0 16px 0" }}>
+              {isUpdating
+                ? "A newer version of RJ Group ERP was just published. Refreshing automatically…"
+                : "A new update or temporary connection drop interrupted this screen."}
             </p>
+            <button
+              type="button"
+              onClick={() => triggerChunkRecoveryReload({ force: true })}
+              style={{
+                backgroundColor: "#1F543D",
+                color: "#FFFFFF",
+                border: "none",
+                borderRadius: "6px",
+                padding: "9px 16px",
+                fontSize: "13px",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Reload Application
+            </button>
           </div>
         </div>
       );

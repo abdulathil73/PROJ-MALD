@@ -14,7 +14,7 @@ router.get("/", async (_req, res) => {
 
 router.post("/", async (req, res) => {
   try {
-    const { name, address, phone, gstNo, email } = req.body;
+    const { name, address, country, phone, gstNo, email } = req.body;
     if (!name || !name.trim()) {
       return res.status(400).json({ error: "Supplier Name is required." });
     }
@@ -23,6 +23,7 @@ router.post("/", async (req, res) => {
       ...req.body,
       name: name.trim(),
       address: (address && address.trim()) ? address.trim() : "N/A",
+      country: (country && String(country).trim()) ? String(country).trim() : "Maldives",
       phone: (phone && phone.trim()) ? phone.trim() : "N/A",
       gstNo: (gstNo && gstNo.trim()) ? gstNo.trim() : "URP",
       email: email || "",

@@ -1,7 +1,7 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import { Upload, FileText, X, CircleCheck, AlertTriangle, Loader2, SlidersHorizontal, Download, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
-import type { CompanyBranch } from "../types";
+import type { CompanyBranch, Customer, Supplier } from "../types";
 import { PRECONFIGURED_COMPANIES } from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "./SharedWidgets";
 import {
@@ -14,6 +14,12 @@ import {
   parseCsvMasterForm,
 } from "../utils/masterFormUtils";
 import { sanitizeCreditAmountInput, sanitizeCreditDaysInput } from "../utils/creditLimitUtils";
+import {
+  DEFAULT_PARTNER_COUNTRY,
+  findDuplicateGstMatches,
+  normalizePartnerCountry,
+} from "../utils/partnerGstUtils";
+import { DuplicateGstWarningBanner } from "./DuplicateGstWarningBanner";
 import { Select } from "./SearchableSelect";
 
 interface MasterFormUploadModalProps {
@@ -21,6 +27,8 @@ interface MasterFormUploadModalProps {
   formType: MasterFormType;
   company?: CompanyBranch | null;
   existingNames: string[];
+  existingCustomers?: Customer[];
+  existingSuppliers?: Supplier[];
   onClose: () => void;
   onConfirmCreate: (data: Record<string, any>) => Promise<boolean>;
 }
@@ -42,6 +50,8 @@ export function MasterFormUploadModal({
   formType,
   company,
   existingNames,
+  existingCustomers = [],
+  existingSuppliers = [],
   onClose,
   onConfirmCreate,
 }: MasterFormUploadModalProps) {
@@ -111,6 +121,9 @@ export function MasterFormUploadModal({
         setStatusText("Reading digital form responses...");
         const text = await file.text();
         const parsed = parseDigitalFormFile(formType, text);
+        if ((formType === "customer" || formType === "supplier") && !String(parsed.country || "").trim()) {
+          parsed.country = DEFAULT_PARTNER_COUNTRY;
+        }
         setFormData(parsed);
         setModelMeta("Digital Form Direct Import");
         setStage("review");
@@ -122,6 +135,9 @@ export function MasterFormUploadModal({
         setStatusText("Reading CSV fields...");
         const text = await file.text();
         const parsed = parseCsvMasterForm(formType, text);
+        if ((formType === "customer" || formType === "supplier") && !String(parsed.country || "").trim()) {
+          parsed.country = DEFAULT_PARTNER_COUNTRY;
+        }
         setFormData(parsed);
         setModelMeta("CSV Direct Parser (Instant)");
         setStage("review");
@@ -171,6 +187,9 @@ export function MasterFormUploadModal({
       const extracted = json.data || {};
       if (formType === "user" && !extracted.password) {
         extracted.password = "123";
+      }
+      if ((formType === "customer" || formType === "supplier") && !String(extracted.country || "").trim()) {
+        extracted.country = DEFAULT_PARTNER_COUNTRY;
       }
       setFormData(extracted);
       setModelMeta(
@@ -222,6 +241,15 @@ export function MasterFormUploadModal({
     Boolean(primaryName) &&
     existingNames.some((n) => n.trim().toLowerCase() === primaryName.toLowerCase());
 
+  const duplicateGstMatches = useMemo(() => {
+    if (formType !== "customer" && formType !== "supplier") return [];
+    return findDuplicateGstMatches({
+      gstNo: formData.gstNo,
+      customers: existingCustomers,
+      suppliers: existingSuppliers,
+    });
+  }, [formType, formData.gstNo, existingCustomers, existingSuppliers]);
+
   const handleConfirm = async () => {
     if (!primaryName) {
       toast.error(
@@ -233,7 +261,11 @@ export function MasterFormUploadModal({
     }
     setSaving(true);
     try {
-      const ok = await onConfirmCreate(formData);
+      const payload =
+        formType === "customer" || formType === "supplier"
+          ? { ...formData, country: normalizePartnerCountry(formData.country) }
+          : formData;
+      const ok = await onConfirmCreate(payload);
       if (ok) {
         onClose();
       }
@@ -587,18 +619,32 @@ export function MasterFormUploadModal({
                       className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
                     />
                   </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
-                      Address
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.address || ""}
-                      onChange={(e) => updateField("address", e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
-                    />
+                  <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
+                        Address
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.address || ""}
+                        onChange={(e) => updateField("address", e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
+                        Country
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Maldives"
+                        value={formData.country ?? DEFAULT_PARTNER_COUNTRY}
+                        onChange={(e) => updateField("country", e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
+                      />
+                    </div>
                   </div>
-                  <div>
+                  <div className={formType === "customer" ? "sm:col-span-2" : ""}>
                     <label className="block text-[11px] tabular-nums font-bold text-muted-foreground uppercase mb-1">
                       GST / TIN No
                     </label>
@@ -606,8 +652,11 @@ export function MasterFormUploadModal({
                       type="text"
                       value={formData.gstNo || ""}
                       onChange={(e) => updateField("gstNo", e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono text-foreground"
+                      className={`w-full px-3 py-2 rounded-lg bg-background border text-sm font-mono text-foreground ${
+                        duplicateGstMatches.length > 0 ? "border-amber-500 ring-1 ring-amber-500/30" : "border-border"
+                      }`}
                     />
+                    <DuplicateGstWarningBanner gstNo={formData.gstNo || ""} matches={duplicateGstMatches} />
                   </div>
                   {formType === "supplier" && (
                     <div>

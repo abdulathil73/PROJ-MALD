@@ -4639,7 +4639,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           </div>
 
         </div>
-      <AddPartnerModal isOpen={isModalOpen} onClose={handleCloseModal} onSave={handleSaveCustomer} type="Customer" />
+      <AddPartnerModal isOpen={isModalOpen} onClose={handleCloseModal} onSave={handleSaveCustomer} type="Customer" existingCustomers={customers} existingSuppliers={suppliers} />
       <AIPdfInvoiceModal
         isOpen={isPdfModalOpen}
         onClose={() => setIsPdfModalOpen(false)}

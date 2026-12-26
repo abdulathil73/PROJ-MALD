@@ -17,6 +17,7 @@ router.post("/", async (req, res) => {
     const {
       name,
       address,
+      country,
       phone,
       whatsappNumber,
       viberNumber,
@@ -32,10 +33,12 @@ router.post("/", async (req, res) => {
     }
 
     const newCustomer = await Database.addCustomer({
+      ...req.body,
       // Keep the browser's id when given so both sides refer to the same customer.
       ...(id && String(id).trim() ? { id: String(id).trim() } : {}),
       name: name.trim(),
       address: (address && address.trim()) ? address.trim() : "N/A",
+      country: (country && String(country).trim()) ? String(country).trim() : "Maldives",
       phone: (phone && phone.trim()) ? phone.trim() : "N/A",
       ...(whatsappNumber && String(whatsappNumber).trim() ? { whatsappNumber: String(whatsappNumber).trim() } : {}),
       ...(viberNumber && String(viberNumber).trim() ? { viberNumber: String(viberNumber).trim() } : {}),

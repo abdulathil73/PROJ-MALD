@@ -18,6 +18,7 @@ export interface Customer {
   id: string;
   name: string;
   address: string;
+  country?: string;
   phone: string;
   gstNo: string;
 }
@@ -26,6 +27,7 @@ export interface Supplier {
   id: string;
   name: string;
   address: string;
+  country?: string;
   phone: string;
   gstNo: string;
 }

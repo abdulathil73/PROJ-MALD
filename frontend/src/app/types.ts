@@ -119,6 +119,7 @@ export interface Customer {
   id: string;
   name: string;
   address: string;
+  country?: string;
   phone: string;
   whatsappNumber?: string;
   viberNumber?: string;
@@ -132,6 +133,7 @@ export interface Supplier {
   id: string;
   name: string;
   address: string;
+  country?: string;
   phone: string;
   email?: string;
   gstNo: string;

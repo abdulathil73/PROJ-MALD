@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, Fragment, lazy, Suspense, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef, Fragment, Suspense, useCallback } from "react";
 import {
   Lock, LogOut, RefreshCw, X
 } from "lucide-react";
@@ -25,6 +25,11 @@ import IntroSplashScreen from "./pages/IntroSplashScreen";
 import { formatAccessDate, isOwnerAccount } from "./utils/userAccess";
 import { notifyMasterLedgersUpdated } from "./utils/masterLedgers";
 import {
+  findDuplicateGstMatches,
+  formatDuplicateGstWarningMessage,
+  normalizePartnerCountry,
+} from "./utils/partnerGstUtils";
+import {
   formatLiveSyncToastMessage,
   installLiveSyncFetchHeaders,
   subscribeLiveSync,
@@ -32,6 +37,16 @@ import {
   type LiveSyncStatus,
 } from "./utils/liveSyncClient";
 import LoginPage from "./pages/LoginPage";
+import {
+  checkForNewAppBuild,
+  consumeRecoveryState,
+  isAppUpdateAvailable,
+  lazyWithRetry,
+  onAppUpdateAvailable,
+  safePreloadChunk,
+  setRecoveryNavigationContext,
+  triggerChunkRecoveryReload,
+} from "./utils/chunkRecovery";
 
 installLiveSyncFetchHeaders();
 
@@ -58,54 +73,54 @@ const loadCreditRecoveryPage = () => import("./pages/CreditRecoveryPage");
 const loadVouchersPage = () => import("./pages/VouchersPage");
 const loadBrsPage = () => import("./pages/BrsPage");
 
-const MasterConsoleView = lazy(loadMasterConsoleView);
-const DashboardPage = lazy(loadDashboardPage);
-const InventoryPage = lazy(loadInventoryPage);
-const SalesPage = lazy(loadSalesPage);
-const PurchasePage = lazy(loadPurchasePage);
-const ClosingStockPage = lazy(loadClosingStockPage);
-const AttendancePage = lazy(loadAttendancePage);
-const SalarySheetPage = lazy(loadSalarySheetPage);
-const PurchaseSpoilagePage = lazy(loadPurchaseSpoilagePage);
-const ReportsPage = lazy(loadReportsPage);
-const PLPage = lazy(loadPLPage);
-const GodownsPage = lazy(loadGodownsPage);
-const LogisticsPage = lazy(loadLogisticsPage);
-const AIPage = lazy(loadAIPage);
-const CostingPage = lazy(loadCostingPage);
-const CurrencyConvertPage = lazy(() =>
+const MasterConsoleView = lazyWithRetry(loadMasterConsoleView);
+const DashboardPage = lazyWithRetry(loadDashboardPage);
+const InventoryPage = lazyWithRetry(loadInventoryPage);
+const SalesPage = lazyWithRetry(loadSalesPage);
+const PurchasePage = lazyWithRetry(loadPurchasePage);
+const ClosingStockPage = lazyWithRetry(loadClosingStockPage);
+const AttendancePage = lazyWithRetry(loadAttendancePage);
+const SalarySheetPage = lazyWithRetry(loadSalarySheetPage);
+const PurchaseSpoilagePage = lazyWithRetry(loadPurchaseSpoilagePage);
+const ReportsPage = lazyWithRetry(loadReportsPage);
+const PLPage = lazyWithRetry(loadPLPage);
+const GodownsPage = lazyWithRetry(loadGodownsPage);
+const LogisticsPage = lazyWithRetry(loadLogisticsPage);
+const AIPage = lazyWithRetry(loadAIPage);
+const CostingPage = lazyWithRetry(loadCostingPage);
+const CurrencyConvertPage = lazyWithRetry(() =>
   loadCurrencyPage().then((m) => ({ default: m.CurrencyConvertPage }))
 );
-const ExpiryPage = lazy(loadExpiryPage);
-const OffersPage = lazy(loadOffersPage);
-const CreditRecoveryPage = lazy(loadCreditRecoveryPage);
-const VouchersPage = lazy(loadVouchersPage);
-const BrsPage = lazy(loadBrsPage);
-const InvoiceModal = lazy(() => import("./components/InvoiceModal"));
-const ShortcutsModal = lazy(() => import("./components/layout/ShortcutsModal"));
+const ExpiryPage = lazyWithRetry(loadExpiryPage);
+const OffersPage = lazyWithRetry(loadOffersPage);
+const CreditRecoveryPage = lazyWithRetry(loadCreditRecoveryPage);
+const VouchersPage = lazyWithRetry(loadVouchersPage);
+const BrsPage = lazyWithRetry(loadBrsPage);
+const InvoiceModal = lazyWithRetry(() => import("./components/InvoiceModal"));
+const ShortcutsModal = lazyWithRetry(() => import("./components/layout/ShortcutsModal"));
 
 function preloadWorkspaceChunk(pageId: string) {
-  if (pageId === "dashboard") void loadDashboardPage();
-  else if (pageId === "inventory") void loadInventoryPage();
-  else if (pageId.startsWith("sales")) void loadSalesPage();
-  else if (pageId === "purchase-spoilage") void loadPurchaseSpoilagePage();
-  else if (pageId.startsWith("purchase")) void loadPurchasePage();
-  else if (pageId === "closing-stock-entry") void loadClosingStockPage();
-  else if (pageId === "logistics") void loadLogisticsPage();
-  else if (pageId === "godowns" || pageId === "godown-hub" || pageId === "inventory-godowns") void loadGodownsPage();
-  else if (pageId.startsWith("costing")) void loadCostingPage();
-  else if (pageId.startsWith("currency")) void loadCurrencyPage();
-  else if (pageId.startsWith("expiry") || pageId === "perishables") void loadExpiryPage();
-  else if (pageId === "offers") void loadOffersPage();
-  else if (pageId === "credit-recovery") void loadCreditRecoveryPage();
-  else if (pageId === "brs") void loadBrsPage();
-  else if (pageId.startsWith("vouchers")) void loadVouchersPage();
-  else if (pageId === "attendance" || pageId === "payroll-attendance") void loadAttendancePage();
-  else if (pageId === "salary-sheet" || pageId === "payroll-salary-sheet") void loadSalarySheetPage();
-  else if (pageId === "reports-pl") void loadPLPage();
-  else if (pageId.startsWith("reports")) void loadReportsPage();
-  else if (pageId.startsWith("master")) void loadMasterConsoleView();
-  else if (pageId === "ai") void loadAIPage();
+  if (pageId === "dashboard") safePreloadChunk(loadDashboardPage);
+  else if (pageId === "inventory") safePreloadChunk(loadInventoryPage);
+  else if (pageId.startsWith("sales")) safePreloadChunk(loadSalesPage);
+  else if (pageId === "purchase-spoilage") safePreloadChunk(loadPurchaseSpoilagePage);
+  else if (pageId.startsWith("purchase")) safePreloadChunk(loadPurchasePage);
+  else if (pageId === "closing-stock-entry") safePreloadChunk(loadClosingStockPage);
+  else if (pageId === "logistics") safePreloadChunk(loadLogisticsPage);
+  else if (pageId === "godowns" || pageId === "godown-hub" || pageId === "inventory-godowns") safePreloadChunk(loadGodownsPage);
+  else if (pageId.startsWith("costing")) safePreloadChunk(loadCostingPage);
+  else if (pageId.startsWith("currency")) safePreloadChunk(loadCurrencyPage);
+  else if (pageId.startsWith("expiry") || pageId === "perishables") safePreloadChunk(loadExpiryPage);
+  else if (pageId === "offers") safePreloadChunk(loadOffersPage);
+  else if (pageId === "credit-recovery") safePreloadChunk(loadCreditRecoveryPage);
+  else if (pageId === "brs") safePreloadChunk(loadBrsPage);
+  else if (pageId.startsWith("vouchers")) safePreloadChunk(loadVouchersPage);
+  else if (pageId === "attendance" || pageId === "payroll-attendance") safePreloadChunk(loadAttendancePage);
+  else if (pageId === "salary-sheet" || pageId === "payroll-salary-sheet") safePreloadChunk(loadSalarySheetPage);
+  else if (pageId === "reports-pl") safePreloadChunk(loadPLPage);
+  else if (pageId.startsWith("reports")) safePreloadChunk(loadReportsPage);
+  else if (pageId.startsWith("master")) safePreloadChunk(loadMasterConsoleView);
+  else if (pageId === "ai") safePreloadChunk(loadAIPage);
 }
 
 function PageLoadingSkeleton() {
@@ -153,9 +168,30 @@ export default function App() {
     }
   };
 
-  const [appState, setAppState] = useState<"intro" | "login" | "main">("intro");
+  const initialRecoveryRef = useRef<{ page: string; appState: "intro" | "login" | "main" } | null | undefined>(undefined);
+  if (initialRecoveryRef.current === undefined) {
+    const recovered = consumeRecoveryState();
+    let hasValidSession = false;
+    try {
+      const rawSession = typeof window !== "undefined" ? localStorage.getItem("active_user_session") : null;
+      const parsedSession = rawSession ? JSON.parse(rawSession) : null;
+      hasValidSession = Boolean(parsedSession && (parsedSession.id || parsedSession.username));
+    } catch {
+      hasValidSession = false;
+    }
+    initialRecoveryRef.current =
+      recovered && (recovered.appState !== "main" || hasValidSession) ? recovered : null;
+  }
+  const initialAppState: "intro" | "login" | "main" = initialRecoveryRef.current?.appState || "intro";
+  const initialPage = initialRecoveryRef.current?.page || "dashboard";
+
+  const [appState, setAppState] = useState<"intro" | "login" | "main">(initialAppState);
   const appStateRef = useRef(appState);
   appStateRef.current = appState;
+
+  useEffect(() => {
+    setRecoveryNavigationContext({ appState, page: pageRef.current });
+  }, [appState]);
 
   useEffect(() => {
     if (appState === "main") {
@@ -190,12 +226,14 @@ export default function App() {
   isSignOutPromptOpenRef.current = isSignOutPromptOpen;
   const signOutCancelBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const [page, setPageState] = useState("dashboard");
+  const [page, setPageState] = useState(initialPage);
   const pageRef = useRef(page);
   pageRef.current = page;
 
   // Navigation history stack & browser back/revert guard (desktop & mobile)
-  const navHistoryRef = useRef<string[]>(["dashboard"]);
+  const navHistoryRef = useRef<string[]>(
+    initialPage === "dashboard" ? ["dashboard"] : ["dashboard", initialPage]
+  );
   const [previousPage, setPreviousPage] = useState<string | null>(null);
   const historySessionIdRef = useRef<string>("");
   const currentHistoryIdxRef = useRef<number>(0);
@@ -259,6 +297,11 @@ export default function App() {
     const resolved = typeof next === "function" ? next(prevPage) : next;
     const target = resolved || "dashboard";
     if (target === prevPage) return;
+
+    setRecoveryNavigationContext({ page: target, appState: appStateRef.current });
+    if (isAppUpdateAvailable() && triggerChunkRecoveryReload({ targetPage: target })) {
+      return;
+    }
 
     if (target === "dashboard") {
       navHistoryRef.current = ["dashboard"];
@@ -346,11 +389,62 @@ export default function App() {
     });
   }, [darkMode]);
 
+  // Arm browser back/revert guard immediately when returning straight to workspace after an automatic update reload
+  useEffect(() => {
+    if (initialAppState === "main" && !historyArmedRef.current) {
+      initializeWorkspaceHistory(initialPage);
+    }
+  }, [initialAppState, initialPage, initializeWorkspaceHistory]);
+
+  // Proactively detect newly deployed frontend builds so open tabs never hit stale 404 chunks
+  useEffect(() => {
+    let lastCheckedAt = 0;
+    const runBuildCheck = (forceCheck = false) => {
+      const now = Date.now();
+      if (!forceCheck && now - lastCheckedAt < 30_000) return;
+      lastCheckedAt = now;
+      void checkForNewAppBuild();
+    };
+
+    const bootTimer = window.setTimeout(() => runBuildCheck(true), 1_500);
+    const intervalId = window.setInterval(() => runBuildCheck(false), 120_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") runBuildCheck(false);
+    };
+    const onWindowFocus = () => runBuildCheck(false);
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", onWindowFocus);
+
+    const unsubscribeUpdate = onAppUpdateAvailable(() => {
+      if (appStateRef.current !== "main") {
+        triggerChunkRecoveryReload({ targetPage: pageRef.current });
+        return;
+      }
+      toast.info("A new update is ready — click Refresh or switch tabs to load it.", {
+        id: "rjgoc-app-update",
+        duration: 15_000,
+        action: {
+          label: "Refresh",
+          onClick: () => triggerChunkRecoveryReload({ targetPage: pageRef.current, force: true }),
+        },
+      });
+    });
+
+    return () => {
+      window.clearTimeout(bootTimer);
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", onWindowFocus);
+      unsubscribeUpdate();
+    };
+  }, []);
+
   // Quietly prefetch Dashboard chunk while user is on Intro or Login so post-login render is instant
   useEffect(() => {
     if (appState === "main") return;
     const timer = window.setTimeout(() => {
-      void loadDashboardPage();
+      safePreloadChunk(loadDashboardPage);
     }, 600);
     return () => window.clearTimeout(timer);
   }, [appState]);
@@ -1241,10 +1335,21 @@ export default function App() {
       setLiveSyncStatus("offline");
       return;
     }
+    let previousStatus: LiveSyncStatus | null = null;
     return subscribeLiveSync({
       companyId: activeCompanyId,
       enabled: true,
-      onStatusChange: (status) => setLiveSyncStatus(status),
+      onStatusChange: (status) => {
+        setLiveSyncStatus(status);
+        // When backend restarts during a zero-downtime deploy, SSE reconnects — check for new frontend chunks immediately
+        if (
+          status === "live" &&
+          (previousStatus === "reconnecting" || previousStatus === "offline")
+        ) {
+          void checkForNewAppBuild();
+        }
+        previousStatus = status;
+      },
       onRemoteBatch: (batch) => {
         void syncResourcesSilentlyRef.current(batch.resources);
         setLastLiveSyncAt(new Date().toISOString());
@@ -2174,10 +2279,13 @@ export default function App() {
       toast.error(`❌ Duplicate Entry: Customer with Phone Number "${cleanPhone}" already exists!`);
       return null;
     }
-    if (normGst && normGst !== "n/a" && normGst !== "urp" && customers.some(c => c.gstNo && c.gstNo.trim().toLowerCase() === normGst)) {
-      toast.error(`❌ Duplicate Entry: Customer with GST Number "${cleanGst}" already exists!`);
-      return null;
-    }
+
+    const duplicateGstMatches = findDuplicateGstMatches({
+      gstNo: cleanGst,
+      customers,
+      suppliers,
+      excludeRole: "Customer",
+    });
 
     const newCust: Customer = {
       ...cust,
@@ -2187,6 +2295,7 @@ export default function App() {
       phone: cleanPhone || "N/A",
       gstNo: cleanGst || "URP",
       address: cleanAddress || "N/A",
+      country: normalizePartnerCountry(cust.country),
       creditLimitDays: Number(cust.creditLimitDays || 0),
       creditLimitAmount: Number(cust.creditLimitAmount || 0),
     };
@@ -2203,6 +2312,11 @@ export default function App() {
     localStorage.setItem(`company_${activeCompanyId}_customers`, JSON.stringify(updated));
     notifyMasterLedgersUpdated(activeCompanyId);
     toast.success(`Saved Customer "${finalCust.name}" to PostgreSQL database!`);
+    if (duplicateGstMatches.length > 0) {
+      toast.warning(formatDuplicateGstWarningMessage(cleanGst, duplicateGstMatches), {
+        duration: 10_000,
+      });
+    }
     return finalCust;
   };
 
@@ -2244,10 +2358,14 @@ export default function App() {
       toast.error(`❌ Duplicate Entry: Another customer with Phone Number "${cleanPhone}" already exists!`);
       return false;
     }
-    if (normGst && normGst !== "n/a" && normGst !== "urp" && otherCustomers.some(c => c.gstNo && c.gstNo.trim().toLowerCase() === normGst)) {
-      toast.error(`❌ Duplicate Entry: Another customer with GST Number "${cleanGst}" already exists!`);
-      return false;
-    }
+
+    const duplicateGstMatches = findDuplicateGstMatches({
+      gstNo: cleanGst,
+      customers,
+      suppliers,
+      excludeId: targetId,
+      excludeRole: "Customer",
+    });
 
     const updatedCust: Customer = {
       ...(current || {}),
@@ -2257,6 +2375,7 @@ export default function App() {
       email: cleanEmail,
       phone: cleanPhone || "N/A",
       gstNo: cleanGst || "URP",
+      country: normalizePartnerCountry(merged.country),
     } as Customer;
 
     const serverResult = await pushCustomerToServer(updatedCust, "update");
@@ -2271,6 +2390,11 @@ export default function App() {
     localStorage.setItem(`company_${activeCompanyId}_customers`, JSON.stringify(updated));
     notifyMasterLedgersUpdated(activeCompanyId);
     toast.success(`Updated Customer "${finalCust.name || 'Account'}"`);
+    if (duplicateGstMatches.length > 0) {
+      toast.warning(formatDuplicateGstWarningMessage(cleanGst, duplicateGstMatches), {
+        duration: 10_000,
+      });
+    }
     return true;
   };
 
@@ -2362,10 +2486,13 @@ export default function App() {
       toast.error(`❌ Duplicate Entry: Supplier with Phone Number "${cleanPhone}" already exists!`);
       return null;
     }
-    if (normGst && normGst !== "n/a" && normGst !== "urp" && suppliers.some(s => s.gstNo && s.gstNo.trim().toLowerCase() === normGst)) {
-      toast.error(`❌ Duplicate Entry: Supplier with GST Number "${cleanGst}" already exists!`);
-      return null;
-    }
+
+    const duplicateGstMatches = findDuplicateGstMatches({
+      gstNo: cleanGst,
+      customers,
+      suppliers,
+      excludeRole: "Supplier",
+    });
 
     const newSupp: Supplier = {
       ...supp,
@@ -2375,6 +2502,7 @@ export default function App() {
       phone: cleanPhone || "N/A",
       gstNo: cleanGst || "URP",
       address: cleanAddress || "N/A",
+      country: normalizePartnerCountry(supp.country),
       currency: String((supp as any).currency || "MVR").toUpperCase() === "USD" ? "USD" : "MVR",
       creditLimitDays: Number((supp as any).creditLimitDays || 0),
       creditLimitAmount: Number((supp as any).creditLimitAmount || 0),
@@ -2392,6 +2520,11 @@ export default function App() {
     localStorage.setItem(`company_${activeCompanyId}_suppliers`, JSON.stringify(updated));
     notifyMasterLedgersUpdated(activeCompanyId);
     toast.success(`Saved Supplier "${finalSupp.name}" to PostgreSQL database!`);
+    if (duplicateGstMatches.length > 0) {
+      toast.warning(formatDuplicateGstWarningMessage(cleanGst, duplicateGstMatches), {
+        duration: 10_000,
+      });
+    }
     return finalSupp;
   };
 
@@ -2433,10 +2566,14 @@ export default function App() {
       toast.error(`❌ Duplicate Entry: Another supplier with Phone Number "${cleanPhone}" already exists!`);
       return false;
     }
-    if (normGst && normGst !== "n/a" && normGst !== "urp" && otherSuppliers.some(s => s.gstNo && s.gstNo.trim().toLowerCase() === normGst)) {
-      toast.error(`❌ Duplicate Entry: Another supplier with GST Number "${cleanGst}" already exists!`);
-      return false;
-    }
+
+    const duplicateGstMatches = findDuplicateGstMatches({
+      gstNo: cleanGst,
+      customers,
+      suppliers,
+      excludeId: targetId,
+      excludeRole: "Supplier",
+    });
 
     const updatedSupp: Supplier = {
       ...(current || {}),
@@ -2446,6 +2583,7 @@ export default function App() {
       email: cleanEmail,
       phone: cleanPhone || "N/A",
       gstNo: cleanGst || "URP",
+      country: normalizePartnerCountry(merged.country),
     } as Supplier;
 
     const serverResult = await pushSupplierToServer(updatedSupp, "update");
@@ -2460,6 +2598,11 @@ export default function App() {
     localStorage.setItem(`company_${activeCompanyId}_suppliers`, JSON.stringify(updated));
     notifyMasterLedgersUpdated(activeCompanyId);
     toast.success(`Updated Supplier "${finalSupp.name || 'Account'}"`);
+    if (duplicateGstMatches.length > 0) {
+      toast.warning(formatDuplicateGstWarningMessage(cleanGst, duplicateGstMatches), {
+        duration: 10_000,
+      });
+    }
     return true;
   };
 

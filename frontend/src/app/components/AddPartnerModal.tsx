@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { X } from "lucide-react";
 import { toast } from "sonner";
 import type { Customer, Supplier } from "../types";
@@ -8,6 +8,13 @@ import {
   sanitizeCreditAmountInput,
   sanitizeCreditDaysInput,
 } from "../utils/creditLimitUtils";
+import {
+  combineAddressWithCountry,
+  DEFAULT_PARTNER_COUNTRY,
+  findDuplicateGstMatches,
+  normalizePartnerCountry,
+} from "../utils/partnerGstUtils";
+import { DuplicateGstWarningBanner } from "./DuplicateGstWarningBanner";
 
 interface AddPartnerModalProps {
   isOpen: boolean;
@@ -15,6 +22,7 @@ interface AddPartnerModalProps {
   onSave: (partner: {
     name: string;
     address: string;
+    country?: string;
     email?: string;
     phone: string;
     whatsappNumber?: string;
@@ -25,11 +33,21 @@ interface AddPartnerModalProps {
     creditLimitAmount?: number;
   }) => Promise<boolean>;
   type: "Customer" | "Supplier";
+  existingCustomers?: Customer[];
+  existingSuppliers?: Supplier[];
 }
 
-function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps) {
+function AddPartnerModal({
+  isOpen,
+  onClose,
+  onSave,
+  type,
+  existingCustomers = [],
+  existingSuppliers = [],
+}: AddPartnerModalProps) {
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
+  const [country, setCountry] = useState(DEFAULT_PARTNER_COUNTRY);
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [whatsappNumber, setWhatsappNumber] = useState("");
@@ -40,8 +58,19 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
   const [creditLimitAmount, setCreditLimitAmount] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
 
+  const duplicateGstMatches = useMemo(
+    () =>
+      findDuplicateGstMatches({
+        gstNo,
+        customers: existingCustomers,
+        suppliers: existingSuppliers,
+      }),
+    [gstNo, existingCustomers, existingSuppliers]
+  );
+
   const nameRef = useRef<HTMLInputElement>(null);
   const addressRef = useRef<HTMLInputElement>(null);
+  const countryRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
   const whatsappRef = useRef<HTMLInputElement>(null);
@@ -99,10 +128,16 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
       return;
     }
 
+    const resolvedCountry = normalizePartnerCountry(country);
+    const resolvedAddress = address.trim()
+      ? combineAddressWithCountry([address], resolvedCountry)
+      : "N/A";
+
     setSubmitting(true);
     const success = await onSave({
       name: name.trim(),
-      address: address.trim() || "N/A",
+      address: resolvedAddress,
+      country: resolvedCountry,
       email: email.trim(),
       phone: phone.trim(),
       ...(type === "Customer"
@@ -121,6 +156,7 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
     if (success) {
       setName("");
       setAddress("");
+      setCountry(DEFAULT_PARTNER_COUNTRY);
       setEmail("");
       setPhone("");
       setWhatsappNumber("");
@@ -153,15 +189,27 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
               className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
             />
           </div>
-          <div>
-            <label className="block font-mono text-muted-foreground mb-1">Office Address (Optional)</label>
-            <input
-              ref={addressRef}
-              type="text" value={address} onChange={e => setAddress(e.target.value)}
-              onKeyDown={e => handleKeyDown(e, emailRef)}
-              placeholder="Full mailing address"
-              className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="sm:col-span-2">
+              <label className="block font-mono text-muted-foreground mb-1">Office Address (Optional)</label>
+              <input
+                ref={addressRef}
+                type="text" value={address} onChange={e => setAddress(e.target.value)}
+                onKeyDown={e => handleKeyDown(e, countryRef)}
+                placeholder="Full mailing address"
+                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block font-mono text-muted-foreground mb-1">Country</label>
+              <input
+                ref={countryRef}
+                type="text" value={country} onChange={e => setCountry(e.target.value)}
+                onKeyDown={e => handleKeyDown(e, emailRef)}
+                placeholder="Maldives"
+                className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
+              />
+            </div>
           </div>
           <div>
             <label className="block font-mono text-muted-foreground mb-1">Email Address *</label>
@@ -224,34 +272,42 @@ function AddPartnerModal({ isOpen, onClose, onSave, type }: AddPartnerModalProps
                   onChange={e => setGstNo(e.target.value)}
                   placeholder="15-digit GSTIN"
                   required
-                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
+                  className={`w-full px-3 py-2 border rounded-lg bg-input-background text-foreground focus:outline-none ${
+                    duplicateGstMatches.length > 0 ? "border-amber-500 ring-1 ring-amber-500/30" : "border-border"
+                  }`}
                 />
+                <DuplicateGstWarningBanner gstNo={gstNo} matches={duplicateGstMatches} />
               </div>
             </>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-mono text-muted-foreground mb-1">Phone Number *</label>
-                <input
-                  ref={phoneRef}
-                  type="text" value={phone} onChange={e => setPhone(e.target.value)}
-                  onKeyDown={e => handleKeyDown(e, gstNoRef)}
-                  placeholder="10-digit mobile or tel"
-                  required
-                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
-                />
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-mono text-muted-foreground mb-1">Phone Number *</label>
+                  <input
+                    ref={phoneRef}
+                    type="text" value={phone} onChange={e => setPhone(e.target.value)}
+                    onKeyDown={e => handleKeyDown(e, gstNoRef)}
+                    placeholder="10-digit mobile or tel"
+                    required
+                    className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-mono text-muted-foreground mb-1">GSTIN Number *</label>
+                  <input
+                    ref={gstNoRef}
+                    type="text" value={gstNo} onChange={e => setGstNo(e.target.value)}
+                    placeholder="15-digit GSTIN"
+                    required
+                    className={`w-full px-3 py-2 border rounded-lg bg-input-background text-foreground focus:outline-none ${
+                      duplicateGstMatches.length > 0 ? "border-amber-500 ring-1 ring-amber-500/30" : "border-border"
+                    }`}
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block font-mono text-muted-foreground mb-1">GSTIN Number *</label>
-                <input
-                  ref={gstNoRef}
-                  type="text" value={gstNo} onChange={e => setGstNo(e.target.value)}
-                  placeholder="15-digit GSTIN"
-                  required
-                  className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground focus:outline-none"
-                />
-              </div>
-            </div>
+              <DuplicateGstWarningBanner gstNo={gstNo} matches={duplicateGstMatches} />
+            </>
           )}
           {type === "Supplier" && (
             <div className="bg-primary/5 p-2.5 rounded-lg border border-primary/25 space-y-1.5">
