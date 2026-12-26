@@ -1402,8 +1402,19 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   const availableGodownBatches = useMemo(() => {
     if (!activeProduct) return [];
-    return computeProductGodownBatches(activeProduct, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId);
-  }, [activeProduct, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId]);
+    const batches = computeProductGodownBatches(activeProduct, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId);
+    if (batches.length === 0 && transactionType === "quotation") {
+      // Only Sales Quotation permits quoting items with zero stock — expose all company godowns smoothly
+      return companyGodownsList.map((g) => ({
+        godown: g,
+        expiryDate: "",
+        rawExpiryDate: "",
+        availableQty: 0,
+        heldQty: heldStockSummary.getHeldQty(activeProduct.id, g),
+      }));
+    }
+    return batches;
+  }, [activeProduct, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId, transactionType, heldStockSummary]);
 
   const filteredGodownBatches = useMemo(() => {
     const q = godownSearch.trim().toLowerCase();
@@ -1837,6 +1848,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       setShowSuggestions(true);
       return;
     }
+    if (!resolvedGodown && transactionType === "quotation") {
+      resolvedGodown = companyGodownsList[0] || "A";
+    }
     if (!resolvedGodown) {
       toast.error("Please select a Godown!");
       if (godownInputRef.current) {
@@ -1877,9 +1891,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     const packingMult = getPackingMultiplier(resolvedPacking, resolvedProduct?.unit);
     const requiredStock = qtyVal * packingMult;
 
+    // Only Sales Quotation (and Credit Note returns) allow adding zero-stock / out-of-stock items;
+    // Billing, Delivery Note, and Stock Transfer strictly block out-of-stock dispatches.
     const shouldEnforceStockCheck =
       transactionType !== "credit_note" &&
-      (transactionType !== "quotation" || holdStock);
+      transactionType !== "quotation";
 
     if (shouldEnforceStockCheck && (resolvedAvailableStock <= 0 || resolvedAvailableStock + 1e-6 < requiredStock)) {
       const heldQtyForItem = resolvedProductId === productId ? activeProductHeldQty : heldStockSummary.getHeldQty(resolvedProductId, resolvedGodown);
@@ -2048,10 +2064,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       ? (entries || []).find((e) => e && e.id === editingEntryId)
       : undefined;
 
-    // Validate out of stock & quotation held stock for outbound Sales features (and Quotations with Hold Stock enabled)
+    // Validate out of stock & quotation held stock for Billing, Delivery Note, and Stock Transfer
+    // (Sales Quotation explicitly allows quoting zero-stock items; Credit Note is a return)
     const shouldEnforceBillStock =
       transactionType !== "credit_note" &&
-      (transactionType !== "quotation" || holdStock);
+      transactionType !== "quotation";
 
     if (shouldEnforceBillStock) {
       const fallbackGdn = companyGodownsList[0] || "A";

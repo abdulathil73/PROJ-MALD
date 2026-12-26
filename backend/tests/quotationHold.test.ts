@@ -237,3 +237,39 @@ test("Non-holding quotation (holdStock: false) does not lock stock", () => {
   assert.equal(computeHeldStockSummary(entries, products, { fallbackGodown: "CGD" }).getHeldQty("p_cardamom", "CGD"), 0);
   assert.equal(computeServerHeldStock(entries, products).heldByKey.get("p_cardamom::CGD") || 0, 0);
 });
+
+test("Only Sales Quotation bypasses zero-stock blocking while Billing, Delivery Note, and Stock Transfer still enforce stock checks", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const salesSrc = fs.readFileSync(path.resolve("frontend/src/app/pages/SalesPage.tsx"), "utf8");
+  const appSrc = fs.readFileSync(path.resolve("frontend/src/app/App.tsx"), "utf8");
+  const dbSrc = fs.readFileSync(path.resolve("backend/db/database.ts"), "utf8");
+
+  assert.equal(
+    salesSrc.includes('transactionType !== "quotation" || holdStock'),
+    false,
+    "SalesPage must never block zero-stock items in Sales Quotation even when Hold Stock is ON"
+  );
+  assert.ok(
+    salesSrc.includes('batches.length === 0 && transactionType === "quotation"'),
+    "SalesPage must still offer company godowns for zero-stock items in Sales Quotation"
+  );
+  assert.equal(
+    appSrc.includes('newEntry.subType !== "quotation" || Boolean(newEntry.holdStock)'),
+    false,
+    "App.handleAddEntry must not block zero-stock Sales Quotations"
+  );
+  assert.ok(
+    appSrc.includes('newEntry.subType !== "quotation"'),
+    "App.handleAddEntry must still validate outbound stock on Billing, Delivery Note, and Stock Transfer"
+  );
+  assert.equal(
+    dbSrc.includes('subTypeLower !== "quotation" || Boolean((entryData as any).holdStock)'),
+    false,
+    "Database.addEntryWithClient must not reject zero-stock Sales Quotations"
+  );
+  assert.ok(
+    dbSrc.includes('subTypeLower !== "quotation"'),
+    "Database.addEntryWithClient must still enforce held-stock checks on non-quotation outbound entries"
+  );
+});

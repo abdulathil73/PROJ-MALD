@@ -2581,11 +2581,12 @@ export default function App() {
       invoiceNo: invNo
     };
 
-    // Strictly enforce Out of Stock & Quotation Held Stock validation for outbound sales and stock-holding quotations
+    // Strictly enforce Out of Stock & Quotation Held Stock validation for Billing, Delivery Note, and Stock Transfer
+    // (Sales Quotation explicitly allows quoting out-of-stock items; Credit Note is a return)
     const shouldValidateOutboundStock =
       newEntry.type === "out" &&
       newEntry.subType !== "credit_note" &&
-      (newEntry.subType !== "quotation" || Boolean(newEntry.holdStock)) &&
+      newEntry.subType !== "quotation" &&
       newEntry.items &&
       newEntry.items.length > 0;
 
