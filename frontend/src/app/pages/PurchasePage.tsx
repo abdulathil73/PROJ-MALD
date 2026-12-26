@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Voucher, Analytics, ProductSuggestionItem } from "../types";
 import { getPackingMultiplier, getProductRecordedBuyPrice, formatPackedStock, formatStockQty } from "../packingUtils";
 import {
-  getCompanyGodowns, getStockEntryGrandTotal, ALL_GODOWNS, getBestGodownForProduct, fmt, fmtAmount, getAvailableMasterUnits, getAvailableMasterCategories, getProductAllPackingTypes, expandProductsToPackingSuggestions, getAvailablePackingTypesForUnit, formatDDMMYYYY
+  getCompanyGodowns, getStockEntryGrandTotal, ALL_GODOWNS, getBestGodownForProduct, fmt, fmtAmount, getAvailableMasterUnits, getAvailableMasterCategories, getProductAllPackingTypes, expandProductsToPackingSuggestions, getAvailablePackingTypesForUnit, formatDDMMYYYY, formatDocumentReference
 } from "../utils/appUtils";
 import {
   DDMMYYYYDateInput, Badge
@@ -177,13 +177,22 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       if (historySearch.trim()) {
         const q = historySearch.toLowerCase().trim();
         const invNo = (e.invoiceNo || e.id || "").toLowerCase();
+        const suppInvNo = String((e as any).supplierInvoiceNo || "").toLowerCase();
         const supplier = (e.partner || "").toLowerCase();
         const noteText = (e.note || "").toLowerCase();
+        const linkedRefs = `${e.poNo || ""} ${e.grnNo || ""}`.toLowerCase();
         const itemsText = (e.items || []).map(i => {
           const p = products.find(prod => prod && prod.id === i.productId);
           return (p?.name || "").toLowerCase();
         }).join(" ");
-        return invNo.includes(q) || supplier.includes(q) || noteText.includes(q) || itemsText.includes(q);
+        return (
+          invNo.includes(q) ||
+          suppInvNo.includes(q) ||
+          supplier.includes(q) ||
+          noteText.includes(q) ||
+          linkedRefs.includes(q) ||
+          itemsText.includes(q)
+        );
       }
 
       return true;
@@ -1247,13 +1256,37 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     }
   };
 
+  const selectInputValueOnFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    const el = e.currentTarget;
+    el.select();
+    setTimeout(() => {
+      if (document.activeElement === el) el.select();
+    }, 0);
+  };
+
   const handleSelectSuggestion = (item: ProductSuggestionItem | Product) => {
     const prod = "product" in item ? item.product : item;
     const selPacking = "packingType" in item ? item.packingType : "";
     const calcRate = getProductRecordedBuyPrice(prod, selPacking);
-    const selRate = ("rate" in item && item.rate && item.rate > 0)
+    let selRate = ("rate" in item && item.rate && item.rate > 0)
       ? item.rate
       : (calcRate > 0 ? calcRate : (prod.buyPrice || 0));
+    if (!selRate || selRate <= 0) {
+      // Fallback to most recent recorded purchase rate for this product if master buyPrice is blank
+      for (let i = (entries || []).length - 1; i >= 0; i--) {
+        const ent = entries[i];
+        if (!ent || ent.type !== "in") continue;
+        const matchedIt = (ent.items || []).find(it => it && it.productId === prod.id && Number(it.pricePerUnit || 0) > 0);
+        if (matchedIt) {
+          selRate = Number(matchedIt.pricePerUnit);
+          break;
+        }
+        if (ent.productId === prod.id && Number(ent.pricePerUnit || 0) > 0) {
+          selRate = Number(ent.pricePerUnit);
+          break;
+        }
+      }
+    }
     const dispName = "displayName" in item ? item.displayName : prod.name;
 
     setProductId(prod.id);
@@ -1716,7 +1749,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               type="text"
               value={historySearch}
               onChange={e => setHistorySearch(e.target.value)}
-              placeholder="Search bill #, supplier name, notes..."
+              placeholder="Search bill #, supplier inv #, reference, supplier..."
               className="w-full pl-9 pr-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <Search size={14} className="absolute left-3 top-2.5 text-muted-foreground" />
@@ -1752,6 +1785,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   <th className="px-4 py-3 font-semibold">Bill / Ref #</th>
                   <th className="px-4 py-3 font-semibold">Date</th>
                   <th className="px-4 py-3 font-semibold">Supplier Account</th>
+                  <th className="px-4 py-3 font-semibold">Supp Inv # / Reference</th>
                   <th className="px-4 py-3 font-semibold text-left">Items / Products</th>
                   {transactionType !== "grn" && (
                     <th className="px-4 py-3 font-semibold text-right">Grand Total (MVR / USD)</th>
@@ -1769,7 +1803,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               <tbody className="divide-y divide-border/60">
                 {purchaseHistoryEntries.length === 0 ? (
                   <tr>
-                    <td colSpan={transactionType === "grn" ? 6 : transactionType === "billing" ? 9 : 7} className="px-4 py-8 text-center text-muted-foreground tabular-nums text-xs">
+                    <td colSpan={transactionType === "grn" ? 7 : transactionType === "billing" ? 10 : 8} className="px-4 py-8 text-center text-muted-foreground tabular-nums text-xs">
                       No purchase history records found. Click "+ New Purchase Bill" below to generate one.
                     </td>
                   </tr>
@@ -1915,6 +1949,38 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                 {addr}
                               </div>
                             ) : null;
+                          })()}
+                        </td>
+                        <td className="px-4 py-3 max-w-[210px]">
+                          {(() => {
+                            const suppInv = String((e as any).supplierInvoiceNo || "").trim();
+                            const refText = formatDocumentReference(e.note);
+                            const linkedTag = [
+                              e.poNo && !refText.includes(e.poNo) ? `PO: ${e.poNo}` : "",
+                              e.grnNo && !refText.includes(e.grnNo) ? `GRN: ${e.grnNo}` : "",
+                            ].filter(Boolean).join(" • ");
+                            if (!suppInv && !refText && !linkedTag) {
+                              return <span className="text-muted-foreground/45 text-[11px]">—</span>;
+                            }
+                            return (
+                              <div className="space-y-0.5 min-w-0">
+                                {suppInv && (
+                                  <div className="inline-flex items-center px-1.5 py-0.2 rounded bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/25 font-mono font-bold text-[10px] max-w-full truncate" title={`Supplier Invoice #: ${suppInv}`}>
+                                    Inv: {suppInv}
+                                  </div>
+                                )}
+                                {refText && (
+                                  <div className="text-[11px] font-medium text-foreground truncate" title={refText}>
+                                    {refText}
+                                  </div>
+                                )}
+                                {linkedTag && (
+                                  <div className="text-[9.5px] font-mono font-bold text-primary truncate" title={linkedTag}>
+                                    {linkedTag}
+                                  </div>
+                                )}
+                              </div>
+                            );
                           })()}
                         </td>
                         <td className="px-4 py-3 text-left font-mono max-w-xs truncate" title={
@@ -2220,7 +2286,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
                         return (
                           <tr key={`${e.id}_expanded`} className="border-b border-rose-500/20 font-mono">
-                            <td colSpan={transactionType === "billing" ? 9 : 7} className="p-0">
+                            <td colSpan={transactionType === "billing" ? 10 : 8} className="p-0">
                               <div>
                                 <DeliveryItemsTable
                                   entry={e}
@@ -2262,20 +2328,20 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-1.5">
       {/* Top Navigation Bar with UI Mode Toggles & AI PDF Reader */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 bg-card border border-border p-3 rounded-lg shadow-sm">
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-card border border-border px-2.5 py-1 rounded-lg shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="text-xs tabular-nums text-foreground font-bold sm:pl-1 truncate max-w-full">
             Purchase POS Console ({pageTitle})
           </span>
           {editingEntryId && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-xs font-bold">
+            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
               <span>Editing #{editingInvoiceNo || editingEntryId.slice(0, 8)}</span>
               <button
                 type="button"
                 onClick={() => { clearPurchaseForm(); toast.info("Exited edit mode — ready for a new bill."); }}
-                className="ml-1 px-1.5 py-0.5 rounded bg-card hover:bg-secondary text-foreground border border-border text-[10px] font-semibold cursor-pointer"
+                className="ml-1 px-1.5 py-0.2 rounded bg-card hover:bg-secondary text-foreground border border-border text-[10px] font-semibold cursor-pointer"
               >
                 Cancel Edit
               </button>
@@ -2290,13 +2356,13 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 setViewMode("history");
               }
             }}
-            className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer ${
+            className={`px-2.5 py-1 min-h-[30px] rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer ${
               viewMode === "history"
                 ? "bg-rose-600 text-white shadow-sm font-bold"
                 : "bg-secondary hover:bg-secondary/80 text-foreground border border-border"
             }`}
           >
-            <History size={14} className="shrink-0" />
+            <History size={13} className="shrink-0" />
             <span>
               {viewMode === "history" 
                 ? (transactionType === "grn" ? "Create New GRN" : transactionType === "purchase_order" ? "Create New PO" : transactionType === "debit_note" ? "Create New Debit Note" : "Create New Bill") 
@@ -2315,14 +2381,14 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             }
             setIsPdfModalOpen(true);
           }}
-          className="w-full sm:w-auto justify-center shrink-0 px-3.5 py-2 sm:py-1.5 min-h-[38px] sm:min-h-[34px] bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
+          className="w-full sm:w-auto justify-center shrink-0 px-3 py-1 min-h-[30px] bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
         >
-          <SlidersHorizontal size={14} className="shrink-0 text-yellow-300" />
-          <span className="truncate">AI PDF Invoice Reader & Auto-Cart Filler</span>
+          <SlidersHorizontal size={13} className="shrink-0 text-yellow-300" />
+          <span className="truncate">AI PDF Invoice Reader</span>
         </button>
 
         {/* Currency Switcher Toggle */}
-        <div className="flex flex-wrap items-center gap-1.5 bg-secondary/50 p-1 rounded-lg border border-border shadow-inner">
+        <div className="flex flex-wrap items-center gap-1 bg-secondary/50 p-0.5 rounded-lg border border-border shadow-inner">
           <span className="text-[10px] tabular-nums text-muted-foreground uppercase px-1 font-bold">Currency:</span>
           <button
             type="button"
@@ -2330,7 +2396,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               setPurchaseCurrency("MVR");
               toast.info("Switched purchase currency to MVR");
             }}
-            className={`px-3 py-1 min-h-[32px] rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer ${
+            className={`px-2.5 py-0.5 min-h-[26px] rounded-md text-xs tabular-nums font-bold transition-colors cursor-pointer ${
               purchaseCurrency === "MVR"
                 ? "bg-primary text-white shadow-sm font-bold"
                 : "text-muted-foreground hover:bg-secondary/70"
@@ -2344,7 +2410,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               setPurchaseCurrency("USD");
               toast.info("Switched purchase currency to USD ($)");
             }}
-            className={`px-3 py-1 min-h-[32px] rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer ${
+            className={`px-2.5 py-0.5 min-h-[26px] rounded-md text-xs tabular-nums font-bold transition-colors cursor-pointer ${
               purchaseCurrency === "USD"
                 ? "bg-blue-600 text-white shadow-sm font-bold"
                 : "text-muted-foreground hover:bg-secondary/70"
@@ -2353,7 +2419,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             $ USD
           </button>
           {purchaseCurrency === "USD" && (
-            <span className="text-[10px] tabular-nums font-semibold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20">
+            <span className="text-[10px] tabular-nums font-semibold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20">
               1 USD = {usdToMvrRate} MVR
             </span>
           )}
@@ -2361,13 +2427,13 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
       </div>
 
-      <div className="flex flex-col bg-card border border-border rounded-lg shadow-sm p-2.5 sm:p-3 gap-2.5 font-sans text-foreground relative">
+      <div className="flex flex-col bg-card border border-border rounded-lg shadow-sm p-1.5 sm:p-2 gap-1.5 font-sans text-foreground relative">
           
           {/* 1. TOP HEADER RIBBON: Supplier Vendor Account & Acquisition Controls */}
-          <div className="bg-secondary/20 border border-border p-3 rounded-lg space-y-2.5 flex-shrink-0 shadow-sm relative z-40">
+          <div className="bg-secondary/20 border border-border p-1.5 sm:p-2 rounded-lg space-y-1.5 flex-shrink-0 shadow-sm relative z-40">
             
             {/* Upper Row: Main Details */}
-            <div className="flex flex-wrap items-end gap-2.5 sm:gap-3">
+            <div className="flex flex-wrap items-end gap-2">
               {/* Supplier Search Box + Register Button */}
               <div className="w-full sm:flex-1 sm:min-w-[260px] min-w-0">
                 <div className="flex items-center gap-1.5 mb-1">
@@ -2692,9 +2758,10 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               )}
             </div>
 
-            {/* Lower Row: Supplier Invoice # + Notes / Remarks */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-t border-border/50 pt-2 text-xs">
-              <div className="w-full sm:w-52">
+            {/* Lower Row: Supplier Invoice # + Reference / Remarks + Pull PO / GRN */}
+            <div className="flex flex-wrap items-end justify-between gap-2 border-t border-border/50 pt-1.5 text-xs">
+              <div className="w-full sm:w-44">
+                <span className="block text-[9.5px] tabular-nums text-rose-600 dark:text-rose-400 font-bold mb-0.5 uppercase">SUPPLIER INV #</span>
                 <input
                   ref={supplierInvoiceNoInputRef}
                   value={supplierInvoiceNo}
@@ -2706,12 +2773,13 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       else productSearchRef.current?.focus();
                     }
                   }}
-                  placeholder="Supplier Inv # (optional)"
-                  title="Supplier Invoice Number (checked for duplicates)"
-                  className="w-full h-9 sm:h-8 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
+                  placeholder="Supplier Inv #..."
+                  title="Supplier Invoice Number (printed on bill & checked for duplicates)"
+                  className="w-full h-8 px-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                 />
               </div>
-              <div className="w-full sm:flex-1 sm:min-w-[240px] min-w-0">
+              <div className="w-full sm:flex-1 sm:min-w-[200px] min-w-0">
+                <span className="block text-[9.5px] tabular-nums text-muted-foreground font-bold mb-0.5 uppercase">PURCHASE REFERENCE / REMARKS</span>
                 <input
                   ref={noteInputRef}
                   value={note}
@@ -2722,12 +2790,12 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       productSearchRef.current?.focus();
                     }
                   }}
-                  placeholder="Supplier bill no, invoice reference or remarks..."
-                  className="w-full h-9 sm:h-8 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
+                  placeholder="Reference #, customs ref, or remarks..."
+                  className="w-full h-8 px-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
                 />
               </div>
               {activeSupplier && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums text-[10px] text-muted-foreground bg-secondary/40 border border-border/60 px-3 py-1 rounded-lg max-w-full">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums text-[10px] text-muted-foreground bg-secondary/40 border border-border/60 px-2.5 py-1 rounded-lg max-w-full">
                   <span>Address: <strong className="text-foreground">{activeSupplier.address || "N/A"}</strong></span>
                   <span className="text-border">|</span>
                   <span>Phone: <strong className="text-foreground">{activeSupplier.phone || "N/A"}</strong></span>
@@ -2739,7 +2807,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
             {/* Pull Purchase Order & Pull GRN Section for Purchase Billing & GRN */}
             {(transactionType === "billing" || transactionType === "grn") && (
-              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 border-t border-border/50 pt-2 font-sans">
+              <div className="flex flex-wrap items-center gap-2 border-t border-border/50 pt-1.5 font-sans">
                 {/* Pull PO */}
                 <div className={transactionType === "grn" ? "w-full sm:w-80 min-w-0" : "w-full sm:w-60 min-w-0"}>
                   <div className="flex items-center justify-between mb-0.5">
@@ -2822,7 +2890,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           </div>
 
           {/* 2. HORIZONTAL POS SCANNER RIBBON (Responsive Grid on Mobile/Tablet, Horizontal Row on XL Desktop) */}
-          <div className="bg-secondary/30 border border-border p-2.5 sm:p-2 rounded-lg grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:flex xl:flex-nowrap items-end gap-2 xl:gap-1.5 shadow-sm flex-shrink-0 relative z-30">
+          <div className="bg-secondary/30 border border-border p-1.5 rounded-lg grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:flex xl:flex-nowrap items-end gap-1.5 shadow-sm flex-shrink-0 relative z-30">
             
             {/* Barcode & Product Search */}
             <div className="col-span-2 sm:col-span-3 md:col-span-4 xl:flex-[2] xl:min-w-[280px] min-w-0">
@@ -2853,7 +2921,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
                   onKeyDown={handleProductSearchKeyDown}
                   placeholder="Scan barcode or type item name..."
-                  className="w-full px-3.5 py-2.5 min-h-[42px] border-2 border-rose-500/35 focus:border-rose-500 rounded-lg bg-input-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/30 font-bold shadow-sm"
+                  className="w-full px-3 py-1.5 min-h-[34px] border-2 border-rose-500/35 focus:border-rose-500 rounded-lg bg-input-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/30 font-bold shadow-sm"
                 />
                 {showSuggestions && suggestions.length > 0 && (
                   <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[380px] overflow-y-auto bg-card border-2 border-rose-500/35 rounded-lg shadow-2xl z-40 font-sans text-sm divide-y divide-border/50">
@@ -2906,7 +2974,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   onBlur={() => setTimeout(() => setShowGodownSuggestions(false), 200)}
                   onKeyDown={handleGodownKeyDown}
                   placeholder="Type to search Godown..."
-                  className="w-full px-2.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-xs"
+                  className="w-full px-2 py-1.5 h-[34px] border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-xs"
                 />
 
                 {showGodownSuggestions && filteredGodowns.length > 0 && (
@@ -2955,6 +3023,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 min="1"
                 value={quantity}
                 onChange={e => setQuantity(e.target.value)}
+                onFocus={selectInputValueOnFocus}
                 onKeyDown={e => {
                   if (isPlainEnter(e)) {
                     e.preventDefault();
@@ -2963,6 +3032,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       else handleAddItem();
                     } else if (rateInputRef.current) {
                       rateInputRef.current.focus();
+                      rateInputRef.current.select();
                     } else if (itemExpiryDateInputRef.current) {
                       itemExpiryDateInputRef.current.focus();
                     } else {
@@ -2971,7 +3041,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   }
                 }}
                 placeholder="Qty..."
-                className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
+                className="w-full px-2 py-1.5 h-[34px] border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
               />
             </div>
 
@@ -2987,6 +3057,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                     step="0.01"
                     value={rate}
                     onChange={e => setRate(e.target.value)}
+                    onFocus={selectInputValueOnFocus}
                     onKeyDown={e => {
                       if (isPlainEnter(e)) {
                         e.preventDefault();
@@ -2998,7 +3069,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       }
                     }}
                     placeholder={activeProduct ? `MVR ${fmtAmount(activeProduct.buyPrice)}` : "Rate"}
-                    className="w-full px-2 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
+                    className="w-full px-2 py-1.5 h-[34px] border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                   />
                 </div>
                 {/* Total Rate */}
@@ -3010,7 +3081,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                     tabIndex={-1}
                     value={((Number(quantity) || 0) * (Number(rate) || 0)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     placeholder="0.00"
-                    className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold text-right cursor-default shadow-inner"
+                    className="w-full px-2 py-1.5 h-[34px] border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold text-right cursor-default shadow-inner"
                     title="Total Rate = Quantity × Buy Rate"
                   />
                 </div>
@@ -3021,7 +3092,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             {transactionType !== "grn" && (
               <div className="w-full xl:w-20 xl:shrink-0 min-w-0">
                 <label className="block text-[10px] tabular-nums text-primary mb-0.5 uppercase font-bold truncate">GST %</label>
-                <div className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold flex items-center justify-between gap-1 shadow-sm">
+                <div className="w-full px-2 py-1.5 h-[34px] border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold flex items-center justify-between gap-1 shadow-sm">
                   <span className="shrink-0">{activeProduct ? (activeProduct.gstPercent ?? 0) : gstPercent}%</span>
                   <span className="text-[9px] opacity-75 font-sans uppercase shrink-0">Fixed</span>
                 </div>
@@ -3040,7 +3111,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   e.preventDefault();
                   handleAddItem(undefined, committedIso);
                 }}
-                className="w-full px-1.5 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
+                className="w-full px-1.5 py-1.5 h-[34px] border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
               />
             </div>
 
@@ -3049,7 +3120,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 type="button"
                 onClick={handleAddItem}
                 data-purchase-add-item
-                className={`flex-1 xl:flex-initial px-3 py-2 min-h-[38px] text-white rounded-lg text-xs tabular-nums font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 ${
+                className={`flex-1 xl:flex-initial px-3 py-1.5 min-h-[34px] text-white rounded-lg text-xs tabular-nums font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 ${
                   editingCartIdx !== null
                     ? "bg-amber-600 hover:bg-amber-700"
                     : "bg-rose-600 hover:bg-rose-700"
@@ -3068,7 +3139,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 <button
                   type="button"
                   onClick={handleCancelEditCartRow}
-                  className="px-2.5 py-2 min-h-[38px] bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1.5 min-h-[34px] bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap"
                   title="Cancel editing row"
                 >
                   Cancel
@@ -3078,8 +3149,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           </div>
 
           {/* 3. CART ITEMS TABLE */}
-          <div className="bg-card border border-border rounded-lg shadow-sm flex flex-col min-h-[220px]">
-            <div className="px-3 sm:px-4 py-2 bg-secondary/30 border-b border-border flex justify-between items-center gap-2 shrink-0 rounded-t-lg">
+          <div className="bg-card border border-border rounded-lg shadow-sm flex flex-col min-h-[205px]">
+            <div className="px-3 py-1 bg-secondary/30 border-b border-border flex justify-between items-center gap-2 shrink-0 rounded-t-lg">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-xs tabular-nums text-foreground font-bold truncate">Purchase Items Acquisition Ledger</span>
                 {cartItems.length > 0 && (
@@ -3093,26 +3164,26 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               </span>
             </div>
             
-            <div className="overflow-x-auto overscroll-x-contain">
+            <div className="overflow-auto lg:max-h-[calc(100dvh-22.5rem)] overscroll-x-contain">
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-secondary/40 border-b border-border text-[10px] uppercase font-bold tabular-nums text-muted-foreground">
-                    <th className="px-3 py-2 text-center w-12">SI No</th>
-                    <th className="px-3 py-2 min-w-[240px]">Item Description</th>
-                    <th className="px-3 py-2 text-center whitespace-nowrap">Godown</th>
-                    <th className="px-3 py-2 text-center whitespace-nowrap">Packing</th>
-                    <th className="px-3 py-2 text-center whitespace-nowrap">Expiry Date</th>
-                    <th className="px-3 py-2 text-right whitespace-nowrap">Quantity</th>
-                    {transactionType !== "grn" && <th className="px-3 py-2 text-right whitespace-nowrap">Rate</th>}
-                    {transactionType !== "grn" && <th className="px-3 py-2 text-center whitespace-nowrap">GST %</th>}
-                    {transactionType !== "grn" && <th className="px-3 py-2 text-right whitespace-nowrap">Total ({purchaseCurrency})</th>}
-                    <th className="px-3 py-2 text-center w-16">Action</th>
+                <thead className="sticky top-0 z-10 bg-secondary/95">
+                  <tr className="border-b border-border text-[10px] uppercase font-bold tabular-nums text-muted-foreground">
+                    <th className="px-2 py-1.5 text-center w-10">SI No</th>
+                    <th className="px-2 py-1.5 min-w-[220px]">Item Description</th>
+                    <th className="px-2 py-1.5 text-center whitespace-nowrap">Godown</th>
+                    <th className="px-2 py-1.5 text-center whitespace-nowrap">Packing</th>
+                    <th className="px-2 py-1.5 text-center whitespace-nowrap">Expiry Date</th>
+                    <th className="px-2 py-1.5 text-right whitespace-nowrap">Quantity</th>
+                    {transactionType !== "grn" && <th className="px-2 py-1.5 text-right whitespace-nowrap">Rate</th>}
+                    {transactionType !== "grn" && <th className="px-2 py-1.5 text-center whitespace-nowrap">GST %</th>}
+                    {transactionType !== "grn" && <th className="px-2 py-1.5 text-right whitespace-nowrap">Total ({purchaseCurrency})</th>}
+                    <th className="px-2 py-1.5 text-center w-16">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
                   {cartItems.length === 0 ? (
                     <tr>
-                      <td colSpan={transactionType === "grn" ? 7 : 10} className="px-4 py-10 text-center text-muted-foreground italic bg-secondary/5">
+                      <td colSpan={transactionType === "grn" ? 7 : 10} className="px-4 py-8 text-center text-muted-foreground italic bg-secondary/5">
                         No items in purchase ledger. Use the input row above to add products.
                       </td>
                     </tr>
@@ -3137,18 +3208,18 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                               : "hover:bg-secondary/20"
                           }`}
                         >
-                          <td className="px-2 py-2 text-center font-mono font-bold text-muted-foreground">
+                          <td className="px-2 py-1 text-center font-mono font-bold text-muted-foreground">
                             {idx + 1}
                             {isEditingThisRow && (
                               <span className="block text-[8px] font-sans uppercase text-amber-600 dark:text-amber-400 font-extrabold">EDIT</span>
                             )}
                           </td>
-                          <td className="px-2 py-2 min-w-[240px]">
+                          <td className="px-2 py-1 min-w-[220px]">
                             <Select
                               value={effectiveProductId}
                               title={prod ? `${prod.name} (${prod.category})` : fallbackProductLabel}
                               onChange={e => handleUpdateCartItem(idx, { productId: e.target.value })}
-                              className="w-full min-w-[220px] bg-secondary/25 font-bold text-foreground text-xs focus:bg-background border border-border/60 hover:border-border rounded px-2 py-1 cursor-pointer"
+                              className="w-full min-w-[210px] bg-secondary/25 font-bold text-foreground text-xs focus:bg-background border border-border/60 hover:border-border rounded px-2 py-0.5 cursor-pointer"
                             >
                               {!prod && (
                                 <option value={effectiveProductId} className="bg-card text-foreground">
@@ -3160,7 +3231,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                               ))}
                             </Select>
                           </td>
-                          <td className="px-2 py-1.5 text-center">
+                          <td className="px-2 py-1 text-center">
                             <Select
                               value={item.godown}
                               onChange={e => handleUpdateCartItem(idx, { godown: e.target.value as Godown })}
@@ -3174,13 +3245,13 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                               })}
                             </Select>
                           </td>
-                          <td className="px-2 py-1.5 text-center tabular-nums font-semibold text-muted-foreground text-xs">
+                          <td className="px-2 py-1 text-center tabular-nums font-semibold text-muted-foreground text-xs">
                             {item.packingType || "Standard"}
                           </td>
-                          <td className="px-2 py-1.5 text-center">
+                          <td className="px-2 py-1 text-center">
                             <DDMMYYYYDateInput
                               allowClear
-                              wrapperClassName="w-32"
+                              wrapperClassName="w-28"
                               value={item.expiryDate || ""}
                               onChange={val => handleUpdateCartItem(idx, { expiryDate: val })}
                               onEnterCommit={(_iso, e) => {
@@ -3192,7 +3263,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                               className="w-full px-1.5 py-0.5 text-center tabular-nums text-xs border border-transparent hover:border-border rounded bg-transparent"
                             />
                           </td>
-                          <td className="px-2 py-1.5 text-right">
+                          <td className="px-2 py-1 text-right">
                             <div className="flex flex-col items-end">
                               <div className="flex items-center justify-end gap-1">
                                 <input
@@ -3201,6 +3272,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                   min="0.001"
                                   step="any"
                                   value={item.quantity}
+                                  onFocus={selectInputValueOnFocus}
                                   onChange={e => handleUpdateCartItem(idx, { quantity: Math.max(0.001, parseFloat(e.target.value) || 0) })}
                                   onKeyDown={e => {
                                     if (isPlainEnter(e)) {
@@ -3220,25 +3292,26 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                       }
                                     }
                                   }}
-                                  className="w-20 px-1.5 py-0.5 text-right tabular-nums font-bold bg-transparent border border-transparent hover:border-border rounded text-xs"
+                                  className="w-16 px-1.5 py-0.5 text-right tabular-nums font-bold bg-transparent border border-transparent hover:border-border rounded text-xs"
                                 />
                                 <span className="text-[10px] text-muted-foreground tabular-nums">{item.unit || prod?.unit || "units"}</span>
                               </div>
                               {Math.abs(getPackingMultiplier(item.packingType, prod?.unit) - 1) > 1e-6 && (
-                                <span className="text-[9px] tabular-nums text-primary font-bold mt-0.5">
+                                <span className="text-[9px] tabular-nums text-primary font-bold">
                                   (= {formatStockQty(item.quantity * getPackingMultiplier(item.packingType, prod?.unit), 3)} {prod?.unit || "kg"})
                                 </span>
                               )}
                             </div>
                           </td>
                           {transactionType !== "grn" && (
-                            <td className="px-2 py-1.5 text-right">
+                            <td className="px-2 py-1 text-right">
                               <input
                                 data-purchase-cart-rate={idx}
                                 type="number"
                                 step="any"
                                 min="0"
                                 value={item.pricePerUnit}
+                                onFocus={selectInputValueOnFocus}
                                 onChange={e => handleUpdateCartItem(idx, { pricePerUnit: Math.max(0, parseFloat(e.target.value) || 0) })}
                                 onKeyDown={e => {
                                   if (isPlainEnter(e)) {
@@ -3257,7 +3330,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                             </td>
                           )}
                           {transactionType !== "grn" && (
-                            <td className="px-2 py-1.5 text-center">
+                            <td className="px-2 py-1 text-center">
                               <Select
                                 value={item.gstPercent !== undefined && item.gstPercent !== null ? item.gstPercent : (prod?.gstPercent ?? 0)}
                                 onChange={e => handleUpdateCartItem(idx, { gstPercent: Number(e.target.value) })}
@@ -3273,11 +3346,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                             </td>
                           )}
                           {transactionType !== "grn" && (
-                            <td className="px-2 py-1.5 text-right font-mono font-bold text-foreground">
+                            <td className="px-2 py-1 text-right font-mono font-bold text-foreground">
                               {fmtAmount(item.grandTotal)}
                             </td>
                           )}
-                          <td className="px-2 py-1.5 text-center whitespace-nowrap">
+                          <td className="px-2 py-1 text-center whitespace-nowrap">
                             <div className="inline-flex items-center gap-0.5">
                               <button
                                 type="button"
@@ -3308,26 +3381,26 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
           {/* 4. BOTTOM ACTION & SUMMARY BAR */}
           {/* Natural document flow below the cart table so cart rows are never overlapped; lg:pr-[188px] clears floating Voice Bill trigger */}
-          <div className="border border-border p-3 sm:p-2.5 lg:pr-[188px] rounded-lg flex flex-wrap items-center justify-between gap-3 sm:gap-4 flex-shrink-0 bg-card">
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 sm:gap-8">
+          <div className="border border-border px-2.5 py-1.5 lg:pr-[188px] rounded-lg flex flex-wrap items-center justify-between gap-2 flex-shrink-0 bg-card">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
               <div>
-                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">ITEMS ACQUIRED</span>
-                <span className="text-base font-bold font-mono text-foreground">{cartItems.length} Line Items</span>
+                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">ITEMS</span>
+                <span className="text-sm font-bold font-mono text-foreground">{cartItems.length} Lines</span>
               </div>
               <div>
                 <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">SUB TOTAL</span>
-                <span className="text-base font-bold font-mono text-foreground">{fmt(invoiceTotals.subTotal)}</span>
+                <span className="text-sm font-bold font-mono text-foreground">{fmt(invoiceTotals.subTotal)}</span>
               </div>
               <div>
                 <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">TAX GST</span>
-                <span className="text-base font-bold font-mono text-muted-foreground">{fmt(invoiceTotals.tax)}</span>
+                <span className="text-sm font-bold font-mono text-muted-foreground">{fmt(invoiceTotals.tax)}</span>
               </div>
-              <div className="w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 sm:border-l border-border sm:pl-5">
-                <span className="text-[10px] tabular-nums text-rose-600 dark:text-rose-400 uppercase font-extrabold block">
+              <div className="w-full sm:w-auto pt-1 sm:pt-0 border-t sm:border-t-0 sm:border-l border-border sm:pl-4">
+                <span className="text-[9.5px] tabular-nums text-rose-600 dark:text-rose-400 uppercase font-extrabold block">
                   NET GRAND TOTAL ({purchaseCurrency})
                 </span>
                 <div className="flex items-baseline gap-2">
-                  <span className="text-2xl font-extrabold font-mono text-rose-600 dark:text-rose-400 tracking-tight">
+                  <span className="text-xl font-extrabold font-mono text-rose-600 dark:text-rose-400 tracking-tight">
                     {fmt(invoiceTotals.grandTotal)}
                   </span>
                   {purchaseCurrency === "USD" && (
@@ -3339,28 +3412,28 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => { setCartItems([]); setEditingCartIdx(null); toast.info("Cleared purchase sheet."); }}
-                className="px-3.5 py-2.5 sm:py-2 min-h-[42px] sm:min-h-[38px] bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer"
+                className="px-3 py-1.5 min-h-[34px] bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer"
               >
-                CLEAR SHEET
+                CLEAR
               </button>
 
               <button
                 type="button"
                 onClick={handleGenerateBill}
                 disabled={submitting}
-                className="flex-1 sm:flex-initial justify-center px-4 sm:px-6 py-2.5 min-h-[42px] sm:min-h-[38px] bg-rose-600 hover:bg-rose-700 text-white tabular-nums text-xs font-bold rounded-lg shadow-sm flex items-center gap-2 transition-colors cursor-pointer"
+                className="flex-1 sm:flex-initial justify-center px-3.5 sm:px-5 py-1.5 min-h-[34px] bg-rose-600 hover:bg-rose-700 text-white tabular-nums text-xs font-bold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <CircleCheck size={18} className="shrink-0" />{" "}
+                <CircleCheck size={16} className="shrink-0" />{" "}
                 <span>
                   {editingEntryId
                     ? `UPDATE #${editingInvoiceNo || "RECORD"}`
                     : "SAVE & EXECUTE PURCHASE VOUCHER"}
                 </span>{" "}
-                <span className="hidden sm:inline text-[9px] opacity-90 tabular-nums bg-[#0d1410]/30 px-1.5 py-0.5 rounded text-white">[CTRL + ENTER]</span>
+                <span className="hidden sm:inline text-[9px] opacity-90 tabular-nums bg-[#0d1410]/30 px-1 py-0.5 rounded text-white">[CTRL+ENTER]</span>
               </button>
             </div>
           </div>

@@ -5,7 +5,7 @@ import {
 import { toast } from "sonner";
 import type { Customer, Product, StockEntry, Supplier } from "../types";
 import {
-  PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY, fmtAmount
+  PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY, formatDocumentReference, fmtAmount
 } from "../utils/appUtils";
 import { formatStockQty } from "../packingUtils";
 import { buildInvoicePdf, invoicePdfFileName } from "../utils/invoicePdf";
@@ -126,8 +126,14 @@ function InvoiceModal({
     ? customers.find((c) => c && String(c.name || "").trim().toLowerCase() === partnerNameKey)
     : suppliers.find((s) => s && String(s.name || "").trim().toLowerCase() === partnerNameKey);
   const resolvedPartnerAddress = cleanInfo(invoice.partnerAddress) || cleanInfo(matchedPartner?.address);
-  const resolvedPartnerPhone = cleanInfo(invoice.partnerPhone) || cleanInfo(matchedPartner?.phone);
+  const resolvedPartnerPhone =
+    cleanInfo(invoice.partnerPhone) ||
+    cleanInfo((invoice as any).partnerViberNumber) ||
+    cleanInfo(matchedPartner?.phone) ||
+    cleanInfo((matchedPartner as any)?.viberNumber);
   const resolvedPartnerGst = cleanInfo(invoice.partnerGST) || cleanInfo(matchedPartner?.gstNo);
+  const resolvedSupplierInvoiceNo = cleanInfo((invoice as any).supplierInvoiceNo);
+  const resolvedReference = formatDocumentReference(invoice.note);
 
   const handleSendViaViber = async () => {
     if (viberLaunching) return;
@@ -397,7 +403,17 @@ function InvoiceModal({
               <div className="text-slate-600">
                 Bill #: <span className="font-bold text-slate-900">{invoice.invoiceNo || invoice.id.slice(0, 8)}</span>
               </div>
+              {!isSale && resolvedSupplierInvoiceNo && (
+                <div className="text-slate-700">
+                  Supplier Inv #: <span className="font-bold text-slate-950">{resolvedSupplierInvoiceNo}</span>
+                </div>
+              )}
               <div className="text-slate-600">Date: {formatDDMMYYYY(invoice.date)}</div>
+              {resolvedReference && (
+                <div className="text-slate-700 max-w-[260px] ml-auto break-words">
+                  Reference: <span className="font-semibold text-slate-900">{resolvedReference}</span>
+                </div>
+              )}
               {expectedEtaStr && (
                 <div className="text-slate-800 font-semibold">ETA: {expectedEtaStr}</div>
               )}

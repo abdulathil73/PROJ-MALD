@@ -1,6 +1,6 @@
 import type { Customer, Product, StockEntry, Supplier } from "../types";
 import {
-  PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY, fmtAmount
+  PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY, formatDocumentReference, fmtAmount
 } from "./appUtils";
 import { formatStockQty } from "../packingUtils";
 import { PAYMENT_METHOD_LABELS, getNormalizedEntryPayments } from "./splitPaymentUtils";
@@ -63,8 +63,14 @@ export async function buildInvoicePdf(
     ? (partners?.customers || []).find((c) => c && String(c.name || "").trim().toLowerCase() === partnerNameKey)
     : (partners?.suppliers || []).find((s) => s && String(s.name || "").trim().toLowerCase() === partnerNameKey);
   const resolvedPartnerAddress = cleanInfo(invoice.partnerAddress) || cleanInfo(matchedPartner?.address);
-  const resolvedPartnerPhone = cleanInfo(invoice.partnerPhone) || cleanInfo(matchedPartner?.phone);
+  const resolvedPartnerPhone =
+    cleanInfo(invoice.partnerPhone) ||
+    cleanInfo((invoice as any).partnerViberNumber) ||
+    cleanInfo(matchedPartner?.phone) ||
+    cleanInfo((matchedPartner as any)?.viberNumber);
   const resolvedPartnerGst = cleanInfo(invoice.partnerGST) || cleanInfo(matchedPartner?.gstNo);
+  const resolvedSupplierInvoiceNo = cleanInfo((invoice as any).supplierInvoiceNo);
+  const resolvedReference = formatDocumentReference(invoice.note);
 
 
     const { jsPDF } = await import("jspdf");
@@ -115,8 +121,13 @@ export async function buildInvoicePdf(
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.text(`Bill #: ${invoice.invoiceNo || invoice.id.slice(0, 8)}`, 196, 22, { align: "right" });
-    doc.text(`Date: ${formatDDMMYYYY(invoice.date)}`, 196, (isUsd || expectedEtaStr) ? 26 : 27, { align: "right" });
-    if (expectedEtaStr) {
+    doc.text(`Date: ${formatDDMMYYYY(invoice.date)}`, 196, (isUsd || expectedEtaStr || (!isSale && resolvedSupplierInvoiceNo)) ? 26 : 27, { align: "right" });
+    if (!isSale && resolvedSupplierInvoiceNo) {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.text(`Supplier Inv #: ${resolvedSupplierInvoiceNo}`, 196, 30, { align: "right" });
+      doc.setFont("helvetica", "normal");
+    } else if (expectedEtaStr) {
       doc.setFont("helvetica", "bold");
       doc.setFontSize(7.5);
       doc.text(`ETA: ${expectedEtaStr}`, 196, 30, { align: "right" });
@@ -129,7 +140,8 @@ export async function buildInvoicePdf(
     }
 
     let y = 38;
-    const partnerBoxH = resolvedPartnerAddress ? 21 : 16;
+    const hasExtraRefLine = Boolean(resolvedReference || (!isSale && resolvedSupplierInvoiceNo));
+    const partnerBoxH = 16 + (resolvedPartnerAddress ? 5 : 0) + (hasExtraRefLine ? 5.5 : 0);
     doc.setFillColor(248, 250, 252);
     doc.rect(14, y, 182, partnerBoxH, "F");
     doc.setDrawColor(226, 232, 240);
@@ -147,12 +159,26 @@ export async function buildInvoicePdf(
     doc.setFontSize(10.5);
     doc.text(invoice.partner || "N/A", 20, y + 10.5);
 
+    let detailY = y + 15.8;
     if (resolvedPartnerAddress) {
       doc.setTextColor(71, 85, 105);
       doc.setFont("helvetica", "normal");
       doc.setFontSize(7.5);
       const addrLine = resolvedPartnerAddress.length > 78 ? resolvedPartnerAddress.slice(0, 78) + "..." : resolvedPartnerAddress;
-      doc.text(`Address: ${addrLine}`, 20, y + 16.5);
+      doc.text(`Address: ${addrLine}`, 20, detailY);
+      detailY += 5;
+    }
+
+    if (hasExtraRefLine) {
+      doc.setTextColor(30, 41, 59);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      const refParts = [
+        !isSale && resolvedSupplierInvoiceNo ? `Supplier Inv #: ${resolvedSupplierInvoiceNo}` : "",
+        resolvedReference ? `Reference: ${resolvedReference}` : "",
+      ].filter(Boolean).join("   |   ");
+      const trimmedRef = refParts.length > 92 ? refParts.slice(0, 92) + "..." : refParts;
+      doc.text(trimmedRef, 20, detailY);
     }
 
     if (resolvedPartnerGst) {

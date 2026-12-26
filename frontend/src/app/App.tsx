@@ -3928,7 +3928,7 @@ export default function App() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 sm:px-5 pt-3 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-6 bg-background focus:outline-none"
+          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 sm:px-4 pt-2 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-2.5 bg-background focus:outline-none"
         >
           {renderPage()}
         </main>

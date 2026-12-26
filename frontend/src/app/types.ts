@@ -180,6 +180,7 @@ export interface StockEntry {
   paymentType?: "cash" | "card" | "transfer" | "credit";
   partnerAddress?: string;
   partnerPhone?: string;
+  partnerViberNumber?: string;
   partnerGST?: string;
   gstPercent?: number;
   subTotal?: number;

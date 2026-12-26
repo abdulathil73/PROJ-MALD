@@ -193,6 +193,6 @@ test("All 5 Sales screens (Quotation, Billing, Delivery Note, Stock Transfer, Cr
     );
 
     assert.ok(html.includes('data-sales-cart-panel="true"'), `SalesPage(${mode}) must render data-sales-cart-panel`);
-    assert.ok(html.includes("min-h-[340px]"), `SalesPage(${mode}) cart panel must reserve at least 5 product rows (min-h-[340px])`);
+    assert.ok(html.includes("min-h-[205px]"), `SalesPage(${mode}) cart panel must reserve at least 5 compact product rows (min-h-[205px]) while fitting in 1 screen`);
   }
 });

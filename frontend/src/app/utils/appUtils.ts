@@ -637,6 +637,26 @@ export function fmtAmount(n: number | string | null | undefined, decimals = 2): 
   });
 }
 
+const GENERIC_DEFAULT_NOTES = new Set([
+  "multi-product sale",
+  "multi-product purchase",
+  "sales quotation",
+  "sales quotation (stock held)",
+  "delivery note",
+  "credit note return",
+  "purchase order",
+  "grn receive",
+  "debit note return",
+]);
+
+/** Return a clean user/linked reference string for Print, PDF, and History (hides empty or generic placeholder notes). */
+export function formatDocumentReference(note?: string | null): string {
+  const text = String(note || "").trim();
+  if (!text) return "";
+  if (GENERIC_DEFAULT_NOTES.has(text.toLowerCase())) return "";
+  return text;
+}
+
 export function getAvailableMasterUnits(products: Product[] = []): { shortName: string; fullName: string }[] {
   const unitsList: { shortName: string; fullName: string }[] = [];
 

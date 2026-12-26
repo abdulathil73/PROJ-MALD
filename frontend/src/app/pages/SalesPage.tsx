@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Analytics, ProductSuggestionItem } from "../types";
 import { getPackingMultiplier, formatPackedStock, formatStockQty } from "../packingUtils";
 import {
-  PRECONFIGURED_COMPANIES, getCompanyGodowns, getStockEntryGrandTotal, getExactPurchaseExpiryDate, computeProductGodownBatches, ALL_GODOWNS, getBestGodownForProduct, fmt, fmtAmount, getAvailableMasterUnits, getAvailableMasterCategories, getProductAllPackingTypes, getProductRecordedSellPrice, expandProductsToPackingSuggestions, getAvailablePackingTypesForUnit, formatDDMMYYYY, addDaysToDate
+  PRECONFIGURED_COMPANIES, getCompanyGodowns, getStockEntryGrandTotal, getExactPurchaseExpiryDate, computeProductGodownBatches, ALL_GODOWNS, getBestGodownForProduct, fmt, fmtAmount, getAvailableMasterUnits, getAvailableMasterCategories, getProductAllPackingTypes, getProductRecordedSellPrice, expandProductsToPackingSuggestions, getAvailablePackingTypesForUnit, formatDDMMYYYY, formatDocumentReference, addDaysToDate
 } from "../utils/appUtils";
 import {
   computeHeldStockSummary,
@@ -368,11 +368,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         const matchesInv = e.invoiceNo?.toLowerCase().includes(q);
         const matchesPartner = e.partner?.toLowerCase().includes(q);
         const matchesNote = e.note?.toLowerCase().includes(q);
+        const matchesRef =
+          e.quotationNo?.toLowerCase().includes(q) ||
+          e.deliveryNoteNo?.toLowerCase().includes(q) ||
+          (e as any).partnerViberNumber?.toLowerCase().includes(q);
         const matchesItems = e.items?.some(item => {
           const prodName = item.productName || products.find(p => p && p.id === item.productId)?.name || "";
           return prodName.toLowerCase().includes(q);
         });
-        return matchesInv || matchesPartner || matchesNote || matchesItems;
+        return matchesInv || matchesPartner || matchesNote || matchesRef || matchesItems;
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [entries, transactionType, historySearch, historyPaymentFilter, products]);
@@ -867,8 +871,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestionIdx, setSuggestionIdx] = useState(0);
 
-  // Customer autocomplete search state
+  // Customer autocomplete search state & direct Viber number (especially for Cash walk-in invoices)
   const [customerSearch, setCustomerSearch] = useDraftState(`${__draftScope}.customerSearch`, "");
+  const [customerViberNumber, setCustomerViberNumber] = useDraftState(`${__draftScope}.customerViberNumber`, "");
   const [showCustomerSuggestions, setShowCustomerSuggestions] = useState(false);
   const [customerSuggestionIdx, setCustomerSuggestionIdx] = useState(0);
 
@@ -906,6 +911,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const sourceGodownInputRef = useRef<HTMLInputElement>(null);
   const destGodownInputRef = useRef<HTMLInputElement>(null);
   const partnerInputRef = useRef<HTMLInputElement>(null);
+  const viberNumberInputRef = useRef<HTMLInputElement>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
   const salesPersonInputRef = useRef<HTMLInputElement>(null);
   const noteInputRef = useRef<HTMLInputElement>(null);
@@ -1016,6 +1022,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setSalesPerson("");
     setSelectedCustomerId("");
     setCustomerSearch("");
+    setCustomerViberNumber("");
     setSelectedPullQuotationId("");
     setHoldStock(true);
     setSelectedPullDeliveryNoteId("");
@@ -1064,6 +1071,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     } else if (activeEditRecord.partner) {
       setCustomerSearch(activeEditRecord.partner);
     }
+    const existingViber =
+      (activeEditRecord as any).partnerViberNumber ||
+      (activeEditRecord.partnerPhone && activeEditRecord.partnerPhone !== "N/A" ? activeEditRecord.partnerPhone : "") ||
+      matchedCust?.viberNumber ||
+      matchedCust?.phone ||
+      "";
+    setCustomerViberNumber(existingViber);
 
     if (activeEditRecord.salesPerson) setSalesPerson(activeEditRecord.salesPerson);
 
@@ -1349,13 +1363,22 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       }
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (showCustomerSuggestions) {
-        if (customerSuggestionIdx === customerSuggestions.length) {
-          setIsModalOpen(true);
-        } else if (customerSuggestions.length > 0) {
-          const selected = customerSuggestions[customerSuggestionIdx];
-          handleSelectCustomer(selected);
+      if (showCustomerSuggestions && customerSuggestions.length > 0 && customerSuggestionIdx < customerSuggestions.length) {
+        const selected = customerSuggestions[customerSuggestionIdx];
+        handleSelectCustomer(selected);
+      } else if (paymentType === "cash" && customerSearch.trim()) {
+        // Free-text walk-in Cash customer name: accept as typed and move directly to Viber Number input
+        setShowCustomerSuggestions(false);
+        if (viberNumberInputRef.current) {
+          viberNumberInputRef.current.focus();
+          viberNumberInputRef.current.select();
+        } else {
+          dateInputRef.current?.focus();
         }
+      } else if (showCustomerSuggestions && customerSuggestionIdx === customerSuggestions.length) {
+        setIsModalOpen(true);
+      } else if (paymentType === "cash" && viberNumberInputRef.current) {
+        viberNumberInputRef.current.focus();
       } else {
         dateInputRef.current?.focus();
       }
@@ -1367,6 +1390,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const handleSelectCustomer = (cust: Customer) => {
     setSelectedCustomerId(cust.id);
     setCustomerSearch(cust.name);
+    setCustomerViberNumber(cust.viberNumber || cust.phone || "");
     setShowCustomerSuggestions(false);
 
     // Automatically calculate Credit Due Date from Billing Date + Customer's Credit Terms
@@ -1704,12 +1728,21 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
   };
 
+  const selectInputValueOnFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    const el = e.currentTarget;
+    el.select();
+    setTimeout(() => {
+      if (document.activeElement === el) el.select();
+    }, 0);
+  };
+
   const handleSelectSuggestion = (item: ProductSuggestionItem | Product) => {
     const prod = "product" in item ? item.product : item;
     const selPacking = "packingType" in item ? item.packingType : "";
+    const calcSellRate = getProductRecordedSellPrice(prod, selPacking);
     const recRate = ("rate" in item && item.rate && item.rate > 0)
       ? item.rate
-      : getProductRecordedSellPrice(prod, selPacking);
+      : (calcSellRate > 0 ? calcSellRate : (prod.sellPrice || 0));
     const dispName = "displayName" in item ? item.displayName : prod.name;
 
     setProductId(prod.id);
@@ -2155,7 +2188,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
   };
 
-  async function handleGenerateBill() {
+  async function handleGenerateBill(options?: { sendViberAfterSave?: boolean }) {
     if (cartItems.length === 0) {
       toast.error("Cart is empty! Please add products.");
       productSearchRef.current?.focus();
@@ -2333,6 +2366,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       ? (pulledDN.invoiceNo || `DN-${pulledDN.id.slice(0, 6)}`)
       : (selectedPullDeliveryNoteNo || editingEntryRecord?.deliveryNoteNo || undefined);
 
+    const cleanViber = customerViberNumber.trim();
+    const resolvedPartnerPhone =
+      (activeCustomer?.phone && activeCustomer.phone !== "N/A" ? activeCustomer.phone : "") ||
+      cleanViber ||
+      "N/A";
+    const resolvedPartnerViber = cleanViber || activeCustomer?.viberNumber || undefined;
+
     const payload = {
       type: (transactionType === "credit_note" ? "in" : "out") as const,
       date,
@@ -2342,7 +2382,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       note: note || (transactionType === "quotation" ? (holdStock ? "Sales Quotation (Stock Held)" : "Sales Quotation") : transactionType === "delivery_note" ? "Delivery Note" : transactionType === "credit_note" ? "Credit Note Return" : "Multi-product Sale"),
       paymentType: effectivePaymentType,
       partnerAddress: activeCustomer ? activeCustomer.address : "N/A",
-      partnerPhone: activeCustomer ? activeCustomer.phone : "N/A",
+      partnerPhone: resolvedPartnerPhone,
+      partnerViberNumber: resolvedPartnerViber,
       partnerGST: activeCustomer ? activeCustomer.gstNo : "URP",
       items: cartItems,
       subType: transactionType,
@@ -2368,8 +2409,32 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         : await onAddEntry(payload);
     setSubmitting(false);
     if (entry) {
+      const savedEntryWithViber: StockEntry = {
+        ...entry,
+        partnerViberNumber: (entry as any).partnerViberNumber || resolvedPartnerViber,
+        partnerPhone: entry.partnerPhone || resolvedPartnerPhone,
+      };
       // Stay on the entry form: the invoice popup overlays this page and the form is ready for the next entry.
       clearSalesForm();
+      if (options?.sendViberAfterSave) {
+        const res = await sendInvoiceDirectToViber({
+          invoice: savedEntryWithViber,
+          products,
+          customers,
+          activeCompanyId,
+          overridePhone: cleanViber || undefined,
+        });
+        if (res.status === "needs_phone") {
+          setViberShareInvoice(savedEntryWithViber);
+        } else {
+          toast.success(
+            res.pdfUrl
+              ? `Opening Viber chat for ${res.customerName} (${res.phone}) with invoice & PDF link ready — press Enter in Viber to send.`
+              : `Opening Viber chat for ${res.customerName} (${res.phone}) with invoice details ready — press Enter in Viber to send.`,
+            { duration: 6000 }
+          );
+        }
+      }
     }
   }
 
@@ -2442,7 +2507,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               type="text"
               value={historySearch}
               onChange={e => setHistorySearch(e.target.value)}
-              placeholder="Search invoice #, customer name, notes..."
+              placeholder="Search invoice #, reference, customer, notes..."
               className="w-full pl-9 pr-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <Search size={14} className="absolute left-3 top-2.5 text-muted-foreground" />
@@ -2476,6 +2541,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   <th className="px-4 py-3 font-semibold">Invoice #</th>
                   <th className="px-4 py-3 font-semibold">Billing Date</th>
                   <th className="px-4 py-3 font-semibold">Customer Account</th>
+                  <th className="px-4 py-3 font-semibold">Reference</th>
                   <th className="px-4 py-3 font-semibold text-left">Items / Products</th>
                   {transactionType !== "delivery_note" && (
                     <th className="px-4 py-3 font-semibold text-right">Grand Total (MVR)</th>
@@ -2493,7 +2559,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               <tbody className="divide-y divide-border/60">
                 {salesHistoryEntries.length === 0 ? (
                   <tr>
-                    <td colSpan={transactionType === "delivery_note" ? 6 : transactionType === "billing" ? 9 : 7} className="px-4 py-8 text-center text-muted-foreground tabular-nums text-xs">
+                    <td colSpan={transactionType === "delivery_note" ? 7 : transactionType === "billing" ? 10 : 8} className="px-4 py-8 text-center text-muted-foreground tabular-nums text-xs">
                       No sales history records found. Click "+ New Sales Bill" below to generate a bill.
                     </td>
                   </tr>
@@ -2531,6 +2597,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         setSelectedCustomerId("");
                         setCustomerSearch(e.partner);
                       }
+                      setCustomerViberNumber(
+                        (e as any).partnerViberNumber ||
+                          (e.partnerPhone && e.partnerPhone !== "N/A" ? e.partnerPhone : "") ||
+                          matchedCust?.viberNumber ||
+                          matchedCust?.phone ||
+                          ""
+                      );
                       setSalesPerson(e.salesPerson || "");
                       if (e.date) setDate(e.date);
                       if (e.dueDate) setDueDate(e.dueDate);
@@ -2603,6 +2676,32 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                 {addr}
                               </div>
                             ) : null;
+                          })()}
+                        </td>
+                        <td className="px-4 py-3 max-w-[190px]">
+                          {(() => {
+                            const refText = formatDocumentReference(e.note);
+                            const linkedTag = [
+                              e.quotationNo && !refText.includes(e.quotationNo) ? `QTN: ${e.quotationNo}` : "",
+                              e.deliveryNoteNo && !refText.includes(e.deliveryNoteNo) ? `DN: ${e.deliveryNoteNo}` : "",
+                            ].filter(Boolean).join(" • ");
+                            if (!refText && !linkedTag) {
+                              return <span className="text-muted-foreground/45 text-[11px]">—</span>;
+                            }
+                            return (
+                              <div className="space-y-0.5 min-w-0">
+                                {refText && (
+                                  <div className="text-[11px] font-medium text-foreground truncate" title={refText}>
+                                    {refText}
+                                  </div>
+                                )}
+                                {linkedTag && (
+                                  <div className="text-[9.5px] font-mono font-bold text-primary truncate" title={linkedTag}>
+                                    {linkedTag}
+                                  </div>
+                                )}
+                              </div>
+                            );
                           })()}
                         </td>
                         <td className="px-4 py-3 text-left font-mono max-w-xs truncate" title={
@@ -2990,7 +3089,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
                         return (
                           <tr key={`${e.id}_expanded`} className="border-b border-primary/20 font-mono">
-                            <td colSpan={transactionType === "billing" ? 9 : 7} className="p-0">
+                            <td colSpan={transactionType === "billing" ? 10 : 8} className="p-0">
                               <div>
                                 <DeliveryItemsTable
                                   entry={e}
@@ -3042,29 +3141,29 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       {/* Top Navigation Bar with Back to History Button & AI PDF Reader */}
-      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 bg-card border border-border px-3 py-1.5 rounded-lg shadow-sm">
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-card border border-border px-2.5 py-1 rounded-lg shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setViewMode("history")}
-            className="px-3 py-1.5 min-h-[36px] bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 cursor-pointer max-w-full"
+            className="px-2.5 py-1 min-h-[30px] bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 cursor-pointer max-w-full"
           >
-            <ArrowLeft size={14} className="shrink-0" />
+            <ArrowLeft size={13} className="shrink-0" />
             <span className="truncate">Back to {transactionType === "billing" ? "Sales" : transactionType === "quotation" ? "Quotations" : transactionType === "delivery_note" ? "Delivery Notes" : transactionType === "stock_transfer" ? "Stock Transfers" : "Credit Notes"} History</span>
-            <span className="hidden sm:inline text-[10px] opacity-80 tabular-nums bg-card px-1.5 py-0.5 rounded border border-border shrink-0">[Alt + I / Ctrl + V]</span>
+            <span className="hidden sm:inline text-[10px] opacity-80 tabular-nums bg-card px-1.5 py-0.2 rounded border border-border shrink-0">[Alt + I / Ctrl + V]</span>
           </button>
-          <span className="text-xs tabular-nums text-muted-foreground font-semibold hidden md:inline">
+          <span className="text-[11px] tabular-nums text-muted-foreground font-semibold hidden md:inline">
             Active POS Console ({pageTitle})
           </span>
           {editingEntryId && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-xs font-bold">
+            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
               <span>Editing #{editingInvoiceNo || editingEntryId.slice(0, 8)}</span>
               <button
                 type="button"
                 onClick={() => { clearSalesForm(); toast.info("Exited edit mode — ready for a new invoice."); }}
-                className="ml-1 px-1.5 py-0.5 rounded bg-card hover:bg-secondary text-foreground border border-border text-[10px] font-semibold cursor-pointer"
+                className="ml-1 px-1.5 py-0.2 rounded bg-card hover:bg-secondary text-foreground border border-border text-[10px] font-semibold cursor-pointer"
               >
                 Cancel Edit
               </button>
@@ -3073,33 +3172,33 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         </div>
 
 
-        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
+        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => {
               setOrderSlipInitialTab("image");
               setIsOrderSlipScannerOpen(true);
             }}
-            className="w-full sm:w-auto justify-center px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-[34px] bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
+            className="w-full sm:w-auto justify-center px-2.5 py-1 min-h-[30px] bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
             title="Scan order screenshot or handwritten order slip photo [Alt + S]"
           >
-            <SlidersHorizontal size={14} className="shrink-0 text-yellow-300" />
+            <SlidersHorizontal size={13} className="shrink-0 text-yellow-300" />
             <span className="truncate">AI Order Slip Scanner</span>
-            <span className="hidden sm:inline shrink-0">[ALT + S]</span>
+            <span className="hidden sm:inline shrink-0 text-[10px]">[ALT + S]</span>
           </button>
 
           <button
             type="button"
             onClick={() => setIsPdfModalOpen(true)}
-            className="w-full sm:w-auto justify-center px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-[34px] bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
+            className="w-full sm:w-auto justify-center px-2.5 py-1 min-h-[30px] bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
           >
-            <SlidersHorizontal size={14} className="shrink-0 text-yellow-300" />
+            <SlidersHorizontal size={13} className="shrink-0 text-yellow-300" />
             <span className="truncate">AI PDF Invoice Reader</span>
           </button>
         </div>
       </div>
 
-      <div className="flex flex-col bg-card border border-border rounded-lg shadow-sm p-2 sm:p-2.5 gap-2 font-sans text-foreground relative">
+      <div className="flex flex-col bg-card border border-border rounded-lg shadow-sm p-1.5 sm:p-2 gap-1.5 font-sans text-foreground relative">
           
           {/* 1. TOP HEADER RIBBON: Customer Account or Inter-Company Stock Transfer Controls */}
           {transactionType === "stock_transfer" ? (
@@ -3207,35 +3306,38 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               </div>
             </div>
           ) : (
-            <div className="bg-secondary/20 border border-border p-2 rounded-lg space-y-1.5 flex-shrink-0 shadow-sm relative z-40">
+            <div className="bg-secondary/20 border border-border p-1.5 rounded-lg space-y-1.5 flex-shrink-0 shadow-sm relative z-40">
               
               {/* Upper Row: Main Details */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                {/* Customer Search Box + Add Customer Button */}
-                <div className="w-full sm:flex-1 sm:min-w-[260px] min-w-0">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                {/* Customer Search / Free-Text Writing Box + Add Customer Button */}
+                <div className="w-full sm:flex-1 sm:min-w-[220px] min-w-0">
                 <div className="flex items-center justify-between mb-0.5">
                   <span className="text-[10px] tabular-nums text-muted-foreground font-bold flex items-center gap-1">
-                    <User size={12} className="text-primary" /> CUSTOMER ACCOUNT [ALT + C]
+                    <User size={11} className="text-primary" />{" "}
+                    {paymentType === "cash"
+                      ? "CUSTOMER NAME (WRITE OR SELECT) [ALT + C]"
+                      : "CUSTOMER ACCOUNT [ALT + C]"}
                   </span>
                   {activeCustomer && (
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1 flex-wrap">
                       <span className="text-[9px] tabular-nums text-primary font-bold bg-primary/10 px-1.5 py-0.2 rounded border border-primary/25">
                         {activeCustomer.phone || activeCustomer.gstNo || "VERIFIED ACCOUNT"}
                       </span>
                       {activeCustomer.creditLimitDays ? (
                         <span className="text-[9px] tabular-nums font-bold text-amber-600 dark:text-amber-400 bg-amber-500/15 px-1.5 py-0.2 rounded border border-amber-500/30" title={`Credit Term: ${activeCustomer.creditLimitDays} Days`}>
-                          {activeCustomer.creditLimitDays}d Credit Term
+                          {activeCustomer.creditLimitDays}d Credit
                         </span>
                       ) : null}
                       {activeCustomer.creditLimitAmount ? (
-                        <span className="text-[9px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/15 px-1.5 py-0.2 rounded border border-blue-500/30" title={`Credit Limit Amount: MVR ${new Intl.NumberFormat("en-US").format(activeCustomer.creditLimitAmount)}`}>
-                          Limit: MVR {new Intl.NumberFormat("en-US").format(activeCustomer.creditLimitAmount)}
+                        <span className="text-[9px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/15 px-1.5 py-0.2 rounded border border-blue-500/30" title={`Credit Limit Amount: MVR ${fmtAmount(activeCustomer.creditLimitAmount)}`}>
+                          Limit: MVR {fmtAmount(activeCustomer.creditLimitAmount)}
                         </span>
                       ) : null}
                     </div>
                   )}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex gap-1.5">
                   <div ref={customerDropdownWrapRef} className="relative flex-1">
                     <input
                       ref={partnerInputRef}
@@ -3261,8 +3363,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         }
                       }}
                       onKeyDown={handleCustomerSearchKeyDown}
-                      placeholder="Type customer name or phone to select..."
-                      className="w-full px-3 py-1.5 border border-border focus:border-primary rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
+                      placeholder={
+                        paymentType === "cash"
+                          ? "Write customer name or search..."
+                          : "Type customer name or phone to select..."
+                      }
+                      className="w-full h-8 px-2.5 border border-border focus:border-primary rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
                     />
                     {showCustomerSuggestions && customerSuggestions.length > 0 && (
                       <div className="absolute left-0 mt-1 w-full max-h-52 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/40">
@@ -3298,14 +3404,14 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   <button
                     type="button"
                     onClick={() => setIsModalOpen(true)}
-                    className="px-2.5 py-1.5 bg-secondary border border-border rounded-lg text-xs hover:bg-secondary/80 flex items-center justify-center text-foreground font-bold"
+                    className="h-8 px-2 bg-secondary border border-border rounded-lg text-xs hover:bg-secondary/80 flex items-center justify-center text-foreground font-bold"
                     title="Register New Customer"
                   >
                     <Plus size={14} />
                   </button>
                 </div>
                 {activeCustomer && (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums text-[10px] text-muted-foreground bg-secondary/40 border border-border/60 px-2.5 py-1 rounded-lg max-w-full">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums text-[10px] text-muted-foreground bg-secondary/40 border border-border/60 px-2 py-0.5 rounded max-w-full">
                     <span>Address: <strong className="text-foreground">{activeCustomer.address || "N/A"}</strong></span>
                     <span className="text-border">|</span>
                     <span>Phone: <strong className="text-foreground">{activeCustomer.phone || activeCustomer.viberNumber || "N/A"}</strong></span>
@@ -3315,8 +3421,35 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 )}
               </div>
 
+              {/* Direct Customer Viber Number (Cash Invoice direct send) */}
+              {paymentType === "cash" && (
+                <div className="w-full min-[360px]:w-[calc(50%-0.25rem)] sm:w-44 min-w-0">
+                  <span className="text-[10px] tabular-nums text-[#7360f2] font-bold mb-0.5 flex items-center gap-1 whitespace-nowrap">
+                    <Send size={10} className="shrink-0" /> VIBER NUMBER (DIRECT)
+                  </span>
+                  <input
+                    ref={viberNumberInputRef}
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="off"
+                    value={customerViberNumber}
+                    onChange={e => setCustomerViberNumber(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        if (dateInputRef.current) dateInputRef.current.focus();
+                        else productSearchRef.current?.focus();
+                      }
+                    }}
+                    placeholder="e.g. 7771234"
+                    title="Enter customer's Viber number to send this Cash Invoice directly via Viber"
+                    className="w-full h-8 px-2.5 border border-[#7360f2]/45 focus:border-[#7360f2] rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-[#7360f2]/25 shadow-sm"
+                  />
+                </div>
+              )}
+
               {/* Billing Date */}
-              <div className="w-full min-[360px]:w-[calc(50%-0.375rem)] sm:w-36 min-w-0">
+              <div className="w-full min-[360px]:w-[calc(50%-0.25rem)] sm:w-32 min-w-0">
                 <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">BILLING DATE</span>
                 <DDMMYYYYDateInput
                   inputRef={dateInputRef}
@@ -3338,7 +3471,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                       }, 50);
                     }
                   }}
-                  className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
+                  className="w-full h-8 px-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                 />
               </div>
 
@@ -3661,21 +3794,21 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 </>
               )}
 
-              {/* Ledger Note / Remarks Input */}
-              <div className="w-full sm:flex-1 sm:min-w-[220px] min-w-0">
-                <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">LEDGER NOTE / REMARKS</span>
+              {/* Sales Reference / Remarks Input */}
+              <div className="w-full sm:flex-1 sm:min-w-[200px] min-w-0">
+                <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">SALES REFERENCE / REMARKS</span>
                 <input
                   ref={noteInputRef}
                   value={note}
                   onChange={e => setNote(e.target.value)}
-                  placeholder="e.g. Customs ref, vessel info or remarks..."
+                  placeholder="Sales reference #, LPO, vessel or remarks..."
                   onKeyDown={e => {
                     if (e.key === "Enter") {
                       e.preventDefault();
                       productSearchRef.current?.focus();
                     }
                   }}
-                  className="w-full px-2.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
+                  className="w-full h-8 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"
                 />
               </div>
 
@@ -3688,7 +3821,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             onSubmit={handleAddItem}
             noValidate
             data-no-entry-ready
-            className="bg-secondary/30 border border-border p-2.5 sm:p-2 rounded-lg grid grid-cols-2 sm:grid-cols-4 xl:flex xl:flex-nowrap items-end gap-2 xl:gap-1.5 shadow-sm flex-shrink-0 relative z-30"
+            className="bg-secondary/30 border border-border p-1.5 rounded-lg grid grid-cols-2 sm:grid-cols-4 xl:flex xl:flex-nowrap items-end gap-1.5 shadow-sm flex-shrink-0 relative z-30"
           >
             
             {/* Barcode & Product Search */}
@@ -3740,7 +3873,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   }}
                   onKeyDown={handleProductSearchKeyDown}
                   placeholder="Scan barcode or type item name..."
-                  className={`w-full pl-3.5 ${productSearch ? "pr-9" : "pr-3.5"} py-2.5 min-h-[42px] border-2 border-primary/40 focus:border-primary rounded-lg bg-input-background text-foreground text-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-inner`}
+                  className={`w-full pl-3 ${productSearch ? "pr-8" : "pr-3"} py-1.5 min-h-[34px] border-2 border-primary/40 focus:border-primary rounded-lg bg-input-background text-foreground text-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-inner`}
                 />
                 {productSearch && (
                   <button
@@ -3840,7 +3973,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   }}
                   onKeyDown={handleGodownKeyDown}
                   placeholder="Type to search Godown..."
-                  className="w-full h-10 sm:h-9 px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
+                  className="w-full h-[34px] px-2.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
                 />
 
                 {showGodownSuggestions && (
@@ -3921,6 +4054,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 enterKeyHint={transactionType === "delivery_note" || transactionType === "stock_transfer" ? "done" : "next"}
                 value={quantity}
                 onChange={e => setQuantity(e.target.value)}
+                onFocus={selectInputValueOnFocus}
                 onKeyDown={e => {
                   if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
                     e.preventDefault();
@@ -3928,11 +4062,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                       handleAddItem();
                     } else {
                       rateInputRef.current?.focus();
+                      rateInputRef.current?.select();
                     }
                   }
                 }}
                 placeholder="Qty..."
-                className="w-full px-2 py-2 border border-border focus:border-primary rounded-lg bg-input-background text-foreground text-sm font-mono font-bold"
+                className="w-full px-2 py-1.5 h-[34px] border border-border focus:border-primary rounded-lg bg-input-background text-foreground text-sm font-mono font-bold"
               />
             </div>
             {/* Unit Rate */}
@@ -3947,14 +4082,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 enterKeyHint="next"
                 value={rate}
                 onChange={e => setRate(e.target.value)}
+                onFocus={selectInputValueOnFocus}
                 onKeyDown={e => {
                   if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
                     e.preventDefault();
                     customPriceInputRef.current?.focus();
+                    customPriceInputRef.current?.select();
                   }
                 }}
                 placeholder="Rate..."
-                className="w-full px-2 py-2 border border-border focus:border-primary rounded-lg bg-input-background text-foreground text-sm font-mono font-bold"
+                className="w-full px-2 py-1.5 h-[34px] border border-border focus:border-primary rounded-lg bg-input-background text-foreground text-sm font-mono font-bold"
               />
             </div>
 
@@ -4020,7 +4157,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 }}
                 placeholder="Optional..."
                 title="Optional: enter price and press Enter/Tab to divide by 1.08 in-place. Leave blank to use fixed Rate."
-                className="w-full px-2 py-2 border border-amber-500/40 focus:border-amber-500 rounded-lg bg-input-background text-foreground text-sm font-mono font-bold"
+                onFocus={selectInputValueOnFocus}
+                className="w-full px-2 py-1.5 h-[34px] border border-amber-500/40 focus:border-amber-500 rounded-lg bg-input-background text-foreground text-sm font-mono font-bold"
               />
             </div>
 
@@ -4042,7 +4180,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     tabIndex={-1}
                     value={linePreview.subTotal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     placeholder="0.00"
-                    className="w-full px-2 py-2 border border-primary/25 rounded-lg bg-primary/10 text-primary text-sm font-mono font-extrabold cursor-default text-right shadow-inner"
+                    className="w-full px-2 py-1.5 h-[34px] border border-primary/25 rounded-lg bg-primary/10 text-primary text-sm font-mono font-extrabold cursor-default text-right shadow-inner"
                     title={
                       linePreview.usedCustomPrice
                         ? `Total = Quantity × Price (${fmtAmount(linePreview.effectiveUnitRate)}) | + ${gstPercent}% GST in Grand Total (${fmtAmount(linePreview.grandTotal)})`
@@ -4058,7 +4196,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               <button
                 type="submit"
                 data-sales-add-item
-                className={`flex-1 xl:flex-initial px-3.5 py-2.5 xl:py-2 min-h-[44px] xl:min-h-[38px] text-white rounded-lg text-xs tabular-nums font-bold shadow-sm flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                className={`flex-1 xl:flex-initial px-3 py-1.5 min-h-[40px] xl:min-h-[34px] text-white rounded-lg text-xs tabular-nums font-bold shadow-sm flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
                   editingCartIdx !== null
                     ? "bg-amber-600 hover:bg-amber-700"
                     : "bg-primary hover:bg-primary/90"
@@ -4066,12 +4204,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               >
                 {editingCartIdx !== null ? (
                   <>
-                    <Edit size={15} className="shrink-0" />
+                    <Edit size={14} className="shrink-0" />
                     <span>UPDATE #{editingCartIdx + 1}</span>
                   </>
                 ) : (
                   <>
-                    <Plus size={16} className="shrink-0" />
+                    <Plus size={15} className="shrink-0" />
                     <span className="xl:hidden">ADD TO CART</span>
                     <span className="hidden xl:inline">ADD</span>
                   </>
@@ -4081,7 +4219,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 <button
                   type="button"
                   onClick={handleCancelEditCartRow}
-                  className="px-2.5 py-2.5 xl:py-2 min-h-[44px] xl:min-h-[38px] bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1.5 min-h-[40px] xl:min-h-[34px] bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap"
                   title="Cancel editing row"
                 >
                   Cancel
@@ -4091,9 +4229,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
           </form>
 
-          {/* 3. CENTERPIECE: Widescreen Live Invoice Sheet Terminal (Full Width Table — at least 5 product rows clearly visible across all Sales screens) */}
-          <div data-sales-cart-panel className="border border-border rounded-lg bg-card flex flex-col min-h-[340px] shadow-sm">
-            <div className="px-3 sm:px-4 py-2 bg-secondary/40 border-b border-border flex items-center justify-between gap-2 flex-shrink-0 rounded-t-lg">
+          {/* 3. CENTERPIECE: Widescreen Live Invoice Sheet Terminal (compact 1-screen fit with 5+ product rows clearly visible across all Sales screens) */}
+          <div data-sales-cart-panel className="border border-border rounded-lg bg-card flex flex-col min-h-[205px] shadow-sm">
+            <div className="px-3 py-1 bg-secondary/40 border-b border-border flex items-center justify-between gap-2 flex-shrink-0 rounded-t-lg">
               <div className="flex items-center gap-2 min-w-0">
                 <ShoppingCart size={16} className="text-primary shrink-0" />
                 <span className="text-xs tabular-nums font-bold text-foreground truncate">
@@ -4194,6 +4332,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             step="any"
                             min="0.01"
                             value={item.quantity}
+                            onFocus={selectInputValueOnFocus}
                             onChange={e => handleUpdateCartItem(idx, { quantity: Math.max(0.01, parseFloat(e.target.value) || 0) })}
                             className="w-full px-2 py-1.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-ring"
                           />
@@ -4206,6 +4345,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             step="any"
                             min="0"
                             value={item.pricePerUnit}
+                            onFocus={selectInputValueOnFocus}
                             onChange={e => handleUpdateCartItem(idx, { pricePerUnit: Math.max(0, parseFloat(e.target.value) || 0) })}
                             className="w-full px-2 py-1.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-ring"
                           />
@@ -4225,26 +4365,26 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               )}
             </div>
 
-            <div className="hidden md:block overflow-x-auto overscroll-x-contain">
+            <div className="hidden md:block overflow-auto lg:max-h-[calc(100dvh-23.5rem)] overscroll-x-contain">
               <table className="w-full text-left text-xs font-sans border-collapse">
-                <thead className="bg-secondary/60 text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border">
+                <thead className="bg-secondary/95 sticky top-0 z-10 text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border">
                   <tr>
-                    <th className="px-2 py-2 font-bold text-center whitespace-nowrap w-10">#</th>
-                    <th className="px-2.5 py-2 font-bold min-w-[180px]">PRODUCT DESCRIPTION</th>
-                    <th className="px-2 py-2 text-center font-bold whitespace-nowrap">PACKING</th>
-                    <th className="px-2 py-2 text-center font-bold whitespace-nowrap">GODOWN</th>
-                    <th className="px-2 py-2 text-right font-bold whitespace-nowrap">QTY</th>
-                    <th className="px-2 py-2 text-right font-bold whitespace-nowrap">RATE (MVR)</th>
-                    <th className="px-2 py-2 text-center font-bold whitespace-nowrap">GST %</th>
-                    <th className="px-2 py-2 text-center font-bold whitespace-nowrap">EXPIRY</th>
-                    <th className="px-2.5 py-2 text-right font-bold whitespace-nowrap">TOTAL (MVR)</th>
-                    <th className="px-2 py-2 text-center font-bold whitespace-nowrap w-16">ACTION</th>
+                    <th className="px-2 py-1.5 font-bold text-center whitespace-nowrap w-10">#</th>
+                    <th className="px-2 py-1.5 font-bold min-w-[180px]">PRODUCT DESCRIPTION</th>
+                    <th className="px-2 py-1.5 text-center font-bold whitespace-nowrap">PACKING</th>
+                    <th className="px-2 py-1.5 text-center font-bold whitespace-nowrap">GODOWN</th>
+                    <th className="px-2 py-1.5 text-right font-bold whitespace-nowrap">QTY</th>
+                    <th className="px-2 py-1.5 text-right font-bold whitespace-nowrap">RATE (MVR)</th>
+                    <th className="px-2 py-1.5 text-center font-bold whitespace-nowrap">GST %</th>
+                    <th className="px-2 py-1.5 text-center font-bold whitespace-nowrap">EXPIRY</th>
+                    <th className="px-2 py-1.5 text-right font-bold whitespace-nowrap">TOTAL (MVR)</th>
+                    <th className="px-2 py-1.5 text-center font-bold whitespace-nowrap w-16">ACTION</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60 font-mono">
                   {cartItems.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-12 text-center text-muted-foreground text-xs tabular-nums">
+                      <td colSpan={10} className="py-8 text-center text-muted-foreground text-xs tabular-nums">
                         <div className="flex flex-col items-center gap-2">
                           <ShoppingCart size={32} className="opacity-30 text-primary" />
                           <span className="font-bold text-foreground text-sm">Widescreen Invoice Sheet Ready</span>
@@ -4271,15 +4411,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               : "hover:bg-secondary/30"
                           }`}
                         >
-                          <td className="px-2 py-2.5 font-bold text-muted-foreground text-center">
+                          <td className="px-2 py-1 font-bold text-muted-foreground text-center">
                             {idx + 1}
                             {isEditingThisRow && (
                               <span className="block text-[8px] font-sans uppercase text-amber-600 dark:text-amber-400 font-extrabold">EDIT</span>
                             )}
                           </td>
-                          <td className="px-2.5 py-2.5 font-bold text-foreground min-w-[200px] text-xs sm:text-[13px]">{prod?.name || (item as any).productName || "Product Item"}</td>
-                          <td className="px-2 py-2.5 text-center text-muted-foreground font-semibold whitespace-nowrap">{item.packingType || "Standard"}</td>
-                          <td className="px-2 py-2.5 text-center whitespace-nowrap">
+                          <td className="px-2 py-1 font-bold text-foreground min-w-[190px] text-xs">{prod?.name || (item as any).productName || "Product Item"}</td>
+                          <td className="px-2 py-1 text-center text-muted-foreground font-semibold whitespace-nowrap">{item.packingType || "Standard"}</td>
+                          <td className="px-2 py-1 text-center whitespace-nowrap">
                             <Select
                               value={item.godown}
                               onChange={e => handleUpdateCartItem(idx, { godown: e.target.value as Godown })}
@@ -4290,7 +4430,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               ))}
                             </Select>
                           </td>
-                          <td className="px-2 py-2.5 text-right font-mono font-bold text-foreground whitespace-nowrap">
+                          <td className="px-2 py-1 text-right font-mono font-bold text-foreground whitespace-nowrap">
                             <div className="flex flex-col items-end">
                               <div className="flex items-center justify-end gap-1">
                                 <input
@@ -4299,29 +4439,31 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                   step="any"
                                   min="0.01"
                                   value={item.quantity}
+                                  onFocus={selectInputValueOnFocus}
                                   onChange={e => handleUpdateCartItem(idx, { quantity: Math.max(0.01, parseFloat(e.target.value) || 0) })}
                                   className="w-16 px-1.5 py-0.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
                                 />
                                 <span className="text-[10px] text-muted-foreground tabular-nums">{item.unit || "units"}</span>
                               </div>
                               {Math.abs(packMult - 1) > 1e-6 && (
-                                <span className="text-[9.5px] tabular-nums text-primary font-bold mt-0.5">
+                                <span className="text-[9px] tabular-nums text-primary font-bold">
                                   (= {formatStockQty(item.quantity * packMult, 3)} {prod?.unit || "kg"})
                                 </span>
                               )}
                             </div>
                           </td>
-                          <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">
+                          <td className="px-2 py-1 text-right font-mono whitespace-nowrap">
                             <input
                               type="number"
                               step="any"
                               min="0"
                               value={item.pricePerUnit}
+                              onFocus={selectInputValueOnFocus}
                               onChange={e => handleUpdateCartItem(idx, { pricePerUnit: Math.max(0, parseFloat(e.target.value) || 0) })}
                               className="w-[4.5rem] px-1.5 py-0.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
                             />
                           </td>
-                          <td className="px-2 py-2.5 text-center font-mono whitespace-nowrap">
+                          <td className="px-2 py-1 text-center font-mono whitespace-nowrap">
                             <Select
                               value={item.gstPercent !== undefined && item.gstPercent !== null ? item.gstPercent : (prod?.gstPercent ?? 0)}
                               onChange={e => handleUpdateCartItem(idx, { gstPercent: Number(e.target.value) })}
@@ -4335,7 +4477,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               <option value="28">28% GST</option>
                             </Select>
                           </td>
-                          <td className="px-2 py-2.5 text-center font-mono whitespace-nowrap">
+                          <td className="px-2 py-1 text-center font-mono whitespace-nowrap">
                             <DDMMYYYYDateInput
                               allowClear
                               wrapperClassName="w-28"
@@ -4344,8 +4486,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               className="w-full px-1.5 py-0.5 text-center tabular-nums text-xs border border-border rounded bg-secondary/40"
                             />
                           </td>
-                          <td className="px-2.5 py-2.5 text-right font-bold text-primary text-xs sm:text-sm whitespace-nowrap">MVR {fmtAmount(item.grandTotal)}</td>
-                          <td className="px-2 py-2.5 text-center whitespace-nowrap">
+                          <td className="px-2 py-1 text-right font-bold text-primary text-xs whitespace-nowrap">MVR {fmtAmount(item.grandTotal)}</td>
+                          <td className="px-2 py-1 text-center whitespace-nowrap">
                             <div className="inline-flex items-center gap-0.5">
                               <button
                                 type="button"
@@ -4375,7 +4517,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           </div>
 
           {/* 3.5 + 4. Payment panel and totals dock: natural document flow below the cart so cart rows are never overlapped */}
-          <div className="flex-shrink-0 flex flex-col gap-2.5 bg-card">
+          <div className="flex-shrink-0 flex flex-col gap-1.5 bg-card">
           {/* 3.5 MULTIPLE PAYMENT METHODS (ONLY IN SALES BILLING - CASH) */}
           {isCashSalesBilling && (
             <div className="flex-shrink-0">
@@ -4393,33 +4535,33 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
           {/* 4. FOOTER COMMAND DOCK (Executive Summary & Action Buttons) */}
           {/* Natural flow below cart & split payment; lg:pr-[188px] keeps Save button clear of the floating Voice Bill pill */}
-          <div className="border border-border p-3 lg:pr-[188px] rounded-lg flex-shrink-0 flex flex-wrap items-center justify-between gap-3 sm:gap-4 bg-card">
+          <div className="border border-border px-2.5 py-1.5 lg:pr-[188px] rounded-lg flex-shrink-0 flex flex-wrap items-center justify-between gap-2 bg-card">
             
             {/* Summary Counters */}
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 sm:gap-6">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
               <div>
-                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">ITEMS DISPATCHED</span>
-                <span className="text-base font-bold font-mono text-foreground">{cartItems.length} Line Items</span>
+                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">ITEMS</span>
+                <span className="text-sm font-bold font-mono text-foreground">{cartItems.length} Lines</span>
               </div>
               <div>
                 <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">SUB TOTAL</span>
-                <span className="text-base font-bold font-mono text-foreground">MVR {fmtAmount(invoiceTotals.subTotal)}</span>
+                <span className="text-sm font-bold font-mono text-foreground">MVR {fmtAmount(invoiceTotals.subTotal)}</span>
               </div>
               {/* DISCOUNT INPUT */}
-              <div className="bg-primary/10 border border-primary/25 p-1 rounded-lg">
-                <span className="text-[9px] tabular-nums text-primary uppercase font-bold block">DISCOUNT (-)</span>
-                <div className="flex items-center gap-1 mt-0.5">
+              <div className="bg-primary/10 border border-primary/25 px-1.5 py-0.5 rounded-lg">
+                <span className="text-[8.5px] tabular-nums text-primary uppercase font-bold block">DISCOUNT (-)</span>
+                <div className="flex items-center gap-1">
                   <input
                     type="text"
                     value={discountVal}
                     ref={discountInputRef} onChange={e => handleDiscountChange(e.target.value)} onKeyDown={handleDiscountKeyDown}
                     placeholder="0 or 10%"
-                    className="w-20 px-1.5 py-0.5 border border-primary/25 rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
+                    className="w-16 px-1 py-0.5 border border-primary/25 rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
                   />
                   <button
                     type="button"
                     onClick={() => setDiscountType(prev => prev === "flat" ? "percent" : "flat")}
-                    className={`px-1.5 py-0.5 text-[9px] tabular-nums font-bold rounded border transition-all ${
+                    className={`px-1 py-0.5 text-[9px] tabular-nums font-bold rounded border transition-all ${
                       discountType === "percent" || (discountVal && discountVal.includes("%"))
                         ? "bg-primary text-white border-primary/25"
                         : "bg-card text-muted-foreground border-border"
@@ -4428,23 +4570,23 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     {discountType === "percent" || (discountVal && discountVal.includes("%")) ? "%" : "FLAT"}
                   </button>
                   {invoiceTotals.discountAmount > 0 && (
-                    <span className="text-xs font-bold text-primary tabular-nums">
+                    <span className="text-[11px] font-bold text-primary tabular-nums">
                       -MVR {fmtAmount(invoiceTotals.discountAmount)}
                     </span>
                   )}
                 </div>
               </div>
               <div>
-                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">TAX GST (8%)</span>
-                <span className="text-base font-bold font-mono text-muted-foreground">MVR {fmtAmount(invoiceTotals.tax)}</span>
+                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">TAX GST</span>
+                <span className="text-sm font-bold font-mono text-muted-foreground">MVR {fmtAmount(invoiceTotals.tax)}</span>
               </div>
               
               {/* Grand Total / Total Qty Display */}
-              <div className="w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 sm:border-l border-border sm:pl-5">
-                <span className="text-[10px] tabular-nums text-primary uppercase font-extrabold block">
+              <div className="w-full sm:w-auto pt-1 sm:pt-0 border-t sm:border-t-0 sm:border-l border-border sm:pl-4">
+                <span className="text-[9.5px] tabular-nums text-primary uppercase font-extrabold block">
                   {transactionType === "stock_transfer" ? "TOTAL TRANSFER QTY" : transactionType === "delivery_note" ? "TOTAL DISPATCH QTY" : "NET GRAND TOTAL"}
                 </span>
-                <span className="text-2xl font-extrabold font-mono text-primary tracking-tight">
+                <span className="text-xl font-extrabold font-mono text-primary tracking-tight">
                   {transactionType === "stock_transfer" || transactionType === "delivery_note"
                     ? `${cartItems.reduce((s, i) => s + i.quantity, 0)} Units`
                     : `MVR ${fmtAmount(invoiceTotals.grandTotal)}`}
@@ -4453,22 +4595,35 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             </div>
 
             {/* Action Buttons */}
-            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => { setCartItems([]); setEditingCartIdx(null); setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS }); toast.info("Cleared transfer sheet."); }}
-                className="px-3.5 py-2.5 sm:py-2 min-h-[42px] sm:min-h-[38px] bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer"
+                className="px-3 py-1.5 min-h-[34px] bg-secondary border border-border hover:bg-secondary/80 text-foreground rounded-lg text-xs tabular-nums font-bold transition-colors cursor-pointer"
               >
-                CLEAR SHEET
+                CLEAR
               </button>
+
+              {paymentType === "cash" && transactionType !== "stock_transfer" && (
+                <button
+                  type="button"
+                  onClick={() => void handleGenerateBill({ sendViberAfterSave: true })}
+                  disabled={submitting}
+                  className="px-3 py-1.5 min-h-[34px] bg-[#7360f2] hover:bg-[#5e4bd8] text-white tabular-nums text-xs font-bold rounded-lg shadow-sm flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  title="Save Cash Invoice and open Viber directly to the entered customer number"
+                >
+                  <Send size={14} className="shrink-0" />
+                  <span>SAVE & VIBER</span>
+                </button>
+              )}
 
               <button
                 type="button"
-                onClick={handleGenerateBill}
+                onClick={() => void handleGenerateBill()}
                 disabled={submitting}
-                className="flex-1 sm:flex-initial justify-center px-4 sm:px-6 py-2.5 min-h-[42px] sm:min-h-[38px] bg-primary hover:bg-primary/90 text-white tabular-nums text-xs font-bold rounded-lg shadow-sm flex items-center gap-2 transition-colors cursor-pointer"
+                className="flex-1 sm:flex-initial justify-center px-3.5 sm:px-4 py-1.5 min-h-[34px] bg-primary hover:bg-primary/90 text-white tabular-nums text-xs font-bold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <CircleCheck size={18} className="shrink-0" />{" "}
+                <CircleCheck size={16} className="shrink-0" />{" "}
                 <span>
                   {editingEntryId
                     ? `UPDATE #${editingInvoiceNo || "INVOICE"}`
@@ -4476,7 +4631,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     ? "EXECUTE STOCK TRANSFER"
                     : "SAVE & EXECUTE INVOICE"}
                 </span>{" "}
-                <span className="hidden sm:inline text-[9px] opacity-90 tabular-nums bg-[#0d1410]/30 px-1.5 py-0.5 rounded text-white">[CTRL + ENTER]</span>
+                <span className="hidden sm:inline text-[9px] opacity-90 tabular-nums bg-[#0d1410]/30 px-1 py-0.5 rounded text-white">[CTRL+ENTER]</span>
               </button>
             </div>
 

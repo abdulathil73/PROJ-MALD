@@ -3,6 +3,7 @@ import {
   PRECONFIGURED_COMPANIES,
   fmtAmount,
   formatDDMMYYYY,
+  formatDocumentReference,
   getStockEntryGrandTotal,
 } from "./appUtils";
 import { buildInvoicePdf, invoicePdfFileName } from "./invoicePdf";
@@ -30,6 +31,7 @@ const KNOWN_COUNTRY_CODES = [
 const MAX_VIBER_DRAFT_CHARS = 1350;
 
 export type ResolvedViberPhoneSource =
+  | "invoiceViber"
   | "viberNumber"
   | "phone"
   | "partnerPhone"
@@ -101,14 +103,17 @@ export function findCustomerForInvoice(
 }
 
 /**
- * Resolve the best Viber number for a customer, prioritizing dedicated Viber Number,
- * then Contact Phone, then invoice-level partnerPhone, then WhatsApp Number.
+ * Resolve the best Viber number for a customer, prioritizing any explicit Viber number
+ * typed directly on the invoice (e.g. walk-in Cash Invoice), then the customer's saved
+ * Viber Number, Contact Phone, invoice-level partnerPhone, and WhatsApp Number.
  */
 export function resolveCustomerViberPhone(
   customer?: Partial<Customer> | null,
-  fallbackPhone?: string | null
+  fallbackPhone?: string | null,
+  invoiceViberNumber?: string | null
 ): { phone: string; source: ResolvedViberPhoneSource } {
   const candidates: { raw?: string | null; source: Exclude<ResolvedViberPhoneSource, null> }[] = [
+    { raw: invoiceViberNumber, source: "invoiceViber" },
     { raw: customer?.viberNumber, source: "viberNumber" },
     { raw: customer?.phone, source: "phone" },
     { raw: fallbackPhone, source: "partnerPhone" },
@@ -231,11 +236,13 @@ export function buildInvoiceViberMessage({
           (normalizedPays[0]?.method || invoice.paymentType || "cash") as keyof typeof PAYMENT_METHOD_LABELS
         ] || (invoice.paymentType || "Cash").toUpperCase();
 
+  const refText = formatDocumentReference(invoice.note);
   const lines: string[] = [
     `*${companyName}*`,
     `*${docTitle} #${invoiceNo}*`,
     `Date: ${formatDDMMYYYY(invoice.date)}`,
     `Customer: ${invoice.partner || "Walk-in Customer"}`,
+    ...(refText ? [`Reference: ${refText}`] : []),
   ];
 
   if (itemLines.length > 0) {
@@ -362,7 +369,11 @@ export async function sendInvoiceDirectToViber({
   const matchedCustomer = findCustomerForInvoice(invoice, customers);
   const resolved = overridePhone
     ? { phone: normalizeViberPhone(overridePhone), source: "viberNumber" as const }
-    : resolveCustomerViberPhone(matchedCustomer, (invoice as any)?.partnerPhone);
+    : resolveCustomerViberPhone(
+        matchedCustomer,
+        (invoice as any)?.partnerPhone,
+        (invoice as any)?.partnerViberNumber
+      );
   const customerName = matchedCustomer?.name || invoice.partner || "Customer";
 
   if (!resolved.phone) {

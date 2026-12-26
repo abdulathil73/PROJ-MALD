@@ -8,7 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 // Allow TSX components written with automatic JSX runtime to render under tsx in Node
 (globalThis as any).React = React;
 
-import { PRECONFIGURED_COMPANIES, fmtAmount } from "../../frontend/src/app/utils/appUtils.ts";
+import { PRECONFIGURED_COMPANIES, fmtAmount, formatDocumentReference } from "../../frontend/src/app/utils/appUtils.ts";
+import { resolveCustomerViberPhone, buildInvoiceViberMessage } from "../../frontend/src/app/utils/viberDirect.ts";
 import { resolveCreditFormCompanyProfile } from "../../frontend/src/app/utils/creditApplicationForm.ts";
 import InvoiceModal from "../../frontend/src/app/components/InvoiceModal.tsx";
 import DeliveryItemsTable from "../../frontend/src/app/components/DeliveryItemsTable.tsx";
@@ -329,4 +330,134 @@ test("SalesPage and PurchasePage wire double-click row edit and Customer/Supplie
   assert.match(slipModalSrc, /applyExpiryToAll/);
   assert.match(slipModalSrc, /<th className="p-2 min-w-\[115px\]">Godown<\/th>/);
   assert.match(slipModalSrc, /<th className="p-2 min-w-\[115px\]">Expiry Date<\/th>/);
+
+  // Unit rate auto-select on focus and Enter in BOTH Sales and Purchase
+  assert.match(salesSrc, /selectInputValueOnFocus/);
+  assert.match(salesSrc, /rateInputRef\.current\?\.select\(\)/);
+  assert.match(purchaseSrc, /selectInputValueOnFocus/);
+  assert.match(purchaseSrc, /rateInputRef\.current\.select\(\)/);
+
+  // Cash Invoice free-text Customer Name writing area + Direct Viber Number box + Save & Viber button
+  assert.match(salesSrc, /CUSTOMER NAME \(WRITE OR SELECT\)/);
+  assert.match(salesSrc, /VIBER NUMBER \(DIRECT\)/);
+  assert.match(salesSrc, /SAVE & VIBER/);
+  assert.match(salesSrc, /partnerViberNumber/);
+
+  // Supplier Invoice # & Reference columns in Purchase History and Sales Reference column in Sales History
+  assert.match(purchaseSrc, /Supp Inv # \/ Reference/);
+  assert.match(purchaseSrc, /SUPPLIER INV #/);
+  assert.match(purchaseSrc, /PURCHASE REFERENCE \/ REMARKS/);
+  assert.match(salesSrc, /SALES REFERENCE \/ REMARKS/);
+  assert.match(salesSrc, /<th className="px-4 py-3 font-semibold">Reference<\/th>/);
+
+  // Compact 1-screen fit (internal table scroll, real min-height, no cart crushing)
+  assert.match(salesSrc, /lg:max-h-\[calc\(100dvh-/);
+  assert.match(purchaseSrc, /lg:max-h-\[calc\(100dvh-/);
+});
+
+test("formatDocumentReference hides generic placeholder notes and preserves real references", () => {
+  assert.equal(formatDocumentReference(""), "");
+  assert.equal(formatDocumentReference("Multi-product Sale"), "");
+  assert.equal(formatDocumentReference("Multi-product Purchase"), "");
+  assert.equal(formatDocumentReference("LPO-2026-884"), "LPO-2026-884");
+  assert.equal(formatDocumentReference("Converted from GRN #GRN-121218"), "Converted from GRN #GRN-121218");
+});
+
+test("InvoiceModal prints Supplier Invoice # and Purchase/Sales References cleanly", () => {
+  const purchaseWithRef: StockEntry = {
+    id: "bill_ref_1",
+    invoiceNo: "BILL-2026-55",
+    supplierInvoiceNo: "SUP-INV-9981",
+    type: "in",
+    subType: "billing",
+    date: "2026-12-26",
+    partner: "MWI TRADERS",
+    note: "Container Ref #MSCU-4421",
+    paymentType: "credit",
+    companyId: "city_sales",
+    items: [
+      {
+        productId: "p_onion",
+        godown: "CGD",
+        quantity: 10,
+        unit: "kg",
+        packingType: "25 KG BAG",
+        pricePerUnit: 500,
+        gstPercent: 0,
+        subTotal: 5000,
+        grandTotal: 5000,
+      },
+    ],
+    subTotal: 5000,
+    grandTotal: 5000,
+  };
+
+  const purchaseHtml = renderToStaticMarkup(
+    React.createElement(InvoiceModal, {
+      isOpen: true,
+      invoice: purchaseWithRef,
+      products: SAMPLE_PRODUCTS,
+      customers: SAMPLE_CUSTOMERS,
+      suppliers: SAMPLE_SUPPLIERS,
+      activeCompanyId: "city_sales",
+      onClose: () => {},
+    })
+  );
+  assert.match(purchaseHtml, /Supplier Inv #:/);
+  assert.match(purchaseHtml, /SUP-INV-9981/);
+  assert.match(purchaseHtml, /Reference:/);
+  assert.match(purchaseHtml, /Container Ref #MSCU-4421/);
+
+  const salesWithRef: StockEntry = {
+    id: "inv_ref_1",
+    invoiceNo: "INV-2026-99",
+    type: "out",
+    subType: "billing",
+    date: "2026-12-26",
+    partner: "Walk-in Ahmed",
+    partnerViberNumber: "7778899",
+    note: "LPO-5541 Boat Delivery",
+    paymentType: "cash",
+    companyId: "city_sales",
+    items: [
+      {
+        productId: "p_nescafe",
+        godown: "CGD",
+        quantity: 2,
+        unit: "PKT",
+        packingType: "12PKT CASE",
+        pricePerUnit: 1000,
+        gstPercent: 8,
+        subTotal: 2000,
+        grandTotal: 2160,
+      },
+    ],
+    subTotal: 2000,
+    grandTotal: 2160,
+  };
+
+  const salesHtml = renderToStaticMarkup(
+    React.createElement(InvoiceModal, {
+      isOpen: true,
+      invoice: salesWithRef,
+      products: SAMPLE_PRODUCTS,
+      customers: SAMPLE_CUSTOMERS,
+      activeCompanyId: "city_sales",
+      onClose: () => {},
+    })
+  );
+  assert.match(salesHtml, /Reference:/);
+  assert.match(salesHtml, /LPO-5541 Boat Delivery/);
+  assert.match(salesHtml, /7778899/);
+
+  // Cash invoice direct Viber number takes top priority & includes Sales Reference in Viber message
+  const resolvedViber = resolveCustomerViberPhone(undefined, undefined, "7778899");
+  assert.deepEqual(resolvedViber, { phone: "+9607778899", source: "invoiceViber" });
+  const viberMsg = buildInvoiceViberMessage({
+    invoice: salesWithRef,
+    products: SAMPLE_PRODUCTS,
+    activeCompanyId: "city_sales",
+  });
+  assert.match(viberMsg, /Reference: LPO-5541 Boat Delivery/);
+  assert.match(viberMsg, /2,160\.00/);
 });

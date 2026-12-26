@@ -48,8 +48,12 @@ export function validateMobile(countryCode: string, rawNumber: string): string {
 /** Split a resolved E.164 phone number into country code + local number for the form fields. */
 function splitInitialPhone(invoice: StockEntry, customers?: Customer[]): { code: string; number: string } {
   const matchedCustomer = findCustomerForInvoice(invoice, customers);
-  const resolved = resolveCustomerViberPhone(matchedCustomer, (invoice as any).partnerPhone);
-  const raw = resolved.phone || String((invoice as any).partnerPhone || "").replace(/[^0-9+]/g, "");
+  const resolved = resolveCustomerViberPhone(
+    matchedCustomer,
+    (invoice as any).partnerPhone,
+    (invoice as any).partnerViberNumber
+  );
+  const raw = resolved.phone || String((invoice as any).partnerViberNumber || (invoice as any).partnerPhone || "").replace(/[^0-9+]/g, "");
   if (!raw || /^(n\/?a|none|-+)$/i.test(raw)) return { code: "960", number: "" };
   const digits = raw.replace(/^\+/, "").replace(/^00/, "");
   const hit = [...COUNTRY_CODES]
