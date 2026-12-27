@@ -114,19 +114,24 @@ export function entryMatchesActiveCompany(
   return entryCompanyId === String(activeCompanyId).trim().toLowerCase();
 }
 
-/** Quotations eligible to appear in Sales Billing -> Pull Quotation (excludes billed, cancelled, other companies, and other customers when a customer is selected). */
+/** Quotations eligible to appear in Pull Quotation (excludes billed, cancelled, other companies, and other customers when a customer is selected). When `requireCustomer` is true, returns empty until a customer is selected/entered. */
 export function getPullableQuotations(
   entries: StockEntry[] = [],
   options?: {
     activeCompanyId?: string;
     customerName?: string;
+    requireCustomer?: boolean;
   }
 ): StockEntry[] {
+  const targetPartnerKey = normalizePartnerNameKey(options?.customerName);
+  if (options?.requireCustomer && !targetPartnerKey) {
+    return [];
+  }
+
   const companyScoped = (entries || []).filter((e) =>
     entryMatchesActiveCompany(e, options?.activeCompanyId)
   );
   const usedRefs = getUsedQuotationRefs(companyScoped);
-  const targetPartnerKey = normalizePartnerNameKey(options?.customerName);
 
   return companyScoped.filter((q) => {
     if (!isQuotationEntry(q)) return false;
@@ -139,14 +144,20 @@ export function getPullableQuotations(
   });
 }
 
-/** Delivery notes eligible to appear in Sales Billing -> Pull Delivery Note (excludes billed, auto-generated, other companies, and other customers when a customer is selected). */
+/** Delivery notes eligible to appear in Sales Billing -> Pull Delivery Note (excludes billed, auto-generated, other companies, and other customers when a customer is selected). When `requireCustomer` is true, returns empty until a customer is selected/entered. */
 export function getPullableDeliveryNotes(
   entries: StockEntry[] = [],
   options?: {
     activeCompanyId?: string;
     customerName?: string;
+    requireCustomer?: boolean;
   }
 ): StockEntry[] {
+  const targetPartnerKey = normalizePartnerNameKey(options?.customerName);
+  if (options?.requireCustomer && !targetPartnerKey) {
+    return [];
+  }
+
   const companyScoped = (entries || []).filter((e) =>
     entryMatchesActiveCompany(e, options?.activeCompanyId)
   );
@@ -182,8 +193,6 @@ export function getPullableDeliveryNotes(
       }
     }
   });
-
-  const targetPartnerKey = normalizePartnerNameKey(options?.customerName);
 
   return companyScoped.filter((e) => {
     if (!e || e.type !== "out") return false;

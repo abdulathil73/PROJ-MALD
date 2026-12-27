@@ -19,7 +19,9 @@ import { getFirstCreatedLedgerName, getPreferredConnectedLedgerName } from "../u
 import {
   collectUsedGrnRefsFromBills,
   filterAvailableGrnsForBilling,
+  filterAvailablePosForPurchase,
   isGrnAlreadyUsed,
+  normalizeSupplierNameKey,
 } from "../utils/purchaseGrnUtils";
 import { Select } from "../components/SearchableSelect";
 
@@ -68,7 +70,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
   // View Mode: controlled from App or fallback to internal state
   // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
-  const __draftScope = `purchase.${transactionType}`;
+  const __draftScope = `purchase.${activeCompanyId}.${transactionType}`;
   useDraftRestoredNotice(__draftScope, "bill");
   const [internalViewMode, setInternalViewMode] = useState<"history" | "new">("new");
   useEffect(() => {
@@ -317,83 +319,17 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
 
 
-  const poEntries = useMemo(() => {
-    // Collect all consumed/fulfilled PO keys from GRNs and Purchase Bills
-    const consumedPoKeys = new Set<string>();
-
-    (entries || []).forEach(en => {
-      if (!en || en.type !== "in") return;
-      const isGRN = en.subType === "grn" || en.subType === "purchase-grn" || en.subType === "purchase_grn" || (en.invoiceNo && en.invoiceNo.startsWith("GRN"));
-      const isBill = en.subType === "billing" || en.subType === "purchase" || !en.subType;
-
-      if (isGRN || isBill) {
-        if ((en as any).poNo) {
-          const raw = String((en as any).poNo).trim();
-          const clean = raw.toLowerCase().replace(/^(po|bill|grn)-?/, "");
-          consumedPoKeys.add(raw);
-          consumedPoKeys.add(raw.toLowerCase());
-          if (clean) consumedPoKeys.add(clean);
-        }
-        if (en.note) {
-          const matches = en.note.match(/(?:Purchase Order|PO) #?([A-Za-z0-9\/\-\.]+)/gi);
-          if (matches) {
-            matches.forEach(m => {
-              const cleaned = m.replace(/^(?:Purchase Order|PO) #?/i, "").trim();
-              if (cleaned) {
-                consumedPoKeys.add(cleaned);
-                consumedPoKeys.add(cleaned.toLowerCase());
-                consumedPoKeys.add(cleaned.toLowerCase().replace(/^(po|bill|grn)-?/, ""));
-              }
-            });
-          }
-        }
-      }
-    });
-
-    return (entries || []).filter(e => {
-      if (!e || e.type !== "in") return false;
-      const isPO = e.subType === "purchase_order" || (e.invoiceNo && e.invoiceNo.startsWith("PO"));
-      if (!isPO) return false;
-
-      // If already marked fulfilled or billed
-      if ((e as any).isBilled || (e as any).isFulfilled || (e as any).billedInvoiceNo || (e as any).fulfilledInGRN) {
-        return false;
-      }
-
-      const pInv = (e.invoiceNo || "").trim();
-      const pInvLower = pInv.toLowerCase();
-      const pClean = pInvLower.replace(/^(po|bill|grn)-?/, "");
-      const pId = (e.id || "").toLowerCase().trim();
-
-      if (
-        (pInv && consumedPoKeys.has(pInv)) ||
-        (pInvLower && consumedPoKeys.has(pInvLower)) ||
-        (pClean && consumedPoKeys.has(pClean)) ||
-        (pId && consumedPoKeys.has(pId))
-      ) {
-        return false;
-      }
-
-      const isUsedByOther = (entries || []).some(other => {
-        if (!other || other.id === e.id || other.type !== "in") return false;
-        const otherIsGRN = other.subType === "grn" || other.subType === "purchase-grn" || other.subType === "purchase_grn" || (other.invoiceNo && other.invoiceNo.startsWith("GRN"));
-        const otherIsBill = other.subType === "billing" || other.subType === "purchase" || !other.subType;
-        if (!otherIsGRN && !otherIsBill) return false;
-
-        const otherPoNo = (other.poNo || "").trim().toLowerCase();
-        if (otherPoNo && (otherPoNo === pInvLower || otherPoNo === pId || (pClean && otherPoNo.includes(pClean)))) {
-          return true;
-        }
-        return false;
-      });
-
-      return !isUsedByOther;
-    });
-  }, [entries]);
+  const companyPoEntries = useMemo(
+    () => filterAvailablePosForPurchase(entries || [], { activeCompanyId }),
+    [entries, activeCompanyId]
+  );
 
   const grnUsageContext = useMemo(() => collectUsedGrnRefsFromBills(entries || []), [entries]);
 
-  const grnEntries = useMemo(() => filterAvailableGrnsForBilling(entries || []), [entries]);
+  const companyGrnEntries = useMemo(
+    () => filterAvailableGrnsForBilling(entries || [], { activeCompanyId }),
+    [entries, activeCompanyId]
+  );
 
   const isPlainEnter = (e: React.KeyboardEvent) =>
     (e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey;
@@ -401,9 +337,12 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const handlePullPo = (poId: string) => {
     setSelectedPullPoId(poId);
     setSelectedPullGrnId("");
+    setSelectedPullGrnNo("");
     if (!poId) return;
 
-    const po = poEntries.find(p => p && p.id === poId || p.invoiceNo === poId);
+    const po =
+      companyPoEntries.find(p => p && (p.id === poId || p.invoiceNo === poId)) ||
+      (entries || []).find(p => p && (p.id === poId || p.invoiceNo === poId));
     if (!po) {
       toast.error("Selected Purchase Order not found.");
       return;
@@ -490,7 +429,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       return;
     }
 
-    const grn = (entries || []).find(g => g && (g.id === grnId || g.invoiceNo === grnId));
+    const grn =
+      companyGrnEntries.find(g => g && (g.id === grnId || g.invoiceNo === grnId)) ||
+      (entries || []).find(g => g && (g.id === grnId || g.invoiceNo === grnId));
     if (!grn) {
       toast.error("Selected GRN not found.");
       return;
@@ -1109,8 +1050,98 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   // Details
   const activeSupplier = useMemo(() => {
     if (selectedSupplierId === "NEW_PARTNER") return null;
-    return suppliers.find(s => s && s.id === selectedSupplierId) || null;
-  }, [selectedSupplierId, suppliers]);
+    if (selectedSupplierId) {
+      return suppliers.find(s => s && s.id === selectedSupplierId) || null;
+    }
+    if (supplierSearch && supplierSearch.trim()) {
+      const targetKey = normalizeSupplierNameKey(supplierSearch);
+      return suppliers.find(s => s && normalizeSupplierNameKey(s.name) === targetKey) || null;
+    }
+    return null;
+  }, [selectedSupplierId, supplierSearch, suppliers]);
+
+  // Same-company + selected-supplier PO & GRN pull lists (hidden until a supplier with pullable records is selected/entered)
+  const purchaseSupplierFilterName = (activeSupplier?.name || supplierSearch || "").trim();
+  const purchaseSupplierKey = normalizeSupplierNameKey(purchaseSupplierFilterName);
+
+  const poEntries = useMemo(
+    () =>
+      transactionType === "billing" || transactionType === "grn"
+        ? filterAvailablePosForPurchase(entries || [], {
+            activeCompanyId,
+            supplierName: purchaseSupplierFilterName,
+            requireSupplier: true,
+          })
+        : [],
+    [entries, activeCompanyId, transactionType, purchaseSupplierFilterName]
+  );
+
+  const grnEntries = useMemo(
+    () =>
+      transactionType === "billing"
+        ? filterAvailableGrnsForBilling(entries || [], {
+            activeCompanyId,
+            supplierName: purchaseSupplierFilterName,
+            requireSupplier: true,
+          })
+        : [],
+    [entries, activeCompanyId, transactionType, purchaseSupplierFilterName]
+  );
+
+  const selectedPulledPo = useMemo(
+    () =>
+      companyPoEntries.find(
+        (p) => p && (p.id === selectedPullPoId || p.invoiceNo === selectedPullPoId)
+      ) || null,
+    [companyPoEntries, selectedPullPoId]
+  );
+
+  const selectedPulledGrn = useMemo(
+    () =>
+      companyGrnEntries.find(
+        (g) => g && (g.id === selectedPullGrnId || g.invoiceNo === selectedPullGrnId)
+      ) || null,
+    [companyGrnEntries, selectedPullGrnId]
+  );
+
+  const showPullPo =
+    (transactionType === "billing" || transactionType === "grn") &&
+    Boolean(purchaseSupplierKey) &&
+    (poEntries.length > 0 ||
+      Boolean(selectedPulledPo && normalizeSupplierNameKey(selectedPulledPo.partner) === purchaseSupplierKey));
+
+  const showPullGrn =
+    transactionType === "billing" &&
+    Boolean(purchaseSupplierKey) &&
+    (grnEntries.length > 0 ||
+      Boolean(selectedPulledGrn && normalizeSupplierNameKey(selectedPulledGrn.partner) === purchaseSupplierKey));
+
+  // Clear pulled PO/GRN if the user clears the supplier or switches to a different supplier
+  useEffect(() => {
+    if (transactionType !== "billing" && transactionType !== "grn") return;
+    if (!purchaseSupplierKey) {
+      if (selectedPullPoId) setSelectedPullPoId("");
+      if (selectedPullGrnId) {
+        setSelectedPullGrnId("");
+        setSelectedPullGrnNo("");
+      }
+      return;
+    }
+    if (selectedPullPoId && selectedPulledPo && normalizeSupplierNameKey(selectedPulledPo.partner) !== purchaseSupplierKey) {
+      setSelectedPullPoId("");
+    }
+    if (selectedPullGrnId && selectedPulledGrn && normalizeSupplierNameKey(selectedPulledGrn.partner) !== purchaseSupplierKey) {
+      setSelectedPullGrnId("");
+      setSelectedPullGrnNo("");
+    }
+  }, [
+    transactionType,
+    purchaseSupplierKey,
+    selectedPullPoId,
+    selectedPullGrnId,
+    selectedPulledPo,
+    selectedPulledGrn,
+  ]);
 
   const availableGodowns = companyGodownsList;
 
@@ -1644,6 +1675,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           ? (dueDate || undefined)
           : undefined,
       partner: activeSupplier ? activeSupplier.name : supplierSearch.trim(),
+      ...(activeCompanyId && activeCompanyId !== "all" ? { companyId: activeCompanyId } : {}),
       salesPerson: purchasePerson.trim() || undefined,
       purchasePerson: purchasePerson.trim() || undefined,
       note: note || (transactionType === "purchase_order" ? "Purchase Order" : transactionType === "grn" ? "GRN Receive" : transactionType === "debit_note" ? "Debit Note Return" : "Multi-product Purchase"),
@@ -2805,55 +2837,67 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               )}
             </div>
 
-            {/* Pull Purchase Order & Pull GRN Section for Purchase Billing & GRN */}
-            {(transactionType === "billing" || transactionType === "grn") && (
+            {/* Pull Purchase Order & Pull GRN Section — shown ONLY when selected supplier has pullable PO(s) or GRN(s) */}
+            {(showPullPo || showPullGrn) && (
               <div className="flex flex-wrap items-center gap-2 border-t border-border/50 pt-1.5 font-sans">
                 {/* Pull PO */}
-                <div className={transactionType === "grn" ? "w-full sm:w-80 min-w-0" : "w-full sm:w-60 min-w-0"}>
-                  <div className="flex items-center justify-between mb-0.5">
-                    <span className="text-[10px] tabular-nums text-primary font-bold flex items-center gap-1">
-                      <SlidersHorizontal size={11} /> PULL PURCHASE ORDER
-                    </span>
-                    {selectedPullPoId && (
-                      <button
-                        type="button"
-                        onClick={() => { setSelectedPullPoId(""); setCartItems([]); setSupplierSearch(""); setNote(""); toast.info("Cleared purchase order."); }}
-                        className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums cursor-pointer"
-                      >
-                        Clear
-                      </button>
-                    )}
+                {showPullPo && (
+                  <div className={transactionType === "grn" ? "w-full sm:w-80 min-w-0" : "w-full sm:w-64 min-w-0"}>
+                    <div className="flex items-center justify-between gap-2 mb-0.5">
+                      <span className="text-[10px] tabular-nums text-primary font-bold flex items-center gap-1 truncate">
+                        <SlidersHorizontal size={11} className="shrink-0" /> PULL PURCHASE ORDER
+                        {purchaseSupplierFilterName && (
+                          <span className="text-[9px] text-muted-foreground font-semibold truncate max-w-[110px]" title={`Showing purchase orders for ${purchaseSupplierFilterName}`}>
+                            ({purchaseSupplierFilterName})
+                          </span>
+                        )}
+                      </span>
+                      {selectedPullPoId && (
+                        <button
+                          type="button"
+                          onClick={() => { setSelectedPullPoId(""); setCartItems([]); setNote(""); toast.info("Cleared purchase order."); }}
+                          className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums cursor-pointer shrink-0"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <Select
+                      value={selectedPullPoId}
+                      onChange={e => handlePullPo(e.target.value)}
+                      className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
+                    >
+                      <option value="">-- Select PO ({poEntries.length}) --</option>
+                      {poEntries.map(p => {
+                        const pRef = p.invoiceNo || `PO-${p.id.slice(0, 6)}`;
+                        const amt = p.grandTotal || (p.subTotal ? p.subTotal * 1.12 : 0);
+                        return (
+                          <option key={p.id} value={p.id}>
+                            #{pRef} | {p.partner} | MVR {fmtAmount(amt)}
+                          </option>
+                        );
+                      })}
+                    </Select>
                   </div>
-                  <Select
-                    value={selectedPullPoId}
-                    onChange={e => handlePullPo(e.target.value)}
-                    className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
-                  >
-                    <option value="">-- Select PO ({poEntries.length}) --</option>
-                    {poEntries.map(p => {
-                      const pRef = p.invoiceNo || `PO-${p.id.slice(0, 6)}`;
-                      const amt = p.grandTotal || (p.subTotal ? p.subTotal * 1.12 : 0);
-                      return (
-                        <option key={p.id} value={p.id}>
-                          #{pRef} | {p.partner} | MVR {fmtAmount(amt)}
-                        </option>
-                      );
-                    })}
-                  </Select>
-                </div>
+                )}
 
-                {/* Pull GRN (Available on Purchase Billing) */}
-                {transactionType === "billing" && (
-                  <div className="w-full sm:w-60 min-w-0">
-                    <div className="flex items-center justify-between mb-0.5">
-                      <span className="text-[10px] tabular-nums text-teal-600 dark:text-teal-400 font-bold flex items-center gap-1">
-                        <Truck size={11} /> PULL GRN (RECEIPT NOTE)
+                {/* Pull GRN (Available on Purchase Billing when selected supplier has pullable GRNs) */}
+                {showPullGrn && (
+                  <div className="w-full sm:w-64 min-w-0">
+                    <div className="flex items-center justify-between gap-2 mb-0.5">
+                      <span className="text-[10px] tabular-nums text-teal-600 dark:text-teal-400 font-bold flex items-center gap-1 truncate">
+                        <Truck size={11} className="shrink-0" /> PULL GRN (RECEIPT NOTE)
+                        {purchaseSupplierFilterName && (
+                          <span className="text-[9px] text-muted-foreground font-semibold truncate max-w-[110px]" title={`Showing GRNs for ${purchaseSupplierFilterName}`}>
+                            ({purchaseSupplierFilterName})
+                          </span>
+                        )}
                       </span>
                       {selectedPullGrnId && (
                         <button
                           type="button"
-                          onClick={() => { setSelectedPullGrnId(""); setCartItems([]); setSupplierSearch(""); setNote(""); toast.info("Cleared GRN."); }}
-                          className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums cursor-pointer"
+                          onClick={() => { setSelectedPullGrnId(""); setSelectedPullGrnNo(""); setCartItems([]); setNote(""); toast.info("Cleared GRN."); }}
+                          className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums cursor-pointer shrink-0"
                         >
                           Clear
                         </button>

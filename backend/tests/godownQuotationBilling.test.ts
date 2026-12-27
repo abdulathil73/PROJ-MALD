@@ -210,9 +210,10 @@ test("Billing Pull Quotation and Pull Delivery Note show ONLY same-company (bran
     0
   );
 
-  // SSR Billing render excludes fb_evening's QTN-9999 and DN-9999
+  // SSR Billing render with NO customer selected hides Pull Quotation & Pull Delivery Note completely
   const SalesPage = (await import("../../frontend/src/app/pages/SalesPage")).default;
-  const billingHtml = renderToStaticMarkup(
+  (globalThis as any).localStorage.clear();
+  const billingNoCustomerHtml = renderToStaticMarkup(
     React.createElement(SalesPage, {
       products: [],
       customers: [{ id: "c1", name: "HAFIL INVESTMENT", phone: "+9607771111" } as any],
@@ -229,15 +230,48 @@ test("Billing Pull Quotation and Pull Delivery Note show ONLY same-company (bran
       setViewMode: () => {},
     })
   );
-  // SearchableSelect displays the filtered option counts in its placeholder (2 city_sales records, excluding fb_evening's QTN-9999 & DN-9999)
+  assert.equal(
+    billingNoCustomerHtml.includes("PULL QUOTATION"),
+    false,
+    "Billing Pull Quotation must stay hidden until a customer with quotations is selected"
+  );
+  assert.equal(
+    billingNoCustomerHtml.includes("PULL DELIVERY NOTE"),
+    false,
+    "Billing Pull Delivery Note must stay hidden until a customer with delivery notes is selected"
+  );
+
+  // SSR Billing render with HAFIL INVESTMENT selected shows ONLY HAFIL's 1 city_sales quotation & 1 city_sales DN (excluding fb_evening's QTN-9999 & DN-9999 and other customers)
+  (globalThis as any).localStorage.setItem(
+    "rjgoc_draft:default:anon:sales.city_sales.billing.customerSearch",
+    JSON.stringify("HAFIL INVESTMENT")
+  );
+  const billingHafilHtml = renderToStaticMarkup(
+    React.createElement(SalesPage, {
+      products: [],
+      customers: [{ id: "c1", name: "HAFIL INVESTMENT", phone: "+9607771111" } as any],
+      suppliers: [],
+      entries,
+      activeCompanyId: "city_sales",
+      transactionType: "billing",
+      paymentType: "cash",
+      setPaymentType: () => {},
+      isInvoiceOpen: false,
+      onAddEntry: async () => null,
+      onAddCustomer: async () => null,
+      viewMode: "new",
+      setViewMode: () => {},
+    })
+  );
+  (globalThis as any).localStorage.clear();
   assert.ok(
-    billingHtml.includes("-- Select Quotation (2) --"),
-    "Billing Pull Quotation should count only active company's 2 quotations (excluding other company)"
+    billingHafilHtml.includes("-- Select Quotation (1) --"),
+    "Billing Pull Quotation should count only HAFIL INVESTMENT's 1 active-company quotation"
   );
   assert.ok(
-    billingHtml.includes("-- Select Delivery Note (2) --"),
-    "Billing Pull Delivery Note should count only active company's 2 delivery notes (excluding other company)"
+    billingHafilHtml.includes("-- Select Delivery Note (1) --"),
+    "Billing Pull Delivery Note should count only HAFIL INVESTMENT's 1 active-company delivery note"
   );
-  assert.equal(billingHtml.includes("QTN-9999"), false, "Other company quotation must NOT appear in Billing");
-  assert.equal(billingHtml.includes("DN-9999"), false, "Other company delivery note must NOT appear in Billing");
+  assert.equal(billingHafilHtml.includes("QTN-9999"), false, "Other company quotation must NOT appear in Billing");
+  assert.equal(billingHafilHtml.includes("DN-9999"), false, "Other company delivery note must NOT appear in Billing");
 });

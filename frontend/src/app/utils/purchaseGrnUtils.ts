@@ -7,6 +7,31 @@ export function normalizeDocRef(raw: unknown): string {
     .toLowerCase();
 }
 
+export function normalizeSupplierNameKey(raw?: string | null): string {
+  return String(raw || "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+export function entryMatchesPurchaseCompany(
+  entry?: StockEntry | null,
+  activeCompanyId?: string
+): boolean {
+  if (!entry) return false;
+  if (!activeCompanyId || activeCompanyId === "all") return true;
+  const entryCompanyId = String((entry as any).companyId || "").trim().toLowerCase();
+  if (!entryCompanyId) return true;
+  return entryCompanyId === String(activeCompanyId).trim().toLowerCase();
+}
+
+export function isPurchaseOrderEntry(entry: StockEntry | null | undefined): boolean {
+  if (!entry || entry.type !== "in") return false;
+  const sub = String(entry.subType || "").toLowerCase();
+  const inv = String(entry.invoiceNo || "").trim().toUpperCase();
+  return sub === "purchase_order" || inv.startsWith("PO");
+}
+
 export function stripDocPrefix(normRef: string): string {
   return normRef.replace(/^(?:grn|bill|pur|inv|po|dn|dln|qtn)-?/, "").trim();
 }
@@ -215,10 +240,129 @@ export function isGrnAlreadyUsed(
   return false;
 }
 
-export function filterAvailableGrnsForBilling(entries: StockEntry[]): StockEntry[] {
-  const precomputed = collectUsedGrnRefsFromBills(entries || []);
-  return (entries || []).filter((e) => {
+export interface PurchasePullFilterOptions {
+  activeCompanyId?: string;
+  supplierName?: string;
+  requireSupplier?: boolean;
+}
+
+/**
+ * Purchase Orders eligible to appear in Purchase Billing or GRN -> Pull Purchase Order.
+ * Excludes POs already fulfilled in a GRN or converted into a Purchase Bill, other companies,
+ * and other suppliers. When `requireSupplier` is true, returns empty until a supplier is selected/entered.
+ */
+export function filterAvailablePosForPurchase(
+  entries: StockEntry[],
+  options?: PurchasePullFilterOptions
+): StockEntry[] {
+  const targetSupplierKey = normalizeSupplierNameKey(options?.supplierName);
+  if (options?.requireSupplier && !targetSupplierKey) {
+    return [];
+  }
+
+  const companyScoped = (entries || []).filter((e) =>
+    entryMatchesPurchaseCompany(e, options?.activeCompanyId)
+  );
+
+  const consumedPoKeys = new Set<string>();
+  const addPoKey = (raw: unknown) => {
+    const str = String(raw || "").trim();
+    if (!str) return;
+    const lower = str.toLowerCase();
+    const clean = lower.replace(/^(po|bill|grn)-?/, "").trim();
+    consumedPoKeys.add(str);
+    consumedPoKeys.add(lower);
+    if (clean) consumedPoKeys.add(clean);
+  };
+
+  for (const en of companyScoped) {
+    if (!en || en.type !== "in") continue;
+    const isGRN = isGrnEntry(en);
+    const isBill = isPurchaseBillEntry(en);
+    if (!isGRN && !isBill) continue;
+
+    addPoKey((en as any).poNo);
+    addPoKey((en as any).pulledPoId);
+
+    if (en.note) {
+      const matches = en.note.match(/(?:Purchase Order|PO)\s*#?([A-Za-z0-9_\/\-\.]+)/gi);
+      if (matches) {
+        for (const m of matches) {
+          addPoKey(m.replace(/^(?:Purchase Order|PO)\s*#?/i, ""));
+        }
+      }
+    }
+  }
+
+  return companyScoped.filter((e) => {
+    if (!isPurchaseOrderEntry(e)) return false;
+
+    if (
+      (e as any).isBilled ||
+      (e as any).isFulfilled ||
+      (e as any).billedInvoiceNo ||
+      (e as any).fulfilledInGRN
+    ) {
+      return false;
+    }
+
+    if (targetSupplierKey && normalizeSupplierNameKey(e.partner) !== targetSupplierKey) {
+      return false;
+    }
+
+    const pInv = String(e.invoiceNo || "").trim();
+    const pInvLower = pInv.toLowerCase();
+    const pClean = pInvLower.replace(/^(po|bill|grn)-?/, "").trim();
+    const pId = String(e.id || "").toLowerCase().trim();
+
+    if (
+      (pInv && consumedPoKeys.has(pInv)) ||
+      (pInvLower && consumedPoKeys.has(pInvLower)) ||
+      (pClean && consumedPoKeys.has(pClean)) ||
+      (pId && consumedPoKeys.has(pId))
+    ) {
+      return false;
+    }
+
+    const isUsedByOther = companyScoped.some((other) => {
+      if (!other || other.id === e.id || other.type !== "in") return false;
+      if (!isGrnEntry(other) && !isPurchaseBillEntry(other)) return false;
+
+      const otherPoNo = String(other.poNo || "").trim().toLowerCase();
+      const otherPulledPoId = String((other as any).pulledPoId || "").trim().toLowerCase();
+      if (
+        (otherPoNo &&
+          (otherPoNo === pInvLower || otherPoNo === pId || (pClean && otherPoNo.includes(pClean)))) ||
+        (otherPulledPoId && (otherPulledPoId === pId || (pInvLower && otherPulledPoId === pInvLower)))
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    return !isUsedByOther;
+  });
+}
+
+export function filterAvailableGrnsForBilling(
+  entries: StockEntry[],
+  options?: PurchasePullFilterOptions
+): StockEntry[] {
+  const targetSupplierKey = normalizeSupplierNameKey(options?.supplierName);
+  if (options?.requireSupplier && !targetSupplierKey) {
+    return [];
+  }
+
+  const companyScoped = (entries || []).filter((e) =>
+    entryMatchesPurchaseCompany(e, options?.activeCompanyId)
+  );
+  const precomputed = collectUsedGrnRefsFromBills(companyScoped);
+
+  return companyScoped.filter((e) => {
     if (!isGrnEntry(e)) return false;
-    return !isGrnAlreadyUsed(e, entries, precomputed);
+    if (targetSupplierKey && normalizeSupplierNameKey(e.partner) !== targetSupplierKey) {
+      return false;
+    }
+    return !isGrnAlreadyUsed(e, companyScoped, precomputed);
   });
 }

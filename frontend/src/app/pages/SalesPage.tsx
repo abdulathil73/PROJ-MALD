@@ -503,7 +503,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   );
 
   const activeExcludeQuotationId =
-    transactionType === "billing" ? (selectedPulledQuotation?.id || selectedPullQuotationId || undefined) : undefined;
+    transactionType === "billing" || transactionType === "delivery_note"
+      ? (selectedPulledQuotation?.id || selectedPullQuotationId || undefined)
+      : undefined;
 
   const heldStockSummary = useMemo(
     () =>
@@ -614,7 +616,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
 
     const qtnRef = qtn.invoiceNo || `QTN-${qtn.id.slice(0, 6)}`;
-    setNote(`Converted from Quotation #${qtnRef}`);
+    setNote(
+      transactionType === "delivery_note"
+        ? `Dispatched from Quotation #${qtnRef}`
+        : `Converted from Quotation #${qtnRef}`
+    );
 
     toast.success(`Pulled Quotation #${qtnRef}! Loaded ${qtn.items?.length || 1} item(s), customer & Sales Person (${personName || "N/A"}).`);
   };
@@ -1019,13 +1025,17 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     if (transactionType === "quotation" && isQtn) {
       setHoldStock(Boolean(activeEditRecord.holdStock));
     }
-    if (transactionType === "billing" && isQtn) {
+    if ((transactionType === "billing" || transactionType === "delivery_note") && isQtn) {
       setEditingEntryId("");
       setEditingInvoiceNo("");
       setSelectedPullQuotationId(activeEditRecord.id || activeEditRecord.invoiceNo);
       setSelectedPullDeliveryNoteId("");
       setSelectedPullDeliveryNoteNo("");
-      setNote(`Converted from Quotation #${refStr}`);
+      setNote(
+        transactionType === "delivery_note"
+          ? `Dispatched from Quotation #${refStr}`
+          : `Converted from Quotation #${refStr}`
+      );
     } else if (transactionType === "billing" && isDn) {
       setEditingEntryId("");
       setEditingInvoiceNo("");
@@ -1104,12 +1114,17 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     };
   }, [cashOnlyLock.locked, cashOnlyLock.message, onSalesCashLockChange]);
 
+  const billingCustomerKey = normalizePartnerNameKey(billingCustomerFilterName);
+
   const quotationEntries = useMemo(
     () =>
-      getPullableQuotations(entries, {
-        activeCompanyId,
-        customerName: transactionType === "billing" ? billingCustomerFilterName : undefined,
-      }),
+      transactionType === "billing" || transactionType === "delivery_note"
+        ? getPullableQuotations(entries, {
+            activeCompanyId,
+            customerName: billingCustomerFilterName,
+            requireCustomer: true,
+          })
+        : [],
     [entries, activeCompanyId, transactionType, billingCustomerFilterName]
   );
 
@@ -1120,42 +1135,67 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   const deliveryNoteEntries = useMemo(
     () =>
-      getPullableDeliveryNotes(entries, {
-        activeCompanyId,
-        customerName: transactionType === "billing" ? billingCustomerFilterName : undefined,
-      }),
+      transactionType === "billing"
+        ? getPullableDeliveryNotes(entries, {
+            activeCompanyId,
+            customerName: billingCustomerFilterName,
+            requireCustomer: true,
+          })
+        : [],
     [entries, activeCompanyId, transactionType, billingCustomerFilterName]
   );
 
-  // If the user switches to a different customer in Billing, clear any pulled quotation/DN belonging to another customer
-  useEffect(() => {
-    if (transactionType !== "billing") return;
-    const targetKey = normalizePartnerNameKey(billingCustomerFilterName);
-    if (!targetKey) return;
-    if (selectedPullQuotationId) {
-      const pulledQ = companyQuotationEntries.find(
-        (q) => q && (q.id === selectedPullQuotationId || q.invoiceNo === selectedPullQuotationId)
-      );
-      if (pulledQ && normalizePartnerNameKey(pulledQ.partner) !== targetKey) {
-        setSelectedPullQuotationId("");
-      }
-    }
-    if (selectedPullDeliveryNoteId) {
-      const pulledD = companyDeliveryNoteEntries.find(
+  const selectedPulledDeliveryNote = useMemo(
+    () =>
+      companyDeliveryNoteEntries.find(
         (d) => d && (d.id === selectedPullDeliveryNoteId || d.invoiceNo === selectedPullDeliveryNoteId)
-      );
-      if (pulledD && normalizePartnerNameKey(pulledD.partner) !== targetKey) {
+      ) || null,
+    [companyDeliveryNoteEntries, selectedPullDeliveryNoteId]
+  );
+
+  const showPullQuotation =
+    (transactionType === "billing" || transactionType === "delivery_note") &&
+    Boolean(billingCustomerKey) &&
+    (quotationEntries.length > 0 ||
+      Boolean(
+        selectedPulledQuotation &&
+          normalizePartnerNameKey(selectedPulledQuotation.partner) === billingCustomerKey
+      ));
+
+  const showPullDeliveryNote =
+    transactionType === "billing" &&
+    Boolean(billingCustomerKey) &&
+    (deliveryNoteEntries.length > 0 ||
+      Boolean(
+        selectedPulledDeliveryNote &&
+          normalizePartnerNameKey(selectedPulledDeliveryNote.partner) === billingCustomerKey
+      ));
+
+  // If the user clears or switches to a different customer in Billing or Delivery Note, clear any pulled quotation/DN belonging to another customer
+  useEffect(() => {
+    if (transactionType !== "billing" && transactionType !== "delivery_note") return;
+    if (!billingCustomerKey) {
+      if (selectedPullQuotationId) setSelectedPullQuotationId("");
+      if (selectedPullDeliveryNoteId) {
         setSelectedPullDeliveryNoteId("");
         setSelectedPullDeliveryNoteNo("");
       }
+      return;
+    }
+    if (selectedPullQuotationId && selectedPulledQuotation && normalizePartnerNameKey(selectedPulledQuotation.partner) !== billingCustomerKey) {
+      setSelectedPullQuotationId("");
+    }
+    if (selectedPullDeliveryNoteId && selectedPulledDeliveryNote && normalizePartnerNameKey(selectedPulledDeliveryNote.partner) !== billingCustomerKey) {
+      setSelectedPullDeliveryNoteId("");
+      setSelectedPullDeliveryNoteNo("");
     }
   }, [
     transactionType,
-    billingCustomerFilterName,
+    billingCustomerKey,
     selectedPullQuotationId,
     selectedPullDeliveryNoteId,
-    companyQuotationEntries,
-    companyDeliveryNoteEntries,
+    selectedPulledQuotation,
+    selectedPulledDeliveryNote,
   ]);
 
   const activeProduct = useMemo(() => {
@@ -3719,133 +3759,136 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 </div>
               )}
 
-              {transactionType === "billing" && (
-                <>
-                  {/* Pull Quotation Dropdown + Cancel Quotation Button */}
-                  <div className="w-full sm:flex-1 sm:min-w-[260px] min-w-0">
-                    <div className="flex items-center justify-between gap-2 mb-0.5">
-                      <span className="text-[10px] tabular-nums text-primary font-bold flex items-center gap-1 truncate">
-                        <SlidersHorizontal size={11} className="shrink-0" /> PULL QUOTATION
-                        {billingCustomerFilterName && (
-                          <span className="text-[9px] text-muted-foreground font-semibold truncate max-w-[120px]" title={`Showing quotations for ${billingCustomerFilterName}`}>
-                            ({billingCustomerFilterName})
-                          </span>
-                        )}
-                        {heldQuotationsCount > 0 && (
-                          <span className="ml-1 px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9px] shrink-0">
-                            🔒 {heldQuotationsCount} Held
-                          </span>
-                        )}
-                      </span>
-                      {selectedPullQuotationId && (
-                        <button
-                          type="button"
-                          onClick={() => { setSelectedPullQuotationId(""); setCartItems([]); setCustomerSearch(""); setNote(""); toast.info("Cleared quotation."); }}
-                          className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums cursor-pointer"
-                        >
-                          Clear
-                        </button>
+              {/* Pull Quotation Dropdown + Cancel Quotation Button (Billing & Delivery Note — ONLY when selected customer has pullable quotations) */}
+              {showPullQuotation && (
+                <div className="w-full sm:flex-1 sm:min-w-[260px] min-w-0">
+                  <div className="flex items-center justify-between gap-2 mb-0.5">
+                    <span className="text-[10px] tabular-nums text-primary font-bold flex items-center gap-1 truncate">
+                      <SlidersHorizontal size={11} className="shrink-0" /> PULL QUOTATION
+                      {billingCustomerFilterName && (
+                        <span className="text-[9px] text-muted-foreground font-semibold truncate max-w-[120px]" title={`Showing quotations for ${billingCustomerFilterName}`}>
+                          ({billingCustomerFilterName})
+                        </span>
                       )}
-                    </div>
-                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 min-w-0">
-                      <Select
-                        value={selectedPullQuotationId}
-                        onChange={e => handlePullQuotation(e.target.value)}
-                        className="w-full sm:flex-1 min-w-0 px-2 py-1.5 sm:py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
-                      >
-                        <option value="">-- Select Quotation ({quotationEntries.length}) --</option>
-                        {quotationEntries.map(q => {
-                          const qRef = q.invoiceNo || `QTN-${q.id.slice(0, 6)}`;
-                          const amt = q.grandTotal || (q.subTotal ? q.subTotal * 1.12 : 0);
-                          return (
-                            <option key={q.id} value={q.id}>
-                              #{qRef} | {q.partner} | MVR {fmtAmount(amt)}{q.holdStock ? " [🔒 HOLD]" : ""}
-                            </option>
-                          );
-                        })}
-                      </Select>
+                      {heldQuotationsCount > 0 && (
+                        <span className="ml-1 px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9px] shrink-0">
+                          🔒 {heldQuotationsCount} Held
+                        </span>
+                      )}
+                    </span>
+                    {selectedPullQuotationId && (
                       <button
                         type="button"
-                        disabled={cancellingQuotation}
-                        onClick={() => handleCancelSelectedQuotation()}
-                        className={`w-full sm:w-auto justify-center px-2.5 py-1.5 sm:py-1 min-h-[34px] sm:min-h-0 rounded-lg text-[11px] tabular-nums font-bold flex items-center gap-1 transition-colors shrink-0 cursor-pointer border ${
-                          selectedPulledQuotation
-                            ? "bg-red-600 hover:bg-red-700 text-white border-red-600 shadow-sm"
-                            : "bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border-red-500/30"
-                        } disabled:opacity-50`}
-                        title={
-                          selectedPulledQuotation
-                            ? "Cancel this quotation and release any held stock back for other billing"
-                            : "Select a quotation from the dropdown to cancel it and release held stock"
-                        }
+                        onClick={() => { setSelectedPullQuotationId(""); setCartItems([]); setNote(""); toast.info("Cleared quotation."); }}
+                        className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums cursor-pointer"
                       >
-                        <Ban size={12} className="shrink-0" /> Cancel Quotation
+                        Clear
                       </button>
-                    </div>
-                    {selectedPulledQuotation?.holdStock && (
-                      <div className="mt-1 text-[9.5px] tabular-nums font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1">
-                        <Lock size={10} className="shrink-0" />
-                        <span>Stock held by #{getQuotationRefNo(selectedPulledQuotation)} — bill now or click Cancel Quotation to release.</span>
-                      </div>
                     )}
                   </div>
-
-                  {/* Pull Delivery Note Dropdown */}
-                  <div className="w-full sm:w-56 min-w-0">
-                    <div className="flex items-center justify-between mb-0.5">
-                      <span className="text-[10px] tabular-nums text-blue-600 dark:text-blue-400 font-bold flex items-center gap-1 truncate">
-                        <Truck size={11} className="shrink-0" /> PULL DELIVERY NOTE
-                        {billingCustomerFilterName && (
-                          <span className="text-[9px] text-muted-foreground font-semibold truncate max-w-[95px]" title={`Showing delivery notes for ${billingCustomerFilterName}`}>
-                            ({billingCustomerFilterName})
-                          </span>
-                        )}
-                      </span>
-                      {selectedPullDeliveryNoteId && (
-                        <button
-                          type="button"
-                          onClick={() => { setSelectedPullDeliveryNoteId(""); setCartItems([]); setCustomerSearch(""); setNote(""); toast.info("Cleared delivery note."); }}
-                          className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 min-w-0">
                     <Select
-                      value={selectedPullDeliveryNoteId}
-                      onChange={e => handlePullDeliveryNote(e.target.value)}
-                      className="w-full px-2 py-1 border border-blue-500/30 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
+                      value={selectedPullQuotationId}
+                      onChange={e => handlePullQuotation(e.target.value)}
+                      className="w-full sm:flex-1 min-w-0 px-2 py-1.5 sm:py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                     >
-                      <option value="">-- Select Delivery Note ({deliveryNoteEntries.length}) --</option>
-                      {deliveryNoteEntries.map(d => {
-                        const dRef = d.invoiceNo || `DN-${d.id.slice(0, 6)}`;
-                        const amt = d.grandTotal || (d.subTotal ? d.subTotal * 1.12 : 0);
+                      <option value="">-- Select Quotation ({quotationEntries.length}) --</option>
+                      {quotationEntries.map(q => {
+                        const qRef = q.invoiceNo || `QTN-${q.id.slice(0, 6)}`;
+                        const amt = q.grandTotal || (q.subTotal ? q.subTotal * 1.12 : 0);
                         return (
-                          <option key={d.id} value={d.id}>
-                            #{dRef} | {d.partner} | MVR {fmtAmount(amt)}
+                          <option key={q.id} value={q.id}>
+                            #{qRef} | {q.partner} | MVR {fmtAmount(amt)}{q.holdStock ? " [🔒 HOLD]" : ""}
                           </option>
                         );
                       })}
                     </Select>
-                  </div>
-                  {/* AI Order Slip Scanner Button */}
-                  <div>
-                    <span className="block text-[10px] tabular-nums text-primary font-bold mb-0.5 flex items-center gap-1">
-                      <SlidersHorizontal size={11} /> AI SLIP SCANNER
-                    </span>
                     <button
                       type="button"
-                      onClick={() => {
-                        setOrderSlipInitialTab("image");
-                        setIsOrderSlipScannerOpen(true);
-                      }}
-                      className="px-3 py-1 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center gap-1.5 cursor-pointer"
-                      title="Scan order screenshot or slip photo [Alt + S]"
+                      disabled={cancellingQuotation}
+                      onClick={() => handleCancelSelectedQuotation()}
+                      className={`w-full sm:w-auto justify-center px-2.5 py-1.5 sm:py-1 min-h-[34px] sm:min-h-0 rounded-lg text-[11px] tabular-nums font-bold flex items-center gap-1 transition-colors shrink-0 cursor-pointer border ${
+                        selectedPulledQuotation
+                          ? "bg-red-600 hover:bg-red-700 text-white border-red-600 shadow-sm"
+                          : "bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border-red-500/30"
+                      } disabled:opacity-50`}
+                      title={
+                        selectedPulledQuotation
+                          ? "Cancel this quotation and release any held stock back for other billing"
+                          : "Select a quotation from the dropdown to cancel it and release held stock"
+                      }
                     >
-                      <SlidersHorizontal size={14} className="animate-pulse" /> SCAN ORDER SLIP <span className="text-[9px] tabular-nums bg-[#0d1410]/20 px-1 py-0.5 rounded text-white">[ALT + S]</span>
+                      <Ban size={12} className="shrink-0" /> Cancel Quotation
                     </button>
                   </div>
-                </>
+                  {selectedPulledQuotation?.holdStock && (
+                    <div className="mt-1 text-[9.5px] tabular-nums font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1">
+                      <Lock size={10} className="shrink-0" />
+                      <span>Stock held by #{getQuotationRefNo(selectedPulledQuotation)} — bill now or click Cancel Quotation to release.</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Pull Delivery Note Dropdown (Sales Billing ONLY — ONLY when selected customer has pullable delivery notes) */}
+              {showPullDeliveryNote && (
+                <div className="w-full sm:w-56 min-w-0">
+                  <div className="flex items-center justify-between mb-0.5">
+                    <span className="text-[10px] tabular-nums text-blue-600 dark:text-blue-400 font-bold flex items-center gap-1 truncate">
+                      <Truck size={11} className="shrink-0" /> PULL DELIVERY NOTE
+                      {billingCustomerFilterName && (
+                        <span className="text-[9px] text-muted-foreground font-semibold truncate max-w-[95px]" title={`Showing delivery notes for ${billingCustomerFilterName}`}>
+                          ({billingCustomerFilterName})
+                        </span>
+                      )}
+                    </span>
+                    {selectedPullDeliveryNoteId && (
+                      <button
+                        type="button"
+                        onClick={() => { setSelectedPullDeliveryNoteId(""); setSelectedPullDeliveryNoteNo(""); setCartItems([]); setNote(""); toast.info("Cleared delivery note."); }}
+                        className="text-[9px] text-muted-foreground hover:text-foreground underline tabular-nums"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <Select
+                    value={selectedPullDeliveryNoteId}
+                    onChange={e => handlePullDeliveryNote(e.target.value)}
+                    className="w-full px-2 py-1 border border-blue-500/30 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
+                  >
+                    <option value="">-- Select Delivery Note ({deliveryNoteEntries.length}) --</option>
+                    {deliveryNoteEntries.map(d => {
+                      const dRef = d.invoiceNo || `DN-${d.id.slice(0, 6)}`;
+                      const amt = d.grandTotal || (d.subTotal ? d.subTotal * 1.12 : 0);
+                      return (
+                        <option key={d.id} value={d.id}>
+                          #{dRef} | {d.partner} | MVR {fmtAmount(amt)}
+                        </option>
+                      );
+                    })}
+                  </Select>
+                </div>
+              )}
+
+              {transactionType === "billing" && (
+                /* AI Order Slip Scanner Button */
+                <div>
+                  <span className="block text-[10px] tabular-nums text-primary font-bold mb-0.5 flex items-center gap-1">
+                    <SlidersHorizontal size={11} /> AI SLIP SCANNER
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrderSlipInitialTab("image");
+                      setIsOrderSlipScannerOpen(true);
+                    }}
+                    className="px-3 py-1 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center gap-1.5 cursor-pointer"
+                    title="Scan order screenshot or slip photo [Alt + S]"
+                  >
+                    <SlidersHorizontal size={14} className="animate-pulse" /> SCAN ORDER SLIP <span className="text-[9px] tabular-nums bg-[#0d1410]/20 px-1 py-0.5 rounded text-white">[ALT + S]</span>
+                  </button>
+                </div>
               )}
 
               {/* Sales Reference / Remarks Input */}
