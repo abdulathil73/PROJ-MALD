@@ -1,6 +1,6 @@
-import type { StockEntry, Voucher } from "../types";
+import type { Customer, StockEntry, Voucher } from "../types";
 import { getStockEntryGrandTotal } from "./appUtils";
-import { getNormalizedEntryPayments } from "./splitPaymentUtils";
+import { getEntryCreditPaidAmount, getNormalizedEntryPayments } from "./splitPaymentUtils";
 
 export const DAY_END_DENOMINATIONS = [1000, 500, 100, 50, 20, 10, 5, 2, 1] as const;
 export type DayEndDenomination = (typeof DAY_END_DENOMINATIONS)[number];
@@ -36,6 +36,26 @@ export interface DayEndComputedValues {
   subTotalAfterDrawer: number;
   depositCash: number;
   shortageExcess: number;
+}
+
+export interface DayEndCreditCustomerRow {
+  customerName: string;
+  phone?: string;
+  creditSales: number;
+  creditCollected: number;
+  todayCreditSales: number;
+  todayCreditCollected: number;
+  balance: number;
+  invoiceCount: number;
+}
+
+export interface DayEndCreditCustomerSummary {
+  customers: DayEndCreditCustomerRow[];
+  totalCreditSales: number;
+  totalCreditCollected: number;
+  totalTodayCreditSales: number;
+  totalTodayCreditCollected: number;
+  totalBalance: number;
 }
 
 export interface SavedDayEndReport {
@@ -306,4 +326,220 @@ export function getNextDayEndSheetNo(savedReports: SavedDayEndReport[]): string 
     if (Number.isFinite(n) && n > maxNo) maxNo = n;
   }
   return String(maxNo + 1);
+}
+
+function normalizeCustomerKey(raw?: string | null): string {
+  return String(raw || "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+/**
+ * Computes the customer-wise Credit Customer List (net credit balance AFTER credit collection)
+ * as of the selected Day End Date (YYYY-MM-DD).
+ *
+ * - Sums all Credit Sales billed up to `dateIso` per customer (full credit & credit portion of split bills).
+ * - Deducts all Credit Collections received up to `dateIso` (Receipt vouchers & Journal credits; plus
+ *   any legacy direct `paidAmount` on invoices not backed by a receipt voucher, without double-counting
+ *   or leaking collections recorded on dates after `dateIso`).
+ * - Returns customers with remaining net credit balance > 0.005, sorted highest balance first,
+ *   along with grand totals.
+ */
+export function computeDayEndCreditCustomerList(
+  dateIso: string,
+  entries: StockEntry[] = [],
+  vouchers: Voucher[] = [],
+  customersList: Customer[] = []
+): DayEndCreditCustomerSummary {
+  const targetDay = normalizeIsoDay(dateIso);
+
+  const canonicalCustomerByKey = new Map<string, { name: string; phone?: string }>();
+  for (const c of customersList || []) {
+    if (!c || !c.name) continue;
+    const key = normalizeCustomerKey(c.name);
+    if (!key) continue;
+    if (!canonicalCustomerByKey.has(key)) {
+      canonicalCustomerByKey.set(key, {
+        name: c.name.trim(),
+        phone: c.phone && c.phone !== "N/A" ? c.phone : undefined,
+      });
+    }
+  }
+
+  interface Acc {
+    customerName: string;
+    phone?: string;
+    creditSales: number;
+    todayCreditSales: number;
+    voucherCollectedUpToDate: number;
+    todayCreditCollected: number;
+    allTimeVoucherCollected: number;
+    directCreditPaidOnEntriesUpToDate: number;
+    invoiceCount: number;
+  }
+
+  const accByKey = new Map<string, Acc>();
+  const ensureAcc = (rawName: string): Acc | null => {
+    const key = normalizeCustomerKey(rawName);
+    if (!key) return null;
+    let acc = accByKey.get(key);
+    if (!acc) {
+      const canonical = canonicalCustomerByKey.get(key);
+      acc = {
+        customerName: canonical?.name || rawName.trim(),
+        phone: canonical?.phone,
+        creditSales: 0,
+        todayCreditSales: 0,
+        voucherCollectedUpToDate: 0,
+        todayCreditCollected: 0,
+        allTimeVoucherCollected: 0,
+        directCreditPaidOnEntriesUpToDate: 0,
+        invoiceCount: 0,
+      };
+      accByKey.set(key, acc);
+    }
+    return acc;
+  };
+
+  // 1. Accumulate Credit Sales up to selected Day End date
+  for (const e of entries || []) {
+    if (!isActualSalesInvoice(e)) continue;
+    const entryDay = normalizeIsoDay(e.date);
+    if (targetDay && entryDay && entryDay > targetDay) continue;
+
+    const grand = getStockEntryGrandTotal(e);
+    if (grand <= 0) continue;
+
+    const payments = getNormalizedEntryPayments(e);
+    let creditPortion = 0;
+    let upfrontNonCredit = 0;
+    if (payments.length > 0) {
+      for (const p of payments) {
+        if (p.method === "credit") creditPortion += p.amount;
+        else upfrontNonCredit += p.amount;
+      }
+    } else if (String(e.paymentType || "").trim().toLowerCase() === "credit") {
+      creditPortion = grand;
+    }
+
+    if (creditPortion <= 0.005) continue;
+
+    const acc = ensureAcc(e.partner || "");
+    if (!acc) continue;
+    if (!acc.phone && e.partnerPhone && e.partnerPhone !== "N/A") {
+      acc.phone = e.partnerPhone;
+    }
+
+    acc.creditSales += creditPortion;
+    acc.invoiceCount += 1;
+    if (targetDay && entryDay === targetDay) {
+      acc.todayCreditSales += creditPortion;
+    }
+
+    // Track credit paid directly on the invoice (above any upfront cash/card/transfer split)
+    const entryPaid = getEntryCreditPaidAmount(e);
+    const directPaidAgainstCredit = Boolean((e as any).isPaid)
+      ? creditPortion
+      : Math.min(creditPortion, Math.max(0, entryPaid - upfrontNonCredit));
+    if (directPaidAgainstCredit > 0.005) {
+      acc.directCreditPaidOnEntriesUpToDate += directPaidAgainstCredit;
+    }
+  }
+
+  // 2. Accumulate Credit Collections (Receipt vouchers & Journal adjustments)
+  const isKnownCustomerKey = (key: string): boolean =>
+    Boolean(key && (canonicalCustomerByKey.has(key) || accByKey.has(key)));
+
+  for (const v of vouchers || []) {
+    if (!v) continue;
+    const amt = Number(v.amount) || 0;
+    if (amt <= 0) continue;
+
+    const vDay = normalizeIsoDay(v.date);
+    const isUpToTarget = !targetDay || !vDay || vDay <= targetDay;
+    const isOnTarget = Boolean(targetDay && vDay === targetDay);
+    const vType = String(v.type || "").trim().toLowerCase();
+
+    if (vType === "receipt") {
+      const creditKey = normalizeCustomerKey(v.creditAccount);
+      if (isKnownCustomerKey(creditKey)) {
+        const acc = ensureAcc(v.creditAccount);
+        if (acc) {
+          acc.allTimeVoucherCollected += amt;
+          if (isUpToTarget) {
+            acc.voucherCollectedUpToDate += amt;
+            if (isOnTarget) acc.todayCreditCollected += amt;
+          }
+        }
+      }
+    } else if (vType === "journal") {
+      const debitKey = normalizeCustomerKey(v.debitAccount);
+      const creditKey = normalizeCustomerKey(v.creditAccount);
+      if (isUpToTarget && isKnownCustomerKey(debitKey)) {
+        const acc = ensureAcc(v.debitAccount);
+        if (acc) {
+          acc.creditSales += amt;
+          if (isOnTarget) acc.todayCreditSales += amt;
+        }
+      }
+      if (isKnownCustomerKey(creditKey)) {
+        const acc = ensureAcc(v.creditAccount);
+        if (acc) {
+          acc.allTimeVoucherCollected += amt;
+          if (isUpToTarget) {
+            acc.voucherCollectedUpToDate += amt;
+            if (isOnTarget) acc.todayCreditCollected += amt;
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Build net remaining balance AFTER credit collection per customer
+  const rows: DayEndCreditCustomerRow[] = [];
+  let totalCreditSales = 0;
+  let totalCreditCollected = 0;
+  let totalTodayCreditSales = 0;
+  let totalTodayCreditCollected = 0;
+  let totalBalance = 0;
+
+  for (const acc of accByKey.values()) {
+    const creditSales = round2(acc.creditSales);
+    const extraUnvoucheredPaid = Math.max(0, acc.directCreditPaidOnEntriesUpToDate - acc.allTimeVoucherCollected);
+    const creditCollected = round2(Math.min(creditSales, acc.voucherCollectedUpToDate + extraUnvoucheredPaid));
+    const balance = round2(Math.max(0, creditSales - creditCollected));
+    if (balance <= 0.005) continue;
+
+    const todayCreditSales = round2(acc.todayCreditSales);
+    const todayCreditCollected = round2(acc.todayCreditCollected);
+
+    rows.push({
+      customerName: acc.customerName,
+      phone: acc.phone,
+      creditSales,
+      creditCollected,
+      todayCreditSales,
+      todayCreditCollected,
+      balance,
+      invoiceCount: acc.invoiceCount,
+    });
+
+    totalCreditSales += creditSales;
+    totalCreditCollected += creditCollected;
+    totalTodayCreditSales += todayCreditSales;
+    totalTodayCreditCollected += todayCreditCollected;
+    totalBalance += balance;
+  }
+
+  rows.sort((a, b) => b.balance - a.balance || a.customerName.localeCompare(b.customerName));
+
+  return {
+    customers: rows,
+    totalCreditSales: round2(totalCreditSales),
+    totalCreditCollected: round2(totalCreditCollected),
+    totalTodayCreditSales: round2(totalTodayCreditSales),
+    totalTodayCreditCollected: round2(totalTodayCreditCollected),
+    totalBalance: round2(totalBalance),
+  };
 }

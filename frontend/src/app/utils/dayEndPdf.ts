@@ -3,12 +3,17 @@ import {
   calculateDayEndSheet,
   formatDayEndAmount,
   formatDayEndDateDash,
+  type DayEndCreditCustomerSummary,
   type DayEndInputValues,
 } from "./dayEndUtils";
 import { PRECONFIGURED_COMPANIES } from "./appUtils";
 import { loadCompanyLogoDataUrl } from "./companyLogos";
 
-export async function buildDayEndPdf(input: DayEndInputValues, activeCompanyId?: string) {
+export async function buildDayEndPdf(
+  input: DayEndInputValues,
+  activeCompanyId?: string,
+  creditCustomerSummary?: DayEndCreditCustomerSummary
+) {
   const computed = calculateDayEndSheet(input);
   const company =
     activeCompanyId === "all"
@@ -44,7 +49,17 @@ export async function buildDayEndPdf(input: DayEndInputValues, activeCompanyId?:
   const denomValW = descW - denomNoteW - denomQtyW; // 40mm
 
   const rowH = 7.3;
+  const pageBottomLimit = 282;
   let y = 14;
+
+  const ensureSpace = (neededH: number) => {
+    if (y + neededH > pageBottomLimit) {
+      doc.addPage();
+      y = 14;
+      doc.setDrawColor(BORDER[0], BORDER[1], BORDER[2]);
+      doc.setLineWidth(0.28);
+    }
+  };
 
   // Forest-green branded top banner
   doc.setFillColor(PRIMARY[0], PRIMARY[1], PRIMARY[2]);
@@ -143,6 +158,7 @@ export async function buildDayEndPdf(input: DayEndInputValues, activeCompanyId?:
   ];
 
   for (const row of summaryRows) {
+    ensureSpace(rowH);
     drawCell(left, y, descW, rowH, row.label, { align: "left", bold: row.bold, fill: row.fill, textColor: row.textColor });
     drawCell(left + descW, y, amtW, rowH, formatDayEndAmount(row.value), {
       align: "right",
@@ -153,7 +169,100 @@ export async function buildDayEndPdf(input: DayEndInputValues, activeCompanyId?:
     y += rowH;
   }
 
+  // TOTAL CREDIT CUSTOMER LIST (AFTER CREDIT COLLECTION)
+  if (creditCustomerSummary) {
+    const custNameW = 68;
+    const custCreditW = 27;
+    const custCollectedW = descW - custNameW - custCreditW; // 27mm
+    const custRows = creditCustomerSummary.customers || [];
+
+    ensureSpace(rowH * 2);
+    drawCell(
+      left,
+      y,
+      descW,
+      rowH,
+      "TOTAL CREDIT CUSTOMER LIST (AFTER CREDIT COLLECTION)",
+      { align: "left", bold: true, fill: SECONDARY, textColor: TEXT_DARK, fontSize: 8 }
+    );
+    drawCell(
+      left + descW,
+      y,
+      amtW,
+      rowH,
+      `${custRows.length} ${custRows.length === 1 ? "CUSTOMER" : "CUSTOMERS"}`,
+      { align: "right", bold: true, fill: SECONDARY, textColor: PRIMARY, fontSize: 7.5 }
+    );
+    y += rowH;
+
+    drawCell(left, y, custNameW, rowH, "CUSTOMER NAME", { align: "left", bold: true, fill: SOFT_BG, textColor: TEXT_MUTED, fontSize: 7.5 });
+    drawCell(left + custNameW, y, custCreditW, rowH, "CREDIT SALES", { align: "right", bold: true, fill: SOFT_BG, textColor: TEXT_MUTED, fontSize: 7.5 });
+    drawCell(left + custNameW + custCreditW, y, custCollectedW, rowH, "COLLECTED", { align: "right", bold: true, fill: SOFT_BG, textColor: TEXT_MUTED, fontSize: 7.5 });
+    drawCell(left + descW, y, amtW, rowH, "NET CREDIT (MVR)", { align: "right", bold: true, fill: SOFT_BG, textColor: TEXT_MUTED, fontSize: 7.5 });
+    y += rowH;
+
+    if (custRows.length === 0) {
+      ensureSpace(rowH);
+      drawCell(
+        left,
+        y,
+        totalW,
+        rowH,
+        `No pending credit customers after credit collection as of ${formatDayEndDateDash(input.date)}.`,
+        { align: "center", textColor: TEXT_MUTED, fontSize: 8 }
+      );
+      y += rowH;
+    } else {
+      custRows.forEach((c, idx) => {
+        ensureSpace(rowH);
+        const rawLabel = `${idx + 1}. ${c.customerName}`;
+        const label = rawLabel.length > 36 ? `${rawLabel.slice(0, 35)}…` : rawLabel;
+        drawCell(left, y, custNameW, rowH, label, { align: "left", fontSize: 8 });
+        drawCell(left + custNameW, y, custCreditW, rowH, formatDayEndAmount(c.creditSales), { align: "right", fontSize: 8 });
+        drawCell(left + custNameW + custCreditW, y, custCollectedW, rowH, formatDayEndAmount(c.creditCollected), {
+          align: "right",
+          textColor: PRIMARY,
+          fontSize: 8,
+        });
+        drawCell(left + descW, y, amtW, rowH, formatDayEndAmount(c.balance), { align: "right", bold: true, fontSize: 8 });
+        y += rowH;
+      });
+
+      ensureSpace(rowH);
+      drawCell(left, y, custNameW, rowH, `TOTAL CREDIT CUSTOMERS (${custRows.length})`, {
+        align: "left",
+        bold: true,
+        fill: PRIMARY_TINT,
+        textColor: PRIMARY,
+        fontSize: 8,
+      });
+      drawCell(left + custNameW, y, custCreditW, rowH, formatDayEndAmount(creditCustomerSummary.totalCreditSales), {
+        align: "right",
+        bold: true,
+        fill: PRIMARY_TINT,
+        textColor: TEXT_DARK,
+        fontSize: 8,
+      });
+      drawCell(left + custNameW + custCreditW, y, custCollectedW, rowH, formatDayEndAmount(creditCustomerSummary.totalCreditCollected), {
+        align: "right",
+        bold: true,
+        fill: PRIMARY_TINT,
+        textColor: PRIMARY,
+        fontSize: 8,
+      });
+      drawCell(left + descW, y, amtW, rowH, `MVR ${formatDayEndAmount(creditCustomerSummary.totalBalance)}`, {
+        align: "right",
+        bold: true,
+        fill: PRIMARY_TINT,
+        textColor: PRIMARY,
+        fontSize: 8.5,
+      });
+      y += rowH;
+    }
+  }
+
   // DENOMINATION Header
+  ensureSpace(rowH * 2);
   drawCell(left, y, denomNoteW, rowH, "DENOMINATION", { align: "right", bold: true, fill: SECONDARY, textColor: TEXT_MUTED, fontSize: 8 });
   drawCell(left + denomNoteW, y, denomQtyW, rowH, "COUNT", { align: "right", bold: true, fill: SECONDARY, textColor: TEXT_MUTED, fontSize: 8 });
   drawCell(left + denomNoteW + denomQtyW, y, denomValW, rowH, "LINE TOTAL", { align: "right", bold: true, fill: SECONDARY, textColor: TEXT_MUTED, fontSize: 8 });
@@ -162,6 +271,7 @@ export async function buildDayEndPdf(input: DayEndInputValues, activeCompanyId?:
 
   // Denomination rows 1000..1
   for (const r of computed.denominationRows) {
+    ensureSpace(rowH);
     drawCell(left, y, denomNoteW, rowH, String(r.denomination), { align: "right", bold: true });
     drawCell(left + denomNoteW, y, denomQtyW, rowH, String(r.count), { align: "right", fill: SOFT_BG });
     drawCell(left + denomNoteW + denomQtyW, y, denomValW, rowH, formatDayEndAmount(r.amount), { align: "right" });
@@ -170,6 +280,7 @@ export async function buildDayEndPdf(input: DayEndInputValues, activeCompanyId?:
   }
 
   // TOTAL Denomination row
+  ensureSpace(rowH);
   drawCell(left, y, denomNoteW, rowH, "TOTAL", { align: "right", bold: true, fill: SECONDARY });
   drawCell(left + denomNoteW, y, denomQtyW, rowH, "", { fill: SECONDARY });
   drawCell(left + denomNoteW + denomQtyW, y, denomValW, rowH, formatDayEndAmount(computed.denominationTotal), {
@@ -210,6 +321,7 @@ export async function buildDayEndPdf(input: DayEndInputValues, activeCompanyId?:
   ];
 
   for (const row of footerRows) {
+    ensureSpace(rowH);
     drawCell(left, y, descW, rowH, row.label, {
       align: "left",
       bold: row.bold,

@@ -10,9 +10,10 @@ import {
   RefreshCw,
   Save,
   Trash2,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { StockEntry, Voucher } from "../types";
+import type { Customer, StockEntry, Voucher } from "../types";
 import { PRECONFIGURED_COMPANIES } from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "./SharedWidgets";
 import {
@@ -20,6 +21,7 @@ import {
   FIXED_CASH_IN_DRAWER,
   calculateDayEndSheet,
   computeDayEndAutoValues,
+  computeDayEndCreditCustomerList,
   createEmptyDenominations,
   formatDayEndAmount,
   formatDayEndDateDash,
@@ -38,6 +40,7 @@ import { notifyMasterLedgersUpdated } from "../utils/masterLedgers";
 interface DayEndReportViewProps {
   entries: StockEntry[];
   vouchers: Voucher[];
+  customers?: Customer[];
   activeCompanyId?: string;
 }
 
@@ -87,6 +90,7 @@ function getActiveUserName(): string {
 export default function DayEndReportView({
   entries,
   vouchers,
+  customers = [],
   activeCompanyId = "fb_evening",
 }: DayEndReportViewProps) {
   const isReadOnlyAll = activeCompanyId === "all";
@@ -112,6 +116,10 @@ export default function DayEndReportView({
   }, [activeCompanyId]);
 
   const computed = useMemo(() => calculateDayEndSheet(values), [values]);
+  const creditCustomerSummary = useMemo(
+    () => computeDayEndCreditCustomerList(selectedDate, entries, vouchers, customers),
+    [selectedDate, entries, vouchers, customers]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -352,7 +360,7 @@ export default function DayEndReportView({
 
   const handleDownloadPdf = async () => {
     try {
-      const doc = await buildDayEndPdf(values, activeCompanyId);
+      const doc = await buildDayEndPdf(values, activeCompanyId, creditCustomerSummary);
       const name = dayEndPdfFileName(selectedDate, values.sheetNo);
       doc.save(name);
       toast.success(`Downloaded ${name}`);
@@ -652,6 +660,89 @@ export default function DayEndReportView({
                   </td>
                 </tr>
 
+                {/* TOTAL CREDIT CUSTOMER LIST (AFTER CREDIT COLLECTION) */}
+                <tr className="bg-secondary/70 border-y border-border">
+                  <td colSpan={3} className="px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-foreground">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Users size={14} className="text-primary shrink-0" /> Total Credit Customer List (After Credit Collection)
+                    </span>
+                  </td>
+                  <td className="px-4 py-2 text-right text-[10px] font-bold uppercase tracking-wide text-primary">
+                    {creditCustomerSummary.customers.length}{" "}
+                    {creditCustomerSummary.customers.length === 1 ? "Customer" : "Customers"}
+                  </td>
+                </tr>
+
+                {/* Credit Customer Column Sub-Header */}
+                <tr className="bg-secondary/30 text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+                  <td className="px-4 py-1.5 text-left">Customer Name</td>
+                  <td className="px-3 py-1.5 text-right">Credit Sales</td>
+                  <td className="px-4 py-1.5 text-right">Collected</td>
+                  <td className="px-4 py-1.5 text-right">Net Credit (MVR)</td>
+                </tr>
+
+                {creditCustomerSummary.customers.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-3 text-center text-[11px] text-muted-foreground italic">
+                      No outstanding credit customers after credit collection as of {formatDayEndDateDash(selectedDate)}.
+                    </td>
+                  </tr>
+                ) : (
+                  <>
+                    {creditCustomerSummary.customers.map((cust, cIdx) => (
+                      <tr key={`${cust.customerName}-${cIdx}`} className="hover:bg-secondary/25 transition-colors">
+                        <td className="px-4 py-1.5 text-left">
+                          <div className="flex items-start gap-1.5">
+                            <span className="text-[10px] font-bold text-muted-foreground shrink-0 mt-0.5">
+                              {cIdx + 1}.
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-foreground leading-tight break-words">
+                                {cust.customerName}
+                              </div>
+                              {(cust.todayCreditSales > 0.005 || cust.todayCreditCollected > 0.005) && (
+                                <div className="text-[10px] text-muted-foreground mt-0.5 flex flex-wrap gap-x-2">
+                                  {cust.todayCreditSales > 0.005 && (
+                                    <span>Today Credit: +{formatDayEndAmount(cust.todayCreditSales)}</span>
+                                  )}
+                                  {cust.todayCreditCollected > 0.005 && (
+                                    <span className="text-primary font-medium">
+                                      Today Collected: -{formatDayEndAmount(cust.todayCreditCollected)}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-1.5 text-right font-medium text-foreground">
+                          {formatDayEndAmount(cust.creditSales)}
+                        </td>
+                        <td className="px-4 py-1.5 text-right font-medium text-primary">
+                          {formatDayEndAmount(cust.creditCollected)}
+                        </td>
+                        <td className="px-4 py-1.5 text-right font-bold text-foreground">
+                          {formatDayEndAmount(cust.balance)}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="bg-primary/10 border-y border-primary/25 font-extrabold text-primary">
+                      <td className="px-4 py-2 text-left uppercase tracking-wide text-[11px]">
+                        TOTAL CREDIT CUSTOMERS ({creditCustomerSummary.customers.length})
+                      </td>
+                      <td className="px-3 py-2 text-right font-bold text-foreground">
+                        {formatDayEndAmount(creditCustomerSummary.totalCreditSales)}
+                      </td>
+                      <td className="px-4 py-2 text-right font-bold text-primary">
+                        {formatDayEndAmount(creditCustomerSummary.totalCreditCollected)}
+                      </td>
+                      <td className="px-4 py-2 text-right text-[13px]">
+                        MVR {formatDayEndAmount(creditCustomerSummary.totalBalance)}
+                      </td>
+                    </tr>
+                  </>
+                )}
+
                 {/* DENOMINATION Section Header */}
                 <tr className="bg-secondary/70 border-y border-border">
                   <td colSpan={4} className="px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-foreground">
@@ -835,6 +926,20 @@ export default function DayEndReportView({
                 </div>
                 <div className="text-base font-bold mt-0.5">
                   MVR {formatDayEndAmount(computed.shortageExcess)}
+                </div>
+              </div>
+              <div className="col-span-2 p-3 rounded-lg bg-secondary/45 border border-border flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] uppercase font-bold text-muted-foreground">
+                    Total Credit Customers (After Collection)
+                  </div>
+                  <div className="text-[11px] text-muted-foreground mt-0.5">
+                    {creditCustomerSummary.customers.length}{" "}
+                    {creditCustomerSummary.customers.length === 1 ? "customer" : "customers"} with pending credit balance
+                  </div>
+                </div>
+                <div className="text-base font-bold text-primary shrink-0">
+                  MVR {formatDayEndAmount(creditCustomerSummary.totalBalance)}
                 </div>
               </div>
             </div>

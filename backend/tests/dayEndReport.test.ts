@@ -2,12 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { PGlite } from "@electric-sql/pglite";
 
 import {
   FIXED_CASH_IN_DRAWER,
   calculateDayEndSheet,
   computeDayEndAutoValues,
+  computeDayEndCreditCustomerList,
   formatDayEndAmount,
   formatDayEndDateDash,
   getNextDayEndSheetNo,
@@ -259,4 +262,268 @@ test("day_end_reports schema table supports per-date upsert in PostgreSQL (PGlit
     assert.equal(/ADD EXPENSES/i.test(src), false, `${name} should not contain ADD EXPENSES`);
     assert.equal(/CASH PAID TO OFFICE/i.test(src), false, `${name} should not contain CASH PAID TO OFFICE`);
   }
+});
+
+test("computeDayEndCreditCustomerList computes accurate net credit customer balances after credit collection as of Day End date", () => {
+  const customers: any[] = [
+    { id: "c1", name: "HAFIL INVESTMENT", phone: "+9607771111" },
+    { id: "c2", name: "ISLAND MART", phone: "+9607772222" },
+    { id: "c3", name: "L.L CAFE", phone: "+9607773333" },
+  ];
+
+  const entries: any[] = [
+    // HAFIL INVESTMENT: 10,000 credit on Dec 26 + 4,320 credit on Dec 27 = 14,320 total credit
+    {
+      id: "inv_1",
+      invoiceNo: "INV-1001",
+      type: "out",
+      subType: "billing",
+      date: "2026-12-26",
+      partner: "HAFIL INVESTMENT",
+      paymentType: "credit",
+      grandTotal: 10000,
+      paidAmount: 4000, // synced by receipt voucher v_col_1 below — must NOT double-count!
+    },
+    {
+      id: "inv_2",
+      invoiceNo: "INV-1002",
+      type: "out",
+      subType: "billing",
+      date: "2026-12-27",
+      partner: "hafil investment", // case-insensitive merge
+      paymentType: "credit",
+      grandTotal: 4320,
+    },
+    // ISLAND MART: 5,000 credit on Dec 25, fully collected on Dec 27 -> settled (0 balance) on Dec 27!
+    {
+      id: "inv_3",
+      invoiceNo: "INV-1003",
+      type: "out",
+      subType: "billing",
+      date: "2026-12-25",
+      partner: "ISLAND MART",
+      paymentType: "credit",
+      grandTotal: 5000,
+      paidAmount: 5000,
+      isPaid: true,
+    },
+    // L.L CAFE: Split bill on Dec 27 (Cash 1,000 + Credit 2,500) -> only 2,500 credit!
+    {
+      id: "inv_4",
+      invoiceNo: "INV-1004",
+      type: "out",
+      subType: "billing",
+      date: "2026-12-27",
+      partner: "L.L CAFE",
+      paymentType: "cash",
+      grandTotal: 3500,
+      paidAmount: 1000,
+      payments: [
+        { method: "cash", amount: 1000 },
+        { method: "credit", amount: 2500 },
+      ],
+    },
+    // Future Dec 28 credit bill -> MUST NOT appear in Dec 27 Day End!
+    {
+      id: "inv_future",
+      invoiceNo: "INV-1005",
+      type: "out",
+      subType: "billing",
+      date: "2026-12-28",
+      partner: "L.L CAFE",
+      paymentType: "credit",
+      grandTotal: 9000,
+    },
+    // Quotation & Delivery Note -> MUST be ignored!
+    {
+      id: "qtn_ignore",
+      invoiceNo: "QTN-1001",
+      type: "out",
+      subType: "quotation",
+      date: "2026-12-27",
+      partner: "HAFIL INVESTMENT",
+      paymentType: "credit",
+      grandTotal: 50000,
+    },
+    {
+      id: "dn_ignore",
+      invoiceNo: "DN-INV-1002",
+      type: "out",
+      subType: "delivery_note",
+      date: "2026-12-27",
+      partner: "HAFIL INVESTMENT",
+      paymentType: "credit",
+      grandTotal: 4320,
+    },
+  ];
+
+  const vouchers: any[] = [
+    // Credit collection for HAFIL INVESTMENT on Dec 27 (MVR 4,000 transfer)
+    {
+      id: "v_col_1",
+      type: "receipt",
+      date: "2026-12-27",
+      debitAccount: "BANK OF MALDIVES MVR",
+      creditAccount: "HAFIL INVESTMENT",
+      amount: 4000,
+      mode: "bank",
+      referenceNo: "INV-1001",
+    },
+    // Full credit collection for ISLAND MART on Dec 27 (MVR 5,000 cash)
+    {
+      id: "v_col_2",
+      type: "receipt",
+      date: "2026-12-27",
+      debitAccount: "SALES CASH",
+      creditAccount: "ISLAND MART",
+      amount: 5000,
+      mode: "cash",
+      referenceNo: "INV-1003",
+    },
+    // Future Dec 28 collection for L.L CAFE (MVR 1,500) -> MUST NOT reduce Dec 27 balance!
+    {
+      id: "v_col_future",
+      type: "receipt",
+      date: "2026-12-28",
+      debitAccount: "SALES CASH",
+      creditAccount: "L.L CAFE",
+      amount: 1500,
+      mode: "cash",
+    },
+  ];
+
+  // As of Dec 27:
+  // - HAFIL INVESTMENT: 14,320 credit - 4,000 collected = 10,320 balance (todayCredit=4,320, todayCollected=4,000)
+  // - L.L CAFE: 2,500 credit - 0 collected (future Dec 28 voucher excluded) = 2,500 balance
+  // - ISLAND MART: 5,000 - 5,000 = 0 (settled after credit collection -> excluded from open list!)
+  const dec27 = computeDayEndCreditCustomerList("2026-12-27", entries, vouchers, customers);
+  assert.equal(dec27.customers.length, 2);
+  assert.equal(dec27.customers[0].customerName, "HAFIL INVESTMENT");
+  assert.equal(dec27.customers[0].creditSales, 14320);
+  assert.equal(dec27.customers[0].creditCollected, 4000);
+  assert.equal(dec27.customers[0].todayCreditSales, 4320);
+  assert.equal(dec27.customers[0].todayCreditCollected, 4000);
+  assert.equal(dec27.customers[0].balance, 10320);
+
+  assert.equal(dec27.customers[1].customerName, "L.L CAFE");
+  assert.equal(dec27.customers[1].creditSales, 2500);
+  assert.equal(dec27.customers[1].creditCollected, 0);
+  assert.equal(dec27.customers[1].balance, 2500);
+
+  assert.equal(dec27.totalCreditSales, 16820);
+  assert.equal(dec27.totalCreditCollected, 4000);
+  assert.equal(dec27.totalBalance, 12820);
+
+  // As of Dec 26 (before Dec 27 collections):
+  // - HAFIL INVESTMENT: 10,000 (Dec 27 payment must NOT leak back into Dec 26!)
+  // - ISLAND MART: 5,000 (not yet collected on Dec 26!)
+  const dec26 = computeDayEndCreditCustomerList("2026-12-26", entries, vouchers, customers);
+  assert.equal(dec26.customers.length, 2);
+  assert.equal(dec26.customers[0].customerName, "HAFIL INVESTMENT");
+  assert.equal(dec26.customers[0].balance, 10000);
+  assert.equal(dec26.customers[1].customerName, "ISLAND MART");
+  assert.equal(dec26.customers[1].balance, 5000);
+  assert.equal(dec26.totalBalance, 15000);
+});
+
+test("DayEndReportView SSR and Day End PDF render Total Credit Customer List right after Credit Collection", async () => {
+  const store = new Map<string, string>();
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => store.set(k, String(v)),
+    removeItem: (k: string) => store.delete(k),
+    clear: () => store.clear(),
+  };
+  (globalThis as any).window = globalThis;
+
+  const { default: DayEndReportView } = await import(
+    "../../frontend/src/app/components/DayEndReportView.tsx"
+  );
+
+  const today = new Date();
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+
+  const entries: any[] = [
+    {
+      id: "inv_dayend_1",
+      invoiceNo: "INV-9001",
+      type: "out",
+      subType: "billing",
+      date: todayIso,
+      partner: "HAFIL INVESTMENT",
+      paymentType: "credit",
+      grandTotal: 4320,
+    },
+  ];
+  const vouchers: any[] = [
+    {
+      id: "v_dayend_1",
+      type: "receipt",
+      date: todayIso,
+      debitAccount: "SALES CASH",
+      creditAccount: "HAFIL INVESTMENT",
+      amount: 1000,
+      mode: "cash",
+    },
+  ];
+  const customers: any[] = [{ id: "c1", name: "HAFIL INVESTMENT", phone: "+9607771111" }];
+
+  const html = renderToStaticMarkup(
+    React.createElement(DayEndReportView, {
+      entries,
+      vouchers,
+      customers,
+      activeCompanyId: "city_sales",
+    })
+  );
+
+  assert.ok(
+    html.includes("Total Credit Customer List (After Credit Collection)"),
+    "DayEndReportView must render Total Credit Customer List (After Credit Collection) heading"
+  );
+  assert.ok(html.includes("HAFIL INVESTMENT"), "DayEndReportView must list credit customer name");
+  assert.ok(html.includes("3,320.00"), "DayEndReportView must display net balance after credit collection (4,320 - 1,000 = 3,320.00)");
+
+  // Verify placement: Credit Customer List appears AFTER Credit Collection / TOTAL CASH and BEFORE Denomination Breakdown
+  const idxCreditCol = html.indexOf("CREDIT COLLECTION TRANSFER");
+  const idxCustList = html.indexOf("Total Credit Customer List (After Credit Collection)");
+  const idxDenom = html.indexOf("Denomination Breakdown");
+  assert.ok(idxCreditCol > 0 && idxCustList > idxCreditCol && idxDenom > idxCustList, "Credit Customer List must sit right after Credit Collection and before Denomination Breakdown");
+
+  // Verify PDF export with credit customer summary builds cleanly (including pagination check with 30 customers)
+  const manyCustomers = Array.from({ length: 30 }, (_, i) => ({
+    customerName: `CREDIT CUSTOMER ${i + 1}`,
+    creditSales: 5000,
+    creditCollected: 1000,
+    todayCreditSales: 500,
+    todayCreditCollected: 100,
+    balance: 4000,
+    invoiceCount: 2,
+  }));
+  const pdfWithCredits = await buildDayEndPdf(
+    {
+      sheetNo: "2",
+      date: todayIso,
+      totalSales: 4320,
+      creditSales: 4320,
+      transfer: 0,
+      card: 0,
+      creditCollectionCash: 1000,
+      creditCollectionChequeOrCard: 0,
+      creditCollectionTransfer: 0,
+      denominations: { 1000: 0, 500: 0, 100: 0, 50: 0, 20: 0, 10: 0, 5: 0, 2: 0, 1: 0 },
+      lessCashInDrawer: FIXED_CASH_IN_DRAWER,
+    },
+    "city_sales",
+    {
+      customers: manyCustomers,
+      totalCreditSales: 150000,
+      totalCreditCollected: 30000,
+      totalTodayCreditSales: 15000,
+      totalTodayCreditCollected: 3000,
+      totalBalance: 120000,
+    }
+  );
+  assert.ok(pdfWithCredits);
+  assert.ok(pdfWithCredits.getNumberOfPages() >= 2, "Long credit customer list in Day End PDF must paginate cleanly across pages");
 });

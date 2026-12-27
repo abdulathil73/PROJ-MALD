@@ -2558,6 +2558,7 @@ function ReportsPage({
         <DayEndReportView
           entries={entries}
           vouchers={vouchers}
+          customers={customers}
           activeCompanyId={activeCompanyId}
         />
       )}
