@@ -25,6 +25,7 @@ interface CashBillingPaymentPanelProps {
   onSplitInputChange: (method: CashBillingSplitMethod, value: string) => void;
   onAutofillMethod: (method: CashBillingSplitMethod) => void;
   onResetSplit: () => void;
+  cashManuallyEdited?: boolean;
   compact?: boolean;
 }
 
@@ -64,11 +65,14 @@ export default function CashBillingPaymentPanel({
   onSplitInputChange,
   onAutofillMethod,
   onResetSplit,
+  cashManuallyEdited = false,
   compact = false,
 }: CashBillingPaymentPanelProps) {
   const safeGrandTotal = roundMoney(Math.max(0, grandTotal || 0));
   const totalAllocated = getSplitTotalAllocated(splitAmounts);
   const hasAnyEntered = totalAllocated > 0;
+  const hasNonCashOrCustomSplit =
+    splitAmounts.transfer > 0 || splitAmounts.card > 0 || cashManuallyEdited;
   const diff = roundMoney(safeGrandTotal - totalAllocated);
   const isMatched = hasAnyEntered && safeGrandTotal > 0 && Math.abs(diff) <= 0.05;
   const isOver = hasAnyEntered && diff < -0.05;
@@ -110,7 +114,11 @@ export default function CashBillingPaymentPanel({
                 {isMatched ? (
                   <span className="px-1.5 py-0.2 rounded bg-primary/15 text-primary border border-primary/30 text-[10px] font-bold inline-flex items-center gap-1">
                     <CircleCheck size={10} />
-                    {activeCount > 1 ? `Paid (${activeCount} methods)` : "Paid Fully"}
+                    {activeCount > 1
+                      ? `Paid (${activeCount} methods)`
+                      : splitAmounts.cash > 0
+                      ? "Full Cash"
+                      : "Paid Fully"}
                   </span>
                 ) : isOver ? (
                   <span className="px-1.5 py-0.2 rounded bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30 text-[10px] font-bold">
@@ -126,14 +134,14 @@ export default function CashBillingPaymentPanel({
           </div>
         </div>
 
-        {hasAnyEntered && (
+        {hasNonCashOrCustomSplit && (
           <button
             type="button"
             onClick={onResetSplit}
             className="px-1.5 py-0.5 rounded border border-border bg-secondary/50 hover:bg-secondary text-muted-foreground hover:text-foreground text-[9.5px] tabular-nums font-bold uppercase flex items-center gap-1 transition-colors cursor-pointer"
-            title="Clear all split payment amounts"
+            title="Reset payment back to 100% Cash"
           >
-            <RotateCcw size={10} /> Clear Split
+            <RotateCcw size={10} /> Reset Cash
           </button>
         )}
       </div>
@@ -149,9 +157,24 @@ export default function CashBillingPaymentPanel({
           const Icon = meta.icon;
           const numericVal = splitAmounts[method];
           const isPositive = numericVal > 0;
-          const fillAmount = roundMoney(
-            Math.max(0, safeGrandTotal - (totalAllocated - numericVal))
-          );
+          const fillAmount =
+            method === "cash"
+              ? roundMoney(Math.max(0, safeGrandTotal - splitAmounts.transfer - splitAmounts.card))
+              : !cashManuallyEdited
+              ? roundMoney(
+                  Math.max(
+                    0,
+                    safeGrandTotal - (method === "transfer" ? splitAmounts.card : splitAmounts.transfer)
+                  )
+                )
+              : roundMoney(Math.max(0, safeGrandTotal - (totalAllocated - numericVal)));
+          const isAlreadyFilled = safeGrandTotal > 0 && Math.abs(fillAmount - numericVal) <= 0.005;
+          const fillLabel =
+            !isPositive && safeGrandTotal > 0 && Math.abs(fillAmount - safeGrandTotal) <= 0.005
+              ? "Full"
+              : fillAmount > 0 && !isPositive
+              ? `+${fmtAmount(fillAmount, 0)}`
+              : "Fill";
 
           return (
             <div
@@ -176,19 +199,15 @@ export default function CashBillingPaymentPanel({
                   <button
                     type="button"
                     onClick={() => onAutofillMethod(method)}
-                    disabled={safeGrandTotal <= 0 || fillAmount <= 0}
+                    disabled={safeGrandTotal <= 0 || fillAmount <= 0 || isAlreadyFilled}
                     className={`px-1.5 py-0.5 rounded border text-[9px] tabular-nums font-bold uppercase transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${meta.fillBtn}`}
                     title={
-                      fillAmount > 0
+                      fillAmount > 0 && !isAlreadyFilled
                         ? `Fill MVR ${fmtAmount(fillAmount)} into ${PAYMENT_METHOD_LABELS[method]}`
-                        : `No remaining balance to fill`
+                        : `Already allocated`
                     }
                   >
-                    {!hasAnyEntered && safeGrandTotal > 0
-                      ? "Full"
-                      : fillAmount > 0 && !isPositive
-                      ? `+${fmtAmount(fillAmount, 0)}`
-                      : "Fill"}
+                    {fillLabel}
                   </button>
                 )}
               </div>
@@ -219,19 +238,15 @@ export default function CashBillingPaymentPanel({
                 <button
                   type="button"
                   onClick={() => onAutofillMethod(method)}
-                  disabled={safeGrandTotal <= 0 || fillAmount <= 0}
+                  disabled={safeGrandTotal <= 0 || fillAmount <= 0 || isAlreadyFilled}
                   className={`px-1.5 py-0.5 rounded border text-[9px] tabular-nums font-bold uppercase transition-colors cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed ${meta.fillBtn}`}
                   title={
-                    fillAmount > 0
+                    fillAmount > 0 && !isAlreadyFilled
                       ? `Fill MVR ${fmtAmount(fillAmount)} into ${PAYMENT_METHOD_LABELS[method]}`
-                      : `No remaining balance to fill`
+                      : `Already allocated`
                   }
                 >
-                  {!hasAnyEntered && safeGrandTotal > 0
-                    ? "Full"
-                    : fillAmount > 0 && !isPositive
-                    ? `+${fmtAmount(fillAmount, 0)}`
-                    : "Fill"}
+                  {fillLabel}
                 </button>
               )}
             </div>

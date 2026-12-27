@@ -1,12 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   CASH_BILLING_PAYMENT_METHODS,
+  EMPTY_SPLIT_PAYMENT_INPUTS,
+  applyCashBillingAutofill,
+  applyCashBillingSplitChange,
   computeAutofillSplitAmount,
   getEntryCreditPaidAmount,
   hydrateCashBillingPaymentState,
   isCashSalesBillingMode,
   parseSplitPaymentInputs,
+  reconcileCashAutoTally,
   resolveBillingPayments,
 } from "../../frontend/src/app/utils/splitPaymentUtils.ts";
 
@@ -204,4 +210,169 @@ test("hydrateCashBillingPaymentState restores split and single methods cleanly",
     payments: [{ method: "credit", amount: 100 }],
   });
   assert.equal(pureCredit.billingMode, "credit");
+});
+
+test("Sales Billing auto-fills total bill into Cash and auto-tallies Cash when Transfer and Card are entered (1000 -> 700 -> 500)", () => {
+  // 1. Bill total is 1000 -> automatically goes to Cash (1000.00)
+  const initial = reconcileCashAutoTally(EMPTY_SPLIT_PAYMENT_INPUTS, 1000);
+  assert.deepEqual(initial, { cash: "1000.00", transfer: "", card: "" });
+
+  // 2. User enters Transfer = 300 -> Cash automatically tallies to 700.00
+  const afterTransfer = applyCashBillingSplitChange(initial, "transfer", "300", 1000);
+  assert.deepEqual(afterTransfer, { cash: "700.00", transfer: "300", card: "" });
+
+  const resolvedAfterTransfer = resolveBillingPayments({
+    transactionType: "billing",
+    paymentType: "cash",
+    splitPayments: parseSplitPaymentInputs(afterTransfer),
+    grandTotal: 1000,
+  });
+  assert.equal(resolvedAfterTransfer.isValid, true);
+  assert.deepEqual(resolvedAfterTransfer.payments, [
+    { method: "cash", amount: 700 },
+    { method: "transfer", amount: 300 },
+  ]);
+
+  // 3. User enters Card = 200 -> Cash automatically tallies to 500.00
+  const afterCard = applyCashBillingSplitChange(afterTransfer, "card", "200", 1000);
+  assert.deepEqual(afterCard, { cash: "500.00", transfer: "300", card: "200" });
+
+  const resolvedAfterCard = resolveBillingPayments({
+    transactionType: "billing",
+    paymentType: "cash",
+    splitPayments: parseSplitPaymentInputs(afterCard),
+    grandTotal: 1000,
+  });
+  assert.equal(resolvedAfterCard.isValid, true);
+  assert.deepEqual(resolvedAfterCard.payments, [
+    { method: "cash", amount: 500 },
+    { method: "transfer", amount: 300 },
+    { method: "card", amount: 200 },
+  ]);
+
+  // 4. Adding another item making bill 1500 tallies Cash up to 1000.00 while preserving Transfer 300 & Card 200
+  const afterCartIncrease = reconcileCashAutoTally(afterCard, 1500);
+  assert.deepEqual(afterCartIncrease, { cash: "1000.00", transfer: "300", card: "200" });
+
+  // 5. Clearing Transfer tallies Cash back up to 800.00 (1000 - 200 card)
+  const afterClearTransfer = applyCashBillingSplitChange(afterCard, "transfer", "", 1000);
+  assert.deepEqual(afterClearTransfer, { cash: "800.00", transfer: "", card: "200" });
+
+  // 6. Full Transfer (1000) sets Cash to "" (0) so invoice resolves as 100% Transfer
+  const fullTransfer = applyCashBillingAutofill(initial, "transfer", 1000, false);
+  assert.deepEqual(fullTransfer, { cash: "", transfer: "1000.00", card: "" });
+  const resolvedTransferOnly = resolveBillingPayments({
+    transactionType: "billing",
+    paymentType: "cash",
+    splitPayments: parseSplitPaymentInputs(fullTransfer),
+    grandTotal: 1000,
+  });
+  assert.equal(resolvedTransferOnly.isValid, true);
+  assert.equal(resolvedTransferOnly.effectivePaymentType, "transfer");
+
+  // 7. Clicking Fill on Card when Transfer is 300 fills remaining 700 into Card and sets Cash to ""
+  const fillRemainingCard = applyCashBillingAutofill(afterTransfer, "card", 1000, false);
+  assert.deepEqual(fillRemainingCard, { cash: "", transfer: "300", card: "700.00" });
+
+  // 8. Empty cart (grandTotal = 0) clears all fields
+  assert.deepEqual(reconcileCashAutoTally(afterCard, 0), EMPTY_SPLIT_PAYMENT_INPUTS);
+});
+
+test("SSR SalesPage automatically displays full bill total (1000.00) in Cash input and tallies Cash when Transfer/Card are set", async () => {
+  const store = new Map<string, string>();
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => store.set(k, String(v)),
+    removeItem: (k: string) => store.delete(k),
+    clear: () => store.clear(),
+  };
+  (globalThis as any).window = globalThis;
+
+  const { default: SalesPage } = await import("../../frontend/src/app/pages/SalesPage.tsx");
+
+  const products: any[] = [
+    {
+      id: "p1",
+      name: "SUGAR 50KG",
+      category: "Grains",
+      unit: "kg",
+      buyPrice: 400,
+      sellPrice: 500,
+      stock: 100,
+      godownStocks: { CGD: 100 },
+      isPerishable: false,
+      expiryDays: 0,
+    },
+  ];
+
+  // Cart has 1,000 MVR total, no split entered yet -> Cash input MUST auto-populate "1000.00"
+  (globalThis as any).localStorage.setItem(
+    "rjgoc_draft:default:anon:sales.city_sales.billing.cartItems",
+    JSON.stringify([
+      {
+        productId: "p1",
+        godown: "CGD",
+        quantity: 2,
+        pricePerUnit: 500,
+        gstPercent: 0,
+        subTotal: 1000,
+        grandTotal: 1000,
+      },
+    ])
+  );
+
+  const htmlDefaultCash = renderToStaticMarkup(
+    React.createElement(SalesPage, {
+      products,
+      customers: [],
+      suppliers: [],
+      entries: [],
+      activeCompanyId: "city_sales",
+      transactionType: "billing",
+      paymentType: "cash",
+      setPaymentType: () => {},
+      isInvoiceOpen: false,
+      onAddEntry: async () => null,
+      onAddCustomer: async () => null,
+      viewMode: "new",
+      setViewMode: () => {},
+    })
+  );
+
+  assert.match(
+    htmlDefaultCash,
+    /id="cash-split-cash"[^>]*value="1000\.00"/,
+    "Cash input must automatically display 1000.00 for a 1000 MVR bill"
+  );
+
+  // With Transfer = 300 and Card = 200 -> Cash input MUST tally to 500.00
+  (globalThis as any).localStorage.setItem(
+    "rjgoc_draft:default:anon:sales.city_sales.billing.splitPaymentInputs",
+    JSON.stringify({ cash: "1000.00", transfer: "300", card: "200" })
+  );
+
+  const htmlTallied = renderToStaticMarkup(
+    React.createElement(SalesPage, {
+      products,
+      customers: [],
+      suppliers: [],
+      entries: [],
+      activeCompanyId: "city_sales",
+      transactionType: "billing",
+      paymentType: "cash",
+      setPaymentType: () => {},
+      isInvoiceOpen: false,
+      onAddEntry: async () => null,
+      onAddCustomer: async () => null,
+      viewMode: "new",
+      setViewMode: () => {},
+    })
+  );
+  (globalThis as any).localStorage.clear();
+
+  assert.match(
+    htmlTallied,
+    /id="cash-split-cash"[^>]*value="500\.00"/,
+    "Cash input must automatically tally to 500.00 when Transfer=300 and Card=200 on a 1000 MVR bill"
+  );
 });

@@ -94,6 +94,95 @@ export function computeAutofillSplitAmount(
   return roundMoney(Math.max(0, roundMoney(grandTotal) - roundMoney(others)));
 }
 
+/**
+ * Reconciles Cash Billing split inputs so Cash automatically receives the
+ * remaining bill total after Transfer and Card:
+ *   cash = max(0, grandTotal - transfer - card)
+ * Example: bill 1000 -> cash 1000.00; transfer 300 -> cash 700.00; card 200 -> cash 500.00.
+ */
+export function reconcileCashAutoTally(
+  inputs: SplitPaymentInputs,
+  grandTotal: number
+): SplitPaymentInputs {
+  const safeTotal = roundMoney(Math.max(0, Number(grandTotal || 0)));
+  if (safeTotal <= 0) {
+    return { ...EMPTY_SPLIT_PAYMENT_INPUTS };
+  }
+  const parsed = parseSplitPaymentInputs(inputs);
+  const cashRemainder = roundMoney(Math.max(0, safeTotal - parsed.transfer - parsed.card));
+  return {
+    cash: cashRemainder > 0 ? cashRemainder.toFixed(2) : "",
+    transfer: inputs?.transfer || "",
+    card: inputs?.card || "",
+  };
+}
+
+/**
+ * Applies a user edit to a Cash Billing split payment input:
+ * - Editing `transfer` or `card` keeps the exact typed text and automatically
+ *   tallies `cash = max(0, grandTotal - transfer - card)`.
+ * - Editing `cash` directly keeps the user's manual Cash entry untouched.
+ */
+export function applyCashBillingSplitChange(
+  prev: SplitPaymentInputs,
+  method: CashBillingSplitMethod,
+  rawValue: string,
+  grandTotal: number
+): SplitPaymentInputs {
+  const sanitized = rawValue === "" ? "" : rawValue.replace(/[^0-9.]/g, "");
+  const next: SplitPaymentInputs = {
+    cash: prev?.cash || "",
+    transfer: prev?.transfer || "",
+    card: prev?.card || "",
+    [method]: sanitized,
+  };
+  if (method === "cash") {
+    return next;
+  }
+  return reconcileCashAutoTally(next, grandTotal);
+}
+
+/**
+ * Applies a Fill / Full button click for a payment method in Cash Billing:
+ * - `cash`: sets Cash to the exact remaining balance after Transfer + Card.
+ * - `transfer` / `card`: when Cash is auto-tallied (`!cashManuallyEdited`), fills the
+ *   remaining non-cash portion (`grandTotal - otherNonCash`) and auto-tallies Cash to 0;
+ *   when Cash was manually typed, fills the unallocated balance without changing Cash.
+ */
+export function applyCashBillingAutofill(
+  prev: SplitPaymentInputs,
+  method: CashBillingSplitMethod,
+  grandTotal: number,
+  cashManuallyEdited = false
+): SplitPaymentInputs {
+  const safeTotal = roundMoney(Math.max(0, Number(grandTotal || 0)));
+  if (safeTotal <= 0) {
+    return { ...EMPTY_SPLIT_PAYMENT_INPUTS };
+  }
+  if (method === "cash") {
+    return reconcileCashAutoTally(prev, safeTotal);
+  }
+  const parsed = parseSplitPaymentInputs(prev);
+  if (cashManuallyEdited) {
+    const remainder = computeAutofillSplitAmount(parsed, method, safeTotal);
+    return {
+      cash: prev?.cash || "",
+      transfer: prev?.transfer || "",
+      card: prev?.card || "",
+      [method]: remainder > 0 ? remainder.toFixed(2) : "",
+    };
+  }
+  const otherNonCash = method === "transfer" ? parsed.card : parsed.transfer;
+  const fillAmt = roundMoney(Math.max(0, safeTotal - otherNonCash));
+  const next: SplitPaymentInputs = {
+    cash: prev?.cash || "",
+    transfer: prev?.transfer || "",
+    card: prev?.card || "",
+    [method]: fillAmt > 0 ? fillAmt.toFixed(2) : "",
+  };
+  return reconcileCashAutoTally(next, safeTotal);
+}
+
 export interface ResolvedBillingPayment {
   payments: PaymentAllocation[];
   effectivePaymentType: PaymentMethod;

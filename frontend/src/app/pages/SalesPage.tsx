@@ -39,7 +39,8 @@ import CashBillingPaymentPanel from "../components/CashBillingPaymentPanel";
 import {
   EMPTY_SPLIT_PAYMENT_INPUTS,
   PAYMENT_METHOD_LABELS,
-  computeAutofillSplitAmount,
+  applyCashBillingAutofill,
+  applyCashBillingSplitChange,
   getEntryCreditPaidAmount,
   getNormalizedEntryPayments,
   hydrateCashBillingPaymentState,
@@ -47,6 +48,7 @@ import {
   isCashSalesBillingMode,
   isSalesBillingCashLocked,
   parseSplitPaymentInputs,
+  reconcileCashAutoTally,
   resolveBillingPayments,
   type CashBillingSplitMethod,
   type PaymentMethod,
@@ -846,10 +848,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Direct 4-method split payment state (ONLY active in Sales Billing in Cash mode)
+  // Direct 3-method split payment state (ONLY active in Sales Billing in Cash mode)
   const [splitPaymentInputs, setSplitPaymentInputs] = useDraftState<SplitPaymentInputs>(`${__draftScope}.splitPaymentInputs`, {
     ...EMPTY_SPLIT_PAYMENT_INPUTS,
   });
+  const [cashManuallyEdited, setCashManuallyEdited] = useState(false);
   // In-place editing state so editing a posted bill updates that exact bill instead of creating a duplicate
   const [editingEntryId, setEditingEntryId] = useDraftState<string>(`${__draftScope}.editingEntryId`, "");
   const [editingInvoiceNo, setEditingInvoiceNo] = useDraftState<string>(`${__draftScope}.editingInvoiceNo`, "");
@@ -873,14 +876,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // Double-click cart row editing state (active across Quotation, Billing, Delivery Note, Stock Transfer, Credit Note)
   const [editingCartIdx, setEditingCartIdx] = useState<number | null>(null);
   const skipAutoBatchResetRef = useRef(false);
-  const splitPayments = useMemo(
-    () => parseSplitPaymentInputs(splitPaymentInputs),
-    [splitPaymentInputs]
-  );
   const isCashSalesBilling = isCashSalesBillingMode(transactionType, paymentType);
 
   useEffect(() => {
     if (!isCashSalesBilling) {
+      setCashManuallyEdited(false);
       setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
     }
   }, [isCashSalesBilling]);
@@ -1011,6 +1011,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setSelectedPullDeliveryNoteId("");
     setSelectedPullDeliveryNoteNo("");
     setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
+    setCashManuallyEdited(false);
   };
 
   const handleStartNew = () => {
@@ -1080,6 +1081,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     if (transactionType === "billing" && !isQtn && !isDn) {
       const hydrated = hydrateCashBillingPaymentState(activeEditRecord);
       setPaymentType(hydrated.billingMode);
+      setCashManuallyEdited(false);
       setSplitPaymentInputs(hydrated.splitInputs);
     } else if (activeEditRecord.paymentType) {
       setPaymentType(activeEditRecord.paymentType === "credit" ? "credit" : "cash");
@@ -2397,29 +2399,69 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     return false;
   };
 
-  const handleSplitChange = (method: CashBillingSplitMethod, val: string) => {
-    if (val === "") {
-      setSplitPaymentInputs((prev) => ({ ...prev, [method]: "" }));
+  // Automatically put the full bill total into Cash and tally Cash = grandTotal - Transfer - Card
+  // whenever items, discount, or billing mode change (unless user explicitly typed a manual Cash override).
+  useEffect(() => {
+    if (!isCashSalesBilling) return;
+    const total = invoiceTotals.grandTotal;
+    if (total <= 0) {
+      setCashManuallyEdited(false);
+      setSplitPaymentInputs((prev) =>
+        prev.cash || prev.transfer || prev.card ? { ...EMPTY_SPLIT_PAYMENT_INPUTS } : prev
+      );
       return;
     }
-    const sanitized = val.replace(/[^0-9.]/g, "");
-    setSplitPaymentInputs((prev) => ({ ...prev, [method]: sanitized }));
+    if (cashManuallyEdited) return;
+    setSplitPaymentInputs((prev) => {
+      const reconciled = reconcileCashAutoTally(prev, total);
+      if (
+        reconciled.cash === prev.cash &&
+        reconciled.transfer === prev.transfer &&
+        reconciled.card === prev.card
+      ) {
+        return prev;
+      }
+      return reconciled;
+    });
+  }, [isCashSalesBilling, invoiceTotals.grandTotal, cashManuallyEdited]);
+
+  const effectiveSplitInputs = useMemo(() => {
+    if (!isCashSalesBilling) return splitPaymentInputs;
+    if (invoiceTotals.grandTotal <= 0) return EMPTY_SPLIT_PAYMENT_INPUTS;
+    if (cashManuallyEdited) return splitPaymentInputs;
+    return reconcileCashAutoTally(splitPaymentInputs, invoiceTotals.grandTotal);
+  }, [isCashSalesBilling, invoiceTotals.grandTotal, cashManuallyEdited, splitPaymentInputs]);
+
+  const splitPayments = useMemo(
+    () => parseSplitPaymentInputs(effectiveSplitInputs),
+    [effectiveSplitInputs]
+  );
+
+  const handleSplitChange = (method: CashBillingSplitMethod, val: string) => {
+    if (method === "cash") {
+      setCashManuallyEdited(true);
+    } else {
+      setCashManuallyEdited(false);
+    }
+    setSplitPaymentInputs((prev) =>
+      applyCashBillingSplitChange(prev, method, val, invoiceTotals.grandTotal)
+    );
   };
 
   const autofillSplit = (method: CashBillingSplitMethod) => {
-    const remainder = computeAutofillSplitAmount(
-      splitPayments,
-      method,
-      invoiceTotals.grandTotal
+    if (method === "cash") {
+      setCashManuallyEdited(false);
+    }
+    setSplitPaymentInputs((prev) =>
+      applyCashBillingAutofill(prev, method, invoiceTotals.grandTotal, cashManuallyEdited)
     );
-    setSplitPaymentInputs((prev) => ({
-      ...prev,
-      [method]: remainder > 0 ? remainder.toFixed(2) : "",
-    }));
   };
 
   const handleResetSplitPayments = () => {
-    setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
+    setCashManuallyEdited(false);
+    setSplitPaymentInputs(
+      reconcileCashAutoTally(EMPTY_SPLIT_PAYMENT_INPUTS, invoiceTotals.grandTotal)
+    );
   };
 
   async function handleGenerateBill(options?: { sendViberAfterSave?: boolean }) {
@@ -2903,6 +2945,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                       if (transactionType === "billing") {
                         const hydrated = hydrateCashBillingPaymentState(e);
                         setPaymentType(hydrated.billingMode);
+                        setCashManuallyEdited(false);
                         setSplitPaymentInputs(hydrated.splitInputs);
                       } else if (e.paymentType) {
                         setPaymentType(e.paymentType === "credit" ? "credit" : "cash");
@@ -4913,11 +4956,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             <div className="flex-shrink-0">
             <CashBillingPaymentPanel
               grandTotal={invoiceTotals.grandTotal}
-              splitInputs={splitPaymentInputs}
+              splitInputs={effectiveSplitInputs}
               splitAmounts={splitPayments}
               onSplitInputChange={handleSplitChange}
               onAutofillMethod={autofillSplit}
               onResetSplit={handleResetSplitPayments}
+              cashManuallyEdited={cashManuallyEdited}
               compact
             />
             </div>
