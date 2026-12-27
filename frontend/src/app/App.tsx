@@ -16,6 +16,11 @@ import {
   matchesQuotationIdentifier,
   normalizeHoldGodown,
 } from "./utils/quotationHoldUtils";
+import {
+  evaluateCustomerCreditLimit,
+  normalizeCreditPartnerKey,
+} from "./utils/creditLimitUtils";
+import { getNormalizedEntryPayments } from "./utils/splitPaymentUtils";
 import PageErrorBoundary from "./components/PageErrorBoundary";
 
 import "./utils/storageBootstrap";
@@ -2761,6 +2766,36 @@ export default function App() {
       id: `entry_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       invoiceNo: invNo
     };
+
+    // Enforce customer credit amount limit on Sales Billing credit invoices
+    if (
+      newEntry.type === "out" &&
+      (!newEntry.subType || newEntry.subType === "billing" || newEntry.subType === "sales")
+    ) {
+      const pays = getNormalizedEntryPayments(newEntry);
+      const creditPortion =
+        pays.length > 0
+          ? pays.filter((p) => p.method === "credit").reduce((s, p) => s + p.amount, 0)
+          : newEntry.paymentType === "credit"
+          ? computedGrandTotal
+          : 0;
+      if (creditPortion > 0.01) {
+        const matchedCust = customers.find(
+          (c) => c && normalizeCreditPartnerKey(c.name) === normalizeCreditPartnerKey(newEntry.partner)
+        );
+        const creditLimitCheck = evaluateCustomerCreditLimit({
+          customer: matchedCust,
+          partnerName: newEntry.partner,
+          entries,
+          activeCompanyId,
+          proposedCreditAmount: creditPortion,
+        });
+        if (creditLimitCheck.exceeded) {
+          toast.error(creditLimitCheck.message, { id: "sales-credit-limit-exceeded" });
+          return null;
+        }
+      }
+    }
 
     // Strictly enforce Out of Stock & Quotation Held Stock validation for Billing, Delivery Note, and Stock Transfer
     // (Sales Quotation explicitly allows quoting out-of-stock items; Credit Note is a return)

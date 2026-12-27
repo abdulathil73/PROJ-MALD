@@ -41,7 +41,9 @@ router.put("/:id", async (req, res) => {
       res.status(404).json({ error: "Entry not found" });
     }
   } catch (e: any) {
-    res.status(500).json({ error: e.message || "Failed to update entry" });
+    const msg = String(e?.message || "Failed to update entry");
+    const isValidation = /credit amount limit exceeded|accepts cash invoices only|cannot be changed to credit|held by quotation|duplicate supplier invoice/i.test(msg);
+    res.status(isValidation ? 400 : 500).json({ error: msg });
   }
 });
 

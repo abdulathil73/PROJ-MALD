@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import PaymentStamp from "../components/PaymentStamp";
 import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItemsTable";
-import { Package, Warehouse, SlidersHorizontal, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, Unlock, Ban, User, Edit, Filter, CircleCheck, ShoppingCart, History, ArrowLeft, Activity, CreditCard, Send, FileCheck, Loader2 } from "lucide-react";
+import { Package, Warehouse, SlidersHorizontal, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, Unlock, Ban, User, Edit, Filter, CircleCheck, ShoppingCart, History, ArrowLeft, Activity, CreditCard, Send, FileCheck, Loader2, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Analytics, ProductSuggestionItem } from "../types";
 import { getPackingMultiplier, formatPackedStock, formatStockQty } from "../packingUtils";
@@ -29,6 +29,11 @@ import {
   resolveMatchedProductSuggestion,
   resolveSalesLineBilling,
 } from "../utils/salesPriceUtils";
+import {
+  computeSalesCartGrandTotal,
+  evaluateCustomerCreditLimit,
+  type CustomerCreditLimitEvaluation,
+} from "../utils/creditLimitUtils";
 import CashBillingPaymentPanel from "../components/CashBillingPaymentPanel";
 import {
   EMPTY_SPLIT_PAYMENT_INPUTS,
@@ -409,6 +414,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // AI Order Slip & Text Order Importer State
   const [isOrderSlipScannerOpen, setIsOrderSlipScannerOpen] = useState<boolean>(false);
   const [orderSlipInitialTab, setOrderSlipInitialTab] = useState<"image" | "text">("image");
+  // Strict Credit Limit Exceeded popup modal state
+  const [creditLimitPopup, setCreditLimitPopup] = useState<CustomerCreditLimitEvaluation | null>(null);
+  const lastAutoCreditPopupKeyRef = useRef<string>("");
 
   const handleConfirmOrderSlipScan = (data: {
     customer?: Customer;
@@ -2091,11 +2099,38 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     };
 
     const wasEditingIdx = editingCartIdx;
+    const projectedCartItems =
+      wasEditingIdx !== null && wasEditingIdx >= 0 && wasEditingIdx < cartItems.length
+        ? cartItems.map((it, i) => (i === wasEditingIdx ? { ...it, ...newItem } : it))
+        : [...cartItems, newItem];
+
+    // Strict Credit Amount Limit check in Sales Billing (Credit): block adding any amount above remaining credit
+    if (transactionType === "billing" && paymentType === "credit") {
+      const projectedGrandTotal = computeSalesCartGrandTotal(
+        projectedCartItems,
+        discountVal,
+        discountType
+      );
+      const creditCheck = evaluateCustomerCreditLimit({
+        customer: activeCustomer,
+        partnerName: billingCustomerFilterName,
+        entries,
+        activeCompanyId,
+        excludeEntryId: editingEntryId || undefined,
+        proposedCreditAmount: projectedGrandTotal,
+      });
+      if (creditCheck.exceeded) {
+        setCreditLimitPopup(creditCheck);
+        toast.error(creditCheck.message, { id: "sales-credit-limit-exceeded" });
+        return;
+      }
+    }
+
     if (wasEditingIdx !== null && wasEditingIdx >= 0 && wasEditingIdx < cartItems.length) {
-      setCartItems(prev => prev.map((it, i) => (i === wasEditingIdx ? { ...it, ...newItem } : it)));
+      setCartItems(projectedCartItems);
       setEditingCartIdx(null);
     } else {
-      setCartItems(prev => [...prev, newItem]);
+      setCartItems(projectedCartItems);
     }
     
     // Clear item inputs and loop cleanly without slamming suggestion dropdowns open over the cart
@@ -2196,23 +2231,39 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   };
 
   const handleUpdateCartItem = (index: number, updates: Partial<InvoiceItem>) => {
-    setCartItems(prev => {
-      const copy = [...prev];
-      const item = { ...copy[index], ...updates };
-      
-      if (updates.productId && updates.pricePerUnit === undefined) {
-        const prod = products.find(p => p && p.id === updates.productId);
-        if (prod) item.pricePerUnit = prod.sellPrice;
-      }
-      
-      const subTotal = item.quantity * item.pricePerUnit;
-      const tax = subTotal * (item.gstPercent / 100);
-      item.subTotal = subTotal;
-      item.grandTotal = subTotal + tax;
+    const copy = [...cartItems];
+    if (!copy[index]) return;
+    const item = { ...copy[index], ...updates };
 
-      copy[index] = item;
-      return copy;
-    });
+    if (updates.productId && updates.pricePerUnit === undefined) {
+      const prod = products.find(p => p && p.id === updates.productId);
+      if (prod) item.pricePerUnit = prod.sellPrice;
+    }
+
+    const subTotal = item.quantity * item.pricePerUnit;
+    const tax = subTotal * (item.gstPercent / 100);
+    item.subTotal = subTotal;
+    item.grandTotal = subTotal + tax;
+    copy[index] = item;
+
+    if (transactionType === "billing" && paymentType === "credit") {
+      const projectedGrandTotal = computeSalesCartGrandTotal(copy, discountVal, discountType);
+      const creditCheck = evaluateCustomerCreditLimit({
+        customer: activeCustomer,
+        partnerName: billingCustomerFilterName,
+        entries,
+        activeCompanyId,
+        excludeEntryId: editingEntryId || undefined,
+        proposedCreditAmount: projectedGrandTotal,
+      });
+      if (creditCheck.exceeded) {
+        setCreditLimitPopup(creditCheck);
+        toast.error(creditCheck.message, { id: "sales-credit-limit-exceeded" });
+        return;
+      }
+    }
+
+    setCartItems(copy);
   };
 
   const invoiceTotals = useMemo(() => {
@@ -2241,6 +2292,59 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       grandTotal
     };
   }, [cartItems, discountVal, discountType]);
+
+  // Live Customer Credit Limit evaluation (counts ALL existing unpaid credit balances + current Sales Billing credit total)
+  const creditLimitStatus = useMemo(
+    () =>
+      evaluateCustomerCreditLimit({
+        customer: activeCustomer,
+        partnerName: billingCustomerFilterName,
+        entries,
+        activeCompanyId,
+        excludeEntryId: editingEntryId || undefined,
+        proposedCreditAmount:
+          transactionType === "billing" && paymentType === "credit"
+            ? invoiceTotals.grandTotal
+            : 0,
+      }),
+    [
+      activeCustomer,
+      billingCustomerFilterName,
+      entries,
+      activeCompanyId,
+      editingEntryId,
+      transactionType,
+      paymentType,
+      invoiceTotals.grandTotal,
+    ]
+  );
+
+  // Immediately pop up the Credit Limit Exceeded modal whenever a Sales Billing Credit cart crosses remaining credit
+  // (e.g. pulling a quotation/DN/order slip, switching customer, or switching from Cash to Credit)
+  useEffect(() => {
+    if (transactionType === "billing" && paymentType === "credit" && creditLimitStatus.exceeded) {
+      const sig = `${creditLimitStatus.customerName}|${creditLimitStatus.proposedCreditAmount}|${creditLimitStatus.availableCredit}`;
+      if (lastAutoCreditPopupKeyRef.current !== sig) {
+        lastAutoCreditPopupKeyRef.current = sig;
+        setCreditLimitPopup(creditLimitStatus);
+      }
+    } else if (!creditLimitStatus.exceeded) {
+      lastAutoCreditPopupKeyRef.current = "";
+    }
+  }, [transactionType, paymentType, creditLimitStatus]);
+
+  useEffect(() => {
+    if (!creditLimitPopup) return;
+    const onPopupKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        setCreditLimitPopup(null);
+      }
+    };
+    window.addEventListener("keydown", onPopupKeyDown, true);
+    return () => window.removeEventListener("keydown", onPopupKeyDown, true);
+  }, [creditLimitPopup]);
 
   const handleSaveCustomer = async (custData: Omit<Customer, "id">): Promise<boolean> => {
     const newCust = await onAddCustomer(custData);
@@ -2457,9 +2561,20 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
     const { payments, effectivePaymentType, creditAmount, nonCreditPaidAmount, isPaid } = resolvedPayment;
 
-    if (creditAmount > 0 && activeCustomer?.creditLimitAmount && Number(activeCustomer.creditLimitAmount) > 0) {
-      if (creditAmount > Number(activeCustomer.creditLimitAmount)) {
-        toast.warning(`Notice: Credit amount (MVR ${fmtAmount(creditAmount)}) exceeds customer credit limit (MVR ${fmtAmount(activeCustomer.creditLimitAmount)})`);
+    // Hard-block saving any Sales Billing Credit invoice that crosses the customer's remaining credit limit
+    if (transactionType === "billing" && creditAmount > 0.01) {
+      const submitCreditCheck = evaluateCustomerCreditLimit({
+        customer: activeCustomer,
+        partnerName: activeCustomer ? activeCustomer.name : customerSearch.trim(),
+        entries,
+        activeCompanyId,
+        excludeEntryId: editingEntryId || undefined,
+        proposedCreditAmount: creditAmount,
+      });
+      if (submitCreditCheck.exceeded) {
+        setCreditLimitPopup(submitCreditCheck);
+        toast.error(submitCreditCheck.message, { id: "sales-credit-limit-exceeded" });
+        return;
       }
     }
 
@@ -3441,9 +3556,23 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         </span>
                       ) : null}
                       {activeCustomer.creditLimitAmount ? (
-                        <span className="text-[9px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/15 px-1.5 py-0.2 rounded border border-blue-500/30" title={`Credit Limit Amount: MVR ${fmtAmount(activeCustomer.creditLimitAmount)}`}>
-                          Limit: MVR {fmtAmount(activeCustomer.creditLimitAmount)}
-                        </span>
+                        <>
+                          <span className="text-[9px] tabular-nums font-bold text-blue-600 dark:text-blue-400 bg-blue-500/15 px-1.5 py-0.2 rounded border border-blue-500/30" title={`Credit Limit Amount: MVR ${fmtAmount(activeCustomer.creditLimitAmount)}`}>
+                            Limit: MVR {fmtAmount(activeCustomer.creditLimitAmount)}
+                          </span>
+                          {transactionType === "billing" && creditLimitStatus.hasLimit && (
+                            <span
+                              className={`text-[9px] tabular-nums font-bold px-1.5 py-0.2 rounded border ${
+                                creditLimitStatus.availableCredit <= 0 || creditLimitStatus.exceeded
+                                  ? "text-red-600 dark:text-red-400 bg-red-500/15 border-red-500/30"
+                                  : "text-emerald-700 dark:text-emerald-400 bg-emerald-500/15 border-emerald-500/30"
+                              }`}
+                              title={`Already Used Credit: MVR ${fmtAmount(creditLimitStatus.existingUnpaidCredit)} | Available Credit Remaining: MVR ${fmtAmount(creditLimitStatus.availableCredit)}`}
+                            >
+                              Used: MVR {fmtAmount(creditLimitStatus.existingUnpaidCredit)} | Avail: MVR {fmtAmount(creditLimitStatus.availableCredit)}
+                            </span>
+                          )}
+                        </>
                       ) : null}
                     </div>
                   )}
@@ -3758,15 +3887,20 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 </div>
               </div>
 
-              {/* Credit Limit Amount Warning Banner */}
-              {paymentType === "credit" && activeCustomer?.creditLimitAmount && invoiceTotals.grandTotal > activeCustomer.creditLimitAmount ? (
-                <div className="w-full px-3 py-1.5 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center justify-between text-xs tabular-nums text-amber-700 dark:text-amber-400">
+              {/* Strict Credit Limit Exceeded Blocked Banner */}
+              {transactionType === "billing" && paymentType === "credit" && creditLimitStatus.exceeded ? (
+                <div className="w-full px-3 py-1.5 bg-red-500/10 border border-red-500/40 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums text-red-700 dark:text-red-400">
                   <span className="font-bold flex items-center gap-1.5">
-                    CREDIT LIMIT EXCEEDED: Bill total MVR {fmtAmount(invoiceTotals.grandTotal)} exceeds customer's credit limit of MVR {fmtAmount(activeCustomer.creditLimitAmount)}!
+                    <AlertTriangle size={14} className="shrink-0" />
+                    CREDIT LIMIT EXCEEDED (BLOCKED): Limit MVR {fmtAmount(creditLimitStatus.creditLimit)} | Used MVR {fmtAmount(creditLimitStatus.existingUnpaidCredit)} | Available MVR {fmtAmount(creditLimitStatus.availableCredit)} — Bill MVR {fmtAmount(creditLimitStatus.proposedCreditAmount)} cannot be saved on Credit!
                   </span>
-                  <span className="font-bold text-[10px] bg-amber-500/20 px-2 py-0.5 rounded">
-                    Over by MVR {fmtAmount(invoiceTotals.grandTotal - activeCustomer.creditLimitAmount)}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCreditLimitPopup(creditLimitStatus)}
+                    className="font-bold text-[10px] bg-red-600 hover:bg-red-700 text-white px-2 py-0.5 rounded cursor-pointer shrink-0"
+                  >
+                    Over by MVR {fmtAmount(creditLimitStatus.exceededBy)}
+                  </button>
                 </div>
               ) : null}
             </div>
@@ -4901,6 +5035,114 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           activeCompanyId={activeCompanyId}
           onClose={() => setViberShareInvoice(null)}
         />
+      )}
+
+      {/* Credit Amount Limit Exceeded Popup Modal */}
+      {creditLimitPopup && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="credit-limit-popup-title"
+          className="fixed inset-0 z-[130] flex items-center justify-center bg-black/65 p-4 animate-in fade-in duration-150"
+          onClick={() => setCreditLimitPopup(null)}
+        >
+          <div
+            className="w-full max-w-md bg-card border-2 border-red-500/60 rounded-xl shadow-2xl overflow-hidden font-sans text-foreground animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 bg-red-600 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertTriangle size={18} className="shrink-0" />
+                <h3 id="credit-limit-popup-title" className="text-sm font-bold uppercase tracking-wide">
+                  Credit Amount Limit Exceeded
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreditLimitPopup(null)}
+                aria-label="Close credit limit warning"
+                className="p-1 rounded hover:bg-white/20 transition-colors cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3 text-xs">
+              <p className="text-foreground font-semibold leading-relaxed">
+                <strong>{creditLimitPopup.customerName || "This customer"}</strong> is crossing their credit amount limit.
+                {creditLimitPopup.availableCredit > 0 ? (
+                  <>
+                    {" "}The system can only accept up to{" "}
+                    <strong className="text-emerald-700 dark:text-emerald-400">
+                      MVR {fmtAmount(creditLimitPopup.availableCredit)}
+                    </strong>{" "}
+                    in credit — anything above this amount is not allowed.
+                  </>
+                ) : (
+                  <>
+                    {" "}This customer has{" "}
+                    <strong className="text-red-600 dark:text-red-400">MVR 0.00</strong> available credit remaining.
+                    Please collect existing credit or bill in Cash.
+                  </>
+                )}
+              </p>
+
+              <div className="bg-secondary/40 border border-border rounded-lg p-3 space-y-1.5 tabular-nums">
+                <div className="flex justify-between items-center">
+                  <span className="text-muted-foreground font-medium">Customer Credit Limit:</span>
+                  <span className="font-mono font-bold text-foreground">
+                    MVR {fmtAmount(creditLimitPopup.creditLimit)}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-muted-foreground font-medium">Already Used Credit (Unpaid):</span>
+                  <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
+                    MVR {fmtAmount(creditLimitPopup.existingUnpaidCredit)}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center border-t border-border/60 pt-1.5">
+                  <span className="text-foreground font-bold">Available Credit Remaining:</span>
+                  <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                    MVR {fmtAmount(creditLimitPopup.availableCredit)}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-muted-foreground font-medium">Entered Credit Bill Amount:</span>
+                  <span className="font-mono font-bold text-red-600 dark:text-red-400">
+                    MVR {fmtAmount(creditLimitPopup.proposedCreditAmount)}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center border-t border-red-500/30 pt-1.5 text-red-600 dark:text-red-400">
+                  <span className="font-bold">Crossing Limit By:</span>
+                  <span className="font-mono font-bold">
+                    MVR {fmtAmount(creditLimitPopup.exceededBy)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-4 py-3 bg-secondary/20 border-t border-border flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentType("cash");
+                  setCreditLimitPopup(null);
+                  toast.info("Switched to Cash Billing mode.");
+                }}
+                className="px-3 py-1.5 bg-card hover:bg-secondary border border-border text-foreground rounded-lg text-xs font-bold transition-colors cursor-pointer"
+              >
+                Switch to Cash
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreditLimitPopup(null)}
+                className="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold shadow-sm transition-colors cursor-pointer"
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

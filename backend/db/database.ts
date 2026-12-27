@@ -44,6 +44,146 @@ import type {
 
 type QueryRunner = pg.Pool | pg.PoolClient;
 
+function roundMoneyServer(val: number): number {
+  if (!Number.isFinite(val)) return 0;
+  return Math.round((val + Number.EPSILON) * 100) / 100;
+}
+
+function fmtMvrServer(val: number): string {
+  return roundMoneyServer(val).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function normalizeServerPartnerName(raw?: string | null): string {
+  return String(raw || "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+function getServerEntryCreditPortion(entry: {
+  paymentType?: string;
+  payments?: { method?: string; amount?: number }[];
+  grandTotal?: number;
+  subTotal?: number;
+  quantity?: number;
+  pricePerUnit?: number;
+}): number {
+  const pays = Array.isArray(entry.payments)
+    ? entry.payments.filter((p) => p && Number(p.amount) > 0)
+    : [];
+  if (pays.length > 0) {
+    return roundMoneyServer(
+      pays
+        .filter((p) => String(p.method || "").trim().toLowerCase() === "credit")
+        .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+    );
+  }
+  if (String(entry.paymentType || "").trim().toLowerCase() === "credit") {
+    const total =
+      Number(entry.grandTotal || 0) > 0
+        ? Number(entry.grandTotal)
+        : Number(entry.subTotal || 0) > 0
+        ? Number(entry.subTotal)
+        : Number(entry.quantity || 0) * Number(entry.pricePerUnit || 0);
+    return roundMoneyServer(Math.max(0, total));
+  }
+  return 0;
+}
+
+function getServerEntryUnpaidCredit(entry: StockEntry): number {
+  if (!entry || entry.type !== "out") return 0;
+  const sub = String(entry.subType || "").trim().toLowerCase();
+  if (sub && sub !== "billing" && sub !== "sales") return 0;
+  const inv = String(entry.invoiceNo || "").trim().toUpperCase();
+  if (
+    inv.startsWith("QTN") ||
+    inv.startsWith("DN") ||
+    inv.startsWith("DLN") ||
+    inv.startsWith("CRN") ||
+    inv.startsWith("TRN") ||
+    inv.startsWith("LOG")
+  ) {
+    return 0;
+  }
+  if (Boolean((entry as any).isPaid)) return 0;
+
+  const pays = Array.isArray((entry as any).payments) ? (entry as any).payments : [];
+  const hasCredit =
+    String(entry.paymentType || "").trim().toLowerCase() === "credit" ||
+    pays.some((p: any) => p && String(p.method || "").trim().toLowerCase() === "credit" && Number(p.amount) > 0);
+  if (!hasCredit) return 0;
+
+  const billTotal =
+    Number(entry.grandTotal || 0) > 0
+      ? Number(entry.grandTotal)
+      : Number(entry.subTotal || 0) > 0
+      ? Number(entry.subTotal)
+      : Number(entry.quantity || 0) * Number(entry.pricePerUnit || 0);
+  if (billTotal <= 0) return 0;
+
+  const recordedPaid = Number((entry as any).paidAmount || 0);
+  const upfrontNonCredit = pays
+    .filter((p: any) => p && String(p.method || "").trim().toLowerCase() !== "credit" && Number(p.amount) > 0)
+    .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0);
+  const paidAmt = Math.max(recordedPaid, upfrontNonCredit);
+  const remaining = roundMoneyServer(Math.max(0, billTotal - paidAmt));
+  return remaining > 0.01 ? remaining : 0;
+}
+
+/**
+ * Enforces each credit customer's configured `credit_limit_amount` in PostgreSQL:
+ * existing unpaid credit balance + proposed credit amount must never cross the customer's credit limit.
+ */
+async function assertServerCustomerCreditLimit(
+  dbClient: QueryRunner,
+  params: {
+    partnerName?: string | null;
+    proposedCreditAmount: number;
+    allEntries: StockEntry[];
+    excludeEntryId?: string;
+  }
+): Promise<void> {
+  const proposed = roundMoneyServer(Math.max(0, Number(params.proposedCreditAmount || 0)));
+  if (proposed <= 0.01) return;
+
+  const targetKey = normalizeServerPartnerName(params.partnerName);
+  if (!targetKey) return;
+
+  const custRes = await dbClient.query(
+    `SELECT id, name, credit_limit_amount FROM customers`
+  );
+  const matchedCustomer = (custRes.rows || []).find(
+    (c: any) => normalizeServerPartnerName(c?.name) === targetKey
+  );
+  if (!matchedCustomer) return;
+
+  const creditLimit = roundMoneyServer(Math.max(0, Number(matchedCustomer.credit_limit_amount || 0)));
+  if (creditLimit <= 0) return;
+
+  let existingUnpaid = 0;
+  for (const e of params.allEntries || []) {
+    if (!e) continue;
+    if (params.excludeEntryId && e.id === params.excludeEntryId) continue;
+    if (normalizeServerPartnerName(e.partner) !== targetKey) continue;
+    existingUnpaid += getServerEntryUnpaidCredit(e);
+  }
+  existingUnpaid = roundMoneyServer(existingUnpaid);
+
+  const availableCredit = roundMoneyServer(Math.max(0, creditLimit - existingUnpaid));
+  if (proposed > availableCredit + 0.01) {
+    const exceededBy = roundMoneyServer(proposed - availableCredit);
+    const label = String(matchedCustomer.name || params.partnerName || "Customer").trim();
+    throw new Error(
+      `Credit Amount Limit Exceeded for "${label}": Credit Limit is MVR ${fmtMvrServer(creditLimit)}, ` +
+        `existing unpaid credit is MVR ${fmtMvrServer(existingUnpaid)}, so only MVR ${fmtMvrServer(availableCredit)} ` +
+        `is available (attempted MVR ${fmtMvrServer(proposed)}, exceeds limit by MVR ${fmtMvrServer(exceededBy)}).`
+    );
+  }
+}
+
 async function fetchEntriesWithChildren(dbClient: QueryRunner): Promise<StockEntry[]> {
   const [entryRes, itemRes, payRes] = await Promise.all([
     dbClient.query(`SELECT * FROM stock_entries ORDER BY seq_order ASC`),
@@ -990,6 +1130,27 @@ export class Database {
       }
     }
 
+    // Enforce customer credit amount limit on Sales Billing updates:
+    // Allow paying down / reducing unpaid balance or non-credit edits, but block increasing
+    // unpaid credit (or switching to a lower-limit customer) beyond available credit limit.
+    if (isUpdatedSalesBill) {
+      const prevUnpaidOnThisBill = getServerEntryUnpaidCredit(target);
+      const nextUnpaidOnThisBill = getServerEntryUnpaidCredit(updated);
+      const partnerChanged =
+        normalizeServerPartnerName(updated.partner) !== normalizeServerPartnerName(target.partner);
+      if (
+        nextUnpaidOnThisBill > 0.01 &&
+        (nextUnpaidOnThisBill > prevUnpaidOnThisBill + 0.01 || partnerChanged)
+      ) {
+        await assertServerCustomerCreditLimit(client as any, {
+          partnerName: updated.partner,
+          proposedCreditAmount: nextUnpaidOnThisBill,
+          allEntries: allEntriesBefore,
+          excludeEntryId: updated.id,
+        });
+      }
+    }
+
     await persistEntryUpdate(updated, Array.isArray(updates.items), Array.isArray(updates.payments));
 
     // When a Sales Bill or Purchase Bill's items are edited, also keep its linked GRN / Delivery Note in sync
@@ -1375,6 +1536,25 @@ export class Database {
           throw new Error(
             `Customer "${entryData.partner || "CASH"}" accepts Cash invoices only — Credit invoices are not allowed.`
           );
+        }
+        if (isCreditCreate && !isAutoGenerated) {
+          const effectiveBillGrand =
+            entryData.grandTotal !== undefined && Number(entryData.grandTotal) > 0
+              ? Number(entryData.grandTotal)
+              : totalGrand;
+          const proposedCredit = getServerEntryCreditPortion({
+            paymentType: entryData.paymentType,
+            payments: rawPayments,
+            grandTotal: effectiveBillGrand,
+            subTotal: totalSub,
+            quantity: firstItem.quantity,
+            pricePerUnit: firstItem.pricePerUnit,
+          });
+          await assertServerCustomerCreditLimit(client, {
+            partnerName: entryData.partner,
+            proposedCreditAmount: proposedCredit,
+            allEntries: entries,
+          });
         }
       }
       let derivedPaidAmount = (entryData as any).paidAmount;
