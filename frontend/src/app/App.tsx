@@ -463,6 +463,17 @@ export default function App() {
   const [loading, setLoading] = useState(false);
 
   const [salesPaymentType, setSalesPaymentType] = useState<"cash" | "card" | "transfer" | "credit">("cash");
+  const [salesCashLock, setSalesCashLock] = useState<{ locked: boolean; message: string }>({
+    locked: false,
+    message: "",
+  });
+  const salesCashLockRef = useRef(salesCashLock);
+  salesCashLockRef.current = salesCashLock;
+  const handleSalesCashLockChange = useCallback((locked: boolean, message = "") => {
+    setSalesCashLock((prev) =>
+      prev.locked === locked && prev.message === message ? prev : { locked, message }
+    );
+  }, []);
   const [purchasePaymentType, setPurchasePaymentType] = useState<"cash" | "card" | "transfer" | "credit">("cash");
   const [logisticsPaymentType, setLogisticsPaymentType] = useState<"cash" | "card" | "transfer" | "credit">("cash");
 
@@ -1673,10 +1684,23 @@ export default function App() {
           setPage("sales-credit");
           toast.info("[Ctrl + Alt + F8] Credit Note");
         } else if (e.ctrlKey) {
+          if (isSalesBilling && salesCashLockRef.current.locked) {
+            toast.warning(salesCashLockRef.current.message || "Cash invoices cannot be changed to Credit.", {
+              id: "sales-cash-only-lock",
+            });
+            return;
+          }
           setPage("sales-billing");
           setSalesPaymentType("credit");
           toast.info("[Ctrl + F8] Sales Billing (Credit)");
         } else if (isSalesBilling) {
+          if (salesCashLockRef.current.locked) {
+            setSalesPaymentType("cash");
+            toast.warning(salesCashLockRef.current.message || "Cash invoices cannot be changed to Credit.", {
+              id: "sales-cash-only-lock",
+            });
+            return;
+          }
           setSalesPaymentType(prev => {
             const next = prev === "cash" ? "credit" : "cash";
             toast.success(`Payment mode switched to ${next.toUpperCase()} [F8]`);
@@ -1723,6 +1747,13 @@ export default function App() {
       if (keyUpper === "F12" || codeUpper === "F12") {
         e.preventDefault();
         if (isSales) {
+          if (isSalesBilling && salesCashLockRef.current.locked) {
+            setSalesPaymentType("cash");
+            toast.warning(salesCashLockRef.current.message || "Cash invoices cannot be changed to Credit.", {
+              id: "sales-cash-only-lock",
+            });
+            return;
+          }
           setSalesPaymentType(prev => {
             const next = prev === "cash" ? "credit" : "cash";
             toast.success(`Payment mode switched to ${next.toUpperCase()} [F12]`);
@@ -3832,7 +3863,7 @@ export default function App() {
           return <GodownsPage products={products} analytics={analytics} activeCompanyId={activeCompanyId} />;
         case "sales":
         case "sales-billing":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="billing" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} onSalesCashLockChange={handleSalesCashLockChange} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="billing" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-quotation":
           return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="quotation" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-delivery":
@@ -4039,6 +4070,8 @@ export default function App() {
           setSidebarOpen={setSidebarOpen}
           salesPaymentType={salesPaymentType}
           setSalesPaymentType={setSalesPaymentType}
+          salesCashLocked={(page === "sales" || page === "sales-billing") && salesCashLock.locked}
+          salesCashLockMessage={salesCashLock.message}
           purchasePaymentType={purchasePaymentType}
           setPurchasePaymentType={setPurchasePaymentType}
           activeCompanyId={activeCompanyId}

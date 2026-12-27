@@ -37,7 +37,9 @@ import {
   getEntryCreditPaidAmount,
   getNormalizedEntryPayments,
   hydrateCashBillingPaymentState,
+  isCashOnlyCustomerName,
   isCashSalesBillingMode,
+  isSalesBillingCashLocked,
   parseSplitPaymentInputs,
   resolveBillingPayments,
   type CashBillingSplitMethod,
@@ -53,7 +55,7 @@ import { sendInvoiceDirectToViber } from "../utils/viberDirect";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { Select } from "../components/SearchableSelect";
 
-function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
+function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, onSalesCashLockChange, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
   onUpdateEntry?: (id: string, updates: Partial<StockEntry> & Record<string, any>) => Promise<StockEntry | null>;
   onDeleteEntry?: (id: string) => Promise<boolean>;
@@ -69,6 +71,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   isInvoiceOpen: boolean;
   paymentType: "cash" | "card" | "transfer" | "credit";
   setPaymentType: (t: "cash" | "card" | "transfer" | "credit") => void;
+  onSalesCashLockChange?: (locked: boolean, message?: string) => void;
   setPage?: (page: string) => void;
   darkMode?: boolean;
   setDarkMode?: (dark: boolean) => void;
@@ -440,7 +443,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
 
     if (data.paymentType === "credit" || data.paymentType === "cash") {
-      setPaymentType(data.paymentType as any);
+      const scannedName = data.customer?.name || data.customerSearchName || "";
+      if (
+        data.paymentType === "credit" &&
+        transactionType === "billing" &&
+        isCashOnlyCustomerName(scannedName)
+      ) {
+        setPaymentType("cash");
+      } else {
+        setPaymentType(data.paymentType as any);
+      }
     }
 
     if (data.date) {
@@ -1060,6 +1072,37 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   // Same company (active branch + selected customer/company) quotations and delivery notes only in Billing
   const billingCustomerFilterName = (activeCustomer?.name || customerSearch || "").trim();
+
+  const currentEditingEntryRecord = useMemo(
+    () => (editingEntryId ? (entries || []).find((e) => e && e.id === editingEntryId) || null : null),
+    [editingEntryId, entries]
+  );
+
+  // Cash-only lock: Customer "CASH" (and walk-in cash customers) can only be billed as Cash,
+  // and posted Cash invoices can edit products/qty/rates/splits but can NEVER be switched to Credit.
+  const cashOnlyLock = useMemo(
+    () =>
+      isSalesBillingCashLocked({
+        transactionType,
+        partnerName: billingCustomerFilterName,
+        editingEntry: currentEditingEntryRecord,
+      }),
+    [transactionType, billingCustomerFilterName, currentEditingEntryRecord]
+  );
+
+  useEffect(() => {
+    if (cashOnlyLock.locked && paymentType === "credit") {
+      setPaymentType("cash");
+      toast.info(cashOnlyLock.message, { id: "sales-cash-only-lock" });
+    }
+  }, [cashOnlyLock.locked, cashOnlyLock.message, paymentType, setPaymentType]);
+
+  useEffect(() => {
+    onSalesCashLockChange?.(cashOnlyLock.locked, cashOnlyLock.message);
+    return () => {
+      onSalesCashLockChange?.(false, "");
+    };
+  }, [cashOnlyLock.locked, cashOnlyLock.message, onSalesCashLockChange]);
 
   const quotationEntries = useMemo(
     () =>
@@ -2292,15 +2335,36 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       return;
     }
 
+    const submitPartnerName = activeCustomer ? activeCustomer.name : customerSearch.trim();
+    const submitCashLock = isSalesBillingCashLocked({
+      transactionType,
+      partnerName: submitPartnerName,
+      editingEntry: editingEntryRecord || null,
+    });
+    if (submitCashLock.locked && paymentType === "credit") {
+      setPaymentType("cash");
+      toast.error(submitCashLock.message);
+      return;
+    }
+
     const resolvedPayment = resolveBillingPayments({
       transactionType,
-      paymentType,
+      paymentType: submitCashLock.locked ? "cash" : paymentType,
       splitPayments,
       grandTotal: invoiceTotals.grandTotal,
     });
 
     if (!resolvedPayment.isValid) {
       toast.error(resolvedPayment.error || "Invalid payment allocation.");
+      return;
+    }
+
+    if (
+      submitCashLock.locked &&
+      (resolvedPayment.effectivePaymentType === "credit" || resolvedPayment.creditAmount > 0.01)
+    ) {
+      setPaymentType("cash");
+      toast.error(submitCashLock.message);
       return;
     }
 
@@ -3550,9 +3614,19 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   )}
                 </div>
               </div>
-              {/* Payment Mode Selector (CASH & CREDIT ONLY) */}
+              {/* Payment Mode Selector (CASH & CREDIT ONLY — Credit locked when Cash customer or editing Cash invoice) */}
               <div className="w-full sm:w-48">
-                <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">PAYMENT MODE</span>
+                <div className="flex items-center justify-between gap-1 mb-0.5">
+                  <span className="block text-[10px] tabular-nums text-muted-foreground font-bold">PAYMENT MODE</span>
+                  {cashOnlyLock.locked && (
+                    <span
+                      className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-primary/15 text-primary border border-primary/30 text-[9px] font-bold uppercase tracking-wide"
+                      title={cashOnlyLock.message}
+                    >
+                      <Lock size={9} aria-hidden="true" /> Cash Only
+                    </span>
+                  )}
+                </div>
                 <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
                   <button
                     type="button"
@@ -3567,7 +3641,14 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   </button>
                   <button
                     type="button"
+                    disabled={cashOnlyLock.locked}
+                    aria-disabled={cashOnlyLock.locked}
+                    title={cashOnlyLock.locked ? cashOnlyLock.message : "Switch to Credit billing"}
                     onClick={() => {
+                      if (cashOnlyLock.locked) {
+                        toast.warning(cashOnlyLock.message, { id: "sales-cash-only-lock" });
+                        return;
+                      }
                       setPaymentType("credit");
                       const creditDays = Number(activeCustomer?.creditLimitDays) || 0;
                       if (creditDays > 0) {
@@ -3577,11 +3658,14 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                       }
                     }}
                     className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border ${
-                      paymentType === "credit" 
+                      cashOnlyLock.locked
+                        ? "bg-secondary/60 text-muted-foreground/50 border-border/60 cursor-not-allowed opacity-60"
+                        : paymentType === "credit" 
                         ? "bg-amber-600 text-white border-amber-500 font-bold shadow" 
                         : "bg-card text-muted-foreground border-border hover:bg-secondary"
                     }`}
                   >
+                    {cashOnlyLock.locked && <Lock size={10} aria-hidden="true" />}
                     CREDIT
                   </button>
                 </div>
@@ -4630,6 +4714,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           if (pdfDate) setDate(pdfDate);
           if (pdfDueDate) setDueDate(pdfDueDate);
           if (pdfPaymentType) {
+            const pdfPartnerName =
+              (customerId ? customers.find(c => c && c.id === customerId)?.name : "") || partyName || "";
+            const pdfCashLocked = isSalesBillingCashLocked({
+              transactionType,
+              partnerName: pdfPartnerName,
+              editingEntry: currentEditingEntryRecord,
+            }).locked;
             if (transactionType === "billing" && (pdfPaymentType === "card" || pdfPaymentType === "transfer")) {
               setPaymentType("cash");
               const extractedTotal = (items || []).reduce((s: number, it: any) => s + Number(it?.grandTotal || 0), 0);
@@ -4637,6 +4728,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 ...EMPTY_SPLIT_PAYMENT_INPUTS,
                 [pdfPaymentType]: extractedTotal > 0 ? extractedTotal.toFixed(2) : "",
               });
+            } else if (pdfPaymentType === "credit" && pdfCashLocked) {
+              setPaymentType("cash");
             } else {
               setPaymentType(pdfPaymentType);
             }
@@ -4678,6 +4771,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               setCustomerSearch(partyName);
             }
             if (voicePayType) {
+              const voicePartnerName =
+                (customerId ? customers.find(c => c && c.id === customerId)?.name : "") || partyName || "";
+              const voiceCashLocked = isSalesBillingCashLocked({
+                transactionType,
+                partnerName: voicePartnerName,
+                editingEntry: currentEditingEntryRecord,
+              }).locked;
               if (transactionType === "billing" && (voicePayType === "card" || voicePayType === "transfer")) {
                 setPaymentType("cash");
                 const voiceTotal = (items || []).reduce((s: number, it: any) => s + Number(it?.grandTotal || 0), 0);
@@ -4685,6 +4785,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   ...EMPTY_SPLIT_PAYMENT_INPUTS,
                   [voicePayType]: voiceTotal > 0 ? voiceTotal.toFixed(2) : "",
                 });
+              } else if (voicePayType === "credit" && voiceCashLocked) {
+                setPaymentType("cash");
               } else {
                 setPaymentType(voicePayType);
               }

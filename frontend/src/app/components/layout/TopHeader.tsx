@@ -1,6 +1,6 @@
 import { memo } from "react";
 import {
-  ArrowLeft, CreditCard, DollarSign, LogOut, Menu, Moon, Sun, User,
+  ArrowLeft, CreditCard, DollarSign, Lock, LogOut, Menu, Moon, Sun, User,
 } from "lucide-react";
 import { toast } from "sonner";
 import { NAV_ITEMS, PRECONFIGURED_COMPANIES, ALL_COMPANIES_OBJECT, formatDDMMYYYY } from "../../utils/appUtils";
@@ -16,6 +16,8 @@ interface TopHeaderProps {
   setSidebarOpen: (v: boolean) => void;
   salesPaymentType: "cash" | "card" | "transfer" | "credit";
   setSalesPaymentType: (t: "cash" | "card" | "transfer" | "credit") => void;
+  salesCashLocked?: boolean;
+  salesCashLockMessage?: string;
   purchasePaymentType: "cash" | "card" | "transfer" | "credit";
   setPurchasePaymentType: (t: "cash" | "card" | "transfer" | "credit") => void;
   activeCompanyId: string;
@@ -115,6 +117,8 @@ function TopHeader({
   setSidebarOpen,
   salesPaymentType,
   setSalesPaymentType,
+  salesCashLocked = false,
+  salesCashLockMessage = "",
   purchasePaymentType,
   setPurchasePaymentType,
   activeCompanyId,
@@ -210,15 +214,33 @@ function TopHeader({
               </button>
               <button
                 type="button"
-                onClick={() => setSalesPaymentType("credit")}
+                disabled={salesCashLocked}
+                aria-disabled={salesCashLocked}
+                title={salesCashLocked ? (salesCashLockMessage || "Cash invoices only") : "Switch to Credit billing"}
+                onClick={() => {
+                  if (salesCashLocked) {
+                    toast.warning(salesCashLockMessage || "Cash invoices cannot be changed to Credit.", {
+                      id: "sales-cash-only-lock",
+                    });
+                    return;
+                  }
+                  setSalesPaymentType("credit");
+                }}
                 aria-pressed={salesPaymentType === "credit"}
-                className={`flex items-center gap-1.5 px-2.5 min-h-[30px] rounded text-xs font-medium transition-colors cursor-pointer ${
-                  salesPaymentType === "credit"
-                    ? "bg-card text-foreground shadow-2xs border border-border/80"
-                    : "text-muted-foreground hover:text-foreground"
+                className={`flex items-center gap-1.5 px-2.5 min-h-[30px] rounded text-xs font-medium transition-colors ${
+                  salesCashLocked
+                    ? "text-muted-foreground/45 cursor-not-allowed opacity-60"
+                    : salesPaymentType === "credit"
+                    ? "bg-card text-foreground shadow-2xs border border-border/80 cursor-pointer"
+                    : "text-muted-foreground hover:text-foreground cursor-pointer"
                 }`}
               >
-                <CreditCard size={12} aria-hidden="true" /> Credit
+                {salesCashLocked ? (
+                  <Lock size={11} aria-hidden="true" />
+                ) : (
+                  <CreditCard size={12} aria-hidden="true" />
+                )}{" "}
+                Credit
               </button>
             </div>
           )}
@@ -391,18 +413,35 @@ function TopHeader({
             </button>
             <button
               type="button"
-              onClick={() =>
-                showMobileSalesToggle ? setSalesPaymentType("credit") : setPurchasePaymentType("credit")
+              disabled={showMobileSalesToggle && salesCashLocked}
+              aria-disabled={showMobileSalesToggle && salesCashLocked}
+              title={
+                showMobileSalesToggle && salesCashLocked
+                  ? (salesCashLockMessage || "Cash invoices only")
+                  : "Switch to Credit"
               }
+              onClick={() => {
+                if (showMobileSalesToggle && salesCashLocked) {
+                  toast.warning(salesCashLockMessage || "Cash invoices cannot be changed to Credit.", {
+                    id: "sales-cash-only-lock",
+                  });
+                  return;
+                }
+                if (showMobileSalesToggle) setSalesPaymentType("credit");
+                else setPurchasePaymentType("credit");
+              }}
               aria-pressed={
                 showMobileSalesToggle ? salesPaymentType === "credit" : purchasePaymentType === "credit"
               }
-              className={`px-2 min-h-[30px] rounded text-[11px] font-semibold transition-colors cursor-pointer ${
-                (showMobileSalesToggle ? salesPaymentType === "credit" : purchasePaymentType === "credit")
-                  ? "bg-card text-foreground shadow-2xs border border-border/80"
-                  : "text-muted-foreground"
+              className={`px-2 min-h-[30px] rounded text-[11px] font-semibold transition-colors inline-flex items-center gap-1 ${
+                showMobileSalesToggle && salesCashLocked
+                  ? "text-muted-foreground/45 cursor-not-allowed opacity-60"
+                  : (showMobileSalesToggle ? salesPaymentType === "credit" : purchasePaymentType === "credit")
+                  ? "bg-card text-foreground shadow-2xs border border-border/80 cursor-pointer"
+                  : "text-muted-foreground cursor-pointer"
               }`}
             >
+              {showMobileSalesToggle && salesCashLocked && <Lock size={10} aria-hidden="true" />}
               Credit
             </button>
           </div>

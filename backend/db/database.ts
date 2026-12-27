@@ -912,6 +912,43 @@ export class Database {
       invoiceNo: target.invoiceNo || updates.invoiceNo,
     };
 
+    // Enforce Cash-only rule on Sales Billing edits:
+    // - Cash-only customers (e.g. "CASH") cannot be billed or switched to Credit.
+    // - A posted Cash sales invoice can edit products/qty/rates/splits, but can NEVER be changed to Credit.
+    const updSubLower = String(updated.subType || "").trim().toLowerCase();
+    const isUpdatedSalesBill = updated.type === "out" && (!updSubLower || updSubLower === "billing" || updSubLower === "sales");
+    if (isUpdatedSalesBill) {
+      const cashOnlyNames = new Set([
+        "cash",
+        "cash customer",
+        "cash sale",
+        "cash sales",
+        "counter cash",
+        "walk-in",
+        "walk-in customer",
+        "walkin",
+        "walkin customer",
+        "cash a/c",
+        "cash account",
+      ]);
+      const hasCreditIn = (payType?: string, pays?: any[]) =>
+        String(payType || "").trim().toLowerCase() === "credit" ||
+        (Array.isArray(pays) &&
+          pays.some((p) => p && String(p.method || "").trim().toLowerCase() === "credit" && Number(p.amount) > 0));
+      const normPartner = String(updated.partner || "").trim().replace(/\s+/g, " ").toLowerCase();
+      const targetWasCash = !hasCreditIn(target.paymentType, (target as any).payments);
+      const nextIsCredit = hasCreditIn(updated.paymentType, (updated as any).payments);
+
+      if (nextIsCredit && cashOnlyNames.has(normPartner)) {
+        throw new Error(`Customer "${updated.partner || "CASH"}" accepts Cash invoices only — cannot change to Credit.`);
+      }
+      if (nextIsCredit && targetWasCash) {
+        throw new Error(
+          "Cash sales invoices cannot be changed to Credit. You can edit products, quantities, rates, or Cash/Card/Transfer payments, but the invoice must remain Cash."
+        );
+      }
+    }
+
     // Recompute summary header fields whenever items are edited
     if (Array.isArray(updates.items) && updates.items.length > 0) {
       const items = updates.items;
@@ -1316,6 +1353,30 @@ export class Database {
           )
         : [];
       const isSalesBilling = entryData.type === "out" && (subTypeLower === "billing" || !subTypeLower);
+      if (isSalesBilling) {
+        const cashOnlyNames = new Set([
+          "cash",
+          "cash customer",
+          "cash sale",
+          "cash sales",
+          "counter cash",
+          "walk-in",
+          "walk-in customer",
+          "walkin",
+          "walkin customer",
+          "cash a/c",
+          "cash account",
+        ]);
+        const normPartner = String(entryData.partner || "").trim().replace(/\s+/g, " ").toLowerCase();
+        const isCreditCreate =
+          String(entryData.paymentType || "").trim().toLowerCase() === "credit" ||
+          rawPayments.some((p) => String(p.method || "").trim().toLowerCase() === "credit" && Number(p.amount) > 0);
+        if (cashOnlyNames.has(normPartner) && isCreditCreate) {
+          throw new Error(
+            `Customer "${entryData.partner || "CASH"}" accepts Cash invoices only — Credit invoices are not allowed.`
+          );
+        }
+      }
       let derivedPaidAmount = (entryData as any).paidAmount;
       let derivedIsPaid = (entryData as any).isPaid;
       if (isSalesBilling && rawPayments.length > 0 && derivedPaidAmount === undefined) {

@@ -309,3 +309,102 @@ export function hydrateCashBillingPaymentState(entry: {
     splitInputs: inputs,
   };
 }
+
+const CASH_ONLY_CUSTOMER_NAMES = new Set([
+  "cash",
+  "cash customer",
+  "cash sale",
+  "cash sales",
+  "counter cash",
+  "walk-in",
+  "walk-in customer",
+  "walkin",
+  "walkin customer",
+  "cash a/c",
+  "cash account",
+]);
+
+/** Returns true when the customer name represents a Cash-only / walk-in customer (e.g. "CASH"). */
+export function isCashOnlyCustomerName(partnerName?: string | null): boolean {
+  const normalized = String(partnerName || "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+  if (!normalized) return false;
+  return CASH_ONLY_CUSTOMER_NAMES.has(normalized);
+}
+
+/** Returns true if an entry represents a posted Cash (non-credit) Sales Billing invoice. */
+export function isCashBillingEntry(
+  entry?: {
+    type?: string;
+    subType?: string;
+    paymentType?: string;
+    payments?: { method?: string; amount?: number }[];
+  } | null
+): boolean {
+  if (!entry) return false;
+  if (entry.type && entry.type !== "out") return false;
+  const sub = String(entry.subType || "").trim().toLowerCase();
+  const isBilling = !sub || sub === "billing" || sub === "sales";
+  if (!isBilling) return false;
+  if (String(entry.paymentType || "").trim().toLowerCase() === "credit") return false;
+  if (
+    Array.isArray(entry.payments) &&
+    entry.payments.some(
+      (p) => p && String(p.method || "").trim().toLowerCase() === "credit" && Number(p.amount) > 0
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export interface SalesBillingCashLockResult {
+  locked: boolean;
+  reason: "cash_customer" | "cash_invoice_edit" | null;
+  message: string;
+}
+
+/**
+ * Determines whether Sales Billing must stay strictly in Cash mode (no Credit allowed):
+ * 1. Customer is a Cash-only customer (e.g. "CASH") -> Cash invoices only, never Credit.
+ * 2. Editing an existing posted Cash Sales Invoice -> can edit products, qty, rates, splits, etc.,
+ *    but cannot change Cash to Credit.
+ */
+export function isSalesBillingCashLocked(params: {
+  transactionType?: string;
+  partnerName?: string | null;
+  editingEntry?: {
+    type?: string;
+    subType?: string;
+    paymentType?: string;
+    partner?: string;
+    payments?: { method?: string; amount?: number }[];
+  } | null;
+}): SalesBillingCashLockResult {
+  const tx = String(params.transactionType || "billing").trim().toLowerCase();
+  if (tx !== "billing" && tx !== "sales" && tx !== "") {
+    return { locked: false, reason: null, message: "" };
+  }
+
+  if (isCashOnlyCustomerName(params.partnerName)) {
+    const label = String(params.partnerName || "CASH").trim();
+    return {
+      locked: true,
+      reason: "cash_customer",
+      message: `Customer "${label}" accepts Cash invoices only — Credit billing is not allowed.`,
+    };
+  }
+
+  if (params.editingEntry && isCashBillingEntry(params.editingEntry)) {
+    return {
+      locked: true,
+      reason: "cash_invoice_edit",
+      message:
+        "Cash invoices cannot be changed to Credit. You can edit products, quantities, rates, or Cash/Card/Transfer payments, but the invoice must stay Cash.",
+    };
+  }
+
+  return { locked: false, reason: null, message: "" };
+}
