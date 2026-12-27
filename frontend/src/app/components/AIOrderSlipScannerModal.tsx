@@ -1,41 +1,81 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { Upload, Image as ImageIcon, SlidersHorizontal, X, CircleCheck, AlertCircle, Plus, Trash2, ZoomIn, ZoomOut, RotateCw, RefreshCw, FileText, CheckCheck, HelpCircle, ClipboardPaste, AlignLeft } from "lucide-react";
+import {
+  Upload,
+  Image as ImageIcon,
+  SlidersHorizontal,
+  X,
+  CircleCheck,
+  AlertCircle,
+  Plus,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+  RotateCw,
+  RefreshCw,
+  FileText,
+  CheckCheck,
+  HelpCircle,
+  ClipboardPaste,
+  AlignLeft,
+} from "lucide-react";
 import { toast } from "sonner";
+import type { Customer, Product, StockEntry } from "../types";
 import { formatPackedStock } from "../packingUtils";
-import { fmtAmount, getCompanyGodowns, getGodownDisplayName } from "../utils/appUtils";
+import {
+  computeProductGodownBatches,
+  fmtAmount,
+  getBestGodownForProduct,
+  getCompanyGodowns,
+  getExactPurchaseExpiryDate,
+  getGodownDisplayName,
+  getProductAllPackingTypes,
+  getProductRecordedSellPrice,
+} from "../utils/appUtils";
+import {
+  computeSalesOrderSlipTotals,
+  matchCustomerInSalesDirectory,
+  normalizeSlipDateToIso,
+  normalizeSlipPaymentType,
+  parseSalesOrderSlipText,
+  recalcOrderSlipLine,
+  resolveOrderSlipItemToSalesFormat,
+  type ResolvedOrderSlipItem,
+  type SalesOrderSlipExtractedData,
+  type SalesOrderSlipExtractedItem,
+} from "../utils/orderSlipUtils";
+import { isCashOnlyCustomerName } from "../utils/splitPaymentUtils";
+import { preparePdfPageImagesIfScanned } from "../utils/pdfClientHelper";
 import { DDMMYYYYDateInput } from "./SharedWidgets";
 import { Select } from "./SearchableSelect";
 
-export interface Product {
-  id: string;
-  name: string;
-  category: string;
-  unit: string;
-  buyPrice: number;
-  sellPrice: number;
-  stock: number;
-  godownStocks?: Record<string, number>;
-}
+export type { Product, Customer };
+export type VerifiedItem = ResolvedOrderSlipItem;
 
-export interface Customer {
-  id: string;
-  name: string;
-  address?: string;
-  phone?: string;
-  gstNo?: string;
-}
-
-export interface VerifiedItem {
-  id: string;
-  rawName: string;
-  productId: string;
-  productName: string;
-  quantity: number;
-  packingType: string;
-  pricePerUnit: number;
-  confidence: number; // 0 to 100
-  godown?: string;
-  expiryDate?: string;
+export interface OrderSlipConfirmPayload {
+  customer?: Customer;
+  customerSearchName?: string;
+  customerPhone?: string;
+  salesPerson?: string;
+  paymentType?: "cash" | "credit" | "transfer" | "card" | "online" | "cheque";
+  date?: string;
+  reference?: string;
+  poNumber?: string;
+  invoiceNo?: string;
+  items: Array<{
+    productId: string;
+    productName: string;
+    quantity: number;
+    packingType: string;
+    unit?: string;
+    pricePerUnit: number;
+    gstPercent: number;
+    gstAmount: number;
+    subTotal: number;
+    grandTotal: number;
+    godown?: string;
+    expiryDate?: string;
+    buyPrice?: number;
+  }>;
 }
 
 interface AIOrderSlipScannerModalProps {
@@ -44,28 +84,12 @@ interface AIOrderSlipScannerModalProps {
   initialTab?: "image" | "text";
   products: Product[];
   customers: Customer[];
+  entries?: StockEntry[];
   activeCompanyId: string;
-  onConfirmAndLoadCart: (data: {
-    customer?: Customer;
-    customerSearchName?: string;
-    salesPerson?: string;
-    paymentType?: "cash" | "credit" | "online" | "cheque" | "transfer";
-    date?: string;
-    poNumber?: string;
-    items: Array<{
-      productId: string;
-      productName: string;
-      quantity: number;
-      packingType: string;
-      pricePerUnit: number;
-      gstPercent: number;
-      subTotal: number;
-      grandTotal: number;
-      godown?: string;
-      expiryDate?: string;
-    }>;
-  }) => void;
+  onConfirmAndLoadCart: (data: OrderSlipConfirmPayload) => void;
 }
+
+const GST_RATE_OPTIONS = [0, 5, 8, 12, 16, 18, 28];
 
 export default function AIOrderSlipScannerModal({
   isOpen,
@@ -73,30 +97,38 @@ export default function AIOrderSlipScannerModal({
   initialTab = "image",
   products = [],
   customers = [],
+  entries = [],
   activeCompanyId,
   onConfirmAndLoadCart,
 }: AIOrderSlipScannerModalProps) {
   const [activeTab, setActiveTab] = useState<"image" | "text">(initialTab);
   const [orderText, setOrderText] = useState<string>("");
   const [imagePreview, setImagePreview] = useState<string | null>(null);
-  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [uploadedFileName, setUploadedFileName] = useState<string>("");
+  const [uploadedIsPdf, setUploadedIsPdf] = useState<boolean>(false);
   const [isScanning, setIsScanning] = useState(false);
-  const [scanProgressMessage, setScanProgressMessage] = useState("Reading order slip and matching against product stock...");
+  const [scanProgressMessage, setScanProgressMessage] = useState(
+    "Reading order slip in Sales Invoice format..."
+  );
 
   // Zoom & Pan state
   const [zoomLevel, setZoomLevel] = useState(1);
   const [rotation, setRotation] = useState(0);
 
-  // Extracted Header Info
+  // Extracted Header Info (Sales Invoice Format)
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
   const [guestCustomerName, setGuestCustomerName] = useState<string>("");
+  const [extractedCustomerAddress, setExtractedCustomerAddress] = useState<string>("");
+  const [extractedCustomerPhone, setExtractedCustomerPhone] = useState<string>("");
+  const [extractedCustomerGstin, setExtractedCustomerGstin] = useState<string>("");
   const [salesPerson, setSalesPerson] = useState<string>("");
-  const [paymentType, setPaymentType] = useState<"cash" | "credit">("cash");
-  const [poNumber, setPoNumber] = useState<string>("");
+  const [paymentType, setPaymentType] = useState<"cash" | "credit" | "transfer" | "card">("cash");
+  const [reference, setReference] = useState<string>("");
+  const [invoiceNo, setInvoiceNo] = useState<string>("");
   const [orderDate, setOrderDate] = useState<string>(new Date().toISOString().split("T")[0]);
 
-  // Verified Items Array
-  const [items, setItems] = useState<VerifiedItem[]>([]);
+  // Verified Items Array (Sales Invoice columns: Product | Packing Type | Quantity | Rate | GST Amt | Expiry Date | Total Rate + Godown)
+  const [items, setItems] = useState<ResolvedOrderSlipItem[]>([]);
   const companyGodowns = useMemo(() => {
     const list = getCompanyGodowns(activeCompanyId);
     return list.length > 0 ? list : ["CGD"];
@@ -107,16 +139,36 @@ export default function AIOrderSlipScannerModal({
   const applyGodownToAll = (g: string) => {
     setBulkGodown(g);
     if (!g) return;
-    setItems(prev => prev.map(it => ({ ...it, godown: g })));
+    setItems((prev) => prev.map((it) => ({ ...it, godown: g })));
   };
 
   const applyExpiryToAll = (exp: string) => {
     setBulkExpiryDate(exp);
-    setItems(prev => prev.map(it => ({ ...it, expiryDate: exp })));
+    setItems((prev) => prev.map((it) => ({ ...it, expiryDate: exp })));
   };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
+
+  const selectedCustomerObj = useMemo(
+    () => customers.find((c) => c && c.id === selectedCustomerId) || null,
+    [customers, selectedCustomerId]
+  );
+
+  const resolvedPartnerName = selectedCustomerObj?.name || guestCustomerName.trim();
+  const resolvedPartnerAddress = selectedCustomerObj?.address || extractedCustomerAddress;
+  const resolvedPartnerPhone =
+    selectedCustomerObj?.phone ||
+    (selectedCustomerObj as any)?.viberNumber ||
+    extractedCustomerPhone;
+  const resolvedPartnerGstin = selectedCustomerObj?.gstNo || extractedCustomerGstin;
+  const cashOnlyCustomer = isCashOnlyCustomerName(resolvedPartnerName);
+
+  useEffect(() => {
+    if (cashOnlyCustomer && paymentType === "credit") {
+      setPaymentType("cash");
+    }
+  }, [cashOnlyCustomer, paymentType]);
 
   // Sync active tab whenever modal opens
   useEffect(() => {
@@ -128,7 +180,7 @@ export default function AIOrderSlipScannerModal({
     }
   }, [isOpen, initialTab]);
 
-  // Focus and Paste Listener for Ctrl+V (supports both image screenshots and plain text orders)
+  // Focus and Paste Listener for Ctrl+V (supports images, PDFs, and plain text Sales Invoice / Order Slip)
   useEffect(() => {
     if (!isOpen) return;
 
@@ -137,19 +189,18 @@ export default function AIOrderSlipScannerModal({
       if (clipboardItems) {
         for (let i = 0; i < clipboardItems.length; i++) {
           const item = clipboardItems[i];
-          if (item.type.startsWith("image/")) {
+          if (item.type.startsWith("image/") || item.type === "application/pdf") {
             const file = item.getAsFile();
             if (file) {
               setActiveTab("image");
-              void processImageFile(file);
-              toast.success("Image pasted from clipboard!");
+              void processDocumentFile(file);
+              toast.success("Order slip pasted from clipboard!");
               return;
             }
           }
         }
       }
 
-      // If pasting plain text outside an input/textarea/select, switch to Paste Text tab and extract
       const activeEl = document.activeElement as HTMLElement | null;
       const isTypingInField =
         activeEl &&
@@ -171,7 +222,7 @@ export default function AIOrderSlipScannerModal({
 
     window.addEventListener("paste", handlePaste);
     return () => window.removeEventListener("paste", handlePaste);
-  }, [isOpen, products, customers]);
+  }, [isOpen, products, customers, entries]);
 
   // Keyboard shortcuts: Escape to close, Ctrl+Enter to confirm
   useEffect(() => {
@@ -189,222 +240,77 @@ export default function AIOrderSlipScannerModal({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, items, selectedCustomerId, guestCustomerName, salesPerson, paymentType, poNumber]);
+  }, [
+    isOpen,
+    items,
+    selectedCustomerId,
+    guestCustomerName,
+    extractedCustomerPhone,
+    salesPerson,
+    paymentType,
+    reference,
+    invoiceNo,
+    orderDate,
+  ]);
 
   if (!isOpen) return null;
 
-  // Helper catalog matcher for finding products in company database
-  const matchProductInCatalog = (rawText: string): { product: Product | null; confidence: number } => {
-    if (!rawText || products.length === 0) return { product: null, confidence: 0 };
-
-    const cleanRaw = rawText.toLowerCase().trim();
-
-    // 1. Exact Name match
-    const exact = products.find(p => p.name.toLowerCase().trim() === cleanRaw);
-    if (exact) return { product: exact, confidence: 100 };
-
-    // 2. Substring match
-    const substringMatch = products.find(
-      p => p.name.length >= 3 && (p.name.toLowerCase().includes(cleanRaw) || cleanRaw.includes(p.name.toLowerCase()))
-    );
-    if (substringMatch) return { product: substringMatch, confidence: 85 };
-
-    // 3. Word token similarity match
-    const rawTokens = cleanRaw.split(/[\s,.\-_/()\[\]]+/).filter(t => t.length >= 3 && !/^\d+$/.test(t));
-    if (rawTokens.length === 0) return { product: null, confidence: 0 };
-
-    let bestProduct: Product | null = null;
-    let bestScore = 0;
-
-    products.forEach(p => {
-      const pTokens = p.name.toLowerCase().split(/[\s,.\-_/()\[\]]+/).filter(t => t.length >= 3 && !/^\d+$/.test(t));
-      let matches = 0;
-      rawTokens.forEach(rt => {
-        if (pTokens.some(pt => pt.includes(rt) || rt.includes(pt))) {
-          matches++;
-        }
-      });
-      if (matches > 0) {
-        const score = Math.round((matches / Math.max(rawTokens.length, pTokens.length)) * 100);
-        if (score > bestScore) {
-          bestScore = score;
-          bestProduct = p;
-        }
-      }
-    });
-
-    if (bestProduct && bestScore >= 25) {
-      return { product: bestProduct, confidence: Math.min(95, Math.max(50, bestScore)) };
-    }
-
-    return { product: null, confidence: 0 };
-  };
-
-  // Deterministic parser for pasted text orders and OCR lines
-  const parseOrderTextLines = (rawText: string) => {
-    const rawLines = rawText.split(/\r?\n/).map(l => l.trim()).filter(l => l.length >= 2);
-    const parsedItems: Array<{ rawName: string; quantity: number; unit?: string; rate: number }> = [];
-    let detectedCustomer = "";
-    let detectedSalesPerson = "";
-    let detectedPoNumber = "";
-    let detectedPaymentType: "cash" | "credit" | null = null;
-
-    rawLines.forEach(line => {
-      const customerMatch = line.match(/^(?:customer|client|party|buyer|shop|resort|hotel|to)\s*[:\-]\s*(.+)$/i);
-      if (customerMatch && customerMatch[1].trim().length >= 2) {
-        detectedCustomer = customerMatch[1].trim();
-        return;
-      }
-
-      const staffMatch = line.match(/^(?:sales\s*person|staff|agent|rep)\s*[:\-]\s*(.+)$/i);
-      if (staffMatch && staffMatch[1].trim().length >= 2) {
-        detectedSalesPerson = staffMatch[1].trim();
-        return;
-      }
-
-      const poMatch = line.match(/^(?:po|po\s*#|order\s*no|lpo)\s*[:\-]\s*(.+)$/i);
-      if (poMatch && poMatch[1].trim().length >= 1) {
-        detectedPoNumber = poMatch[1].trim();
-        return;
-      }
-
-      const payMatch = line.match(/^(?:payment|pay\s*mode|terms?)\s*[:\-]\s*(cash|credit)\b/i);
-      if (payMatch) {
-        detectedPaymentType = payMatch[1].toLowerCase() === "credit" ? "credit" : "cash";
-        return;
-      }
-      if (/^(?:credit\s*sale|on\s*credit|credit)$/i.test(line)) {
-        detectedPaymentType = "credit";
-        return;
-      }
-      if (/^(?:cash\s*sale|cash)$/i.test(line)) {
-        detectedPaymentType = "cash";
-        return;
-      }
-
-      // Clean prefixes e.g. "2)" or "-" and trailing timestamps e.g. "4:50 pm"
-      let cleanLine = line
-        .replace(/^\d+[\)\.\-]\s*/, "")
-        .replace(/^[=\-*•]\s*/, "")
-        .replace(/\s+\d{1,2}:\d{2}\s*(?:am|pm)?$/i, "")
-        .trim();
-
-      // Skip header / summary / greeting noise lines
-      if (/^(?:total|subtotal|grand\s*total|sl|no|description|product|item|qty|rate|amount|price|date|invoice|page|phone|address|tel|fax|hi|hello|dear|thanks|thank\s*you|please\s*send|order\s*list|regards)\b/i.test(cleanLine)) {
-        return;
-      }
-
-      if (cleanLine.length < 2) return;
-
-      let qty = 1;
-      let unit = "";
-      let mainText = cleanLine;
-
-      // Extract explicit "@ rate" or trailing decimal rate (e.g. "@ 150" or "120.00")
-      let rate = 0;
-      const atRateMatch = cleanLine.match(/(.*?)\s*@\s*(?:mvr|rf|usd)?\s*(\d+(?:\.\d{1,4})?)\s*$/i);
-      if (atRateMatch && atRateMatch[1].trim().length >= 2) {
-        cleanLine = atRateMatch[1].trim();
-        rate = parseFloat(atRateMatch[2]);
-        mainText = cleanLine;
-      } else {
-        const rateMatch = cleanLine.match(/(.*?)\s+(\d+\.\d{2,4})$/);
-        if (rateMatch && rateMatch[1].trim().length >= 2) {
-          cleanLine = rateMatch[1].trim();
-          rate = parseFloat(rateMatch[2]);
-          mainText = cleanLine;
-        }
-      }
-
-      // Case A: Trailing quantity with or without separator/unit (e.g. "Cinnamon - 10 kg", "banana 12kg", "cashew x 5 tin")
-      const trailingQtyMatch = cleanLine.match(/(.*?)(?:\s*[-–:,]\s*|\s+(?:x|\*|qty)?\s*)(\d+(?:\.\d+)?)\s*([a-zA-Z]{1,10})?$/i);
-      // Case B: Leading quantity with or without unit (e.g. "12kg banana", "10 kg Ceylon Cinnamon", "5 tin Cashew")
-      const leadingQtyMatch = cleanLine.match(/^(\d+(?:\.\d+)?)\s*([a-zA-Z]{1,10})?\s*(?:x|\*|-)?\s+(.+)/i);
-
-      if (leadingQtyMatch && leadingQtyMatch[3].trim().length >= 2) {
-        qty = parseFloat(leadingQtyMatch[1]);
-        unit = (leadingQtyMatch[2] || "").toLowerCase();
-        mainText = leadingQtyMatch[3].trim();
-      } else if (trailingQtyMatch && trailingQtyMatch[1].trim().length >= 2) {
-        mainText = trailingQtyMatch[1].trim();
-        qty = parseFloat(trailingQtyMatch[2]);
-        unit = (trailingQtyMatch[3] || "").toLowerCase();
-      }
-
-      const rawName = mainText
-        .replace(/\s+\d+(?:\.\d+)?\s*(?:kg|kgs|g|gm|lb|bags?|crates?|bunches?|tins?|pcs?|pkts?|boxes?|ctn|ctns?|btl|ltr|l)\b/gi, "")
-        .replace(/[\s\-_:,]+$/, "")
-        .trim();
-
-      if (rawName.length >= 2 && !/^\d+$/.test(rawName)) {
-        parsedItems.push({
-          rawName,
-          quantity: qty > 0 ? qty : 1,
-          unit: unit || undefined,
-          rate: rate > 0 ? rate : 0,
-        });
-      }
-    });
-
-    return {
-      items: parsedItems,
-      customerName: detectedCustomer,
-      salesPerson: detectedSalesPerson,
-      poNumber: detectedPoNumber,
-      paymentType: detectedPaymentType,
-    };
-  };
-
   const applyExtractedOrderData = (
-    extractedLines: Array<{ rawName: string; quantity: number; unit?: string; rate?: number }>,
-    meta: { customerName?: string; salesPerson?: string; paymentType?: string | null; poNumber?: string }
+    extractedLines: SalesOrderSlipExtractedItem[],
+    meta: Omit<SalesOrderSlipExtractedData, "items">
   ) => {
-    if (meta.customerName) {
-      const cust = customers.find(
-        c =>
-          c.name.toLowerCase().includes(meta.customerName!.toLowerCase()) ||
-          meta.customerName!.toLowerCase().includes(c.name.toLowerCase())
-      );
-      if (cust) {
-        setSelectedCustomerId(cust.id);
-        setGuestCustomerName("");
-      } else {
-        setSelectedCustomerId("");
-        setGuestCustomerName(meta.customerName);
-      }
+    const matchedCust = matchCustomerInSalesDirectory(
+      {
+        customerName: meta.customerName,
+        customerPhone: meta.customerPhone,
+        customerGstin: meta.customerGstin,
+      },
+      customers
+    );
+
+    if (matchedCust) {
+      setSelectedCustomerId(matchedCust.id);
+      setGuestCustomerName("");
+    } else if (meta.customerName) {
+      setSelectedCustomerId("");
+      setGuestCustomerName(meta.customerName);
     }
 
+    if (meta.customerAddress) setExtractedCustomerAddress(meta.customerAddress);
+    if (meta.customerPhone) setExtractedCustomerPhone(meta.customerPhone);
+    if (meta.customerGstin) setExtractedCustomerGstin(meta.customerGstin);
     if (meta.salesPerson) setSalesPerson(meta.salesPerson);
-    if (meta.paymentType === "credit" || meta.paymentType === "cash") setPaymentType(meta.paymentType);
-    if (meta.poNumber) setPoNumber(meta.poNumber);
 
-    const verifiedList: VerifiedItem[] = extractedLines.map((it, idx) => {
-      const raw = it.rawName || `Item #${idx + 1}`;
-      const { product, confidence } = matchProductInCatalog(raw);
-      const qty = Number(it.quantity) || 1;
-      const rate = Number(it.rate) || (product ? product.sellPrice : 0);
-      const packing = it.unit || (product ? product.unit : "Unit");
+    const parsedDateIso = normalizeSlipDateToIso(meta.date);
+    if (parsedDateIso) setOrderDate(parsedDateIso);
 
-      return {
-        id: `vitem_${Date.now()}_${idx}`,
-        rawName: raw,
-        productId: product ? product.id : "",
-        productName: product ? product.name : raw,
-        quantity: qty,
-        packingType: packing,
-        pricePerUnit: rate,
-        confidence: product ? confidence : 0,
-        godown: bulkGodown || companyGodowns[0] || "CGD",
-        expiryDate: bulkExpiryDate || "",
-      };
-    });
+    if (meta.invoiceNo) setInvoiceNo(meta.invoiceNo);
+    const refVal = (meta.reference || meta.poNumber || "").trim();
+    if (refVal) setReference(refVal);
+
+    const normalizedPay = normalizeSlipPaymentType(meta.paymentType);
+    if (normalizedPay) {
+      const targetName = matchedCust?.name || meta.customerName || "";
+      setPaymentType(normalizedPay === "credit" && isCashOnlyCustomerName(targetName) ? "cash" : normalizedPay);
+    }
+
+    const verifiedList = extractedLines.map((it, idx) =>
+      resolveOrderSlipItemToSalesFormat(it, idx, {
+        products,
+        entries,
+        companyGodowns,
+        activeCompanyId,
+        bulkGodown,
+        bulkExpiryDate,
+      })
+    );
 
     setItems(verifiedList);
     return verifiedList;
   };
 
-  const runLocalTesseractOCR = async (base64Data: string) => {
-    setScanProgressMessage("Reading order slip text...");
+  const runLocalTesseractOCR = async (base64Data: string): Promise<SalesOrderSlipExtractedData | null> => {
+    setScanProgressMessage("Reading order slip text via OCR...");
     try {
       const { createWorker } = await import("tesseract.js");
       const worker = await createWorker("eng");
@@ -412,34 +318,42 @@ export default function AIOrderSlipScannerModal({
       await worker.terminate();
 
       const ocrText = ret.data.text || "";
-      if (!ocrText.trim()) return [];
-      return parseOrderTextLines(ocrText).items;
+      if (!ocrText.trim()) return null;
+      return parseSalesOrderSlipText(ocrText);
     } catch (err) {
       console.error("Local OCR error:", err);
-      return [];
+      return null;
     }
   };
 
   const triggerTextScan = async (rawText: string) => {
     const trimmed = rawText.trim();
     if (!trimmed) {
-      toast.error("Please paste or type an order message first.");
+      toast.error("Please paste or type an order slip / Sales Invoice text first.");
       return;
     }
 
     setIsScanning(true);
-    setScanProgressMessage("Extracting line items from text order...");
+    setScanProgressMessage("Extracting Sales Invoice fields from order text...");
 
-    let extractedLines: Array<{ rawName: string; quantity: number; unit?: string; rate?: number }> = [];
-    const localParsed = parseOrderTextLines(trimmed);
-    let meta: { customerName?: string; salesPerson?: string; paymentType?: string | null; poNumber?: string } = {
-      customerName: localParsed.customerName || undefined,
-      salesPerson: localParsed.salesPerson || undefined,
+    const localParsed = parseSalesOrderSlipText(trimmed);
+    let extractedLines: SalesOrderSlipExtractedItem[] = [];
+    const meta: Omit<SalesOrderSlipExtractedData, "items"> = {
+      customerName: localParsed.customerName,
+      customerAddress: localParsed.customerAddress,
+      customerPhone: localParsed.customerPhone,
+      customerGstin: localParsed.customerGstin,
+      invoiceNo: localParsed.invoiceNo,
+      date: localParsed.date,
+      reference: localParsed.reference,
+      poNumber: localParsed.poNumber,
+      salesPerson: localParsed.salesPerson,
       paymentType: localParsed.paymentType,
-      poNumber: localParsed.poNumber || undefined,
+      subTotal: localParsed.subTotal,
+      totalGst: localParsed.totalGst,
+      grandTotal: localParsed.grandTotal,
     };
 
-    // 1. Try backend AI text order extraction
     try {
       const res = await fetch("/api/ai/scan-order-slip", {
         method: "POST",
@@ -450,9 +364,16 @@ export default function AIOrderSlipScannerModal({
       if (res.ok) {
         const data = await res.json();
         if (data.customerName) meta.customerName = data.customerName;
+        if (data.customerAddress) meta.customerAddress = data.customerAddress;
+        if (data.customerPhone) meta.customerPhone = data.customerPhone;
+        if (data.customerGstin) meta.customerGstin = data.customerGstin;
+        if (data.invoiceNo) meta.invoiceNo = data.invoiceNo;
+        if (data.date) meta.date = data.date;
         if (data.salesPerson) meta.salesPerson = data.salesPerson;
-        if (data.paymentType === "credit" || data.paymentType === "cash") meta.paymentType = data.paymentType;
+        if (data.reference) meta.reference = data.reference;
         if (data.poNumber) meta.poNumber = data.poNumber;
+        const pMode = normalizeSlipPaymentType(data.paymentType);
+        if (pMode) meta.paymentType = pMode;
         if (data.items && Array.isArray(data.items) && data.items.length > 0) {
           extractedLines = data.items;
         }
@@ -461,16 +382,19 @@ export default function AIOrderSlipScannerModal({
       console.warn("Backend text order extraction fallback:", err);
     }
 
-    // 2. Fallback to local deterministic text parser if backend returned no items
     if (extractedLines.length === 0) {
       extractedLines = localParsed.items;
     }
 
     if (extractedLines.length > 0) {
       const verifiedList = applyExtractedOrderData(extractedLines, meta);
-      toast.success(`Extracted ${verifiedList.length} item${verifiedList.length === 1 ? "" : "s"} from pasted order text.`);
+      toast.success(
+        `Extracted ${verifiedList.length} item${verifiedList.length === 1 ? "" : "s"} in Sales Invoice format.`
+      );
     } else {
-      toast.error("Could not find product lines in the text. Format each item on its own line (e.g. '10 kg Cinnamon').");
+      toast.error(
+        "Could not find product lines in the text. Paste a Sales Invoice or format each item on its own line."
+      );
       setItems([]);
     }
 
@@ -486,7 +410,7 @@ export default function AIOrderSlipScannerModal({
       }
       const clipText = (await navigator.clipboard.readText())?.trim();
       if (!clipText) {
-        toast.info("Clipboard is empty. Copy an order message first.");
+        toast.info("Clipboard is empty. Copy an order slip or Sales Invoice text first.");
         return;
       }
       setOrderText(clipText);
@@ -497,27 +421,57 @@ export default function AIOrderSlipScannerModal({
     }
   };
 
-  const processImageFile = async (file: File) => {
-    setImageFile(file);
-    setItems([]); // Clear previous items immediately
+  const processDocumentFile = async (file: File) => {
+    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    setUploadedFileName(file.name);
+    setUploadedIsPdf(isPdf);
+    setItems([]);
+    setZoomLevel(1);
+    setRotation(0);
+
+    let scannedPdfPageImage: string | null = null;
+    if (isPdf) {
+      try {
+        const prep = await preparePdfPageImagesIfScanned(file);
+        if (prep.pageImages.length > 0) {
+          scannedPdfPageImage = prep.pageImages[0];
+          setImagePreview(scannedPdfPageImage);
+        } else {
+          setImagePreview(null);
+        }
+      } catch {
+        setImagePreview(null);
+      }
+    }
+
     const reader = new FileReader();
     reader.onload = async (e) => {
       const base64Data = e.target?.result as string;
-      setImagePreview(base64Data);
-      setZoomLevel(1);
-      setRotation(0);
-      await triggerAIScan(base64Data, file.type);
+      if (!isPdf) {
+        setImagePreview(base64Data);
+      }
+      await triggerAIScan(
+        base64Data,
+        isPdf ? "application/pdf" : file.type || "image/jpeg",
+        scannedPdfPageImage
+      );
     };
     reader.readAsDataURL(file);
   };
 
-  const triggerAIScan = async (base64Data: string, mimeType: string) => {
+  const triggerAIScan = async (
+    base64Data: string,
+    mimeType: string,
+    pdfFallbackImage?: string | null
+  ) => {
     setIsScanning(true);
-    setScanProgressMessage("AI Vision Reading Order Slip & Extracting Items...");
+    setScanProgressMessage("Extracting Order Slip in Sales Invoice format...");
 
-    let extractedLines: Array<{ rawName: string; quantity: number; unit?: string; rate?: number }> = [];
+    let extractedLines: SalesOrderSlipExtractedItem[] = [];
+    let meta: Omit<SalesOrderSlipExtractedData, "items"> = {};
+    let serverRawText = "";
 
-    // 1. Try Backend Vision endpoint
+    // 1. Try Backend Vision / PDF endpoint
     try {
       const res = await fetch("/api/ai/scan-order-slip", {
         method: "POST",
@@ -530,59 +484,85 @@ export default function AIOrderSlipScannerModal({
 
       if (res.ok) {
         const data = await res.json();
-        
-        if (data.customerName) {
-          const cust = customers.find(
-            c => c.name.toLowerCase().includes(data.customerName.toLowerCase()) || data.customerName.toLowerCase().includes(c.name.toLowerCase())
-          );
-          if (cust) setSelectedCustomerId(cust.id);
-          else setGuestCustomerName(data.customerName);
+        if (typeof data.rawText === "string" && data.rawText.trim()) {
+          serverRawText = data.rawText.trim();
         }
-
-        if (data.salesPerson) setSalesPerson(data.salesPerson);
-        if (data.paymentType === "credit" || data.paymentType === "cash") setPaymentType(data.paymentType);
-        if (data.poNumber) setPoNumber(data.poNumber);
+        meta = {
+          customerName: data.customerName || null,
+          customerAddress: data.customerAddress || null,
+          customerPhone: data.customerPhone || null,
+          customerGstin: data.customerGstin || null,
+          invoiceNo: data.invoiceNo || null,
+          date: data.date || null,
+          reference: data.reference || null,
+          poNumber: data.poNumber || null,
+          salesPerson: data.salesPerson || null,
+          paymentType: normalizeSlipPaymentType(data.paymentType),
+          subTotal: data.subTotal ?? null,
+          totalGst: data.totalGst ?? null,
+          grandTotal: data.grandTotal ?? null,
+        };
 
         if (data.items && Array.isArray(data.items) && data.items.length > 0) {
           extractedLines = data.items;
         }
       }
     } catch (err) {
-      console.warn("Backend AI scan endpoint error, running local OCR fallback:", err);
+      console.warn("Backend AI scan endpoint error, running deterministic/OCR fallback:", err);
     }
 
-    // 2. If server AI returned no items, run local OCR on image pixels
-    if (extractedLines.length === 0) {
-      extractedLines = await runLocalTesseractOCR(base64Data);
+    // 2. If server returned digital PDF text without AI items, parse deterministically in Sales Invoice format
+    if (extractedLines.length === 0 && serverRawText) {
+      const parsedFromPdfText = parseSalesOrderSlipText(serverRawText);
+      extractedLines = parsedFromPdfText.items;
+      meta = {
+        customerName: meta.customerName || parsedFromPdfText.customerName,
+        customerAddress: meta.customerAddress || parsedFromPdfText.customerAddress,
+        customerPhone: meta.customerPhone || parsedFromPdfText.customerPhone,
+        customerGstin: meta.customerGstin || parsedFromPdfText.customerGstin,
+        invoiceNo: meta.invoiceNo || parsedFromPdfText.invoiceNo,
+        date: meta.date || parsedFromPdfText.date,
+        reference: meta.reference || parsedFromPdfText.reference,
+        poNumber: meta.poNumber || parsedFromPdfText.poNumber,
+        salesPerson: meta.salesPerson || parsedFromPdfText.salesPerson,
+        paymentType: meta.paymentType || parsedFromPdfText.paymentType,
+        subTotal: meta.subTotal ?? parsedFromPdfText.subTotal,
+        totalGst: meta.totalGst ?? parsedFromPdfText.totalGst,
+        grandTotal: meta.grandTotal ?? parsedFromPdfText.grandTotal,
+      };
     }
 
-    // 3. Map extracted lines strictly against company product catalog (NO dummy defaults!)
-    if (extractedLines.length > 0) {
-      const verifiedList: VerifiedItem[] = extractedLines.map((it, idx) => {
-        const raw = it.rawName || `Item #${idx + 1}`;
-        const { product, confidence } = matchProductInCatalog(raw);
-        const qty = Number(it.quantity) || 1;
-        const rate = Number(it.rate) || (product ? product.sellPrice : 0);
-        const packing = it.unit || (product ? product.unit : "Unit");
-
-        return {
-          id: `vitem_${Date.now()}_${idx}`,
-          rawName: raw,
-          productId: product ? product.id : "", // Empty string if no catalog match (Select Product)
-          productName: product ? product.name : raw,
-          quantity: qty,
-          packingType: packing,
-          pricePerUnit: rate,
-          confidence: product ? confidence : 0,
-          godown: bulkGodown || companyGodowns[0] || "CGD",
-          expiryDate: bulkExpiryDate || "",
+    // 3. If still no items, run local Tesseract OCR on image pixels (or rendered PDF page)
+    const ocrSource = mimeType === "application/pdf" ? pdfFallbackImage : base64Data;
+    if (extractedLines.length === 0 && ocrSource) {
+      const ocrParsed = await runLocalTesseractOCR(ocrSource);
+      if (ocrParsed) {
+        extractedLines = ocrParsed.items;
+        meta = {
+          customerName: meta.customerName || ocrParsed.customerName,
+          customerAddress: meta.customerAddress || ocrParsed.customerAddress,
+          customerPhone: meta.customerPhone || ocrParsed.customerPhone,
+          customerGstin: meta.customerGstin || ocrParsed.customerGstin,
+          invoiceNo: meta.invoiceNo || ocrParsed.invoiceNo,
+          date: meta.date || ocrParsed.date,
+          reference: meta.reference || ocrParsed.reference,
+          poNumber: meta.poNumber || ocrParsed.poNumber,
+          salesPerson: meta.salesPerson || ocrParsed.salesPerson,
+          paymentType: meta.paymentType || ocrParsed.paymentType,
+          subTotal: meta.subTotal ?? ocrParsed.subTotal,
+          totalGst: meta.totalGst ?? ocrParsed.totalGst,
+          grandTotal: meta.grandTotal ?? ocrParsed.grandTotal,
         };
-      });
+      }
+    }
 
-      setItems(verifiedList);
-      toast.success(`Extracted ${verifiedList.length} products from order slip image! Please review & verify.`);
+    if (extractedLines.length > 0) {
+      const verifiedList = applyExtractedOrderData(extractedLines, meta);
+      toast.success(
+        `Extracted ${verifiedList.length} item${verifiedList.length === 1 ? "" : "s"} in Sales Invoice format! Please review & verify.`
+      );
     } else {
-      toast.error("Could not read text from image. Please ensure image is clear or add items manually.");
+      toast.error("Could not read items from document. Ensure it is clear or add items manually.");
       setItems([]);
     }
 
@@ -590,62 +570,146 @@ export default function AIOrderSlipScannerModal({
   };
 
   const handleProductChange = (itemId: string, newProductId: string) => {
-    const p = products.find(prod => prod.id === newProductId);
+    const p = products.find((prod) => prod && prod.id === newProductId);
 
-    setItems(prev =>
-      prev.map(it => {
-        if (it.id === itemId) {
-          if (!p) {
-            return {
-              ...it,
-              productId: "",
-              productName: it.rawName,
-              confidence: 0,
-            };
-          }
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== itemId) return it;
+        if (!p) {
           return {
             ...it,
-            productId: p.id,
-            productName: p.name,
-            pricePerUnit: p.sellPrice || it.pricePerUnit,
-            packingType: p.unit || it.packingType,
-            confidence: 100, // User verified
+            productId: "",
+            productName: it.rawName,
+            confidence: 0,
           };
         }
-        return it;
+
+        const registeredPackings = getProductAllPackingTypes(p);
+        const nextPacking =
+          registeredPackings.find(
+            (pt) => pt.toLowerCase() === String(it.packingType || "").toLowerCase()
+          ) ||
+          registeredPackings[0] ||
+          p.unit ||
+          it.packingType ||
+          "Unit";
+        const recordedRate = getProductRecordedSellPrice(p, nextPacking);
+        const nextRate = recordedRate > 0 ? recordedRate : Number(p.sellPrice || it.pricePerUnit || 0);
+        const nextGst =
+          p.gstPercent !== undefined && p.gstPercent !== null ? Number(p.gstPercent) : it.gstPercent;
+
+        // Auto-select earliest FEFO batch godown & expiry matching Sales Billing
+        const batches = computeProductGodownBatches(
+          p,
+          entries,
+          companyGodowns,
+          [],
+          activeCompanyId
+        );
+        const firstBatch = batches.find((b) => b.availableQty > 0) || batches[0];
+        const nextGodown =
+          firstBatch?.godown ||
+          getBestGodownForProduct(p, undefined, activeCompanyId, entries) ||
+          it.godown ||
+          companyGodowns[0] ||
+          "CGD";
+        const nextExpiry =
+          it.expiryDate ||
+          normalizeSlipDateToIso(firstBatch?.rawExpiryDate || firstBatch?.expiryDate) ||
+          normalizeSlipDateToIso(getExactPurchaseExpiryDate(p.id, nextGodown, entries, p.expiryDays));
+
+        return recalcOrderSlipLine({
+          ...it,
+          productId: p.id,
+          productName: p.name,
+          packingType: nextPacking,
+          unit: p.unit || it.unit || "kg",
+          pricePerUnit: nextRate,
+          gstPercent: nextGst,
+          godown: nextGodown,
+          expiryDate: nextExpiry,
+          buyPrice: Number(p.buyPrice || 0),
+          confidence: 100,
+        });
       })
     );
   };
 
-  const handleItemUpdate = (itemId: string, field: keyof VerifiedItem, value: any) => {
-    setItems(prev =>
-      prev.map(it => {
-        if (it.id === itemId) {
-          return { ...it, [field]: value };
+  const handlePackingChange = (itemId: string, newPacking: string) => {
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== itemId) return it;
+        const p = products.find((prod) => prod && prod.id === it.productId);
+        let nextRate = it.pricePerUnit;
+        if (p) {
+          const recRate = getProductRecordedSellPrice(p, newPacking);
+          if (recRate > 0) nextRate = recRate;
         }
-        return it;
+        return recalcOrderSlipLine({
+          ...it,
+          packingType: newPacking,
+          pricePerUnit: nextRate,
+        });
+      })
+    );
+  };
+
+  const handleItemUpdate = (itemId: string, field: keyof ResolvedOrderSlipItem, value: any) => {
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== itemId) return it;
+        const updated = { ...it, [field]: value };
+        if (field === "quantity" || field === "pricePerUnit" || field === "gstPercent") {
+          return recalcOrderSlipLine(updated);
+        }
+        return updated;
       })
     );
   };
 
   const handleRemoveItem = (itemId: string) => {
-    setItems(prev => prev.filter(it => it.id !== itemId));
+    setItems((prev) => prev.filter((it) => it.id !== itemId));
   };
 
   const handleAddNewItem = () => {
-    const newItem: VerifiedItem = {
+    const firstProd = products[0] || null;
+    const defaultPacking = firstProd
+      ? getProductAllPackingTypes(firstProd)[0] || firstProd.unit || "Unit"
+      : "Unit";
+    const recRate = firstProd ? getProductRecordedSellPrice(firstProd, defaultPacking) : 0;
+    const rateVal = recRate > 0 ? recRate : Number(firstProd?.sellPrice || 0);
+    const gstVal = firstProd && firstProd.gstPercent !== undefined ? Number(firstProd.gstPercent) : 0;
+
+    let defaultGodown = bulkGodown || companyGodowns[0] || "CGD";
+    let defaultExpiry = bulkExpiryDate || "";
+    if (firstProd) {
+      const batches = computeProductGodownBatches(firstProd, entries, companyGodowns, [], activeCompanyId);
+      const firstBatch = batches.find((b) => b.availableQty > 0) || batches[0];
+      if (!bulkGodown && firstBatch?.godown) defaultGodown = firstBatch.godown;
+      if (!defaultExpiry && firstBatch) {
+        defaultExpiry = normalizeSlipDateToIso(firstBatch.rawExpiryDate || firstBatch.expiryDate);
+      }
+    }
+
+    const newItem = recalcOrderSlipLine({
       id: `vitem_new_${Date.now()}`,
       rawName: "",
-      productId: products[0]?.id || "",
-      productName: products[0]?.name || "Select Product",
+      productId: firstProd?.id || "",
+      productName: firstProd?.name || "Select Product",
+      packingType: defaultPacking,
+      unit: firstProd?.unit || "kg",
       quantity: 1,
-      packingType: products[0]?.unit || "Unit",
-      pricePerUnit: products[0]?.sellPrice || 0,
-      confidence: 100,
-      godown: bulkGodown || companyGodowns[0] || "CGD",
-      expiryDate: bulkExpiryDate || "",
-    };
-    setItems(prev => [...prev, newItem]);
+      pricePerUnit: rateVal,
+      gstPercent: gstVal,
+      gstAmount: 0,
+      subTotal: 0,
+      grandTotal: 0,
+      confidence: firstProd ? 100 : 0,
+      godown: defaultGodown,
+      expiryDate: defaultExpiry,
+      buyPrice: Number(firstProd?.buyPrice || 0),
+    });
+    setItems((prev) => [...prev, newItem]);
   };
 
   const handleConfirm = () => {
@@ -654,67 +718,87 @@ export default function AIOrderSlipScannerModal({
       return;
     }
 
-    // Check if any item has unassigned product
-    const unassigned = items.find(it => !it.productId);
+    const unassigned = items.find((it) => !it.productId);
     if (unassigned) {
-      toast.error(`Please select a registered product in stock for line "${unassigned.rawName || 'Item'}"!`);
+      toast.error(
+        `Please select a registered product in stock for line "${unassigned.rawName || "Item"}"!`
+      );
       return;
     }
 
-    const matchedCustomer = customers.find(c => c.id === selectedCustomerId);
+    const matchedCustomer = customers.find((c) => c && c.id === selectedCustomerId);
+    const finalPayment =
+      cashOnlyCustomer && paymentType === "credit" ? "cash" : paymentType;
 
-    const formattedCartItems = items.map(it => {
-      const p = products.find(prod => prod.id === it.productId);
-      const subTotal = (it.quantity || 1) * (it.pricePerUnit || 0);
+    const formattedCartItems = items.map((it) => {
+      const p = products.find((prod) => prod && prod.id === it.productId);
+      const line = recalcOrderSlipLine({
+        quantity: Math.max(0.001, Number(it.quantity) || 1),
+        pricePerUnit: Math.max(0, Number(it.pricePerUnit) || 0),
+        gstPercent: Math.max(0, Number(it.gstPercent) || 0),
+      });
       return {
         productId: it.productId,
         productName: p?.name || it.productName || "Product",
-        quantity: Number(it.quantity) || 1,
-        packingType: it.packingType || p?.unit || "Unit",
-        pricePerUnit: Number(it.pricePerUnit) || 0,
-        gstPercent: 0,
-        subTotal,
-        grandTotal: subTotal,
+        quantity: line.quantity,
+        packingType: it.packingType || (p ? getProductAllPackingTypes(p)[0] || p.unit : "Unit"),
+        unit: it.unit || p?.unit || "kg",
+        pricePerUnit: line.pricePerUnit,
+        gstPercent: line.gstPercent,
+        gstAmount: line.gstAmount,
+        subTotal: line.subTotal,
+        grandTotal: line.grandTotal,
         godown: it.godown || bulkGodown || companyGodowns[0] || "CGD",
         expiryDate: it.expiryDate || undefined,
+        buyPrice: Number(p?.buyPrice ?? it.buyPrice ?? 0),
       };
     });
 
     onConfirmAndLoadCart({
       customer: matchedCustomer,
-      customerSearchName: matchedCustomer ? matchedCustomer.name : guestCustomerName,
+      customerSearchName: matchedCustomer ? matchedCustomer.name : guestCustomerName.trim(),
+      customerPhone: resolvedPartnerPhone || undefined,
       salesPerson: salesPerson.trim() || undefined,
-      paymentType,
+      paymentType: finalPayment,
       date: orderDate,
-      poNumber: poNumber.trim() || undefined,
+      reference: reference.trim() || undefined,
+      poNumber: reference.trim() || undefined,
+      invoiceNo: invoiceNo.trim() || undefined,
       items: formattedCartItems,
     });
 
-    toast.success(`Loaded ${formattedCartItems.length} product${formattedCartItems.length === 1 ? "" : "s"} into Sales Billing Cart.`);
+    toast.success(
+      `Loaded ${formattedCartItems.length} item${formattedCartItems.length === 1 ? "" : "s"} into Sales Billing in Sales Invoice format.`
+    );
     onClose();
   };
 
-  const totalAmount = items.reduce((acc, it) => acc + (it.quantity * it.pricePerUnit), 0);
+  const totals = computeSalesOrderSlipTotals(items);
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Order Slip Scanner and Text Importer"
+      aria-label="Order Slip Scanner and Sales Invoice Importer"
       className="fixed inset-0 z-[110] flex items-center justify-center bg-[#0d1410]/75 p-2.5 sm:p-4 overscroll-contain animate-in fade-in duration-150"
     >
-      <div className="bg-card border border-border rounded-lg shadow-2xl w-full max-w-6xl h-[92dvh] flex flex-col overflow-hidden font-sans text-foreground animate-in fade-in zoom-in-95 duration-150">
-        
+      <div className="bg-card border border-border rounded-lg shadow-2xl w-full max-w-7xl h-[92dvh] flex flex-col overflow-hidden font-sans text-foreground animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="px-4 sm:px-5 py-3 sm:py-3.5 border-b border-border bg-card flex items-center justify-between gap-2 flex-shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <SlidersHorizontal size={18} className="text-primary shrink-0" />
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-semibold text-foreground truncate">
-                {activeTab === "text" ? "Text Order Importer" : "Order Slip Scanner"}
+                {activeTab === "text"
+                  ? "Order Slip Text Importer (Sales Invoice Format)"
+                  : "Order Slip Scanner (Sales Invoice Format)"}
               </h2>
               <p className="text-xs text-muted-foreground truncate">
-                Upload a slip photo, paste a screenshot (<kbd className="font-mono bg-secondary border border-border px-1 rounded text-[10px]">Ctrl+V</kbd>), or paste order text to populate line items
+                Upload a Sales Invoice photo/PDF, paste a screenshot (
+                <kbd className="font-mono bg-secondary border border-border px-1 rounded text-[10px]">
+                  Ctrl+V
+                </kbd>
+                ), or paste order text — maps directly to Product, Packing Type, Qty, Rate, GST Amt, Expiry Date &amp; Total Rate
               </p>
             </div>
           </div>
@@ -730,9 +814,8 @@ export default function AIOrderSlipScannerModal({
 
         {/* Modal Main Content: Split 2 Columns */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-0 overflow-y-auto lg:overflow-hidden overscroll-contain bg-background">
-          
-          {/* LEFT COLUMN: Mode Switcher + Image Viewer OR Text Order Paste (5 Cols) */}
-          <div className="lg:col-span-5 border-r border-border bg-secondary/15 flex flex-col overflow-hidden p-4">
+          {/* LEFT COLUMN: Mode Switcher + Image/PDF Viewer OR Text Order Paste (4 Cols) */}
+          <div className="lg:col-span-4 border-r border-border bg-secondary/15 flex flex-col overflow-hidden p-4">
             {/* Mode Switcher */}
             <div className="flex items-center gap-1.5 bg-card border border-border rounded-lg p-1 mb-3 flex-shrink-0">
               <button
@@ -744,7 +827,7 @@ export default function AIOrderSlipScannerModal({
                     : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
                 }`}
               >
-                <ImageIcon size={13} /> Photo / Screenshot
+                <ImageIcon size={13} /> Photo / PDF
               </button>
               <button
                 type="button"
@@ -758,7 +841,7 @@ export default function AIOrderSlipScannerModal({
                     : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
                 }`}
               >
-                <AlignLeft size={13} /> Paste Text Order
+                <AlignLeft size={13} /> Paste Text
               </button>
             </div>
 
@@ -766,39 +849,48 @@ export default function AIOrderSlipScannerModal({
               <>
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-xs tabular-nums font-bold text-muted-foreground uppercase flex items-center gap-1.5">
-                    <ImageIcon size={14} className="text-primary" /> ORDER SLIP DOCUMENT / PHOTO
+                    <ImageIcon size={14} className="text-primary" /> ORDER SLIP / INVOICE FILE
                   </span>
-                  {imagePreview && (
+                  {(imagePreview || uploadedIsPdf) && (
                     <div className="flex items-center gap-1 bg-card border border-border rounded-lg p-1 text-xs">
+                      {imagePreview && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setZoomLevel((prev) => Math.min(2.5, prev + 0.25))}
+                            className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
+                            title="Zoom In"
+                          >
+                            <ZoomIn size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setZoomLevel((prev) => Math.max(0.5, prev - 0.25))}
+                            className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
+                            title="Zoom Out"
+                          >
+                            <ZoomOut size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRotation((prev) => (prev + 90) % 360)}
+                            className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
+                            title="Rotate Image"
+                          >
+                            <RotateCw size={14} />
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
-                        onClick={() => setZoomLevel(prev => Math.min(2.5, prev + 0.25))}
-                        className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
-                        title="Zoom In"
-                      >
-                        <ZoomIn size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setZoomLevel(prev => Math.max(0.5, prev - 0.25))}
-                        className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
-                        title="Zoom Out"
-                      >
-                        <ZoomOut size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRotation(prev => (prev + 90) % 360)}
-                        className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
-                        title="Rotate Image"
-                      >
-                        <RotateCw size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setImagePreview(null); setImageFile(null); setItems([]); }}
+                        onClick={() => {
+                          setImagePreview(null);
+                          setUploadedFileName("");
+                          setUploadedIsPdf(false);
+                          setItems([]);
+                        }}
                         className="p-1 hover:bg-destructive/20 text-destructive rounded"
-                        title="Clear Image"
+                        title="Clear Document"
                       >
                         <Trash2 size={14} />
                       </button>
@@ -809,13 +901,15 @@ export default function AIOrderSlipScannerModal({
                 {/* Drop / Preview Area */}
                 <div
                   className={`flex-1 border-2 border-dashed rounded-lg overflow-hidden relative flex flex-col items-center justify-center transition-all ${
-                    imagePreview ? "border-primary/25 bg-[#0d1410]/40" : "border-border hover:border-primary/40 bg-card/50"
+                    imagePreview || uploadedIsPdf
+                      ? "border-primary/25 bg-[#0d1410]/40"
+                      : "border-border hover:border-primary/40 bg-card/50"
                   }`}
-                  onDragOver={e => e.preventDefault()}
-                  onDrop={e => {
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
                     e.preventDefault();
                     const file = e.dataTransfer.files?.[0];
-                    if (file) processImageFile(file);
+                    if (file) void processDocumentFile(file);
                   }}
                 >
                   {imagePreview ? (
@@ -833,8 +927,31 @@ export default function AIOrderSlipScannerModal({
                         <div className="absolute inset-0 bg-[#0d1410]/60 flex flex-col items-center justify-center text-white space-y-3 z-20 p-4 text-center">
                           <RefreshCw size={36} className="animate-spin text-primary" />
                           <p className="text-sm font-bold tracking-wide">{scanProgressMessage}</p>
-                          <p className="text-xs text-primary tabular-nums">Matching against company stock items</p>
+                          <p className="text-xs text-primary tabular-nums">
+                            Matching Sales Invoice columns against stock
+                          </p>
                         </div>
+                      )}
+                    </div>
+                  ) : uploadedIsPdf ? (
+                    <div className="text-center p-6 space-y-3 relative w-full h-full flex flex-col items-center justify-center bg-card/70">
+                      <FileText size={40} className="text-primary" />
+                      <p className="text-xs font-bold text-foreground break-all max-w-xs">
+                        {uploadedFileName || "Sales Invoice PDF"}
+                      </p>
+                      {isScanning ? (
+                        <div className="flex items-center gap-2 text-xs text-primary font-semibold">
+                          <RefreshCw size={14} className="animate-spin" />
+                          <span>{scanProgressMessage}</span>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="px-3 py-1.5 bg-secondary hover:bg-secondary/80 text-foreground border border-border rounded-lg text-xs font-bold cursor-pointer"
+                        >
+                          Replace File
+                        </button>
                       )}
                     </div>
                   ) : (
@@ -844,10 +961,14 @@ export default function AIOrderSlipScannerModal({
                       </div>
                       <div>
                         <p className="text-sm font-bold text-foreground mb-1">
-                          Drag & Drop order screenshot or slip photo
+                          Drag &amp; Drop Sales Invoice / Order Slip
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          or press <kbd className="bg-muted px-1.5 py-0.5 rounded tabular-nums text-[11px] text-foreground">Ctrl + V</kbd> to paste directly from clipboard
+                          Supports PNG, JPG, PDF — or press{" "}
+                          <kbd className="bg-muted px-1.5 py-0.5 rounded tabular-nums text-[11px] text-foreground">
+                            Ctrl + V
+                          </kbd>{" "}
+                          to paste directly
                         </p>
                       </div>
                       <button
@@ -855,16 +976,16 @@ export default function AIOrderSlipScannerModal({
                         onClick={() => fileInputRef.current?.click()}
                         className="px-4 py-2 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center gap-2 mx-auto cursor-pointer"
                       >
-                        <FileText size={16} /> Select Photo / Image
+                        <FileText size={16} /> Select Image / PDF
                       </button>
                       <input
                         ref={fileInputRef}
                         type="file"
-                        accept="image/*"
+                        accept="image/*,application/pdf,.pdf"
                         className="hidden"
-                        onChange={e => {
+                        onChange={(e) => {
                           const file = e.target.files?.[0];
-                          if (file) processImageFile(file);
+                          if (file) void processDocumentFile(file);
                         }}
                       />
                     </div>
@@ -875,7 +996,7 @@ export default function AIOrderSlipScannerModal({
               <div className="flex-1 flex flex-col overflow-hidden gap-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs tabular-nums font-bold text-muted-foreground uppercase flex items-center gap-1.5">
-                    <AlignLeft size={14} className="text-primary" /> ORDER MESSAGE / ITEM LIST
+                    <AlignLeft size={14} className="text-primary" /> SALES INVOICE / ORDER TEXT
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -888,7 +1009,10 @@ export default function AIOrderSlipScannerModal({
                     {orderText && (
                       <button
                         type="button"
-                        onClick={() => { setOrderText(""); setItems([]); }}
+                        onClick={() => {
+                          setOrderText("");
+                          setItems([]);
+                        }}
                         className="p-1.5 hover:bg-destructive/15 text-destructive rounded-md transition-colors cursor-pointer"
                         title="Clear Text"
                       >
@@ -901,8 +1025,10 @@ export default function AIOrderSlipScannerModal({
                 <textarea
                   ref={textAreaRef}
                   value={orderText}
-                  onChange={e => setOrderText(e.target.value)}
-                  placeholder={"Paste client order text here, e.g.:\nCustomer: Male Grand Resort\n10 kg Ceylon Cinnamon Quills\n5 tin Roasted Cashew W240\nPayment: Credit"}
+                  onChange={(e) => setOrderText(e.target.value)}
+                  placeholder={
+                    "Paste Sales Invoice or order slip text, e.g.:\nCustomer Details:\nL L CAFE\nDate: 27/12/2026\nPayment Mode: CASH\nProduct | Packing Type | Quantity | Rate | GST Amt | Expiry Date | Total Rate\nNESCAFE-12X200G PKT | 12X200G | 1 | 3,666.67 | 293.33 | 30/11/2027 | 3,666.67\nONION-25X1-BAG | 25KG-BAG | 2 | 500.00 | 0.00 | 26/12/2027 | 1,000.00"
+                  }
                   className="flex-1 w-full p-3 border border-border rounded-lg bg-card text-foreground text-xs font-mono leading-relaxed resize-none focus:outline-none focus:ring-2 focus:ring-primary/50"
                 />
 
@@ -914,11 +1040,11 @@ export default function AIOrderSlipScannerModal({
                 >
                   {isScanning ? (
                     <>
-                      <RefreshCw size={15} className="animate-spin" /> Extracting Order Items...
+                      <RefreshCw size={15} className="animate-spin" /> Extracting Sales Invoice Data...
                     </>
                   ) : (
                     <>
-                      <SlidersHorizontal size={15} /> Extract Order Items
+                      <SlidersHorizontal size={15} /> Extract in Sales Invoice Format
                     </>
                   )}
                 </button>
@@ -926,75 +1052,156 @@ export default function AIOrderSlipScannerModal({
             )}
           </div>
 
-          {/* RIGHT COLUMN: Extracted Header & Verified Items Table (7 Cols) */}
-          <div className="lg:col-span-7 flex flex-col overflow-hidden p-4 gap-3 bg-card">
-            
-            {/* Header Extracted Fields */}
-            <div className="bg-secondary/30 border border-border rounded-lg p-3 grid grid-cols-2 sm:grid-cols-4 gap-2.5 flex-shrink-0">
-              {/* Customer Account */}
-              <div className="col-span-2">
-                <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
-                  CUSTOMER ACCOUNT
-                </label>
-                <Select
-                  value={selectedCustomerId}
-                  onChange={e => {
-                    setSelectedCustomerId(e.target.value);
-                    setGuestCustomerName("");
-                  }}
-                  className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
-                >
-                  <option value="">-- Guest Customer / Cash Sale --</option>
-                  {customers.map(c => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} {c.phone ? `(${c.phone})` : ""}
-                    </option>
-                  ))}
-                </Select>
+          {/* RIGHT COLUMN: Sales Invoice Format Header, Table & Totals (8 Cols) */}
+          <div className="lg:col-span-8 flex flex-col overflow-hidden p-4 gap-3 bg-card">
+            {/* Sales Invoice Header Pattern: Customer Details + Bill Date + Reference + Payment Mode + Staff */}
+            <div className="bg-secondary/30 border border-border rounded-lg p-3 space-y-2 flex-shrink-0">
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+                {/* Customer Details */}
+                <div className="col-span-2 sm:col-span-3">
+                  <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
+                    CUSTOMER DETAILS
+                  </label>
+                  <div className="flex gap-1.5">
+                    <Select
+                      value={selectedCustomerId}
+                      onChange={(e) => {
+                        setSelectedCustomerId(e.target.value);
+                        if (e.target.value) setGuestCustomerName("");
+                      }}
+                      className="flex-1 min-w-0 px-2 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+                    >
+                      <option value="">-- Walk-in / Cash Customer --</option>
+                      {customers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} {c.phone ? `(${c.phone})` : ""}
+                        </option>
+                      ))}
+                    </Select>
+                    {!selectedCustomerId && (
+                      <input
+                        type="text"
+                        value={guestCustomerName}
+                        onChange={(e) => setGuestCustomerName(e.target.value)}
+                        placeholder="Customer name..."
+                        className="w-36 px-2 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* Bill Date (DD/MM/YYYY) */}
+                <div className="col-span-1">
+                  <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
+                    DATE
+                  </label>
+                  <DDMMYYYYDateInput
+                    value={orderDate}
+                    onChange={setOrderDate}
+                    ariaLabel="Sales Invoice Date"
+                    className="w-full px-2 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
+                  />
+                </div>
+
+                {/* Payment Mode */}
+                <div className="col-span-1">
+                  <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
+                    PAYMENT MODE
+                  </label>
+                  <Select
+                    value={paymentType}
+                    onChange={(e) => {
+                      const next = e.target.value as "cash" | "credit" | "transfer" | "card";
+                      if (next === "credit" && cashOnlyCustomer) {
+                        toast.warning("Customer CASH can only be billed as Cash.");
+                        setPaymentType("cash");
+                        return;
+                      }
+                      setPaymentType(next);
+                    }}
+                    className="w-full px-2 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+                  >
+                    <option value="cash">CASH</option>
+                    {!cashOnlyCustomer && <option value="credit">CREDIT</option>}
+                    <option value="transfer">TRANSFER</option>
+                    <option value="card">CARD</option>
+                  </Select>
+                </div>
+
+                {/* Reference / Bill # */}
+                <div className="col-span-1">
+                  <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
+                    REFERENCE / BILL #
+                  </label>
+                  <input
+                    type="text"
+                    value={reference || invoiceNo}
+                    onChange={(e) => {
+                      setReference(e.target.value);
+                      if (!e.target.value) setInvoiceNo("");
+                    }}
+                    placeholder="Ref / LPO #..."
+                    className="w-full px-2 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+                  />
+                </div>
               </div>
 
-              {/* Payment Method */}
-              <div>
-                <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
-                  PAYMENT TYPE
-                </label>
-                <Select
-                  value={paymentType}
-                  onChange={e => setPaymentType(e.target.value as "cash" | "credit")}
-                  className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
-                >
-                  <option value="cash">Cash Sale</option>
-                  <option value="credit">Credit Sale</option>
-                </Select>
-              </div>
-
-              {/* Staff / Salesperson */}
-              <div>
-                <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
-                  STAFF / AGENT
-                </label>
-                <input
-                  type="text"
-                  value={salesPerson}
-                  onChange={e => setSalesPerson(e.target.value)}
-                  placeholder="Sales staff..."
-                  className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
-                />
+              {/* Customer Info Strip & Sales Staff (mirrors Sales Invoice header details) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/50">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] tabular-nums text-muted-foreground">
+                  {resolvedPartnerAddress && (
+                    <span>
+                      Address: <strong className="text-foreground">{resolvedPartnerAddress}</strong>
+                    </span>
+                  )}
+                  {resolvedPartnerPhone && (
+                    <span>
+                      Phone: <strong className="text-foreground">{resolvedPartnerPhone}</strong>
+                    </span>
+                  )}
+                  {resolvedPartnerGstin && (
+                    <span>
+                      GSTIN: <strong className="text-primary">{resolvedPartnerGstin}</strong>
+                    </span>
+                  )}
+                  {invoiceNo && reference && reference !== invoiceNo && (
+                    <span>
+                      Slip Bill #: <strong className="text-foreground">{invoiceNo}</strong>
+                    </span>
+                  )}
+                  {!resolvedPartnerAddress && !resolvedPartnerPhone && !resolvedPartnerGstin && (
+                    <span>Sales Invoice format ready — verify customer, items, GST &amp; expiry below.</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">
+                    Staff:
+                  </span>
+                  <input
+                    type="text"
+                    value={salesPerson}
+                    onChange={(e) => setSalesPerson(e.target.value)}
+                    placeholder="Sales staff..."
+                    className="w-36 px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold focus:outline-none focus:border-primary"
+                  />
+                </div>
               </div>
             </div>
 
             {/* Verification Table Title + Bulk Godown & Expiry Controls */}
             <div className="flex flex-wrap items-end justify-between gap-2 px-1">
               <span className="text-xs tabular-nums font-bold text-foreground flex items-center gap-1.5 uppercase">
-                <CircleCheck size={14} className="text-primary" /> VERIFIED PRODUCT ITEMS ({items.length})
+                <CircleCheck size={14} className="text-primary" /> SALES INVOICE LINE ITEMS ({items.length})
               </span>
               <div className="flex flex-wrap items-end gap-2">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">Godown:</span>
+                  <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">
+                    Godown:
+                  </span>
                   <Select
                     value={bulkGodown || companyGodowns[0] || ""}
                     onChange={(e) => applyGodownToAll(e.target.value)}
-                    className="px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold min-w-[115px]"
+                    className="px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold min-w-[110px]"
                   >
                     {companyGodowns.map((g) => (
                       <option key={g} value={g}>
@@ -1004,7 +1211,9 @@ export default function AIOrderSlipScannerModal({
                   </Select>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">Expiry:</span>
+                  <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">
+                    Expiry:
+                  </span>
                   <DDMMYYYYDateInput
                     allowClear
                     wrapperClassName="w-28"
@@ -1017,52 +1226,58 @@ export default function AIOrderSlipScannerModal({
                 <button
                   type="button"
                   onClick={handleAddNewItem}
-                  className="px-2.5 py-1 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 rounded-lg text-xs font-bold flex items-center gap-1 transition-all"
+                  className="px-2.5 py-1 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 rounded-lg text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
                 >
-                  <Plus size={14} /> Add Extra Line
+                  <Plus size={14} /> Add Line
                 </button>
               </div>
             </div>
 
-            {/* Items Table Container */}
+            {/* Items Table Container — Exact Sales Invoice Column Order */}
             <div className="flex-1 overflow-auto border border-border rounded-lg bg-background shadow-inner">
               {items.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center p-8 text-center text-muted-foreground space-y-1.5">
                   <HelpCircle size={28} className="text-muted-foreground/50" />
                   <p className="text-xs font-medium text-foreground">
-                    {activeTab === "text" ? "Awaiting pasted order text" : "Awaiting order slip image"}
+                    {activeTab === "text"
+                      ? "Awaiting pasted Sales Invoice or order text"
+                      : "Awaiting Sales Invoice / order slip file"}
                   </p>
                   <p className="text-[11px]">
-                    {activeTab === "text"
-                      ? "Paste an order message on the left and click Extract Order Items."
-                      : "Upload or paste an order slip photo on the left to extract line items."}
+                    Columns match our Sales Invoice format: Product, Packing Type, Quantity, Rate, GST Amt, Expiry Date, Total Rate
                   </p>
                 </div>
               ) : (
                 <table className="w-full text-left text-xs border-collapse font-sans">
                   <thead className="bg-secondary/60 sticky top-0 z-10 text-[10px] tabular-nums uppercase text-muted-foreground border-b border-border">
                     <tr>
-                      <th className="p-2 pl-3">Status</th>
-                      <th className="p-2 min-w-[180px]">Product in Stock</th>
-                      <th className="p-2 min-w-[115px]">Godown</th>
+                      <th className="p-2 pl-2.5">Status</th>
+                      <th className="p-2 min-w-[175px]">Product</th>
+                      <th className="p-2 min-w-[105px]">Packing Type</th>
+                      <th className="p-2 w-16 text-center">Quantity</th>
+                      <th className="p-2 w-24 text-right">Rate</th>
+                      <th className="p-2 min-w-[100px] text-right">GST Amt</th>
                       <th className="p-2 min-w-[115px]">Expiry Date</th>
-                      <th className="p-2 w-16 text-center">Qty</th>
-                      <th className="p-2 w-20">Packing</th>
-                      <th className="p-2 w-20 text-right">Rate</th>
-                      <th className="p-2 w-24 text-right">Total</th>
-                      <th className="p-2 w-10 text-center"></th>
+                      <th className="p-2 w-24 text-right">Total Rate</th>
+                      <th className="p-2 min-w-[115px]">Godown</th>
+                      <th className="p-2 w-9 text-center"></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {items.map((it, idx) => {
+                    {items.map((it) => {
                       const isHighConf = it.productId && it.confidence >= 80;
                       const isMedConf = it.productId && it.confidence >= 40 && it.confidence < 80;
+                      const matchedProd = products.find((p) => p && p.id === it.productId) || null;
+                      const packOptions = matchedProd ? getProductAllPackingTypes(matchedProd) : [];
+                      const allPackOptions =
+                        it.packingType && !packOptions.includes(it.packingType)
+                          ? [it.packingType, ...packOptions]
+                          : packOptions;
 
                       return (
                         <tr key={it.id} className="hover:bg-secondary/30 transition-colors">
-                          
-                          {/* Confidence Status Badge */}
-                          <td className="p-2 pl-3 whitespace-nowrap">
+                          {/* Status */}
+                          <td className="p-1.5 pl-2.5 whitespace-nowrap">
                             {isHighConf ? (
                               <span className="text-[9px] tabular-nums font-bold bg-primary/20 text-primary px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">
                                 <CheckCheck size={10} /> Matched
@@ -1078,17 +1293,19 @@ export default function AIOrderSlipScannerModal({
                             )}
                           </td>
 
-                          {/* Product Selection */}
-                          <td className="p-2">
+                          {/* Product */}
+                          <td className="p-1.5">
                             <Select
                               value={it.productId}
-                              onChange={e => handleProductChange(it.id, e.target.value)}
+                              onChange={(e) => handleProductChange(it.id, e.target.value)}
                               className={`w-full px-2 py-1 border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary truncate ${
-                                !it.productId ? "border-rose-500/60 bg-rose-500/5 text-rose-600 dark:text-rose-300 font-bold" : "border-border"
+                                !it.productId
+                                  ? "border-rose-500/60 bg-rose-500/5 text-rose-600 dark:text-rose-300 font-bold"
+                                  : "border-border"
                               }`}
                             >
-                              <option value="">-- Select Registered Product in Stock --</option>
-                              {products.map(p => (
+                              <option value="">-- Select Product --</option>
+                              {products.map((p) => (
                                 <option key={p.id} value={p.id}>
                                   {p.name} ({formatPackedStock(p.stock, (p as any).packingType, p.unit)})
                                 </option>
@@ -1096,19 +1313,127 @@ export default function AIOrderSlipScannerModal({
                             </Select>
                             {it.rawName && (
                               <span className="block text-[9px] tabular-nums text-muted-foreground truncate mt-0.5">
-                                Original slip text: "{it.rawName}"
+                                Slip: &ldquo;{it.rawName}&rdquo;
                               </span>
                             )}
                           </td>
 
+                          {/* Packing Type */}
+                          <td className="p-1.5">
+                            {allPackOptions.length > 0 ? (
+                              <Select
+                                value={it.packingType}
+                                onChange={(e) => handlePackingChange(it.id, e.target.value)}
+                                className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+                              >
+                                {allPackOptions.map((pt) => (
+                                  <option key={pt} value={pt}>
+                                    {pt}
+                                  </option>
+                                ))}
+                              </Select>
+                            ) : (
+                              <input
+                                type="text"
+                                value={it.packingType}
+                                onChange={(e) => handlePackingChange(it.id, e.target.value)}
+                                className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+                              />
+                            )}
+                          </td>
+
+                          {/* Quantity (numeric only) */}
+                          <td className="p-1.5">
+                            <input
+                              type="number"
+                              min="0.001"
+                              step="any"
+                              value={it.quantity}
+                              onFocus={(e) => e.target.select()}
+                              onChange={(e) =>
+                                handleItemUpdate(
+                                  it.id,
+                                  "quantity",
+                                  Math.max(0.001, Number(e.target.value) || 0)
+                                )
+                              }
+                              className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold text-center focus:outline-none focus:border-primary tabular-nums"
+                            />
+                          </td>
+
+                          {/* Rate (excl. GST) */}
+                          <td className="p-1.5">
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={it.pricePerUnit}
+                              onFocus={(e) => e.target.select()}
+                              onChange={(e) =>
+                                handleItemUpdate(
+                                  it.id,
+                                  "pricePerUnit",
+                                  Math.max(0, Number(e.target.value) || 0)
+                                )
+                              }
+                              className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold text-right focus:outline-none focus:border-primary tabular-nums"
+                            />
+                          </td>
+
+                          {/* GST Amt (+ editable GST %) */}
+                          <td className="p-1.5 text-right tabular-nums">
+                            <div className="flex items-center justify-end gap-1">
+                              <select
+                                aria-label={`GST % for ${it.productName || "item"}`}
+                                value={
+                                  GST_RATE_OPTIONS.includes(it.gstPercent)
+                                    ? it.gstPercent
+                                    : it.gstPercent
+                                }
+                                onChange={(e) =>
+                                  handleItemUpdate(it.id, "gstPercent", Number(e.target.value) || 0)
+                                }
+                                className="px-1 py-0.5 border border-border rounded bg-input-background text-foreground text-[10px] font-bold"
+                              >
+                                {Array.from(new Set([...GST_RATE_OPTIONS, it.gstPercent]))
+                                  .sort((a, b) => a - b)
+                                  .map((rateOpt) => (
+                                    <option key={rateOpt} value={rateOpt}>
+                                      {rateOpt}%
+                                    </option>
+                                  ))}
+                              </select>
+                              <span className="font-mono font-semibold text-foreground text-[11px] min-w-[46px] text-right">
+                                {fmtAmount(it.gstAmount)}
+                              </span>
+                            </div>
+                          </td>
+
+                          {/* Expiry Date */}
+                          <td className="p-1.5 min-w-[112px]">
+                            <DDMMYYYYDateInput
+                              allowClear
+                              wrapperClassName="w-28"
+                              value={it.expiryDate || ""}
+                              onChange={(val) => handleItemUpdate(it.id, "expiryDate", val)}
+                              ariaLabel={`Expiry Date for ${it.productName || "item"}`}
+                              className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-semibold"
+                            />
+                          </td>
+
+                          {/* Total Rate (Qty × Rate, matching Sales Invoice) */}
+                          <td className="p-1.5 text-right font-mono font-bold text-foreground tabular-nums whitespace-nowrap">
+                            {fmtAmount(it.subTotal)}
+                          </td>
+
                           {/* Godown */}
-                          <td className="p-2 min-w-[115px]">
+                          <td className="p-1.5 min-w-[100px]">
                             <Select
                               value={it.godown || companyGodowns[0] || "CGD"}
-                              onChange={e => handleItemUpdate(it.id, "godown", e.target.value)}
-                              className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+                              onChange={(e) => handleItemUpdate(it.id, "godown", e.target.value)}
+                              className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold focus:outline-none focus:border-primary"
                             >
-                              {companyGodowns.map(g => (
+                              {companyGodowns.map((g) => (
                                 <option key={g} value={g}>
                                   {getGodownDisplayName(activeCompanyId, g)}
                                 </option>
@@ -1116,62 +1441,12 @@ export default function AIOrderSlipScannerModal({
                             </Select>
                           </td>
 
-                          {/* Expiry Date */}
-                          <td className="p-2 min-w-[115px]">
-                            <DDMMYYYYDateInput
-                              allowClear
-                              wrapperClassName="w-28"
-                              value={it.expiryDate || ""}
-                              onChange={val => handleItemUpdate(it.id, "expiryDate", val)}
-                              ariaLabel={`Expiry Date for ${it.productName || "item"}`}
-                              className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-semibold"
-                            />
-                          </td>
-
-                          {/* Quantity */}
-                          <td className="p-2">
-                            <input
-                              type="number"
-                              min="1"
-                              value={it.quantity}
-                              onChange={e => handleItemUpdate(it.id, "quantity", Math.max(1, Number(e.target.value)))}
-                              className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold text-center focus:outline-none focus:border-primary"
-                            />
-                          </td>
-
-                          {/* Packing Unit */}
-                          <td className="p-2">
-                            <input
-                              type="text"
-                              value={it.packingType}
-                              onChange={e => handleItemUpdate(it.id, "packingType", e.target.value)}
-                              className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
-                            />
-                          </td>
-
-                          {/* Unit Rate */}
-                          <td className="p-2">
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={it.pricePerUnit}
-                              onChange={e => handleItemUpdate(it.id, "pricePerUnit", Number(e.target.value))}
-                              className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold text-right focus:outline-none focus:border-primary tabular-nums"
-                            />
-                          </td>
-
-                          {/* Total */}
-                          <td className="p-2 text-right font-mono font-bold text-foreground">
-                            {fmtAmount(it.quantity * it.pricePerUnit)}
-                          </td>
-
                           {/* Delete */}
-                          <td className="p-2 text-center">
+                          <td className="p-1.5 text-center">
                             <button
                               type="button"
                               onClick={() => handleRemoveItem(it.id)}
-                              className="p-1 text-muted-foreground hover:text-destructive rounded transition-colors"
+                              className="p-1 text-muted-foreground hover:text-destructive rounded transition-colors cursor-pointer"
                               title="Remove item"
                             >
                               <Trash2 size={14} />
@@ -1185,20 +1460,40 @@ export default function AIOrderSlipScannerModal({
               )}
             </div>
 
-            {/* Footer Summary & Confirm Button */}
+            {/* Footer Summary (Exact Sales Invoice Totals Pattern: Total Rate, Total GST, Grand Total) & Confirm Button */}
             <div className="bg-secondary/20 border border-border rounded-lg p-3 flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
-              <div>
-                <span className="block text-[10px] tabular-nums text-muted-foreground uppercase font-bold">TOTAL ESTIMATED BILL</span>
-                <span className="text-base font-bold font-mono text-primary">
-                  MVR {fmtAmount(totalAmount)}
-                </span>
+              <div className="flex flex-wrap items-center gap-4 sm:gap-6 tabular-nums">
+                <div>
+                  <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+                    Total Rate (MVR)
+                  </span>
+                  <span className="text-sm font-bold font-mono text-foreground">
+                    MVR {fmtAmount(totals.subTotal)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+                    Total GST
+                  </span>
+                  <span className="text-sm font-bold font-mono text-foreground">
+                    MVR {fmtAmount(totals.totalGst)}
+                  </span>
+                </div>
+                <div className="border-l border-border pl-4">
+                  <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+                    Grand Total (MVR)
+                  </span>
+                  <span className="text-base font-bold font-mono text-primary">
+                    MVR {fmtAmount(totals.grandTotal)}
+                  </span>
+                </div>
               </div>
 
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 border border-border bg-secondary hover:bg-secondary/80 text-foreground font-bold text-xs rounded-lg transition-all"
+                  className="px-4 py-2 border border-border bg-secondary hover:bg-secondary/80 text-foreground font-bold text-xs rounded-lg transition-all cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -1208,15 +1503,15 @@ export default function AIOrderSlipScannerModal({
                   disabled={items.length === 0}
                   className="px-5 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white font-bold text-xs rounded-lg shadow-lg transition-all flex items-center gap-2 cursor-pointer"
                 >
-                  <CircleCheck size={16} /> CONFIRM & LOAD TO BILLING CART <span className="text-[9px] tabular-nums bg-[#0d1410]/20 px-1.5 py-0.5 rounded text-white">[CTRL+ENTER]</span>
+                  <CircleCheck size={16} /> CONFIRM &amp; LOAD TO BILLING CART{" "}
+                  <span className="text-[9px] tabular-nums bg-[#0d1410]/20 px-1.5 py-0.5 rounded text-white">
+                    [CTRL+ENTER]
+                  </span>
                 </button>
               </div>
             </div>
-
           </div>
-
         </div>
-
       </div>
     </div>
   );

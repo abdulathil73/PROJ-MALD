@@ -4,6 +4,7 @@ import {
   sanitizeExecutiveProse,
   type AgenticRagResult,
 } from "./ai/agentGraph.js";
+import { extractTextFromPdfBuffer } from "./invoiceReader/pdfExtractor.service.js";
 import { generateStructuredJsonWithGemini } from "./ai/geminiChatModel.js";
 import { getAIMonitoringDashboard } from "./ai/observability.js";
 import { clearChatHistory, listChatHistory, saveChatHistory } from "./ai/chatHistory.js";
@@ -294,7 +295,11 @@ function parseInvoiceStructuralFallback(text: string, fileName?: string) {
 }
 
 /**
- * Multimodal Order Slip & Receipt Scanner powered by `gemini-3.5-flash-lite` (`@google/genai`).
+ * Multimodal Order Slip & Sales Invoice Scanner powered by `gemini-3.5-flash-lite` (`@google/genai`).
+ * Extracts structured fields matching our Sales Invoice format:
+ *   Header: Customer Details (Name, Address, Phone, GSTIN), Bill #, Date, Reference/PO, Staff, Payment Mode
+ *   Table:  Product | Packing Type | Quantity | Rate | GST % / GST Amt | Expiry Date | Total Rate
+ *   Footer: Total Rate (Sub Total), Total GST, Grand Total
  */
 export async function scanOrderSlipAI(
   imageBase64?: string,
@@ -302,43 +307,127 @@ export async function scanOrderSlipAI(
   text?: string
 ): Promise<{
   customerName?: string | null;
+  customerAddress?: string | null;
+  customerPhone?: string | null;
+  customerGstin?: string | null;
+  invoiceNo?: string | null;
   salesPerson?: string | null;
   date?: string | null;
-  paymentType?: "cash" | "credit" | "online" | null;
+  paymentType?: "cash" | "credit" | "transfer" | "card" | "online" | null;
+  reference?: string | null;
   poNumber?: string | null;
-  items: Array<{ rawName: string; quantity: number; unit?: string; rate?: number }>;
+  subTotal?: number | null;
+  totalGst?: number | null;
+  grandTotal?: number | null;
+  rawText?: string | null;
+  items: Array<{
+    rawName: string;
+    packingType?: string | null;
+    unit?: string | null;
+    quantity: number;
+    rate?: number | null;
+    gstPercent?: number | null;
+    gstAmount?: number | null;
+    expiryDate?: string | null;
+    totalRate?: number | null;
+  }>;
 }> {
+  let combinedText = String(text || "").trim();
+  const isPdf = String(mimeType || "").toLowerCase() === "application/pdf";
+
+  if (isPdf && imageBase64 && !combinedText) {
+    try {
+      const cleanB64 = imageBase64.replace(/^data:[^;]+;base64,/, "");
+      const pdfBuf = Buffer.from(cleanB64, "base64");
+      const pdfRes = await extractTextFromPdfBuffer(pdfBuf);
+      if (pdfRes.combinedText && pdfRes.combinedText.trim()) {
+        combinedText = pdfRes.combinedText.trim();
+      }
+    } catch (pdfErr: any) {
+      console.warn("[scanOrderSlipAI] PDF text extraction fallback:", pdfErr?.message || pdfErr);
+    }
+  }
+
   try {
     const parsed = await generateStructuredJsonWithGemini<{
       customerName?: string | null;
+      customerAddress?: string | null;
+      customerPhone?: string | null;
+      customerGstin?: string | null;
+      invoiceNo?: string | null;
       salesPerson?: string | null;
       date?: string | null;
-      paymentType?: "cash" | "credit" | "online" | null;
+      paymentType?: "cash" | "credit" | "transfer" | "card" | "online" | null;
+      reference?: string | null;
       poNumber?: string | null;
-      items: Array<{ rawName: string; quantity: number; unit?: string; rate?: number }>;
+      subTotal?: number | null;
+      totalGst?: number | null;
+      grandTotal?: number | null;
+      items: Array<{
+        rawName: string;
+        packingType?: string | null;
+        unit?: string | null;
+        quantity: number;
+        rate?: number | null;
+        gstPercent?: number | null;
+        gstAmount?: number | null;
+        expiryDate?: string | null;
+        totalRate?: number | null;
+      }>;
     }>({
-      prompt: `Extract wholesale trading order slip details from the provided ${
-        imageBase64 ? "image" : "text"
-      }.${text ? `\nORDER TEXT:\n"""\n${text.slice(0, 6000)}\n"""` : ""}`,
+      prompt: `Extract wholesale trading Sales Order Slip / Sales Invoice data from the provided ${
+        imageBase64 ? (isPdf ? "PDF document" : "image") : "text"
+      } following our exact Sales Invoice pattern:
+
+SALES INVOICE FORMAT RULES:
+1. Seller Header (TOP): Our own company names (e.g. "CITY SALES PVT LTD", "F&B EVENING STORE PVT LTD", "F&B FIHARA PVT LTD", "ANNLEE") and "BANK DETAILS" ("AC NO. ...") are NOT the customer and NOT product items.
+2. Customer Details: Extract customerName (from "Customer Details" / "Customer Name" / "Customer"), customerAddress, customerPhone, and customerGstin.
+3. Document Metadata: Extract invoiceNo ("Bill #" / "Invoice #"), date (convert DD/MM/YYYY to ISO YYYY-MM-DD), reference / poNumber ("Reference:" / "LPO" / "PO #"), salesPerson, and paymentType ("cash", "credit", "transfer", or "card" from "Payment Mode" / "Payment Breakdown").
+4. Line Items Table (matching our Sales Invoice columns: Product | Packing Type | Quantity | Rate | GST Amt | Expiry Date | Total Rate):
+   - rawName: Product name / description only (do not include qty or prices in rawName).
+   - packingType: Packing Type column value (e.g. "25KG-BAG", "12X200G", "1KG", "1PKT", "1CTN") or pack unit if written inline.
+   - quantity: Numeric quantity ONLY.
+   - rate: Unit Rate (excluding GST) as a plain number (strip commas and currency symbols).
+   - gstAmount: Line GST Amt as a plain number (0 if 0.00 or tax-free).
+   - gstPercent: GST percentage if shown or derivable from gstAmount / totalRate * 100 (e.g. 0, 8, 12).
+   - expiryDate: Convert DD/MM/YYYY to ISO YYYY-MM-DD (null if N/A or absent).
+   - totalRate: Line Total Rate (Qty * Rate, excluding GST) as a plain number.
+5. Footer Totals: Extract subTotal ("Total Rate (MVR)"), totalGst ("Total GST"), and grandTotal ("Grand Total (MVR)") as plain numbers.
+Also handle informal handwritten or WhatsApp/Viber order lists cleanly into the same fields.${
+        combinedText ? `\n\nEXTRACTED / PASTED TEXT:\n"""\n${combinedText.slice(0, 8000)}\n"""` : ""
+      }`,
       imageBase64,
       mimeType,
       jsonSchema: {
         type: "object",
         properties: {
           customerName: { type: "string" },
+          customerAddress: { type: "string" },
+          customerPhone: { type: "string" },
+          customerGstin: { type: "string" },
+          invoiceNo: { type: "string" },
           salesPerson: { type: "string" },
           date: { type: "string" },
-          paymentType: { type: "string", enum: ["cash", "credit", "online"] },
+          paymentType: { type: "string", enum: ["cash", "credit", "transfer", "card", "online"] },
+          reference: { type: "string" },
           poNumber: { type: "string" },
+          subTotal: { type: "number" },
+          totalGst: { type: "number" },
+          grandTotal: { type: "number" },
           items: {
             type: "array",
             items: {
               type: "object",
               properties: {
                 rawName: { type: "string" },
-                quantity: { type: "number" },
+                packingType: { type: "string" },
                 unit: { type: "string" },
+                quantity: { type: "number" },
                 rate: { type: "number" },
+                gstPercent: { type: "number" },
+                gstAmount: { type: "number" },
+                expiryDate: { type: "string" },
+                totalRate: { type: "number" },
               },
               required: ["rawName", "quantity"],
             },
@@ -349,7 +438,10 @@ export async function scanOrderSlipAI(
     });
 
     if (parsed && Array.isArray(parsed.items)) {
-      return parsed;
+      return {
+        ...parsed,
+        rawText: combinedText || null,
+      };
     }
   } catch (err: any) {
     console.warn("[scanOrderSlipAI] Vision extraction fallback:", err?.message || err);
@@ -357,10 +449,19 @@ export async function scanOrderSlipAI(
 
   return {
     customerName: null,
+    customerAddress: null,
+    customerPhone: null,
+    customerGstin: null,
+    invoiceNo: null,
     salesPerson: null,
     date: null,
-    paymentType: "cash",
+    paymentType: null,
+    reference: null,
     poNumber: null,
+    subTotal: null,
+    totalGst: null,
+    grandTotal: null,
+    rawText: combinedText || null,
     items: [],
   };
 }

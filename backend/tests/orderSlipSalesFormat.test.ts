@@ -1,0 +1,267 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  computeSalesOrderSlipTotals,
+  inferGstPercentFromAmounts,
+  matchCustomerInSalesDirectory,
+  normalizeSlipDateToIso,
+  parseSalesOrderSlipText,
+  recalcOrderSlipLine,
+  resolveOrderSlipItemToSalesFormat,
+} from "../../frontend/src/app/utils/orderSlipUtils";
+
+(globalThis as any).React = React;
+if (typeof (globalThis as any).localStorage === "undefined") {
+  const mem = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
+    setItem: (k: string, v: string) => mem.set(k, String(v)),
+    removeItem: (k: string) => mem.delete(k),
+    clear: () => mem.clear(),
+    get length() {
+      return mem.size;
+    },
+    key: (i: number) => Array.from(mem.keys())[i] ?? null,
+  };
+  (globalThis as any).localStorage = storage;
+  (globalThis as any).sessionStorage = storage;
+}
+
+test("parseSalesOrderSlipText parses our exact 7-column Sales Invoice format cleanly while skipping seller chrome & bank details", () => {
+  const salesInvoiceText = `
+CITY SALES PVT LTD
+Chaandhanee Magu, Male', Maldives
+Tel: +960 3312233 | TIN: 1000001GST501
+Customer Details:
+L L CAFE (ABUDULLAA SHAHEED)
+Address: Majeedhee Magu, Male'
+Phone: +9607778899 | GSTIN: 1024119GST501
+Sales Invoice
+Bill #: INV-779221
+Date: 24/12/2026
+Reference: LPO-9912
+Product | Packing Type | Quantity | Rate | GST Amt | Expiry Date | Total Rate
+NESCAFE-12X200G PKT | 12X200G | 1 | 3,666.67 | 293.33 | 30/11/2027 | 3,666.67
+ONION-25X1-BAG | 25KG-BAG | 2 | 500.00 | 0.00 | 26/12/2027 | 1,000.00
+PAYMENT MODE
+CASH
+BANK DETAILS
+AC NO. 7730000461303 -BML MVR
+Total Rate (MVR): MVR 4,666.67
+Total GST: MVR 293.33
+Grand Total (MVR): MVR 4,960.00
+`;
+
+  const parsed = parseSalesOrderSlipText(salesInvoiceText);
+  assert.equal(parsed.customerName, "L L CAFE (ABUDULLAA SHAHEED)");
+  assert.equal(parsed.customerAddress, "Majeedhee Magu, Male'");
+  assert.equal(parsed.customerPhone, "+9607778899");
+  assert.equal(parsed.customerGstin, "1024119GST501");
+  assert.equal(parsed.invoiceNo, "INV-779221");
+  assert.equal(parsed.date, "2026-12-24");
+  assert.equal(parsed.reference, "LPO-9912");
+  assert.equal(parsed.paymentType, "cash");
+  assert.equal(parsed.subTotal, 4666.67);
+  assert.equal(parsed.totalGst, 293.33);
+  assert.equal(parsed.grandTotal, 4960);
+
+  assert.equal(parsed.items.length, 2, "Must extract ONLY the 2 real items and skip company/bank/totals lines");
+  assert.equal(parsed.items[0].rawName, "NESCAFE-12X200G PKT");
+  assert.equal(parsed.items[0].packingType, "12X200G");
+  assert.equal(parsed.items[0].quantity, 1);
+  assert.equal(parsed.items[0].rate, 3666.67);
+  assert.equal(parsed.items[0].gstAmount, 293.33);
+  assert.equal(parsed.items[0].gstPercent, 8);
+  assert.equal(parsed.items[0].expiryDate, "2027-11-30");
+  assert.equal(parsed.items[0].totalRate, 3666.67);
+
+  assert.equal(parsed.items[1].rawName, "ONION-25X1-BAG");
+  assert.equal(parsed.items[1].packingType, "25KG-BAG");
+  assert.equal(parsed.items[1].quantity, 2);
+  assert.equal(parsed.items[1].rate, 500);
+  assert.equal(parsed.items[1].gstAmount, 0);
+  assert.equal(parsed.items[1].gstPercent, 0);
+  assert.equal(parsed.items[1].expiryDate, "2027-12-26");
+  assert.equal(parsed.items[1].totalRate, 1000);
+});
+
+test("parseSalesOrderSlipText parses space-separated OCR Sales Invoice rows AND freeform WhatsApp order lists", () => {
+  const ocrInvoice = `
+CITY SALES PVT LTD
+Customer Name: L L CAFE
+Bill #: INV-779221
+Date: 24/12/2026
+Product Quantity Rate GST Amt Expiry Date Total Rate
+NESCAFE-12X200G PKT 1 PKT 3,666.67 293.33 30/11/2027 3,666.67
+ONION-25X1-BAG 2 kg 500.00 0.00 26/12/2027 1,000.00
+Payment Mode: TRANSFER
+`;
+  const ocrParsed = parseSalesOrderSlipText(ocrInvoice);
+  assert.equal(ocrParsed.customerName, "L L CAFE");
+  assert.equal(ocrParsed.paymentType, "transfer");
+  assert.equal(ocrParsed.items.length, 2);
+  assert.equal(ocrParsed.items[0].rawName, "NESCAFE-12X200G PKT");
+  assert.equal(ocrParsed.items[0].quantity, 1);
+  assert.equal(ocrParsed.items[0].rate, 3666.67);
+  assert.equal(ocrParsed.items[0].gstPercent, 8);
+  assert.equal(ocrParsed.items[0].expiryDate, "2027-11-30");
+  assert.equal(ocrParsed.items[1].totalRate, 1000);
+
+  // Freeform WhatsApp order text still parses cleanly
+  const whatsappText = `
+Customer: HAFIL INVESTMENT
+10 kg Ceylon Cinnamon
+2 25KG-BAG ONION @ 500
+Payment: Credit
+`;
+  const waParsed = parseSalesOrderSlipText(whatsappText);
+  assert.equal(waParsed.customerName, "HAFIL INVESTMENT");
+  assert.equal(waParsed.paymentType, "credit");
+  assert.equal(waParsed.items.length, 2);
+  assert.equal(waParsed.items[0].quantity, 10);
+  assert.equal(waParsed.items[1].quantity, 2);
+  assert.equal(waParsed.items[1].rate, 500);
+});
+
+test("resolveOrderSlipItemToSalesFormat preserves product GST %, packing rate, and FEFO godown + expiry date", () => {
+  const products: any[] = [
+    {
+      id: "p_nescafe",
+      name: "NESCAFE-12X200G PKT",
+      category: "Beverages",
+      unit: "pkt",
+      packingType: "12X200G",
+      packingTypes: ["12X200G", "1PKT"],
+      packingPrices: { "12X200G": { buyPrice: 3100, sellPrice: 3666.67 } },
+      buyPrice: 3100,
+      sellPrice: 3666.67,
+      gstPercent: 8,
+      stock: 10,
+      godownStocks: { CGD: 0, CGP: 10 },
+      isPerishable: false,
+      expiryDays: 0,
+    },
+    {
+      id: "p_onion",
+      name: "ONION-25X1-BAG",
+      category: "Vegetables",
+      unit: "kg",
+      packingType: "25KG-BAG",
+      packingTypes: ["25KG-BAG", "1KG"],
+      packingPrices: { "25KG-BAG": { buyPrice: 400, sellPrice: 500 } },
+      buyPrice: 16,
+      sellPrice: 20,
+      gstPercent: 0,
+      stock: 50,
+      godownStocks: { CGD: 50 },
+      isPerishable: true,
+      expiryDays: 30,
+    },
+  ];
+
+  const entries: any[] = [
+    {
+      id: "pur_1",
+      invoiceNo: "PUR-101",
+      type: "in",
+      subType: "billing",
+      date: "2026-12-20",
+      partner: "MWI TRADERS",
+      companyId: "city_sales",
+      items: [
+        {
+          productId: "p_nescafe",
+          godown: "CGP",
+          quantity: 10,
+          pricePerUnit: 3100,
+          gstPercent: 8,
+          expiryDate: "2027-11-30",
+        },
+      ],
+    },
+  ];
+
+  // Unstructured order slip item (no rate, no GST, no expiry on slip) -> resolves full Sales Invoice fields!
+  const resolved = resolveOrderSlipItemToSalesFormat(
+    { rawName: "NESCAFE-12X200G PKT", packingType: "12X200G", quantity: 2 },
+    0,
+    {
+      products,
+      entries,
+      companyGodowns: ["CGD", "CGP"] as any,
+      activeCompanyId: "city_sales",
+    }
+  );
+
+  assert.equal(resolved.productId, "p_nescafe");
+  assert.equal(resolved.packingType, "12X200G");
+  assert.equal(resolved.pricePerUnit, 3666.67);
+  assert.equal(resolved.gstPercent, 8, "Must use product's master 8% GST instead of 0");
+  assert.equal(resolved.subTotal, 7333.34);
+  assert.equal(resolved.gstAmount, 586.67);
+  assert.equal(resolved.grandTotal, 7920.01);
+  assert.equal(resolved.godown, "CGP", "Must pick FEFO in-stock godown CGP instead of empty CGD");
+  assert.equal(resolved.expiryDate, "2027-11-30", "Must auto-fill FEFO expiry date from stock batch");
+
+  // Totals match Sales Invoice footer pattern
+  const onionLine = recalcOrderSlipLine({ quantity: 2, pricePerUnit: 500, gstPercent: 0 });
+  const totals = computeSalesOrderSlipTotals([resolved, onionLine]);
+  assert.equal(totals.subTotal, 8333.34);
+  assert.equal(totals.totalGst, 586.67);
+  assert.equal(totals.grandTotal, 8920.01);
+
+  // Helpers sanity checks
+  assert.equal(normalizeSlipDateToIso("24/12/2026"), "2026-12-24");
+  assert.equal(normalizeSlipDateToIso("N/A"), "");
+  assert.equal(inferGstPercentFromAmounts(3666.67, 293.33), 8);
+
+  const matchedCust = matchCustomerInSalesDirectory(
+    { customerName: "L L CAFE (ABUDULLAA SHAHEED)", customerGstin: "1024119GST501" },
+    [{ id: "c1", name: "L L CAFE", gstNo: "1024119GST501", phone: "+9607778899" } as any]
+  );
+  assert.equal(matchedCust?.id, "c1");
+});
+
+test("AIOrderSlipScannerModal renders Sales Invoice format header & totals, and SalesPage preserves GST on cart load", async () => {
+  const AIOrderSlipScannerModal = (
+    await import("../../frontend/src/app/components/AIOrderSlipScannerModal")
+  ).default;
+
+  const html = renderToStaticMarkup(
+    React.createElement(AIOrderSlipScannerModal, {
+      isOpen: true,
+      onClose: () => {},
+      initialTab: "image",
+      products: [],
+      customers: [{ id: "c1", name: "L L CAFE", phone: "+9607778899", gstNo: "1024119GST501" } as any],
+      entries: [],
+      activeCompanyId: "city_sales",
+      onConfirmAndLoadCart: () => {},
+    })
+  );
+
+  assert.ok(html.includes("CUSTOMER DETAILS"), "Modal header must show CUSTOMER DETAILS");
+  assert.ok(html.includes("PAYMENT MODE"), "Modal header must show PAYMENT MODE");
+  assert.ok(html.includes("REFERENCE / BILL #"), "Modal header must show REFERENCE / BILL #");
+  assert.ok(html.includes("Total Rate (MVR)"), "Modal footer must show Total Rate (MVR)");
+  assert.ok(html.includes("Total GST"), "Modal footer must show Total GST");
+  assert.ok(html.includes("Grand Total (MVR)"), "Modal footer must show Grand Total (MVR)");
+  assert.ok(html.includes('accept="image/*,application/pdf,.pdf"'), "Modal must accept both images and PDFs");
+
+  // Verify SalesPage handleConfirmOrderSlipScan no longer hardcodes gstPercent: 0
+  const salesSrc = fs.readFileSync(
+    path.join(process.cwd(), "frontend/src/app/pages/SalesPage.tsx"),
+    "utf8"
+  );
+  const startIdx = salesSrc.indexOf("const handleConfirmOrderSlipScan");
+  const endIdx = salesSrc.indexOf("setCartItems(newCartItems);", startIdx);
+  assert.ok(startIdx > 0 && endIdx > startIdx);
+  const handlerBody = salesSrc.slice(startIdx, endIdx);
+  assert.equal(handlerBody.includes("gstPercent: 0,"), false, "handleConfirmOrderSlipScan must NOT hardcode gstPercent: 0");
+  assert.ok(handlerBody.includes("gstPercent: gstPct"), "handleConfirmOrderSlipScan must preserve computed gstPercent");
+  assert.ok(salesSrc.includes("entries={entries}\n        activeCompanyId={activeCompanyId}\n        onConfirmAndLoadCart={handleConfirmOrderSlipScan}"));
+});

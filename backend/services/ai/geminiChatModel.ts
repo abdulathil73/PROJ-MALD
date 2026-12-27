@@ -563,10 +563,11 @@ export async function generateStructuredJsonWithGemini<T = any>(params: {
   const contentParts: any[] = [{ type: "text", text: params.prompt }];
   if (params.imageBase64) {
     const cleanB64 = params.imageBase64.replace(/^data:[^;]+;base64,/, "");
+    const resolvedMime = params.mimeType || "image/jpeg";
     contentParts.push({
-      type: "image",
+      type: resolvedMime === "application/pdf" ? "document" : "image",
       data: cleanB64,
-      mime_type: params.mimeType || "image/jpeg",
+      mime_type: resolvedMime,
     });
   }
 

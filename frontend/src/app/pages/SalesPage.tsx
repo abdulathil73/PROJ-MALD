@@ -413,54 +413,44 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const handleConfirmOrderSlipScan = (data: {
     customer?: Customer;
     customerSearchName?: string;
+    customerPhone?: string;
     salesPerson?: string;
-    paymentType?: "cash" | "credit" | "online" | "cheque" | "transfer";
+    paymentType?: "cash" | "credit" | "transfer" | "card" | "online" | "cheque";
     date?: string;
+    reference?: string;
     poNumber?: string;
+    invoiceNo?: string;
     items: Array<{
       productId: string;
       productName: string;
       quantity: number;
       packingType: string;
+      unit?: string;
       pricePerUnit: number;
       gstPercent: number;
+      gstAmount?: number;
       subTotal: number;
       grandTotal: number;
       godown?: string;
       expiryDate?: string;
+      buyPrice?: number;
     }>;
   }) => {
+    const resolvedPartnerName = data.customer?.name || data.customerSearchName || "";
     if (data.customer) {
       setSelectedCustomerId(data.customer.id);
       setCustomerSearch(data.customer.name);
+      const custPhone =
+        data.customer.viberNumber || data.customer.phone || data.customerPhone || "";
+      if (custPhone) setCustomerViberNumber(custPhone);
     } else if (data.customerSearchName) {
       setCustomerSearch(data.customerSearchName);
       setSelectedCustomerId("");
+      if (data.customerPhone) setCustomerViberNumber(data.customerPhone);
     }
 
     if (data.salesPerson) {
       setSalesPerson(data.salesPerson);
-    }
-
-    if (data.paymentType === "credit" || data.paymentType === "cash") {
-      const scannedName = data.customer?.name || data.customerSearchName || "";
-      if (
-        data.paymentType === "credit" &&
-        transactionType === "billing" &&
-        isCashOnlyCustomerName(scannedName)
-      ) {
-        setPaymentType("cash");
-      } else {
-        setPaymentType(data.paymentType as any);
-      }
-    }
-
-    if (data.date) {
-      setDate(data.date);
-    }
-
-    if (data.poNumber) {
-      setNote(prev => (prev ? `${prev} | PO: ${data.poNumber}` : `PO Ref #${data.poNumber}`));
     }
 
     const newCartItems: InvoiceItem[] = data.items.map(it => {
@@ -470,18 +460,75 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         : (godown && godown !== "1")
         ? godown
         : (companyGodownsList[0] || "A");
+      const qtyVal = Math.max(0.001, Number(it.quantity) || 1);
+      const rateVal = Math.max(0, Number(it.pricePerUnit) || (p ? Number(p.sellPrice || 0) : 0));
+      const gstPct =
+        it.gstPercent !== undefined && it.gstPercent !== null && !Number.isNaN(Number(it.gstPercent))
+          ? Math.max(0, Number(it.gstPercent))
+          : p && p.gstPercent !== undefined && p.gstPercent !== null
+          ? Math.max(0, Number(p.gstPercent))
+          : 0;
+      const subVal =
+        it.subTotal !== undefined && it.subTotal !== null && Number(it.subTotal) > 0
+          ? Number(it.subTotal)
+          : Math.round(qtyVal * rateVal * 100) / 100;
+      const taxVal = Math.round(((subVal * gstPct) / 100) * 100) / 100;
+      const grandVal =
+        it.grandTotal !== undefined && it.grandTotal !== null && Number(it.grandTotal) > 0
+          ? Number(it.grandTotal)
+          : Math.round((subVal + taxVal) * 100) / 100;
+
       return {
         productId: it.productId,
         godown: chosenGodown,
-        quantity: it.quantity,
-        pricePerUnit: it.pricePerUnit || (p ? p.sellPrice : 0),
+        quantity: qtyVal,
+        pricePerUnit: rateVal,
         packingType: it.packingType || (p ? p.unit : "Unit"),
+        unit: it.unit || p?.unit || "kg",
         expiryDate: it.expiryDate || undefined,
-        gstPercent: 0,
-        subTotal: it.subTotal,
-        grandTotal: it.grandTotal,
+        gstPercent: gstPct,
+        subTotal: subVal,
+        grandTotal: grandVal,
+        buyPrice: Number(it.buyPrice ?? p?.buyPrice ?? 0),
       };
     });
+
+    if (data.paymentType) {
+      const slipCashLocked = isSalesBillingCashLocked({
+        transactionType,
+        partnerName: resolvedPartnerName,
+        editingEntry: currentEditingEntryRecord,
+      }).locked;
+      const normalizedPay =
+        data.paymentType === "online" ? "transfer" : data.paymentType;
+      if (transactionType === "billing" && (normalizedPay === "card" || normalizedPay === "transfer")) {
+        setPaymentType("cash");
+        const slipGrandTotal = newCartItems.reduce((s, it) => s + Number(it.grandTotal || 0), 0);
+        setSplitPaymentInputs({
+          ...EMPTY_SPLIT_PAYMENT_INPUTS,
+          [normalizedPay]: slipGrandTotal > 0 ? slipGrandTotal.toFixed(2) : "",
+        });
+      } else if (normalizedPay === "credit" && slipCashLocked) {
+        setPaymentType("cash");
+        setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
+      } else if (normalizedPay === "cash" || normalizedPay === "credit") {
+        setPaymentType(normalizedPay);
+        if (normalizedPay === "cash") {
+          setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
+        }
+      }
+    }
+
+    if (data.date) {
+      setDate(data.date);
+    }
+
+    const slipRef = (data.reference || data.poNumber || "").trim();
+    if (slipRef) {
+      setNote(prev => (prev ? `${prev} | Ref: ${slipRef}` : slipRef));
+    } else if (data.invoiceNo) {
+      setNote(prev => (prev ? `${prev} | Slip #${data.invoiceNo}` : `Order Slip #${data.invoiceNo}`));
+    }
 
     setCartItems(newCartItems);
     setEditingCartIdx(null);
@@ -4791,6 +4838,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         initialTab={orderSlipInitialTab}
         products={products}
         customers={customers}
+        entries={entries}
         activeCompanyId={activeCompanyId}
         onConfirmAndLoadCart={handleConfirmOrderSlipScan}
       />
@@ -4815,7 +4863,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             }
             if (voicePayType) {
               const voicePartnerName =
-                (customerId ? customers.find(c => c && c.id === customerId)?.name : "") || partyName || "";
+                (partyId ? customers.find(c => c && c.id === partyId)?.name : "") || partyName || "";
               const voiceCashLocked = isSalesBillingCashLocked({
                 transactionType,
                 partnerName: voicePartnerName,
