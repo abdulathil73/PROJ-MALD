@@ -202,6 +202,9 @@ export interface StockEntry {
   cancelledAt?: string;
   billedInvoiceNo?: string;
   isBilled?: boolean;
+  createdAt?: string;
+  postedAt?: string;
+  holdExpiresAt?: string;
   deliveryNoteNo?: string;
   poNo?: string;
   grnNo?: string;

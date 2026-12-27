@@ -28,6 +28,7 @@ import {
   getServerPackingMultiplier,
   normalizeServerHoldGodown,
   isServerQuotationEntry,
+  SERVER_SALES_BILL_HOLD_DURATION_MS,
 } from "./mappers.js";
 import type {
   Godown,
@@ -1258,14 +1259,107 @@ export class Database {
       }
     }
 
+    // Keep Delivery Note <-> Sales Bill delivery statuses atomically synchronized in PostgreSQL
+    // so marking a Delivery Note Delivered immediately releases the posted Sales Bill's 6-hour stock hold.
+    if (
+      updated.type === "out" &&
+      (updates.deliveryStatus !== undefined ||
+        updates.godownDeliveryStatus !== undefined ||
+        updates.productDeliveryStatus !== undefined)
+    ) {
+      const subLower = String(updated.subType || "").trim().toLowerCase();
+      const invNorm = normRef(updated.invoiceNo);
+      const alreadySyncedIds = new Set<string>([updated.id, ...syncedSiblings.map((s) => s.id)]);
+      const isDnUpdated =
+        subLower === "delivery_note" ||
+        subLower === "sales-delivery" ||
+        String(updated.id || "").toLowerCase().startsWith("entry_dn_") ||
+        invNorm.startsWith("dn-") ||
+        invNorm.startsWith("dln-");
+      const isBillUpdated = !subLower || subLower === "billing" || subLower === "sales";
+
+      if (isDnUpdated) {
+        const strippedBillInv = invNorm.replace(/^dn-/, "");
+        const billedRef = normRef(updated.billedInvoiceNo);
+        const noteBillMatch = String(updated.note || "").match(/sales bill #([a-z0-9\-]+)/i);
+        const noteBillRef = noteBillMatch ? normRef(noteBillMatch[1]) : "";
+        for (const e of allEntriesBefore) {
+          if (!e || alreadySyncedIds.has(e.id) || e.type !== "out") continue;
+          const eSub = String(e.subType || "").trim().toLowerCase();
+          if (eSub && eSub !== "billing" && eSub !== "sales") continue;
+          const eId = normRef(e.id);
+          const eInv = normRef(e.invoiceNo);
+          const eDn = normRef((e as any).deliveryNoteNo);
+          const matchesBill =
+            (billedRef && (eInv === billedRef || eId === billedRef)) ||
+            (strippedBillInv && strippedBillInv !== invNorm && eInv === strippedBillInv) ||
+            (noteBillRef && eInv === noteBillRef) ||
+            (invNorm && eDn === invNorm);
+          if (!matchesBill) continue;
+
+          const syncedItems = (e.items || []).map((it, idx) => {
+            const dnItem = (updated.items || [])[idx];
+            return {
+              ...it,
+              deliveryStatus: dnItem?.deliveryStatus || updated.deliveryStatus || it.deliveryStatus,
+            };
+          });
+          const syncedBill: StockEntry = {
+            ...e,
+            deliveryStatus: updated.deliveryStatus,
+            godownDeliveryStatus: updated.godownDeliveryStatus || e.godownDeliveryStatus,
+            productDeliveryStatus: updated.productDeliveryStatus || e.productDeliveryStatus,
+            items: syncedItems,
+          };
+          await persistEntryUpdate(syncedBill, syncedItems.length > 0, false);
+          syncedSiblings.push(syncedBill);
+          alreadySyncedIds.add(e.id);
+        }
+      } else if (isBillUpdated) {
+        const dnRefs = new Set<string>(
+          [normRef((updated as any).deliveryNoteNo), invNorm ? `dn-${invNorm}` : ""].filter(Boolean)
+        );
+        for (const e of allEntriesBefore) {
+          if (!e || alreadySyncedIds.has(e.id) || e.type !== "out") continue;
+          const eSub = String(e.subType || "").trim().toLowerCase();
+          const eIsDn =
+            eSub === "delivery_note" ||
+            eSub === "sales-delivery" ||
+            String(e.id || "").toLowerCase().startsWith("entry_dn_") ||
+            normRef(e.invoiceNo).startsWith("dn-");
+          if (!eIsDn) continue;
+          const matchesDn =
+            dnRefs.has(normRef(e.id)) ||
+            dnRefs.has(normRef(e.invoiceNo)) ||
+            (invNorm && normRef(e.billedInvoiceNo) === invNorm);
+          if (!matchesDn) continue;
+
+          const syncedItems = (e.items || []).map((it, idx) => {
+            const billItem = (updated.items || [])[idx];
+            return {
+              ...it,
+              deliveryStatus: billItem?.deliveryStatus || updated.deliveryStatus || it.deliveryStatus,
+            };
+          });
+          const syncedDn: StockEntry = {
+            ...e,
+            deliveryStatus: updated.deliveryStatus,
+            godownDeliveryStatus: updated.godownDeliveryStatus || e.godownDeliveryStatus,
+            productDeliveryStatus: updated.productDeliveryStatus || e.productDeliveryStatus,
+            items: syncedItems,
+          };
+          await persistEntryUpdate(syncedDn, syncedItems.length > 0, false);
+          syncedSiblings.push(syncedDn);
+          alreadySyncedIds.add(e.id);
+        }
+      }
+    }
+
     // Recompute affected product stocks in `products` table when items or delivery status changed
     if (Array.isArray(updates.items) || updates.deliveryStatus !== undefined) {
       const updatedById = new Map<string, StockEntry>([[updated.id, updated]]);
       syncedSiblings.forEach((s) => updatedById.set(s.id, s));
       const allEntriesAfter = allEntriesBefore.map((e) => updatedById.get(e.id) || e);
-
-      const beforeIndex = buildStockIndexFromEntries(allEntriesBefore);
-      const afterIndex = buildStockIndexFromEntries(allEntriesAfter);
 
       const affectedProductIds = new Set<string>();
       const collectProductIds = (e?: StockEntry | null) => {
@@ -1284,6 +1378,10 @@ export class Database {
         const prodRes = await client.query(`SELECT * FROM products WHERE id = ANY($1::text[])`, [
           Array.from(affectedProductIds),
         ]);
+        const affectedProducts = prodRes.rows.map(rowToProduct);
+        const beforeIndex = buildStockIndexFromEntries(allEntriesBefore, affectedProducts);
+        const afterIndex = buildStockIndexFromEntries(allEntriesAfter, affectedProducts);
+
         const sumByNorm = (m?: Map<string, number>) => {
           const acc = new Map<string, number>();
           if (!m) return acc;
@@ -1294,8 +1392,7 @@ export class Database {
           return acc;
         };
 
-        for (const row of prodRes.rows) {
-          const prod = rowToProduct(row);
+        for (const prod of affectedProducts) {
           const existingG: Record<string, number> =
             prod.godownStocks && typeof prod.godownStocks === "object" ? { ...prod.godownStocks } : {};
           const bNorm = sumByNorm(beforeIndex.byProductGodown.get(prod.id));
@@ -1318,11 +1415,9 @@ export class Database {
             const diff = round4(aVal - bVal);
             if (Math.abs(diff) < 1e-6) continue;
             changed = true;
-            if (Math.abs(aVal) > 1e-6) {
-              nextG[displayKey] = Math.max(0, round4(aVal));
-            } else {
-              nextG[displayKey] = Math.max(0, round4(Number(existingG[displayKey] || 0) + diff));
-            }
+            // Apply net delta to existing godown stock so products with initial opening stock
+            // (not backed by a prior purchase entry) deduct/restore accurately without ever wiping stock to 0.
+            nextG[displayKey] = Math.max(0, round4(Number(existingG[displayKey] || 0) + diff));
           }
 
           if (changed) {
@@ -1413,18 +1508,31 @@ export class Database {
 
       const subTypeLower = String(entryData.subType || "").toLowerCase();
 
-      // Server-side Quotation Stock Hold enforcement:
-      // Prevent billing, dispatching, or transferring stock that is currently held by active quotations.
+      // Check if this Sales Bill is converting an already-delivered Delivery Note (whose stock was already deducted)
+      const refDnNo = String((entryData as any).deliveryNoteNo || "").replace(/^#/, "").trim().toLowerCase();
+      const matchedPriorDeliveredDn =
+        entryData.type === "out" && (subTypeLower === "billing" || !subTypeLower) && refDnNo
+          ? entries.find((e) => {
+              if (!e || e.type !== "out") return false;
+              const eInv = String(e.invoiceNo || "").replace(/^#/, "").trim().toLowerCase();
+              const eId = String(e.id || "").trim().toLowerCase();
+              return (eInv === refDnNo || eId === refDnNo) && e.deliveryStatus === "delivered";
+            })
+          : undefined;
+
+      // Server-side Stock Hold enforcement (Active Quotations + 6-hour Posted Sales Bills awaiting delivery):
+      // Prevent billing, dispatching, or transferring stock that is currently held by active quotations or undelivered bills.
       // Sales Quotation itself is exempt so zero-stock items can be quoted freely.
       const shouldCheckHeldStock =
         entryData.type === "out" &&
         !isAutoGenerated &&
+        !matchedPriorDeliveredDn &&
         subTypeLower !== "credit_note" &&
         subTypeLower !== "sales_return" &&
         subTypeLower !== "quotation";
 
       if (shouldCheckHeldStock && items.length > 0) {
-        const { heldByKey, refsByKey } = computeServerHeldStock(
+        const { heldByKey, refsByKey, sourcesByKey } = computeServerHeldStock(
           entries,
           products,
           (entryData as any).pulledQuotationId,
@@ -1461,8 +1569,20 @@ export class Database {
           const availableUnheld = Math.max(0, totalStock - heldQty);
           if (req.qty > availableUnheld + 1e-6) {
             const refs = (refsByKey.get(key) || []).join(", ");
+            const srcs = sourcesByKey.get(key) || [];
+            const hasBillHold = srcs.includes("sales_bill");
+            const hasQtnHold = srcs.includes("quotation");
+            const sourceLabel =
+              hasBillHold && hasQtnHold
+                ? "pending Sales Bill(s) / Quotation(s)"
+                : hasBillHold
+                ? "pending Sales Bill(s) awaiting delivery (6h hold)"
+                : "quotation";
+            const actionHint = hasBillHold
+              ? "Accept & mark Delivered in Delivery Note, or wait for the 6-hour hold to expire."
+              : "Cancel the quotation in Pull Quotation to release stock.";
             throw new Error(
-              `Stock held by quotation (${refs || "Active Quotation"}): "${prod.name}" in Godown ${req.godown} has ${totalStock} ${prod.unit || "units"} total, ${heldQty} held, only ${availableUnheld} available (requested ${req.qty}). Cancel the quotation in Pull Quotation to release stock.`
+              `Stock held by ${sourceLabel} (${refs || "Active Hold"}): "${prod.name}" in Godown ${req.godown} has ${totalStock} ${prod.unit || "units"} total, ${heldQty} held, only ${availableUnheld} available (requested ${req.qty}). ${actionHint}`
             );
           }
         }
@@ -1570,6 +1690,18 @@ export class Database {
         derivedIsPaid = creditPart <= 0.01 && (totalGrand <= 0 || derivedPaidAmount >= totalGrand - 0.05);
       }
 
+      const nowIso = (entryData as any).createdAt || (entryData as any).postedAt || new Date().toISOString();
+      const nowParsed = Date.parse(nowIso);
+      const postedAtMs = Number.isFinite(nowParsed) ? nowParsed : Date.now();
+      const resolvedDeliveryStatus =
+        (entryData as any).deliveryStatus ||
+        (matchedPriorDeliveredDn ? "delivered" : "not_delivered");
+      const holdExpiresAtIso =
+        isSalesBilling && !isAutoGenerated && resolvedDeliveryStatus !== "delivered"
+          ? ((entryData as any).holdExpiresAt ||
+            new Date(postedAtMs + SERVER_SALES_BILL_HOLD_DURATION_MS).toISOString())
+          : (entryData as any).holdExpiresAt;
+
       const newEntry: StockEntry = {
         ...entryData,
         id: (entryData as any).id || "e_" + Math.random().toString(36).substring(2, 9),
@@ -1596,12 +1728,14 @@ export class Database {
         payments: (entryData as any).payments,
         ...(derivedPaidAmount !== undefined ? { paidAmount: derivedPaidAmount } : {}),
         ...(derivedIsPaid !== undefined ? { isPaid: derivedIsPaid } : {}),
-        deliveryStatus: (entryData as any).deliveryStatus || "not_delivered",
+        deliveryStatus: resolvedDeliveryStatus,
         godownDeliveryStatus: (entryData as any).godownDeliveryStatus || {},
         productDeliveryStatus: (entryData as any).productDeliveryStatus || {},
         billedInvoiceNo: (entryData as any).billedInvoiceNo,
         isBilled: (entryData as any).isBilled,
-      };
+        createdAt: nowIso,
+        ...(holdExpiresAtIso ? { holdExpiresAt: holdExpiresAtIso } : {}),
+      } as any;
 
       await insertEntryRow(client, newEntry);
 

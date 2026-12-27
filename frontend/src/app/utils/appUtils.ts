@@ -390,7 +390,9 @@ export function computeProductGodownBatches(
   godownsList: string[] = [],
   cartItems: InvoiceItem[] = [],
   activeCompanyId?: string,
-  excludeQuotationId?: string
+  excludeQuotationId?: string,
+  excludeEntryId?: string,
+  nowMs?: number
 ): GodownBatchOption[] {
   if (!product) return [];
 
@@ -514,11 +516,13 @@ export function computeProductGodownBatches(
     return a.godown.localeCompare(b.godown);
   });
 
-  // Deduct stock held by active (unbilled, uncancelled) quotations with holdStock === true
+  // Deduct stock held by active quotations (holdStock) and posted undelivered Sales Bills (6h hold)
   const holdSummary = computeHeldStockSummary(companyEntries, [product], {
     excludeQuotationId,
+    excludeEntryId,
     fallbackGodown: cList[0] || "A",
     activeCompanyId,
+    nowMs,
   });
   const holdingDetails = holdSummary.getHoldingQuotations(product.id);
   if (holdingDetails.length > 0) {
@@ -593,14 +597,31 @@ export function getGodownClimateLabel(g: string): string {
   return "Ambient Dry Storage";
 }
 
-export function getBestGodownForProduct(product?: Product | null, preferredGodown?: Godown | string, companyId?: string, entries?: StockEntry[], excludeQuotationId?: string): Godown {
+export function getBestGodownForProduct(
+  product?: Product | null,
+  preferredGodown?: Godown | string,
+  companyId?: string,
+  entries?: StockEntry[],
+  excludeQuotationId?: string,
+  excludeEntryId?: string,
+  nowMs?: number
+): Godown {
   const companyGodowns = getCompanyGodowns(companyId || localStorage.getItem("active_company_id") || "fb_evening");
   const searchGodowns = companyGodowns.length > 0 ? companyGodowns : ALL_GODOWNS;
   if (preferredGodown && searchGodowns.includes(preferredGodown as Godown)) {
     return preferredGodown as Godown;
   }
   if (product) {
-    const batches = computeProductGodownBatches(product, entries, searchGodowns, [], companyId, excludeQuotationId);
+    const batches = computeProductGodownBatches(
+      product,
+      entries,
+      searchGodowns,
+      [],
+      companyId,
+      excludeQuotationId,
+      excludeEntryId,
+      nowMs
+    );
     if (batches.length > 0 && batches[0].availableQty > 0) {
       return batches[0].godown;
     }

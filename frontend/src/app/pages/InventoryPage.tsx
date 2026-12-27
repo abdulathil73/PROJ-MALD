@@ -36,9 +36,15 @@ function InventoryPage({
     return getAvailableMasterCategories(products);
   }, [products, activeCompanyId]);
 
+  const [holdClockTick, setHoldClockTick] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const intervalId = window.setInterval(() => setHoldClockTick(Date.now()), 60_000);
+    return () => window.clearInterval(intervalId);
+  }, []);
+
   const heldStockSummary = useMemo(() => {
-    return computeHeldStockSummary(entries, products, { activeCompanyId });
-  }, [entries, products, activeCompanyId]);
+    return computeHeldStockSummary(entries, products, { activeCompanyId, nowMs: holdClockTick });
+  }, [entries, products, activeCompanyId, holdClockTick]);
 
   const filtered = useMemo(() =>{
     return (products || [])
@@ -119,9 +125,16 @@ function InventoryPage({
         {Array.from(godownsMap.entries()).map(([gName, qty]) => {
           const heldQty = heldStockSummary.getHeldQty(p.id, gName);
           const freeQty = Math.max(0, qty - heldQty);
-          const holdingRefs = heldQty > 0
-            ? Array.from(new Set(heldStockSummary.getHoldingQuotations(p.id, gName).map((h) => h.refNo))).join(", ")
-            : "";
+          const holdingDetails = heldQty > 0 ? heldStockSummary.getHoldingQuotations(p.id, gName) : [];
+          const holdingRefs = Array.from(new Set(holdingDetails.map((h) => h.refNo))).join(", ");
+          const hasBillHold = holdingDetails.some((h) => h.sourceType === "sales_bill");
+          const hasQuoteHold = holdingDetails.some((h) => h.sourceType !== "sales_bill");
+          const holdSourceLabel =
+            hasBillHold && hasQuoteHold
+              ? "pending Sales Bill(s) (6h) / Quotation(s)"
+              : hasBillHold
+              ? "pending Sales Bill(s) awaiting Delivery Note (6h hold)"
+              : "quotation(s)";
           const gBreakdown = computeStockByPackingTypes(qty, p);
           const gBreakdownLabel = gBreakdown.map((b) => `${b.packingType}: ${b.formattedQty}`).join(" · ");
           const unitLower = String(p.unit || "units").trim().toLowerCase();
@@ -136,7 +149,7 @@ function InventoryPage({
               className="px-1.5 py-0.5 rounded text-[11px] font-medium tabular-nums border border-border bg-secondary/70 text-foreground inline-flex flex-wrap items-center gap-1"
               title={
                 heldQty > 0
-                  ? `Godown ${gName}: ${baseLabel}${packingLabel ? ` | ${packingLabel}` : ""} | 🔒 ${formatStockQty(heldQty)} held by quotation(s) [${holdingRefs}] | ${formatStockQty(freeQty)} available`
+                  ? `Godown ${gName}: ${baseLabel}${packingLabel ? ` | ${packingLabel}` : ""} | 🔒 ${formatStockQty(heldQty)} held by ${holdSourceLabel} [${holdingRefs}] | ${formatStockQty(freeQty)} available`
                   : `Godown ${gName}: ${baseLabel}${packingLabel ? ` | ${gBreakdownLabel}` : ""}`
               }
             >

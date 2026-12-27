@@ -13,6 +13,7 @@ import {
   getPullableDeliveryNotes,
   getPullableQuotations,
   getQuotationRefNo,
+  getSalesBillHoldStatus,
   getUsedQuotationRefs,
   isQuotationBilled,
   isQuotationCancelled,
@@ -562,16 +563,6 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       ? (selectedPulledQuotation?.id || selectedPullQuotationId || undefined)
       : undefined;
 
-  const heldStockSummary = useMemo(
-    () =>
-      computeHeldStockSummary(entries, products, {
-        excludeQuotationId: activeExcludeQuotationId,
-        fallbackGodown: companyGodownsList[0] || "A",
-        activeCompanyId,
-      }),
-    [entries, products, activeExcludeQuotationId, companyGodownsList, activeCompanyId]
-  );
-
   const companyDeliveryNoteEntries = useMemo(
     () => getPullableDeliveryNotes(entries, { activeCompanyId }),
     [entries, activeCompanyId]
@@ -862,6 +853,23 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // In-place editing state so editing a posted bill updates that exact bill instead of creating a duplicate
   const [editingEntryId, setEditingEntryId] = useDraftState<string>(`${__draftScope}.editingEntryId`, "");
   const [editingInvoiceNo, setEditingInvoiceNo] = useDraftState<string>(`${__draftScope}.editingInvoiceNo`, "");
+  // Auto-refresh 6-hour Sales Bill stock holds every 60s so expired holds release live without reload
+  const [holdClockTick, setHoldClockTick] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const intervalId = window.setInterval(() => setHoldClockTick(Date.now()), 60_000);
+    return () => window.clearInterval(intervalId);
+  }, []);
+  const heldStockSummary = useMemo(
+    () =>
+      computeHeldStockSummary(entries, products, {
+        excludeQuotationId: activeExcludeQuotationId,
+        excludeEntryId: editingEntryId || undefined,
+        fallbackGodown: companyGodownsList[0] || "A",
+        activeCompanyId,
+        nowMs: holdClockTick,
+      }),
+    [entries, products, activeExcludeQuotationId, editingEntryId, companyGodownsList, activeCompanyId, holdClockTick]
+  );
   // Double-click cart row editing state (active across Quotation, Billing, Delivery Note, Stock Transfer, Credit Note)
   const [editingCartIdx, setEditingCartIdx] = useState<number | null>(null);
   const skipAutoBatchResetRef = useRef(false);
@@ -1549,7 +1557,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   const availableGodownBatches = useMemo(() => {
     if (!activeProduct) return [];
-    const batches = computeProductGodownBatches(activeProduct, entries, companyGodownsList, cartItemsForStockCalc, activeCompanyId, activeExcludeQuotationId);
+    const batches = computeProductGodownBatches(
+      activeProduct,
+      entries,
+      companyGodownsList,
+      cartItemsForStockCalc,
+      activeCompanyId,
+      activeExcludeQuotationId,
+      editingEntryId || undefined,
+      holdClockTick
+    );
     if (batches.length === 0 && transactionType === "quotation") {
       // Only Sales Quotation permits quoting items with zero stock — expose all company godowns smoothly
       return companyGodownsList.map((g) => ({
@@ -1561,7 +1578,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       }));
     }
     return batches;
-  }, [activeProduct, entries, companyGodownsList, cartItemsForStockCalc, activeCompanyId, activeExcludeQuotationId, transactionType, heldStockSummary]);
+  }, [activeProduct, entries, companyGodownsList, cartItemsForStockCalc, activeCompanyId, activeExcludeQuotationId, editingEntryId, holdClockTick, transactionType, heldStockSummary]);
 
   const filteredGodownBatches = useMemo(() => {
     const q = godownSearch.trim().toLowerCase();
@@ -1640,7 +1657,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         setGodown(firstBatch.godown);
         setItemExpiryDate(firstBatch.rawExpiryDate || firstBatch.expiryDate);
       } else {
-        const bestGdn = getBestGodownForProduct(activeProduct, undefined, activeCompanyId, entries, activeExcludeQuotationId);
+        const bestGdn = getBestGodownForProduct(activeProduct, undefined, activeCompanyId, entries, activeExcludeQuotationId, editingEntryId || undefined, holdClockTick);
         setGodown(bestGdn);
       }
     }
@@ -1862,7 +1879,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     if (prod.unit) {
       setSelectedUnit(prod.unit);
     }
-    const prodBatches = computeProductGodownBatches(prod, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId);
+    const prodBatches = computeProductGodownBatches(prod, entries, companyGodownsList, cartItems, activeCompanyId, activeExcludeQuotationId, editingEntryId || undefined, holdClockTick);
     if (prodBatches.length > 0) {
       const preferredTransferBatch =
         transactionType === "stock_transfer" && godown
@@ -1878,7 +1895,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       const bestGdn =
         transactionType === "stock_transfer" && godown
           ? godown
-          : getBestGodownForProduct(prod, undefined, activeCompanyId, entries, activeExcludeQuotationId);
+          : getBestGodownForProduct(prod, undefined, activeCompanyId, entries, activeExcludeQuotationId, editingEntryId || undefined, holdClockTick);
       if (transactionType !== "stock_transfer" || !godown) {
         setGodown(bestGdn);
       }
@@ -1962,7 +1979,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           companyGodownsList,
           cartItemsForStockCalc,
           activeCompanyId,
-          activeExcludeQuotationId
+          activeExcludeQuotationId,
+          editingEntryId || undefined,
+          holdClockTick
         );
         if (!resolvedGodown) {
           if (matchedBatches.length > 0) {
@@ -1975,7 +1994,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               undefined,
               activeCompanyId,
               entries,
-              activeExcludeQuotationId
+              activeExcludeQuotationId,
+              editingEntryId || undefined,
+              holdClockTick
             );
             if (!resolvedExpiry) {
               resolvedExpiry = getExactPurchaseExpiryDate(
@@ -2067,11 +2088,27 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     if (shouldEnforceStockCheck && (resolvedAvailableStock <= 0 || resolvedAvailableStock + 1e-6 < requiredStock)) {
       const heldQtyForItem = resolvedProductId === productId ? activeProductHeldQty : heldStockSummary.getHeldQty(resolvedProductId, resolvedGodown);
       if (heldQtyForItem > 0) {
-        const refs = Array.from(new Set(activeProductHoldingQuotations.map((h) => h.refNo))).join(", ");
+        const holdingList =
+          resolvedProductId === productId
+            ? activeProductHoldingQuotations
+            : heldStockSummary.getHoldingQuotations(resolvedProductId, resolvedGodown);
+        const refs = Array.from(new Set(holdingList.map((h) => h.refNo))).join(", ");
+        const hasBillHold = holdingList.some((h) => h.sourceType === "sales_bill");
+        const hasQuoteHold = holdingList.some((h) => h.sourceType !== "sales_bill");
         const totalInGdn = resolvedProduct?.godownStocks?.[resolvedGodown] || 0;
-        toast.error(
-          `🔒 STOCK HELD BY QUOTATION (${refs || "Active Quotation"}): "${resolvedProduct?.name}" has ${totalInGdn} ${resolvedProduct?.unit || "units"} in Godown ${resolvedGodown}, but ${heldQtyForItem} ${resolvedProduct?.unit || "units"} is ON HOLD. Available: ${resolvedAvailableStock} ${resolvedProduct?.unit || "units"} (Requested: ${requiredStock}). Cancel the quotation in Pull Quotation to release stock.`
-        );
+        if (hasBillHold && !hasQuoteHold) {
+          toast.error(
+            `🔒 STOCK HELD BY PENDING SALES BILL (${refs || "Posted Bill"}): "${resolvedProduct?.name}" has ${totalInGdn} ${resolvedProduct?.unit || "units"} in Godown ${resolvedGodown}, but ${heldQtyForItem} ${resolvedProduct?.unit || "units"} is ON HOLD awaiting Delivery Note acceptance (auto-releases after 6 hrs). Available: ${resolvedAvailableStock} ${resolvedProduct?.unit || "units"} (Requested: ${requiredStock}).`
+          );
+        } else if (hasBillHold && hasQuoteHold) {
+          toast.error(
+            `🔒 STOCK ON HOLD (${refs}): "${resolvedProduct?.name}" has ${totalInGdn} ${resolvedProduct?.unit || "units"} in Godown ${resolvedGodown}, but ${heldQtyForItem} ${resolvedProduct?.unit || "units"} is ON HOLD by pending Sales Bill(s) (6h hold) / Quotation(s). Available: ${resolvedAvailableStock} ${resolvedProduct?.unit || "units"} (Requested: ${requiredStock}).`
+          );
+        } else {
+          toast.error(
+            `🔒 STOCK HELD BY QUOTATION (${refs || "Active Quotation"}): "${resolvedProduct?.name}" has ${totalInGdn} ${resolvedProduct?.unit || "units"} in Godown ${resolvedGodown}, but ${heldQtyForItem} ${resolvedProduct?.unit || "units"} is ON HOLD. Available: ${resolvedAvailableStock} ${resolvedProduct?.unit || "units"} (Requested: ${requiredStock}). Cancel the quotation in Pull Quotation to release stock.`
+          );
+        }
       } else {
         toast.error(`CANNOT BILL PRODUCT: "${resolvedProduct?.name}" only has ${resolvedAvailableStock} ${resolvedProduct?.unit || "units"} available in Godown ${resolvedGodown}${resolvedExpiry ? ` for expiry date ${formatDDMMYYYY(resolvedExpiry)}` : ''}! (Requested: ${requiredStock} ${resolvedProduct?.unit || "units"}). Please update quantity or select another batch.`);
       }
@@ -2396,9 +2433,23 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       ? (entries || []).find((e) => e && e.id === editingEntryId)
       : undefined;
 
-    // Validate out of stock & quotation held stock for Billing, Delivery Note, and Stock Transfer
+    const pulledDnForValidation =
+      transactionType === "billing" && (selectedPullDeliveryNoteId || selectedPullDeliveryNoteNo)
+        ? (entries || []).find(
+            (d) =>
+              d &&
+              (d.id === selectedPullDeliveryNoteId ||
+                d.invoiceNo === selectedPullDeliveryNoteId ||
+                (selectedPullDeliveryNoteNo && d.invoiceNo === selectedPullDeliveryNoteNo))
+          )
+        : undefined;
+    const isConvertingDeliveredDn = pulledDnForValidation?.deliveryStatus === "delivered";
+
+    // Validate out of stock & held stock (Quotations + 6h Posted Sales Bill Delivery Holds)
+    // for Billing, Delivery Note, and Stock Transfer.
     // (Sales Quotation explicitly allows quoting zero-stock items; Credit Note is a return)
     const shouldEnforceBillStock =
+      !isConvertingDeliveredDn &&
       transactionType !== "credit_note" &&
       transactionType !== "quotation";
 
@@ -2473,12 +2524,23 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
         if (availableUnheld <= 0 || availableUnheld + 1e-6 < reqQty) {
           if (heldQty > 0) {
-            const refs = Array.from(
-              new Set(heldStockSummary.getHoldingQuotations(prod.id, itemGodown).map((h) => h.refNo))
-            ).join(", ");
-            toast.error(
-              `🔒 CANNOT GENERATE ${transactionType === "quotation" ? "QUOTATION" : "BILL"}: "${prod.name}" has ${gStock} ${prod.unit || "units"} in Godown ${itemGodown}, but ${heldQty} is HELD by quotation(s) [${refs}]. Available: ${availableUnheld} ${prod.unit || "units"} (Required: ${reqQty}). Cancel the quotation in Pull Quotation to release stock.`
-            );
+            const holdingList = heldStockSummary.getHoldingQuotations(prod.id, itemGodown);
+            const refs = Array.from(new Set(holdingList.map((h) => h.refNo))).join(", ");
+            const hasBillHold = holdingList.some((h) => h.sourceType === "sales_bill");
+            const hasQuoteHold = holdingList.some((h) => h.sourceType !== "sales_bill");
+            if (hasBillHold && !hasQuoteHold) {
+              toast.error(
+                `🔒 CANNOT GENERATE ${transactionType === "quotation" ? "QUOTATION" : "BILL"}: "${prod.name}" has ${gStock} ${prod.unit || "units"} in Godown ${itemGodown}, but ${heldQty} is HELD by pending Sales Bill(s) [${refs}] awaiting Delivery Note acceptance (auto-releases after 6 hrs). Available: ${availableUnheld} ${prod.unit || "units"} (Required: ${reqQty}).`
+              );
+            } else if (hasBillHold && hasQuoteHold) {
+              toast.error(
+                `🔒 CANNOT GENERATE ${transactionType === "quotation" ? "QUOTATION" : "BILL"}: "${prod.name}" has ${gStock} ${prod.unit || "units"} in Godown ${itemGodown}, but ${heldQty} is HELD by pending Sales Bill(s) (6h hold) / Quotation(s) [${refs}]. Available: ${availableUnheld} ${prod.unit || "units"} (Required: ${reqQty}).`
+              );
+            } else {
+              toast.error(
+                `🔒 CANNOT GENERATE ${transactionType === "quotation" ? "QUOTATION" : "BILL"}: "${prod.name}" has ${gStock} ${prod.unit || "units"} in Godown ${itemGodown}, but ${heldQty} is HELD by quotation(s) [${refs}]. Available: ${availableUnheld} ${prod.unit || "units"} (Required: ${reqQty}). Cancel the quotation in Pull Quotation to release stock.`
+              );
+            }
           } else {
             toast.error(`CANNOT GENERATE ${transactionType === "quotation" ? "QUOTATION" : "BILL"}: "${prod.name}" is OUT OF STOCK in Godown ${itemGodown}! (Available Stock: ${gStock} ${prod.unit || "units"}, Required: ${reqQty} ${prod.unit || "units"}). Please update stock or remove item.`);
           }
@@ -2622,6 +2684,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         ? {
             paidAmount: nonCreditPaidAmount,
             isPaid,
+            ...(pulledDN?.deliveryStatus === "delivered" ? { deliveryStatus: "delivered" as const } : {}),
           }
         : {}),
       quotationNo: quotationNoStr,
@@ -2971,6 +3034,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               const isAllDelivered = totalItems > 0 && deliveredCount === totalItems;
                               const isPartial = deliveredCount > 0 && deliveredCount < totalItems;
                               const isExpanded = !!expandedHistoryRows[e.id];
+                              const billHoldStatus = getSalesBillHoldStatus(e, entries, holdClockTick);
 
                               return (
                                 <div className="inline-flex flex-col items-center gap-1">
@@ -2998,6 +3062,22 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                     </span>
                                     <span className="text-[10px]">{isExpanded ? "▲" : "▼"}</span>
                                   </button>
+                                  {!isAllDelivered && billHoldStatus.isHolding && (
+                                    <span
+                                      className="px-2 py-0.5 rounded text-[9.5px] tabular-nums font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40"
+                                      title="Posted Sales Bill stock is held until accepted & delivered in Delivery Note (auto-releases after 6 hours)"
+                                    >
+                                      🔒 Stock Held · {billHoldStatus.remainingLabel} left
+                                    </span>
+                                  )}
+                                  {!isAllDelivered && billHoldStatus.isExpired && (
+                                    <span
+                                      className="px-2 py-0.5 rounded text-[9.5px] tabular-nums font-semibold bg-muted text-muted-foreground border border-border"
+                                      title="6-hour stock hold window has elapsed — held qty has been released automatically"
+                                    >
+                                      ⏱ 6h Hold Released
+                                    </span>
+                                  )}
                                   <span className="text-[9px] tabular-nums text-muted-foreground font-semibold">
                                     {isExpanded ? "Click to collapse" : "Click to view products"}
                                   </span>
@@ -3051,6 +3131,30 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                     {singleMode}
                                   </span>
                                 );
+                              })()}
+                              {transactionType === "billing" && (() => {
+                                const billHoldStatus = getSalesBillHoldStatus(e, entries, holdClockTick);
+                                if (billHoldStatus.isHolding) {
+                                  return (
+                                    <span
+                                      className="px-2 py-0.5 rounded text-[9px] tabular-nums font-bold uppercase bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40"
+                                      title="Stock held until accepted & delivered in Delivery Note (auto-releases after 6 hrs)"
+                                    >
+                                      🔒 HELD · {billHoldStatus.remainingLabel}
+                                    </span>
+                                  );
+                                }
+                                if (billHoldStatus.isExpired) {
+                                  return (
+                                    <span
+                                      className="px-2 py-0.5 rounded text-[9px] tabular-nums font-semibold uppercase bg-muted text-muted-foreground border border-border"
+                                      title="6-hour stock hold expired — held quantity released automatically"
+                                    >
+                                      ⏱ 6h Hold Released
+                                    </span>
+                                  );
+                                }
+                                return null;
                               })()}
                               {transactionType === "quotation" && (() => {
                                 const qCancelled = isQuotationCancelled(e);
@@ -4125,7 +4229,14 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     {activeProductHeldQty > 0 && (
                       <span
                         className="font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30 shrink-0"
-                        title={`Held by quotation(s): ${Array.from(new Set(activeProductHoldingQuotations.map((h) => h.refNo))).join(", ")}`}
+                        title={`Held by ${
+                          activeProductHoldingQuotations.some((h) => h.sourceType === "sales_bill") &&
+                          activeProductHoldingQuotations.some((h) => h.sourceType !== "sales_bill")
+                            ? "pending Sales Bill(s) (6h) / Quotation(s)"
+                            : activeProductHoldingQuotations.some((h) => h.sourceType === "sales_bill")
+                            ? "pending Sales Bill(s) awaiting Delivery Note (6h hold)"
+                            : "quotation(s)"
+                        }: ${Array.from(new Set(activeProductHoldingQuotations.map((h) => h.refNo))).join(", ")}`}
                       >
                         🔒 HELD: {activeProductHeldQty} {activeProduct.unit || "kg"}
                       </span>

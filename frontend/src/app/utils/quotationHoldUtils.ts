@@ -1,6 +1,9 @@
 import type { Product, StockEntry } from "../types";
 import { getPackingMultiplier } from "../packingUtils";
 
+export const SALES_BILL_HOLD_HOURS = 6;
+export const SALES_BILL_HOLD_DURATION_MS = SALES_BILL_HOLD_HOURS * 60 * 60 * 1000;
+
 export interface HoldingQuotationDetail {
   id: string;
   refNo: string;
@@ -8,6 +11,9 @@ export interface HoldingQuotationDetail {
   qty: number;
   godown: string;
   expiryDate?: string;
+  sourceType?: "quotation" | "sales_bill";
+  holdExpiresAt?: string;
+  remainingMs?: number;
 }
 
 export interface HeldStockSummary {
@@ -289,10 +295,275 @@ export function isActiveHoldingQuotation(
   return true;
 }
 
+function normHoldRef(raw?: string | null): string {
+  return String(raw || "").replace(/^#/, "").trim().toLowerCase();
+}
+
+/** True if entry is a posted Sales Billing invoice (Cash or Credit — excludes quotations, DNs, returns, transfers). */
+export function isPostedSalesBillEntry(entry?: StockEntry | null): boolean {
+  if (!entry || entry.type !== "out") return false;
+  if (isQuotationCancelled(entry)) return false;
+  const sub = String(entry.subType || "").trim().toLowerCase();
+  if (sub && sub !== "billing" && sub !== "sales") return false;
+  const inv = String(entry.invoiceNo || "").trim().toUpperCase();
+  if (
+    inv.startsWith("QTN") ||
+    inv.startsWith("DN") ||
+    inv.startsWith("DLN") ||
+    inv.startsWith("CRN") ||
+    inv.startsWith("TRN") ||
+    inv.startsWith("LOG")
+  ) {
+    return false;
+  }
+  const note = String(entry.note || "").toLowerCase();
+  if (note.includes("auto-generated delivery note")) return false;
+  return true;
+}
+
+function isDeliveryNoteEntry(entry?: StockEntry | null): boolean {
+  if (!entry || entry.type !== "out") return false;
+  const sub = String(entry.subType || "").trim().toLowerCase();
+  const inv = String(entry.invoiceNo || "").trim().toUpperCase();
+  return (
+    sub === "delivery_note" ||
+    sub === "sales-delivery" ||
+    inv.startsWith("DN-") ||
+    inv.startsWith("DLN-") ||
+    String(entry.id || "").toLowerCase().startsWith("entry_dn_")
+  );
+}
+
+/** Parse posting timestamp (ms) from entry metadata (createdAt, postedAt, holdExpiresAt, or epoch id). */
+export function getSalesBillPostedAtMs(entry?: StockEntry | null): number | null {
+  if (!entry) return null;
+  const anyE = entry as any;
+  const rawPosted = anyE.postedAt || anyE.createdAt || anyE.created_at;
+  if (rawPosted) {
+    const t = Date.parse(String(rawPosted));
+    if (Number.isFinite(t)) return t;
+  }
+  const rawExpires = anyE.holdExpiresAt || anyE.holdUntil;
+  if (rawExpires) {
+    const t = Date.parse(String(rawExpires));
+    if (Number.isFinite(t)) return t - SALES_BILL_HOLD_DURATION_MS;
+  }
+  const idMatch = String(entry.id || "").match(/^entry_(?:dn_)?(\d{13})(?:_|$)/);
+  if (idMatch) {
+    const t = Number(idMatch[1]);
+    if (Number.isFinite(t) && t > 1_500_000_000_000) return t;
+  }
+  return null;
+}
+
+function getSalesBillHoldExpiresAtMs(entry?: StockEntry | null): number | null {
+  if (!entry) return null;
+  const anyE = entry as any;
+  const rawExpires = anyE.holdExpiresAt || anyE.holdUntil;
+  if (rawExpires) {
+    const t = Date.parse(String(rawExpires));
+    if (Number.isFinite(t)) return t;
+  }
+  const postedMs = getSalesBillPostedAtMs(entry);
+  return postedMs !== null ? postedMs + SALES_BILL_HOLD_DURATION_MS : null;
+}
+
+function findLinkedDeliveryNoteForBill(bill: StockEntry, entries: StockEntry[]): StockEntry | null {
+  const bId = normHoldRef(bill.id);
+  const bInv = normHoldRef(bill.invoiceNo);
+  const bDnNo = normHoldRef(bill.deliveryNoteNo);
+  const bDnClean = bDnNo.replace(/^(?:dn|dln|inv)-?/, "");
+
+  for (const e of entries || []) {
+    if (!e || e.id === bill.id || !isDeliveryNoteEntry(e)) continue;
+    const eId = normHoldRef(e.id);
+    const eInv = normHoldRef(e.invoiceNo);
+    const eInvClean = eInv.replace(/^(?:dn|dln|inv)-?/, "");
+    const eBilled = normHoldRef(e.billedInvoiceNo);
+    const eNote = String(e.note || "").toLowerCase();
+
+    if (
+      (bDnNo && (eInv === bDnNo || eId === bDnNo || (bDnClean && eInvClean === bDnClean))) ||
+      (bInv && (eInv === `dn-${bInv}` || eBilled === bInv || eNote.includes(`sales bill #${bInv}`))) ||
+      (bId && eBilled === bId)
+    ) {
+      return e;
+    }
+  }
+  return null;
+}
+
+function findLinkedSalesBillForDeliveryNote(dn: StockEntry, entries: StockEntry[]): StockEntry | null {
+  const dnInv = normHoldRef(dn.invoiceNo);
+  const strippedInv = dnInv.replace(/^dn-/, "");
+  const dnBilled = normHoldRef(dn.billedInvoiceNo);
+  const noteBillMatch = String(dn.note || "").match(/sales bill #([a-z0-9\-]+)/i);
+  const noteBillRef = noteBillMatch ? normHoldRef(noteBillMatch[1]) : "";
+
+  for (const e of entries || []) {
+    if (!e || e.id === dn.id || !isPostedSalesBillEntry(e)) continue;
+    const eId = normHoldRef(e.id);
+    const eInv = normHoldRef(e.invoiceNo);
+    const eDnNo = normHoldRef(e.deliveryNoteNo);
+    if (
+      (dnBilled && (eInv === dnBilled || eId === dnBilled)) ||
+      (strippedInv && strippedInv !== dnInv && eInv === strippedInv) ||
+      (noteBillRef && eInv === noteBillRef) ||
+      (dnInv && eDnNo === dnInv)
+    ) {
+      return e;
+    }
+  }
+  return null;
+}
+
+function isLineItemDeliveredOnEntry(
+  entry: StockEntry | null | undefined,
+  item: { productId?: string; godown?: string; deliveryStatus?: string },
+  idx: number,
+  fallbackGodown: string
+): boolean {
+  if (!entry) return false;
+  if (item.deliveryStatus) return item.deliveryStatus === "delivered";
+  const pds = entry.productDeliveryStatus || {};
+  if (pds[`${idx}`]) return pds[`${idx}`] === "delivered";
+  if (item.productId && pds[`${item.productId}_${idx}`]) {
+    return pds[`${item.productId}_${idx}`] === "delivered";
+  }
+  if (item.productId && pds[item.productId]) return pds[item.productId] === "delivered";
+  const gds = entry.godownDeliveryStatus || {};
+  const rawG = item.godown || entry.godown || fallbackGodown;
+  if (rawG && gds[rawG]) return gds[rawG] === "delivered";
+  const normG = normalizeHoldGodown(rawG, fallbackGodown);
+  if (normG && gds[normG]) return gds[normG] === "delivered";
+  return entry.deliveryStatus === "delivered";
+}
+
+function isBillLineDelivered(
+  bill: StockEntry,
+  linkedDn: StockEntry | null,
+  item: { productId?: string; godown?: string; deliveryStatus?: string },
+  idx: number,
+  fallbackGodown: string
+): boolean {
+  if (isLineItemDeliveredOnEntry(bill, item, idx, fallbackGodown)) return true;
+  if (!linkedDn) return false;
+  const dnItems = linkedDn.items || [];
+  const normG = normalizeHoldGodown(item.godown || bill.godown, fallbackGodown).toUpperCase();
+  const dnItemAtIdx = dnItems[idx];
+  if (
+    dnItemAtIdx &&
+    dnItemAtIdx.productId === item.productId &&
+    normalizeHoldGodown(dnItemAtIdx.godown || linkedDn.godown, fallbackGodown).toUpperCase() === normG
+  ) {
+    if (isLineItemDeliveredOnEntry(linkedDn, dnItemAtIdx, idx, fallbackGodown)) return true;
+  }
+  const matchedDnIdx = dnItems.findIndex(
+    (di) =>
+      di &&
+      di.productId === item.productId &&
+      normalizeHoldGodown(di.godown || linkedDn.godown, fallbackGodown).toUpperCase() === normG
+  );
+  if (matchedDnIdx >= 0) {
+    if (isLineItemDeliveredOnEntry(linkedDn, dnItems[matchedDnIdx], matchedDnIdx, fallbackGodown)) {
+      return true;
+    }
+  }
+  return linkedDn.deliveryStatus === "delivered";
+}
+
+export function formatHoldRemainingLabel(remainingMs: number): string {
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) return "Expired";
+  const totalMinutes = Math.ceil(remainingMs / 60_000);
+  if (totalMinutes <= 1) return "<1m left";
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  if (hours <= 0) return `${mins}m left`;
+  return mins > 0 ? `${hours}h ${mins}m left` : `${hours}h left`;
+}
+
+export interface SalesBillHoldStatus {
+  hasHoldTracking: boolean;
+  isHolding: boolean;
+  isDelivered: boolean;
+  isExpired: boolean;
+  postedAtMs: number | null;
+  holdExpiresAtMs: number | null;
+  remainingMs: number;
+  remainingLabel: string;
+}
+
 /**
- * Computes stock quantities currently held by active (unbilled, uncancelled) quotations with holdStock === true.
- * Pass excludeQuotationId / excludeQuotationNo when pulling a quotation into Sales Billing so its own held stock
- * is available to its own bill while all other quotations remain protected.
+ * Computes live 6-hour hold status for either a posted Sales Bill (Cash/Credit) or its linked Delivery Note.
+ * - Held immediately when posted, until accepted & marked delivered in Delivery Note.
+ * - Automatically released once 6 hours pass from posting time.
+ */
+export function getSalesBillHoldStatus(
+  entry: StockEntry | null | undefined,
+  entries: StockEntry[] = [],
+  nowMs: number = Date.now(),
+  fallbackGodown = "A"
+): SalesBillHoldStatus {
+  const empty: SalesBillHoldStatus = {
+    hasHoldTracking: false,
+    isHolding: false,
+    isDelivered: false,
+    isExpired: false,
+    postedAtMs: null,
+    holdExpiresAtMs: null,
+    remainingMs: 0,
+    remainingLabel: "",
+  };
+  if (!entry) return empty;
+
+  let bill: StockEntry | null = null;
+  let linkedDn: StockEntry | null = null;
+  if (isPostedSalesBillEntry(entry)) {
+    bill = entry;
+    linkedDn = findLinkedDeliveryNoteForBill(entry, entries);
+  } else if (isDeliveryNoteEntry(entry)) {
+    linkedDn = entry;
+    bill = findLinkedSalesBillForDeliveryNote(entry, entries);
+  }
+  if (!bill) return empty;
+
+  const postedAtMs = getSalesBillPostedAtMs(bill) ?? getSalesBillPostedAtMs(linkedDn);
+  const holdExpiresAtMs = getSalesBillHoldExpiresAtMs(bill) ?? (postedAtMs !== null ? postedAtMs + SALES_BILL_HOLD_DURATION_MS : null);
+  if (holdExpiresAtMs === null) return empty;
+
+  const billItems =
+    bill.items && bill.items.length > 0
+      ? bill.items
+      : bill.productId && bill.quantity
+      ? [{ productId: bill.productId, godown: bill.godown || fallbackGodown, deliveryStatus: bill.deliveryStatus }]
+      : [];
+
+  const allDelivered =
+    billItems.length > 0
+      ? billItems.every((it, idx) => isBillLineDelivered(bill!, linkedDn, it, idx, fallbackGodown))
+      : bill.deliveryStatus === "delivered" || linkedDn?.deliveryStatus === "delivered";
+
+  const remainingMs = Math.max(0, holdExpiresAtMs - nowMs);
+  const isExpired = !allDelivered && remainingMs <= 0;
+  const isHolding = !allDelivered && remainingMs > 0;
+
+  return {
+    hasHoldTracking: true,
+    isHolding,
+    isDelivered: allDelivered,
+    isExpired,
+    postedAtMs,
+    holdExpiresAtMs,
+    remainingMs,
+    remainingLabel: isHolding ? formatHoldRemainingLabel(remainingMs) : "",
+  };
+}
+
+/**
+ * Computes stock quantities currently held by:
+ * 1. Active (unbilled, uncancelled) quotations with `holdStock === true`.
+ * 2. Posted Sales Bills (Cash OR Credit) awaiting Delivery Note acceptance & delivery,
+ *    held for up to 6 hours from posting and automatically released upon delivery or after 6 hours.
  */
 export function computeHeldStockSummary(
   entries: StockEntry[] = [],
@@ -300,11 +571,14 @@ export function computeHeldStockSummary(
   options?: {
     excludeQuotationId?: string;
     excludeQuotationNo?: string;
+    excludeEntryId?: string;
     fallbackGodown?: string;
     activeCompanyId?: string;
+    nowMs?: number;
   }
 ): HeldStockSummary {
   const fallbackGodown = options?.fallbackGodown || "A";
+  const nowMs = options?.nowMs ?? Date.now();
   const productMap = new Map<string, Product>();
   for (const p of products || []) {
     if (p && p.id) productMap.set(p.id, p);
@@ -328,7 +602,9 @@ export function computeHeldStockSummary(
   const detailsByProd = new Map<string, HoldingQuotationDetail[]>();
   let activeHoldingCount = 0;
 
+  // 1. Active Quotations with Hold Stock enabled
   for (const q of scopedEntries) {
+    if (options?.excludeEntryId && q.id === options.excludeEntryId) continue;
     if (
       !isActiveHoldingQuotation(
         q,
@@ -376,8 +652,78 @@ export function computeHeldStockSummary(
         qty: baseQty,
         godown: g,
         expiryDate: it.expiryDate || q.expiryDate,
+        sourceType: "quotation",
       });
       detailsByProd.set(it.productId, list);
+    }
+  }
+
+  // 2. Posted Sales Bills (Cash or Credit) holding undelivered quantities for up to 6 hours
+  for (const bill of scopedEntries) {
+    if (!isPostedSalesBillEntry(bill)) continue;
+    if (options?.excludeEntryId && bill.id === options.excludeEntryId) continue;
+
+    const holdExpiresAtMs = getSalesBillHoldExpiresAtMs(bill);
+    if (holdExpiresAtMs === null) continue;
+    const remainingMs = holdExpiresAtMs - nowMs;
+    if (remainingMs <= 0) continue; // 6-hour hold expired -> automatically released!
+
+    const linkedDn = findLinkedDeliveryNoteForBill(bill, scopedEntries);
+    // If this bill was pulled from an already-delivered Delivery Note, stock is already deducted -> do not double-hold
+    if (bill.deliveryNoteNo && linkedDn?.deliveryStatus === "delivered") continue;
+
+    const billItems =
+      bill.items && bill.items.length > 0
+        ? bill.items
+        : bill.productId && bill.quantity
+        ? [
+            {
+              productId: bill.productId,
+              godown: bill.godown || fallbackGodown,
+              quantity: bill.quantity,
+              packingType: (bill as any).packingType,
+              expiryDate: bill.expiryDate,
+              deliveryStatus: bill.deliveryStatus,
+            },
+          ]
+        : [];
+
+    const refNo = bill.invoiceNo || `INV-${(bill.id || "").slice(0, 6)}`;
+    let billHeldAnyLine = false;
+
+    for (let idx = 0; idx < billItems.length; idx++) {
+      const it = billItems[idx];
+      if (!it || !it.productId) continue;
+      if (isBillLineDelivered(bill, linkedDn, it, idx, fallbackGodown)) continue;
+
+      const prod = productMap.get(it.productId);
+      const mult = getPackingMultiplier(it.packingType, prod?.unit);
+      const baseQty = Math.max(0, (Number(it.quantity) || 0) * mult);
+      if (baseQty <= 0) continue;
+
+      billHeldAnyLine = true;
+      const g = normalizeHoldGodown(it.godown || bill.godown, fallbackGodown);
+      const key = `${it.productId}::${g.toUpperCase()}`;
+      byProdGodown.set(key, (byProdGodown.get(key) || 0) + baseQty);
+      byProdTotal.set(it.productId, (byProdTotal.get(it.productId) || 0) + baseQty);
+
+      const list = detailsByProd.get(it.productId) || [];
+      list.push({
+        id: bill.id,
+        refNo,
+        partner: bill.partner || "Customer",
+        qty: baseQty,
+        godown: g,
+        expiryDate: it.expiryDate || bill.expiryDate,
+        sourceType: "sales_bill",
+        holdExpiresAt: new Date(holdExpiresAtMs).toISOString(),
+        remainingMs,
+      });
+      detailsByProd.set(it.productId, list);
+    }
+
+    if (billHeldAnyLine) {
+      activeHoldingCount++;
     }
   }
 

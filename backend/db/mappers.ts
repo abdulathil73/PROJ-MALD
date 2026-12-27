@@ -251,6 +251,9 @@ export function rowToEntry(r: any, items: InvoiceItem[], payments: { method: "ca
   if (r.is_billed !== null && r.is_billed !== undefined) entry.isBilled = Boolean(r.is_billed);
   if (r.paid_amount) entry.paidAmount = Number(r.paid_amount);
   if (r.is_paid) entry.isPaid = Boolean(r.is_paid);
+  if (r.created_at && !entry.createdAt) {
+    entry.createdAt = r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at);
+  }
   if (payments.length > 0) entry.payments = payments;
   return entry;
 }
@@ -523,21 +526,160 @@ export function normalizeServerHoldGodown(raw?: string): string {
   return s.replace(/^Godown\s+/i, "").trim().toUpperCase();
 }
 
+export const SERVER_SALES_BILL_HOLD_DURATION_MS = 6 * 60 * 60 * 1000;
+
 export function isServerQuotationEntry(e?: StockEntry | null): boolean {
   if (!e || e.type !== "out") return false;
   const sub = String(e.subType || "").toLowerCase();
   return sub === "quotation" || sub === "sales-quotation" || Boolean(e.invoiceNo && e.invoiceNo.toUpperCase().startsWith("QTN"));
 }
 
+export function isServerPostedSalesBillEntry(e?: StockEntry | null): boolean {
+  if (!e || e.type !== "out") return false;
+  if ((e as any).isCancelled || String((e as any).quotationStatus || "").toLowerCase() === "cancelled") return false;
+  const sub = String(e.subType || "").trim().toLowerCase();
+  if (sub && sub !== "billing" && sub !== "sales") return false;
+  const inv = String(e.invoiceNo || "").trim().toUpperCase();
+  if (
+    inv.startsWith("QTN") ||
+    inv.startsWith("DN") ||
+    inv.startsWith("DLN") ||
+    inv.startsWith("CRN") ||
+    inv.startsWith("TRN") ||
+    inv.startsWith("LOG")
+  ) {
+    return false;
+  }
+  const note = String(e.note || "").toLowerCase();
+  if (note.includes("auto-generated delivery note")) return false;
+  return true;
+}
+
+export function isServerDeliveryNoteEntry(e?: StockEntry | null): boolean {
+  if (!e || e.type !== "out") return false;
+  const sub = String(e.subType || "").trim().toLowerCase();
+  const inv = String(e.invoiceNo || "").trim().toUpperCase();
+  return (
+    sub === "delivery_note" ||
+    sub === "sales-delivery" ||
+    inv.startsWith("DN-") ||
+    inv.startsWith("DLN-") ||
+    String(e.id || "").toLowerCase().startsWith("entry_dn_")
+  );
+}
+
+function getServerSalesBillHoldExpiresAtMs(e?: StockEntry | null): number | null {
+  if (!e) return null;
+  const anyE = e as any;
+  const rawExpires = anyE.holdExpiresAt || anyE.holdUntil;
+  if (rawExpires) {
+    const t = Date.parse(String(rawExpires));
+    if (Number.isFinite(t)) return t;
+  }
+  const rawPosted = anyE.postedAt || anyE.createdAt || anyE.created_at;
+  if (rawPosted) {
+    const t = Date.parse(String(rawPosted));
+    if (Number.isFinite(t)) return t + SERVER_SALES_BILL_HOLD_DURATION_MS;
+  }
+  const idMatch = String(e.id || "").match(/^entry_(?:dn_)?(\d{13})(?:_|$)/);
+  if (idMatch) {
+    const t = Number(idMatch[1]);
+    if (Number.isFinite(t) && t > 1_500_000_000_000) return t + SERVER_SALES_BILL_HOLD_DURATION_MS;
+  }
+  return null;
+}
+
+function findServerLinkedDnForBill(bill: StockEntry, entries: StockEntry[]): StockEntry | null {
+  const bId = normEntryRef(bill.id);
+  const bInv = normEntryRef(bill.invoiceNo);
+  const bDnNo = normEntryRef((bill as any).deliveryNoteNo);
+  const bDnClean = bDnNo.replace(/^(?:dn|dln|inv)-?/, "");
+
+  for (const e of entries || []) {
+    if (!e || e.id === bill.id || !isServerDeliveryNoteEntry(e)) continue;
+    const eId = normEntryRef(e.id);
+    const eInv = normEntryRef(e.invoiceNo);
+    const eInvClean = eInv.replace(/^(?:dn|dln|inv)-?/, "");
+    const eBilled = normEntryRef(e.billedInvoiceNo);
+    const eNote = String(e.note || "").toLowerCase();
+    if (
+      (bDnNo && (eInv === bDnNo || eId === bDnNo || (bDnClean && eInvClean === bDnClean))) ||
+      (bInv && (eInv === `dn-${bInv}` || eBilled === bInv || eNote.includes(`sales bill #${bInv}`))) ||
+      (bId && eBilled === bId)
+    ) {
+      return e;
+    }
+  }
+  return null;
+}
+
+function isServerLineDeliveredOnEntry(
+  entry: StockEntry | null | undefined,
+  item: any,
+  idx: number
+): boolean {
+  if (!entry) return false;
+  if (item?.deliveryStatus) return item.deliveryStatus === "delivered";
+  const pds = (entry as any).productDeliveryStatus || {};
+  if (pds[`${idx}`]) return pds[`${idx}`] === "delivered";
+  if (item?.productId && pds[`${item.productId}_${idx}`]) {
+    return pds[`${item.productId}_${idx}`] === "delivered";
+  }
+  if (item?.productId && pds[item.productId]) return pds[item.productId] === "delivered";
+  const gds = (entry as any).godownDeliveryStatus || {};
+  const rawG = item?.godown || entry.godown || "A";
+  if (rawG && gds[rawG]) return gds[rawG] === "delivered";
+  const normG = normalizeServerHoldGodown(rawG);
+  if (normG && gds[normG]) return gds[normG] === "delivered";
+  return entry.deliveryStatus === "delivered";
+}
+
+function isServerBillLineDelivered(
+  bill: StockEntry,
+  linkedDn: StockEntry | null,
+  item: any,
+  idx: number
+): boolean {
+  if (isServerLineDeliveredOnEntry(bill, item, idx)) return true;
+  if (!linkedDn) return false;
+  const dnItems = linkedDn.items || [];
+  const normG = normalizeServerHoldGodown(item?.godown || bill.godown);
+  const dnItemAtIdx = dnItems[idx];
+  if (
+    dnItemAtIdx &&
+    dnItemAtIdx.productId === item?.productId &&
+    normalizeServerHoldGodown(dnItemAtIdx.godown || linkedDn.godown) === normG
+  ) {
+    if (isServerLineDeliveredOnEntry(linkedDn, dnItemAtIdx, idx)) return true;
+  }
+  const matchedDnIdx = dnItems.findIndex(
+    (di) =>
+      di &&
+      di.productId === item?.productId &&
+      normalizeServerHoldGodown(di.godown || linkedDn.godown) === normG
+  );
+  if (matchedDnIdx >= 0) {
+    if (isServerLineDeliveredOnEntry(linkedDn, dnItems[matchedDnIdx], matchedDnIdx)) return true;
+  }
+  return linkedDn.deliveryStatus === "delivered";
+}
+
 export function computeServerHeldStock(
   entries: StockEntry[],
   products: Product[],
   excludeQuotationId?: string,
-  excludeQuotationNo?: string
+  excludeQuotationNo?: string,
+  options?: {
+    excludeEntryId?: string;
+    nowMs?: number;
+  }
 ): {
   heldByKey: Map<string, number>;
   refsByKey: Map<string, string[]>;
+  sourcesByKey: Map<string, ("quotation" | "sales_bill")[]>;
 } {
+  const nowMs = options?.nowMs ?? Date.now();
+  const excludeEntryId = String(options?.excludeEntryId || "").trim().toLowerCase();
   const prodMap = new Map<string, Product>();
   for (const p of products || []) {
     if (p?.id) prodMap.set(p.id, p);
@@ -558,7 +700,19 @@ export function computeServerHeldStock(
 
   const heldByKey = new Map<string, number>();
   const refsByKey = new Map<string, string[]>();
+  const sourcesByKey = new Map<string, ("quotation" | "sales_bill")[]>();
 
+  const recordHold = (key: string, qty: number, refLabel: string, source: "quotation" | "sales_bill") => {
+    heldByKey.set(key, (heldByKey.get(key) || 0) + qty);
+    const refs = refsByKey.get(key) || [];
+    if (!refs.includes(refLabel)) refs.push(refLabel);
+    refsByKey.set(key, refs);
+    const srcs = sourcesByKey.get(key) || [];
+    if (!srcs.includes(source)) srcs.push(source);
+    sourcesByKey.set(key, srcs);
+  };
+
+  // 1. Active holding Quotations
   for (const q of entries || []) {
     if (!isServerQuotationEntry(q)) continue;
     if (!(q as any).holdStock) continue;
@@ -568,6 +722,7 @@ export function computeServerHeldStock(
     const qId = String(q.id || "").trim().toLowerCase();
     const qInv = String(q.invoiceNo || "").trim().toLowerCase();
     const qShort = `qtn-${qId.slice(0, 6)}`;
+    if (excludeEntryId && qId === excludeEntryId) continue;
     if (usedRefs.has(qId) || (qInv && usedRefs.has(qInv)) || usedRefs.has(qShort)) continue;
     if (exId && (exId === qId || (qInv && exId === qInv) || exId === qShort)) continue;
     if (exNo && (exNo === qId || (qInv && exNo === qInv) || exNo === qShort)) continue;
@@ -587,15 +742,54 @@ export function computeServerHeldStock(
       const qty = Math.max(0, (Number(it.quantity) || 0) * mult);
       if (qty <= 0) continue;
       const g = normalizeServerHoldGodown(it.godown);
-      const key = `${it.productId}::${g}`;
-      heldByKey.set(key, (heldByKey.get(key) || 0) + qty);
-      const list = refsByKey.get(key) || [];
-      if (!list.includes(refLabel)) list.push(refLabel);
-      refsByKey.set(key, list);
+      recordHold(`${it.productId}::${g}`, qty, refLabel, "quotation");
     }
   }
 
-  return { heldByKey, refsByKey };
+  // 2. Posted Sales Bills (Cash OR Credit) holding undelivered quantities for up to 6 hours
+  for (const bill of entries || []) {
+    if (!isServerPostedSalesBillEntry(bill)) continue;
+    const bId = String(bill.id || "").trim().toLowerCase();
+    if (excludeEntryId && bId === excludeEntryId) continue;
+
+    const holdExpiresAtMs = getServerSalesBillHoldExpiresAtMs(bill);
+    if (holdExpiresAtMs === null) continue;
+    if (holdExpiresAtMs - nowMs <= 0) continue; // 6-hour hold expired -> automatically released
+
+    const linkedDn = findServerLinkedDnForBill(bill, entries);
+    if ((bill as any).deliveryNoteNo && linkedDn?.deliveryStatus === "delivered") continue;
+
+    const refLabel = bill.invoiceNo || `INV-${(bill.id || "").slice(0, 6)}`;
+    const billItems =
+      bill.items && bill.items.length > 0
+        ? bill.items
+        : bill.productId && bill.quantity
+        ? [
+            {
+              productId: bill.productId,
+              godown: bill.godown || "A",
+              quantity: bill.quantity,
+              packingType: (bill as any).packingType,
+              deliveryStatus: bill.deliveryStatus,
+            },
+          ]
+        : [];
+
+    for (let idx = 0; idx < billItems.length; idx++) {
+      const it = billItems[idx] as any;
+      if (!it?.productId) continue;
+      if (isServerBillLineDelivered(bill, linkedDn, it, idx)) continue;
+
+      const prod = prodMap.get(it.productId);
+      const mult = getServerPackingMultiplier(it.packingType, prod?.unit);
+      const qty = Math.max(0, (Number(it.quantity) || 0) * mult);
+      if (qty <= 0) continue;
+      const g = normalizeServerHoldGodown(it.godown || bill.godown);
+      recordHold(`${it.productId}::${g}`, qty, refLabel, "sales_bill");
+    }
+  }
+
+  return { heldByKey, refsByKey, sourcesByKey };
 }
 
 function normEntryRef(val?: string | null): string {

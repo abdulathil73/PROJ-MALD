@@ -10,6 +10,7 @@ import {
   PRECONFIGURED_COMPANIES, ALL_COMPANIES_OBJECT, getCompanyGodowns, getStockEntrySubTotal, getStockEntryGrandTotal, isFinancialEntry, CATEGORIES, fmtAmount, formatDDMMYYYY, NAV_ITEMS
 } from "./utils/appUtils";
 import {
+  SALES_BILL_HOLD_DURATION_MS,
   computeHeldStockSummary,
   getQuotationRefNo,
   isQuotationEntry,
@@ -2767,6 +2768,38 @@ export default function App() {
       invoiceNo: invNo
     };
 
+    const isDirectSalesBill =
+      newEntry.type === "out" &&
+      (!newEntry.subType || newEntry.subType === "billing" || newEntry.subType === "sales") &&
+      !newEntry.note?.includes("Auto-generated");
+
+    const matchedDeliveredDn =
+      isDirectSalesBill && newEntry.deliveryNoteNo
+        ? (entries || []).find(
+            (d) =>
+              d &&
+              d.type === "out" &&
+              (d.invoiceNo === newEntry.deliveryNoteNo || d.id === newEntry.deliveryNoteNo) &&
+              d.deliveryStatus === "delivered"
+          )
+        : undefined;
+
+    // Stamp posting time and 6-hour hold window on every posted Sales Bill (Cash or Credit)
+    // until its Delivery Note is accepted & marked delivered (auto-releases after 6 hours).
+    if (isDirectSalesBill) {
+      const postedNowMs = Date.now();
+      newEntry.createdAt = newEntry.createdAt || new Date(postedNowMs).toISOString();
+      if (matchedDeliveredDn) {
+        newEntry.deliveryStatus = "delivered";
+      } else {
+        newEntry.deliveryStatus = newEntry.deliveryStatus || "not_delivered";
+        if (newEntry.deliveryStatus !== "delivered") {
+          newEntry.holdExpiresAt =
+            newEntry.holdExpiresAt || new Date(postedNowMs + SALES_BILL_HOLD_DURATION_MS).toISOString();
+        }
+      }
+    }
+
     // Enforce customer credit amount limit on Sales Billing credit invoices
     if (
       newEntry.type === "out" &&
@@ -2797,9 +2830,12 @@ export default function App() {
       }
     }
 
-    // Strictly enforce Out of Stock & Quotation Held Stock validation for Billing, Delivery Note, and Stock Transfer
-    // (Sales Quotation explicitly allows quoting out-of-stock items; Credit Note is a return)
+    // Strictly enforce Out of Stock & Held Stock validation (Quotations + 6h Posted Sales Bill Delivery Holds)
+    // for Billing, Delivery Note, and Stock Transfer.
+    // (Sales Quotation explicitly allows quoting out-of-stock items; Credit Note is a return;
+    // converting an already-delivered Delivery Note skips duplicate stock check.)
     const shouldValidateOutboundStock =
+      !matchedDeliveredDn &&
       newEntry.type === "out" &&
       newEntry.subType !== "credit_note" &&
       newEntry.subType !== "quotation" &&
@@ -2848,12 +2884,23 @@ export default function App() {
 
         if (availableUnheld <= 0 || availableUnheld + 1e-6 < reqQty) {
           if (heldQty > 0) {
-            const holdingRefs = Array.from(
-              new Set(holdSummary.getHoldingQuotations(prod.id, itemGodown).map((h) => h.refNo))
-            ).join(", ");
-            toast.error(
-              `🔒 STOCK HELD BY QUOTATION (${holdingRefs}): "${prod.name}" has ${gStock} ${prod.unit || "units"} in Godown ${itemGodown}, but ${heldQty} is ON HOLD. Available: ${availableUnheld} ${prod.unit || "units"} (Requested: ${reqQty}). Cancel the quotation in Pull Quotation to release stock.`
-            );
+            const holdingDetails = holdSummary.getHoldingQuotations(prod.id, itemGodown);
+            const holdingRefs = Array.from(new Set(holdingDetails.map((h) => h.refNo))).join(", ");
+            const hasBillHold = holdingDetails.some((h) => h.sourceType === "sales_bill");
+            const hasQuoteHold = holdingDetails.some((h) => h.sourceType !== "sales_bill");
+            if (hasBillHold && !hasQuoteHold) {
+              toast.error(
+                `🔒 STOCK HELD BY PENDING SALES BILL (${holdingRefs}): "${prod.name}" has ${gStock} ${prod.unit || "units"} in Godown ${itemGodown}, but ${heldQty} is ON HOLD awaiting Delivery Note acceptance (auto-releases after 6 hrs). Available: ${availableUnheld} ${prod.unit || "units"} (Requested: ${reqQty}).`
+              );
+            } else if (hasBillHold && hasQuoteHold) {
+              toast.error(
+                `🔒 STOCK ON HOLD (${holdingRefs}): "${prod.name}" has ${gStock} ${prod.unit || "units"} in Godown ${itemGodown}, but ${heldQty} is ON HOLD by pending Sales Bill(s) (6h hold) / Quotation(s). Available: ${availableUnheld} ${prod.unit || "units"} (Requested: ${reqQty}).`
+              );
+            } else {
+              toast.error(
+                `🔒 STOCK HELD BY QUOTATION (${holdingRefs}): "${prod.name}" has ${gStock} ${prod.unit || "units"} in Godown ${itemGodown}, but ${heldQty} is ON HOLD. Available: ${availableUnheld} ${prod.unit || "units"} (Requested: ${reqQty}). Cancel the quotation in Pull Quotation to release stock.`
+              );
+            }
           } else {
             toast.error(
               `❌ SALES BILLING BLOCKED: Product "${prod.name}" is OUT OF STOCK in Godown ${itemGodown}! (Available Stock: ${gStock} ${prod.unit || "units"}, Requested: ${reqQty} ${prod.unit || "units"}). Please update stock or select another godown.`
@@ -2957,8 +3004,11 @@ export default function App() {
           id: `entry_dn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           subType: "delivery_note",
           invoiceNo: `DN-${invNo}`,
+          billedInvoiceNo: invNo,
           note: `Auto-generated Delivery Note for Sales Bill #${invNo}`,
-          deliveryStatus: newEntry.deliveryStatus || undefined,
+          deliveryStatus: newEntry.deliveryStatus || "not_delivered",
+          createdAt: newEntry.createdAt,
+          holdExpiresAt: newEntry.holdExpiresAt,
         };
         newEntriesList.push(dnEntry);
       }
@@ -3118,7 +3168,13 @@ export default function App() {
 
     setActiveInvoice(newEntry);
     setIsInvoiceOpen(true);
-    toast.success(`Transaction Invoice #${invNo} recorded under ${activeCompany.name}!`);
+    if (isDirectSalesBill && newEntry.deliveryStatus !== "delivered") {
+      toast.success(
+        `Transaction Invoice #${invNo} recorded under ${activeCompany.name} — stock held for up to 6 hrs until accepted & delivered in Delivery Note!`
+      );
+    } else {
+      toast.success(`Transaction Invoice #${invNo} recorded under ${activeCompany.name}!`);
+    }
     return newEntry;
   };
 
@@ -3439,19 +3495,24 @@ export default function App() {
       localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(prodClone));
     }
 
+    const matchedTargetEntries: StockEntry[] = [];
     const updatedEntries = entries.map(e => {
       const isTarget = e.id === id || 
         (baseInv && e.invoiceNo && (e.invoiceNo === baseInv || e.invoiceNo === `DN-${baseInv}` || e.invoiceNo === `GRN-${baseInv}`)) ||
         (targetEntry.billedInvoiceNo && (e.invoiceNo === targetEntry.billedInvoiceNo || e.id === targetEntry.billedInvoiceNo)) ||
-        (e.billedInvoiceNo && (e.billedInvoiceNo === targetEntry.invoiceNo || e.billedInvoiceNo === targetEntry.id));
+        (e.billedInvoiceNo && (e.billedInvoiceNo === targetEntry.invoiceNo || e.billedInvoiceNo === targetEntry.id)) ||
+        (targetEntry.invoiceNo && e.deliveryNoteNo && e.deliveryNoteNo === targetEntry.invoiceNo) ||
+        (targetEntry.deliveryNoteNo && e.invoiceNo && e.invoiceNo === targetEntry.deliveryNoteNo);
       if (isTarget) {
-        return {
+        const updatedTarget = {
           ...e,
           deliveryStatus: nextOverallStatus,
           godownDeliveryStatus: nextGodownStatuses,
           productDeliveryStatus: nextProductStatuses,
           items: nextItems,
         };
+        matchedTargetEntries.push(updatedTarget);
+        return updatedTarget;
       }
       return e;
     });
@@ -3459,7 +3520,7 @@ export default function App() {
     setEntries(updatedEntries);
     localStorage.setItem(`company_${activeCompanyId}_stock_entries`, JSON.stringify(updatedEntries));
 
-    // Sync delivery status updates directly to server database
+    // Sync delivery status updates directly to server database for BOTH the Delivery Note and its linked Sales Bill
     const syncHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
     const syncPayload = {
       deliveryStatus: nextOverallStatus,
@@ -3467,18 +3528,16 @@ export default function App() {
       productDeliveryStatus: nextProductStatuses,
       items: nextItems,
     };
-    fetch(`/api/entries/${encodeURIComponent(targetEntry.id)}`, {
-      method: "PUT",
-      headers: syncHeaders,
-      body: JSON.stringify(syncPayload),
-    }).catch(err => console.warn("Failed to sync entry status to server:", err));
-
-    if (targetEntry.invoiceNo && targetEntry.invoiceNo !== targetEntry.id) {
-      fetch(`/api/entries/${encodeURIComponent(targetEntry.invoiceNo)}`, {
+    const syncedTargetIds = new Set<string>();
+    const targetsToSync = matchedTargetEntries.length > 0 ? matchedTargetEntries : [targetEntry];
+    for (const t of targetsToSync) {
+      if (!t?.id || syncedTargetIds.has(t.id)) continue;
+      syncedTargetIds.add(t.id);
+      fetch(`/api/entries/${encodeURIComponent(t.id)}`, {
         method: "PUT",
         headers: syncHeaders,
         body: JSON.stringify(syncPayload),
-      }).catch(() => {});
+      }).catch(err => console.warn("Failed to sync entry status to server:", err));
     }
 
     // Sync products stock to server database
