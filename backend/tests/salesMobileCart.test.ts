@@ -162,4 +162,18 @@ test("All Sales features render an explicit noValidate item-entry form and ADD T
     false,
     "SalesPage cart card must keep a real minimum height instead of shrinking to 0 on desktop"
   );
+  // Sales item selection dropdown must open ONLY after typing and advance on Enter/NumpadEnter
+  assert.ok(
+    salesSrc.includes("showSuggestions && productSearch.trim().length > 0 && suggestions.length > 0"),
+    "Sales item dropdown must only open when the user has typed into the item search box"
+  );
+  assert.equal(
+    salesSrc.includes("onClick={() => setShowSuggestions(true)}"),
+    false,
+    "Clicking an empty Sales item search input must not open the product dropdown"
+  );
+  assert.ok(
+    salesSrc.includes("hasQuery && suggestions.length > 0 && (showSuggestions || !productId)"),
+    "Pressing Enter in Sales item search must select the matched/highlighted product and advance to the next input"
+  );
 });

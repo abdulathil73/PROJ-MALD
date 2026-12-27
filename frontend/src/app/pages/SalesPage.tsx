@@ -1788,8 +1788,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   };
 
   const handleProductSearchKeyDown = (e: React.KeyboardEvent) => {
+    const hasQuery = productSearch.trim().length > 0;
+    const isPlainEnter =
+      (e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey;
+
     if (e.key === "ArrowDown") {
       e.preventDefault();
+      if (!hasQuery) return;
       if (!showSuggestions) {
         setShowSuggestions(true);
         setSuggestionIdx(0);
@@ -1799,29 +1804,26 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       }
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
+      if (!hasQuery) return;
       if (!showSuggestions) {
         setShowSuggestions(true);
-        setSuggestionIdx(suggestions.length - 1);
+        setSuggestionIdx(Math.max(0, suggestions.length - 1));
       } else if (suggestions.length > 0) {
         const nextIdx = Math.max(0, suggestionIdx - 1);
         setSuggestionIdx(nextIdx);
       }
-    } else if (e.key === "Enter") {
+    } else if (isPlainEnter) {
       e.preventDefault();
-      if (suggestions.length > 0 && showSuggestions) {
+      if (hasQuery && suggestions.length > 0 && (showSuggestions || !productId)) {
         const selected = suggestions[suggestionIdx] || suggestions[0];
         handleSelectSuggestion(selected);
-      } else {
+      } else if (productId) {
         if (godownInputRef.current) godownInputRef.current.focus();
         else if (packingTypeInputRef.current) packingTypeInputRef.current.focus();
         else if (quantityInputRef.current) quantityInputRef.current.focus();
       }
     } else if (e.key === "Escape") {
       setShowSuggestions(false);
-    } else if (e.key === "Backspace" || e.key === "Delete") {
-      if (!showSuggestions && (e.target as HTMLInputElement).value.length > 1) {
-        setShowSuggestions(true);
-      }
     }
   };
 
@@ -1897,6 +1899,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         quantityInputRef.current?.focus();
       } else if (godownInputRef.current) {
         godownInputRef.current.focus();
+      } else if (packingTypeInputRef.current) {
+        packingTypeInputRef.current.focus();
       } else if (quantityInputRef.current) {
         quantityInputRef.current.focus();
       }
@@ -2008,7 +2012,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         productSearchRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
         productSearchRef.current.focus();
       }
-      setShowSuggestions(true);
+      setShowSuggestions(productSearch.trim().length > 0);
       return;
     }
     if (!resolvedGodown && transactionType === "quotation") {
@@ -4137,12 +4141,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   enterKeyHint="search"
                   onChange={e => handleProductSearchChange(e.target.value)}
                   onFocus={e => {
-                    if (!suppressProductOpenOnFocusRef.current) {
-                      setShowSuggestions(true);
-                    }
                     e.target.select();
                   }}
-                  onClick={() => setShowSuggestions(true)}
                   onBlur={e => {
                     const next = e.relatedTarget as Node | null;
                     if (next && !productDropdownWrapRef.current?.contains(next)) {
@@ -4161,7 +4161,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     onClick={() => {
                       setProductId("");
                       setProductSearch("");
-                      setShowSuggestions(true);
+                      setShowSuggestions(false);
                       productSearchRef.current?.focus();
                     }}
                     aria-label="Clear item search"
@@ -4170,12 +4170,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     <X size={15} />
                   </button>
                 )}
-                {showSuggestions && suggestions.length > 0 && (
+                {showSuggestions && productSearch.trim().length > 0 && suggestions.length > 0 && (
                   <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[55dvh] sm:max-h-[420px] overflow-y-auto overscroll-contain bg-card border-2 border-primary/35 rounded-lg shadow-2xl z-50 font-sans text-sm divide-y divide-border/50">
                     {suggestions.map((item, idx) => (
                       <button
                         key={item.id}
                         type="button"
+                        data-active={idx === suggestionIdx}
                         onMouseDown={e => e.preventDefault()}
                         onClick={() => handleSelectSuggestion(item)}
                         className={`w-full text-left px-4 py-3 sm:py-2.5 hover:bg-secondary/60 active:bg-primary/15 flex items-center justify-between gap-3 transition-colors ${idx === suggestionIdx ? 'bg-primary/15 font-bold' : ''}`}
