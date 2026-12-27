@@ -143,17 +143,40 @@ test("computeStockByPackingTypes & InventoryPage display stock across ALL packin
   const html = renderToStaticMarkup(
     React.createElement(InventoryPage, {
       products: [product],
-      entries: [],
+      entries: [
+        {
+          id: "pur_exp_1",
+          type: "in",
+          subType: "billing",
+          date: "2026-12-20",
+          partner: "Supplier A",
+          items: [
+            {
+              productId: "p_onion",
+              godown: "CGP",
+              quantity: 50,
+              pricePerUnit: 16.74,
+              gstPercent: 0,
+              subTotal: 837,
+              grandTotal: 837,
+              expiryDate: "2027-06-15",
+            },
+          ],
+        } as any,
+      ],
       onAddProduct: async () => true,
       activeCompanyId: "city_sales",
     })
   );
 
-  assert.ok(html.includes("25KG-BAG:"), "Inventory must display 25KG-BAG stock");
-  assert.ok(html.includes("10KG-BAG:"), "Inventory must display 10KG-BAG stock");
-  assert.ok(html.includes("1KG:"), "Inventory must display 1KG stock");
-  assert.ok(html.includes("100G:"), "Inventory must display 100G stock");
+  assert.ok(html.includes("25KG-BAG:"), "Inventory must display 25KG-BAG stock in Godown badge");
+  assert.ok(html.includes("10KG-BAG:"), "Inventory must display 10KG-BAG stock in Godown badge");
+  assert.ok(html.includes("1KG:"), "Inventory must display 1KG stock in Godown badge");
+  assert.ok(html.includes("100G:"), "Inventory must display 100G stock in Godown badge");
   assert.ok(html.includes("500"), "Inventory must display 500 for 100G out of 50kg");
+  assert.ok(html.includes("Expiry date"), "Inventory table header must show Expiry date column");
+  assert.equal(html.includes("Stock (by packing)"), false, "Inventory table header must replace Stock (by packing)");
+  assert.ok(html.includes("15/06/2027"), "Inventory Expiry date column must display recorded batch expiry date (DD/MM/YYYY)");
 });
 
 test("All 5 Sales screens (Quotation, Billing, Delivery Note, Stock Transfer, Credit Note) render spacious 5+ product row cart", async () => {

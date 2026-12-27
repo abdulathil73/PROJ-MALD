@@ -3,7 +3,13 @@ import { Package, Search, X, PlusCircle, Keyboard, Lock, Filter, Boxes } from "l
 import { toast } from "sonner";
 import type { Product, StockEntry } from "../types";
 import {
-  CATEGORY_COLORS, fmt, fmtAmount, getAvailableMasterCategories
+  CATEGORY_COLORS,
+  fmt,
+  fmtAmount,
+  formatDDMMYYYY,
+  getAvailableMasterCategories,
+  getDaysRemainingFromExpiry,
+  parseExpiryDateToTimestamp,
 } from "../utils/appUtils";
 import { computeHeldStockSummary } from "../utils/quotationHoldUtils";
 import { computeStockByPackingTypes, formatStockQty } from "../packingUtils";
@@ -73,6 +79,158 @@ function InventoryPage({
   const filteredStockQty = useMemo(() =>{
     return (filtered || []).reduce((acc, p) =>acc + (Number(p.stock) || 0), 0);
   }, [filtered]);
+
+  // Pre-index recorded batch expiry dates per product in O(N) so 370+ rows render smoothly
+  const productExpiryMap = useMemo(() => {
+    type BatchExpiryEntry = {
+      rawDate: string;
+      formattedDate: string;
+      ts: number;
+      daysLeft?: number;
+      godown?: string;
+    };
+
+    const companyEntries = (entries || []).filter((e) => {
+      if (!e) return false;
+      if (activeCompanyId && activeCompanyId !== "all" && (e as any).companyId) {
+        return (e as any).companyId === activeCompanyId;
+      }
+      return true;
+    });
+
+    const normGodown = (g?: string) => String(g || "").replace(/^Godown\s+/i, "").trim().toUpperCase();
+
+    // productId -> Map<`${godown}::${formattedDate}`, { rawDate, formattedDate, ts, godown, qty }>
+    const batchQtyByProduct = new Map<
+      string,
+      Map<string, { rawDate: string; formattedDate: string; ts: number; godown: string; qty: number }>
+    >();
+    const latestRecordedByProduct = new Map<string, { rawDate: string; formattedDate: string; ts: number; godown: string }>();
+
+    const recordIn = (productId: string, rawExp: string, godown: string, qty: number) => {
+      if (!productId || !rawExp) return;
+      const ts = parseExpiryDateToTimestamp(rawExp);
+      if (ts === Infinity) return;
+      const formattedDate = formatDDMMYYYY(rawExp) || rawExp;
+      const g = normGodown(godown);
+      let map = batchQtyByProduct.get(productId);
+      if (!map) {
+        map = new Map();
+        batchQtyByProduct.set(productId, map);
+      }
+      const key = `${g}::${formattedDate}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.qty += qty;
+      } else {
+        map.set(key, { rawDate: rawExp, formattedDate, ts, godown: g, qty });
+      }
+      latestRecordedByProduct.set(productId, { rawDate: rawExp, formattedDate, ts, godown: g });
+    };
+
+    const recordOut = (productId: string, rawExp: string, godown: string, qty: number) => {
+      if (!productId || !rawExp) return;
+      const formattedDate = formatDDMMYYYY(rawExp) || rawExp;
+      const g = normGodown(godown);
+      const map = batchQtyByProduct.get(productId);
+      if (!map) return;
+      const existing = map.get(`${g}::${formattedDate}`);
+      if (existing) {
+        existing.qty -= qty;
+      }
+    };
+
+    for (const e of companyEntries) {
+      const sub = String(e.subType || "").toLowerCase();
+      if (sub === "quotation" || sub === "purchase_order" || sub === "logistics") continue;
+      const items =
+        Array.isArray(e.items) && e.items.length > 0
+          ? e.items
+          : e.productId
+          ? [{ productId: e.productId, godown: e.godown, quantity: e.quantity || 0, expiryDate: e.expiryDate }]
+          : [];
+
+      for (const it of items as any[]) {
+        if (!it?.productId) continue;
+        const rawExp = String(it.expiryDate || e.expiryDate || "").trim();
+        if (!rawExp) continue;
+        const qty = Math.max(0, Number(it.quantity) || 0);
+        if (e.type === "in") {
+          recordIn(it.productId, rawExp, it.godown || e.godown || "", qty);
+        } else if (e.type === "out") {
+          recordOut(it.productId, rawExp, it.godown || e.godown || "", qty);
+        }
+      }
+    }
+
+    const result = new Map<string, BatchExpiryEntry[]>();
+    for (const p of products || []) {
+      if (!p?.id) continue;
+      const activeGodowns = new Set<string>();
+      Object.entries(p.godownStocks || {}).forEach(([gKey, val]) => {
+        if (Number(val) > 0) activeGodowns.add(normGodown(gKey));
+      });
+
+      const rawMap = batchQtyByProduct.get(p.id);
+      const activeBatches: BatchExpiryEntry[] = [];
+      if (rawMap) {
+        const dedupByDate = new Map<string, BatchExpiryEntry>();
+        const candidates = Array.from(rawMap.values()).filter((b) => {
+          if (b.qty <= 0) return false;
+          if (activeGodowns.size > 0 && b.godown && !activeGodowns.has(b.godown)) return false;
+          return true;
+        });
+        const sourceList =
+          candidates.length > 0
+            ? candidates
+            : Array.from(rawMap.values()).filter((b) => b.qty > 0);
+        sourceList.sort((a, b) => a.ts - b.ts);
+        for (const b of sourceList) {
+          if (!dedupByDate.has(b.formattedDate)) {
+            dedupByDate.set(b.formattedDate, {
+              rawDate: b.rawDate,
+              formattedDate: b.formattedDate,
+              ts: b.ts,
+              daysLeft: getDaysRemainingFromExpiry(b.rawDate),
+              godown: b.godown || undefined,
+            });
+          }
+        }
+        activeBatches.push(...dedupByDate.values());
+      }
+
+      if (activeBatches.length === 0 && (Number(p.stock) || 0) > 0) {
+        const latest = latestRecordedByProduct.get(p.id);
+        if (latest) {
+          activeBatches.push({
+            rawDate: latest.rawDate,
+            formattedDate: latest.formattedDate,
+            ts: latest.ts,
+            daysLeft: getDaysRemainingFromExpiry(latest.rawDate),
+            godown: latest.godown || undefined,
+          });
+        }
+      }
+
+      result.set(p.id, activeBatches);
+    }
+    return result;
+  }, [entries, products, activeCompanyId]);
+
+  const filteredExpiringStats = useMemo(() => {
+    let expired = 0;
+    let soon = 0;
+    for (const p of filtered) {
+      const list = productExpiryMap.get(p.id) || [];
+      if (list.length === 0) continue;
+      const earliestDays = list[0].daysLeft;
+      if (earliestDays !== undefined) {
+        if (earliestDays < 0) expired++;
+        else if (earliestDays <= 30) soon++;
+      }
+    }
+    return { expired, soon };
+  }, [filtered, productExpiryMap]);
 
   const avgBuyRate = grandTotalStockQty >0 ? (grandTotalCostValue / grandTotalStockQty) : 0;
   const filteredAvgBuyRate = filteredStockQty >0 ? (filteredCostValue / filteredStockQty) : 0;
@@ -373,7 +531,7 @@ function InventoryPage({
                 <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Packing types</th>
                 <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Category</th>
                 <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Godown</th>
-                <th className="text-right px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Stock (by packing)</th>
+                <th className="text-right px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Expiry date</th>
                 <th className="text-right px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Est. buy rate</th>
                 <th className="text-right px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Est. sell rate</th>
                 <th className="text-right px-3.5 py-2.5 text-xs font-medium text-foreground bg-secondary">Total stock cost value</th>
@@ -439,31 +597,61 @@ function InventoryPage({
                       </td>
                       <td className="px-3.5 py-2.5 text-right tabular-nums">
                         {(() => {
-                          const breakdown = computeStockByPackingTypes(p.stock || 0, p);
-                          const hasBasePack = breakdown.some((b) => Math.abs(b.multiplier - 1) <= 1e-6);
+                          const expList = productExpiryMap.get(p.id) || [];
+                          if (expList.length === 0) {
+                            return (
+                              <span
+                                className="text-xs text-muted-foreground"
+                                title="No expiry date recorded on purchase or stock entry"
+                              >
+                                —
+                              </span>
+                            );
+                          }
+                          const showGodownTag = expList.length > 1;
                           return (
                             <div className="flex flex-col items-end gap-1">
-                              <div className="flex flex-wrap justify-end gap-1">
-                                {breakdown.map((b) => (
+                              {expList.slice(0, 3).map((exp) => {
+                                const days = exp.daysLeft;
+                                const isExpired = days !== undefined && days < 0;
+                                const isCritical = days !== undefined && days >= 0 && days <= 30;
+                                const isWarning = days !== undefined && days > 30 && days <= 60;
+                                const pillCls = isExpired
+                                  ? "bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/35"
+                                  : isCritical
+                                  ? "bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/30"
+                                  : isWarning
+                                  ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35"
+                                  : "bg-secondary/70 text-foreground border-border";
+                                const statusHint =
+                                  days === undefined
+                                    ? ""
+                                    : isExpired
+                                    ? `Expired ${Math.abs(days)}d ago`
+                                    : days === 0
+                                    ? "Expires today"
+                                    : `${days}d left`;
+                                return (
                                   <span
-                                    key={b.packingType}
-                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-mono border ${
-                                      (p.stock || 0) <= 0
-                                        ? "bg-secondary/40 text-muted-foreground border-border/60"
-                                        : "bg-primary/10 text-foreground border-primary/25"
-                                    }`}
-                                    title={`${b.formattedQty} × ${b.packingType} (= ${formatStockQty(p.stock || 0)} ${p.unit || "units"})`}
+                                    key={`${exp.formattedDate}-${exp.godown || ""}`}
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-mono font-semibold border whitespace-nowrap ${pillCls}`}
+                                    title={`${exp.godown ? `Godown ${exp.godown} · ` : ""}Expiry: ${exp.formattedDate}${statusHint ? ` (${statusHint})` : ""}`}
                                   >
-                                    <span className="text-muted-foreground font-semibold">{b.packingType}:</span>
-                                    <span className={`font-bold ${(p.stock || 0) <= 0 ? "text-muted-foreground" : "text-primary"}`}>
-                                      {b.formattedQty}
-                                    </span>
+                                    {showGodownTag && exp.godown && (
+                                      <span className="text-[10px] opacity-75">{exp.godown}:</span>
+                                    )}
+                                    <span>{exp.formattedDate}</span>
+                                    {(isExpired || isCritical) && (
+                                      <span className="text-[9.5px] font-sans font-bold uppercase">
+                                        {isExpired ? "EXP" : `${days}d`}
+                                      </span>
+                                    )}
                                   </span>
-                                ))}
-                              </div>
-                              {!hasBasePack && (
-                                <span className="text-[10px] text-muted-foreground font-mono">
-                                  ({formatStockQty(p.stock || 0)} {p.unit || "units"})
+                                );
+                              })}
+                              {expList.length > 3 && (
+                                <span className="text-[10px] text-muted-foreground font-medium">
+                                  +{expList.length - 3} more
                                 </span>
                               )}
                             </div>
@@ -495,8 +683,23 @@ function InventoryPage({
                     )}
                   </div>
                 </td>
-                <td className="px-3.5 py-3 text-right tabular-nums font-semibold text-sm text-foreground">
-                  {filteredStockQty.toLocaleString()}
+                <td className="px-3.5 py-3 text-right tabular-nums text-xs">
+                  {filteredExpiringStats.expired > 0 || filteredExpiringStats.soon > 0 ? (
+                    <div className="flex flex-col items-end gap-0.5">
+                      {filteredExpiringStats.expired > 0 && (
+                        <span className="font-semibold text-red-600 dark:text-red-400">
+                          {filteredExpiringStats.expired} expired
+                        </span>
+                      )}
+                      {filteredExpiringStats.soon > 0 && (
+                        <span className="font-semibold text-amber-600 dark:text-amber-400">
+                          {filteredExpiringStats.soon} expiring ≤30d
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
                 </td>
                 <td className="px-3.5 py-3 text-right tabular-nums font-medium text-xs text-muted-foreground">
                   {filteredAvgBuyRate >0 ? fmt(filteredAvgBuyRate) : "—"}
