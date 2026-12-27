@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { PGlite } from "@electric-sql/pglite";
 
 import { Database } from "../db/database.ts";
@@ -232,4 +234,161 @@ test("UI source checks: no Rf currency labels, no Credit Due in print/PDF invoic
   assert.match(purchasePage, /onEnterCommit=\{\(committedIso, e\) => \{/);
   assert.match(purchasePage, /ref=\{supplierInvoiceNoInputRef\}/);
   assert.match(sharedWidgets, /e\.code === "NumpadEnter"/);
+});
+
+test("Billed Purchase GRN defaults to NOT RECEIVED and Billed Sales DN defaults to NOT DELIVERED until user switches them", async () => {
+  const db = new PGlite();
+  try {
+    const schemaSql = fs.readFileSync(path.join(process.cwd(), "backend/db/schema.sql"), "utf8");
+    await db.exec(schemaSql);
+
+    await db.query(
+      `INSERT INTO products (id, name, category, unit, buy_price, sell_price, gst_percent, godown_stocks, stock)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      ["p_dhal", "MASOOR DHAL", "Dhal", "kg", 20, 30, 0, JSON.stringify({ CGD: 50 }), 50]
+    );
+
+    const clientLike: any = { query: (sql: string, params?: any[]) => db.query(sql, params) };
+
+    // 1. Direct Purchase Bill + auto-generated GRN MUST default to not_delivered (Not Received), stock stays 50
+    const purBill = await Database.addEntryWithClient(clientLike, {
+      id: "pur_new_1",
+      invoiceNo: "PUR-700001",
+      type: "in",
+      subType: "billing",
+      date: "2026-12-27",
+      partner: "MWI TRADERS",
+      paymentType: "cash",
+      items: [
+        { productId: "p_dhal", godown: "CGD", quantity: 40, pricePerUnit: 20, gstPercent: 0, subTotal: 800, grandTotal: 800 },
+      ],
+    } as any);
+    assert.equal(purBill.deliveryStatus, "not_delivered", "New Purchase Bill must default to not_delivered");
+
+    const autoGrn = await Database.addEntryWithClient(clientLike, {
+      id: "entry_grn_700001",
+      invoiceNo: "GRN-PUR-700001",
+      billedInvoiceNo: "PUR-700001",
+      isBilled: true,
+      type: "in",
+      subType: "grn",
+      date: "2026-12-27",
+      partner: "MWI TRADERS",
+      note: "Auto-generated Goods Receipt Note for Purchase Bill #PUR-700001",
+      items: [
+        { productId: "p_dhal", godown: "CGD", quantity: 40, pricePerUnit: 20, gstPercent: 0, subTotal: 800, grandTotal: 800 },
+      ],
+    } as any);
+    assert.equal(autoGrn.deliveryStatus, "not_delivered", "Auto-generated GRN must default to not_delivered (Not Received)");
+
+    let stockRow = await db.query(`SELECT stock, godown_stocks FROM products WHERE id = 'p_dhal'`);
+    assert.equal(Number(stockRow.rows[0].stock), 50, "Stock must NOT add until user switches GRN to Received");
+
+    // 2. User switches GRN to RECEIVED ("delivered") -> stock adds once (50 -> 90) & linked Purchase Bill syncs!
+    await Database.updateEntryWithClient(clientLike, "entry_grn_700001", {
+      deliveryStatus: "delivered",
+      items: [
+        { productId: "p_dhal", godown: "CGD", quantity: 40, pricePerUnit: 20, gstPercent: 0, subTotal: 800, grandTotal: 800, deliveryStatus: "delivered" },
+      ],
+    });
+    stockRow = await db.query(`SELECT stock, godown_stocks FROM products WHERE id = 'p_dhal'`);
+    assert.equal(Number(stockRow.rows[0].stock), 90, "Switching GRN to Received must add 40 kg (50 -> 90)");
+
+    const purStatusRow = await db.query(`SELECT delivery_status FROM stock_entries WHERE id = 'pur_new_1'`);
+    assert.equal(purStatusRow.rows[0]?.delivery_status, "delivered", "Linked Purchase Bill must sync when GRN is marked Received");
+
+    // 3. User switches GRN back to NOT RECEIVED ("not_delivered") -> stock reverts (90 -> 50)
+    await Database.updateEntryWithClient(clientLike, "entry_grn_700001", {
+      deliveryStatus: "not_delivered",
+      items: [
+        { productId: "p_dhal", godown: "CGD", quantity: 40, pricePerUnit: 20, gstPercent: 0, subTotal: 800, grandTotal: 800, deliveryStatus: "not_delivered" },
+      ],
+    });
+    stockRow = await db.query(`SELECT stock, godown_stocks FROM products WHERE id = 'p_dhal'`);
+    assert.equal(Number(stockRow.rows[0].stock), 50, "Switching GRN back to Not Received must revert stock to 50");
+  } finally {
+    await db.close();
+  }
+
+  // 4. SSR + source assertions: GRN History shows NOT RECEIVED and Delivery Note History shows NOT DELIVERED
+  const store = new Map<string, string>();
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => store.set(k, String(v)),
+    removeItem: (k: string) => store.delete(k),
+    clear: () => store.clear(),
+  };
+  (globalThis as any).window = globalThis;
+
+  const { default: PurchasePage } = await import("../../frontend/src/app/pages/PurchasePage.tsx");
+  const { default: SalesPage } = await import("../../frontend/src/app/pages/SalesPage.tsx");
+
+  const products: any[] = [
+    { id: "p_dhal", name: "MASOOR DHAL", category: "Dhal", unit: "kg", buyPrice: 20, sellPrice: 30, stock: 50, godownStocks: { CGD: 50 }, isPerishable: false, expiryDays: 0 },
+  ];
+
+  const grnHtml = renderToStaticMarkup(
+    React.createElement(PurchasePage, {
+      products,
+      suppliers: [],
+      customers: [],
+      entries: [
+        {
+          id: "grn_ui_1",
+          invoiceNo: "GRN-PUR-700001",
+          type: "in",
+          subType: "grn",
+          date: "2026-12-27",
+          partner: "MWI TRADERS",
+          deliveryStatus: "not_delivered",
+          items: [{ productId: "p_dhal", godown: "CGD", quantity: 40, pricePerUnit: 20, gstPercent: 0, subTotal: 800, grandTotal: 800, deliveryStatus: "not_delivered" }],
+        } as any,
+      ],
+      activeCompanyId: "city_sales",
+      transactionType: "grn",
+      paymentType: "cash",
+      setPaymentType: () => {},
+      isInvoiceOpen: false,
+      onAddEntry: async () => null,
+      onAddSupplier: async () => null,
+      viewMode: "history",
+      setViewMode: () => {},
+    })
+  );
+  assert.ok(grnHtml.includes("✕ NOT RECEIVED (0/1)"), "GRN History must display ✕ NOT RECEIVED (0/1) for freshly billed purchase");
+
+  const dnHtml = renderToStaticMarkup(
+    React.createElement(SalesPage, {
+      products,
+      suppliers: [],
+      customers: [],
+      entries: [
+        {
+          id: "dn_ui_1",
+          invoiceNo: "DN-INV-700001",
+          type: "out",
+          subType: "delivery_note",
+          date: "2026-12-27",
+          partner: "CASH",
+          deliveryStatus: "not_delivered",
+          items: [{ productId: "p_dhal", godown: "CGD", quantity: 10, pricePerUnit: 30, gstPercent: 0, subTotal: 300, grandTotal: 300, deliveryStatus: "not_delivered" }],
+        } as any,
+      ],
+      activeCompanyId: "city_sales",
+      transactionType: "delivery_note",
+      paymentType: "cash",
+      setPaymentType: () => {},
+      isInvoiceOpen: false,
+      onAddEntry: async () => null,
+      onAddCustomer: async () => null,
+      viewMode: "history",
+      setViewMode: () => {},
+    })
+  );
+  assert.ok(dnHtml.includes("✕ NOT DELIVERED (0/1)"), "Delivery Note History must display ✕ NOT DELIVERED (0/1) for freshly billed sale");
+
+  const appSrc = fs.readFileSync(path.join(process.cwd(), "frontend/src/app/App.tsx"), "utf8");
+  const purSrc = fs.readFileSync(path.join(process.cwd(), "frontend/src/app/pages/PurchasePage.tsx"), "utf8");
+  assert.equal(appSrc.includes('const dStatus = newEntry.deliveryStatus || "delivered"'), false, "App must never default auto-GRN to delivered");
+  assert.equal(purSrc.includes('editingEntryRecord?.deliveryStatus || "delivered"'), false, "PurchasePage must never default new Purchase Bill to delivered");
 });

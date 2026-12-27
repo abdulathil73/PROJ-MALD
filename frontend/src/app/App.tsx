@@ -2797,10 +2797,30 @@ export default function App() {
       if (matchedDeliveredDn) {
         newEntry.deliveryStatus = "delivered";
       } else {
-        newEntry.deliveryStatus = newEntry.deliveryStatus || "not_delivered";
-        if (newEntry.deliveryStatus !== "delivered") {
-          newEntry.holdExpiresAt =
-            newEntry.holdExpiresAt || new Date(postedNowMs + SALES_BILL_HOLD_DURATION_MS).toISOString();
+        // Billed Sales invoices ALWAYS start as NOT DELIVERED until the user switches them to DELIVERED in Delivery Note History
+        newEntry.deliveryStatus = "not_delivered";
+        if (Array.isArray(newEntry.items)) {
+          newEntry.items = newEntry.items.map((it) => ({ ...it, deliveryStatus: "not_delivered" as const }));
+        }
+        newEntry.holdExpiresAt =
+          newEntry.holdExpiresAt || new Date(postedNowMs + SALES_BILL_HOLD_DURATION_MS).toISOString();
+      }
+    }
+
+    // Billed Purchase invoices (not pulled from an already-received GRN) ALWAYS start as NOT RECEIVED
+    // in GRN History until the user manually switches them to RECEIVED.
+    const isDirectPurchaseBill =
+      newEntry.type === "in" &&
+      (!newEntry.subType || newEntry.subType === "billing") &&
+      !newEntry.note?.includes("Auto-generated");
+    if (isDirectPurchaseBill) {
+      const hasLinkedGrnRef = Boolean(
+        newEntry.grnNo || newEntry.pulledGrnId || (newEntry as any).isFromGrn
+      );
+      if (!hasLinkedGrnRef) {
+        newEntry.deliveryStatus = "not_delivered";
+        if (Array.isArray(newEntry.items)) {
+          newEntry.items = newEntry.items.map((it) => ({ ...it, deliveryStatus: "not_delivered" as const }));
         }
       }
     }
@@ -3009,7 +3029,7 @@ export default function App() {
 
     const newEntriesList = [newEntry];
 
-    // Every Sales Bill MUST store a linked record in Delivery Note History
+    // Every Sales Bill MUST store a linked record in Delivery Note History starting as NOT DELIVERED
     if (newEntry.type === "out" && (newEntry.subType === "billing" || !newEntry.subType) && !newEntry.note?.includes("Auto-generated")) {
       if (!newEntry.deliveryNoteNo) {
         const dnEntry: StockEntry = {
@@ -3019,7 +3039,10 @@ export default function App() {
           invoiceNo: `DN-${invNo}`,
           billedInvoiceNo: invNo,
           note: `Auto-generated Delivery Note for Sales Bill #${invNo}`,
-          deliveryStatus: newEntry.deliveryStatus || "not_delivered",
+          deliveryStatus: "not_delivered",
+          items: Array.isArray(newEntry.items)
+            ? newEntry.items.map((it) => ({ ...it, deliveryStatus: "not_delivered" as const }))
+            : newEntry.items,
           createdAt: newEntry.createdAt,
           holdExpiresAt: newEntry.holdExpiresAt,
         };
@@ -3059,15 +3082,18 @@ export default function App() {
       });
 
       if (!hasPriorGRN) {
-        // Direct Purchase Bill billed before GRN -> Rise in GRN history with delivered or not delivered
-        const dStatus = newEntry.deliveryStatus || "delivered";
+        // Direct Purchase Bill billed before GRN -> ALWAYS starts as NOT RECEIVED in GRN history
+        // until the user switches it to RECEIVED in GRN History.
         const grnEntry: StockEntry = {
           ...newEntry,
           id: `entry_grn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           subType: "grn",
           invoiceNo: `GRN-${invNo}`,
           note: `Auto-generated Goods Receipt Note for Purchase Bill #${invNo}`,
-          deliveryStatus: dStatus,
+          deliveryStatus: "not_delivered",
+          items: Array.isArray(newEntry.items)
+            ? newEntry.items.map((it) => ({ ...it, deliveryStatus: "not_delivered" as const }))
+            : newEntry.items,
           billedInvoiceNo: newEntry.invoiceNo,
           isBilled: true,
         };
@@ -3577,9 +3603,9 @@ export default function App() {
       const it = rawItemsList[targetItemIndex];
       const pName = it.productName || products.find(p => p.id === it.productId)?.name || "Item";
       if (status === "delivered") {
-        toast.success(`✓ "${pName}" marked as DELIVERED! Stock ${isSales ? "deducted from" : "added to"} Godown ${it.godown || "A"}.`);
+        toast.success(`✓ "${pName}" marked as ${isSales ? "DELIVERED" : "RECEIVED"}! Stock ${isSales ? "deducted from" : "added to"} Godown ${it.godown || "A"}.`);
       } else if (status === "not_delivered") {
-        toast.info(`✕ "${pName}" marked as NOT DELIVERED. Stock adjustment reverted.`);
+        toast.info(`✕ "${pName}" marked as ${isSales ? "NOT DELIVERED" : "NOT RECEIVED"}. Stock adjustment reverted.`);
       } else {
         toast.info(`Delivery status reset for "${pName}".`);
       }
@@ -3588,10 +3614,14 @@ export default function App() {
         if (targetEntry.type === "out") {
           toast.success(`✓ Delivery Note marked as DELIVERED! Stock deducted.`);
         } else {
-          toast.success(`✓ GRN marked as DELIVERED! Stock added.`);
+          toast.success(`✓ GRN marked as RECEIVED! Stock added.`);
         }
       } else if (status === "not_delivered") {
-        toast.info(`✕ Marked as NOT DELIVERED. Stock adjustment reverted.`);
+        if (targetEntry.type === "out") {
+          toast.info(`✕ Delivery Note marked as NOT DELIVERED. Stock adjustment reverted.`);
+        } else {
+          toast.info(`✕ GRN marked as NOT RECEIVED. Stock adjustment reverted.`);
+        }
       } else {
         toast.info(`Delivery status reset.`);
       }

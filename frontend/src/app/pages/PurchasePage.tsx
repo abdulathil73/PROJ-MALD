@@ -300,7 +300,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   });
   const [note, setNote] = useDraftState(`${__draftScope}.note`, "");
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useDraftState(`${__draftScope}.supplierInvoiceNo`, "");
-  const [deliveryStatus, setDeliveryStatus] = useDraftState<"delivered" | "not_delivered">(`${__draftScope}.deliveryStatus`, "delivered");
+  const [deliveryStatus, setDeliveryStatus] = useDraftState<"delivered" | "not_delivered">(`${__draftScope}.deliveryStatus`, "not_delivered");
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
   
   // Cart Items State
@@ -607,7 +607,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     setSelectedPullPoId("");
     setSelectedPullGrnId("");
     setSelectedPullGrnNo("");
-    setDeliveryStatus("delivered");
+    setDeliveryStatus("not_delivered");
     setSplitPayments({ cash: 0, card: 0, transfer: 0, credit: 0 });
     setIsSplitPayment(false);
   };
@@ -679,7 +679,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     if (activeEditRecord.deliveryStatus) {
       setDeliveryStatus(activeEditRecord.deliveryStatus === "not_delivered" ? "not_delivered" : "delivered");
     } else {
-      setDeliveryStatus("delivered");
+      setDeliveryStatus("not_delivered");
     }
 
     const isPo = activeEditRecord.subType === "purchase_order" || (activeEditRecord.invoiceNo && activeEditRecord.invoiceNo.startsWith("PO"));
@@ -1688,7 +1688,10 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       partnerAddress: activeSupplier ? activeSupplier.address : "N/A",
       partnerPhone: activeSupplier ? activeSupplier.phone : "N/A",
       partnerGST: activeSupplier ? activeSupplier.gstNo : "URP",
-      items: cartItems,
+      items:
+        transactionType === "billing" && !isFromGrn && !editingEntryId
+          ? cartItems.map((it) => ({ ...it, deliveryStatus: "not_delivered" as const }))
+          : cartItems,
       subType: transactionType,
       payments,
       poNo: poNoStr,
@@ -1700,7 +1703,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
         transactionType === "grn"
           ? deliveryStatus
           : transactionType === "billing"
-          ? (pulledGrn?.deliveryStatus || editingEntryRecord?.deliveryStatus || "delivered")
+          ? (pulledGrn?.deliveryStatus || editingEntryRecord?.deliveryStatus || "not_delivered")
           : undefined,
       pulledGrnId: selectedPullGrnId || pulledGrn?.id || undefined,
       pulledPoId: selectedPullPoId || (pulledGrn as any)?.pulledPoId || undefined,
@@ -1900,7 +1903,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       if (e.deliveryStatus) {
                         setDeliveryStatus(e.deliveryStatus === "not_delivered" ? "not_delivered" : "delivered");
                       } else {
-                        setDeliveryStatus("delivered");
+                        setDeliveryStatus("not_delivered");
                       }
                       setSelectedPullPoId((e as any).pulledPoId || "");
                       setSelectedPullGrnId((e as any).pulledGrnId || "");
@@ -2080,10 +2083,10 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                   >
                                     <span>
                                       {isAllDelivered 
-                                        ? `✓ ALL DELIVERED (${deliveredCount}/${totalItems})` 
+                                        ? `✓ ALL RECEIVED (${deliveredCount}/${totalItems})` 
                                         : isPartial 
                                           ? `PARTIAL (${deliveredCount}/${totalItems})` 
-                                          : `✕ NOT DELIVERED (${deliveredCount}/${totalItems})`}
+                                          : `✕ NOT RECEIVED (${deliveredCount}/${totalItems})`}
                                     </span>
                                     <span className="text-[10px]">{isExpanded ? "▲" : "▼"}</span>
                                   </button>
@@ -2756,11 +2759,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 </div>
               )}
 
-              {/* Goods Delivery Status (DELIVERED / NOT DELIVERED) — shown in GRN only */}
+              {/* Goods Receipt Status (RECEIVED / NOT RECEIVED) — shown in GRN only; defaults to NOT RECEIVED */}
               {transactionType === "grn" && (
                 <div className="w-full sm:w-56">
                   <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">
-                    DELIVERY STATUS
+                    RECEIPT STATUS
                   </span>
                   <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
                     <button
@@ -2772,7 +2775,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           : "bg-card text-muted-foreground border-border hover:bg-secondary"
                       }`}
                     >
-                      ✓ DELIVERED
+                      ✓ RECEIVED
                     </button>
                     <button
                       type="button"
@@ -2783,7 +2786,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           : "bg-card text-muted-foreground border-border hover:bg-secondary"
                       }`}
                     >
-                      ✕ NOT DELIVERED
+                      ✕ NOT RECEIVED
                     </button>
                   </div>
                 </div>

@@ -2729,14 +2729,24 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       partnerPhone: resolvedPartnerPhone,
       partnerViberNumber: resolvedPartnerViber,
       partnerGST: activeCustomer ? activeCustomer.gstNo : "URP",
-      items: cartItems,
+      items:
+        transactionType === "billing" && !pulledDN && !editingEntryId
+          ? cartItems.map((it) => ({ ...it, deliveryStatus: "not_delivered" as const }))
+          : cartItems,
       subType: transactionType,
       payments,
       ...(transactionType === "billing"
         ? {
             paidAmount: nonCreditPaidAmount,
             isPaid,
-            ...(pulledDN?.deliveryStatus === "delivered" ? { deliveryStatus: "delivered" as const } : {}),
+            deliveryStatus:
+              pulledDN?.deliveryStatus === "delivered"
+                ? ("delivered" as const)
+                : editingEntryRecord?.deliveryStatus || ("not_delivered" as const),
+          }
+        : transactionType === "delivery_note"
+        ? {
+            deliveryStatus: editingEntryRecord?.deliveryStatus || ("not_delivered" as const),
           }
         : {}),
       quotationNo: quotationNoStr,

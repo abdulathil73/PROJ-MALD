@@ -1259,10 +1259,10 @@ export class Database {
       }
     }
 
-    // Keep Delivery Note <-> Sales Bill delivery statuses atomically synchronized in PostgreSQL
-    // so marking a Delivery Note Delivered immediately releases the posted Sales Bill's 6-hour stock hold.
+    // Keep Delivery Note <-> Sales Bill AND GRN <-> Purchase Bill delivery statuses atomically synchronized in PostgreSQL
+    // so marking a Delivery Note Delivered (or GRN Received) immediately updates its linked Bill and stock.
     if (
-      updated.type === "out" &&
+      (updated.type === "out" || updated.type === "in") &&
       (updates.deliveryStatus !== undefined ||
         updates.godownDeliveryStatus !== undefined ||
         updates.productDeliveryStatus !== undefined)
@@ -1270,87 +1270,181 @@ export class Database {
       const subLower = String(updated.subType || "").trim().toLowerCase();
       const invNorm = normRef(updated.invoiceNo);
       const alreadySyncedIds = new Set<string>([updated.id, ...syncedSiblings.map((s) => s.id)]);
-      const isDnUpdated =
-        subLower === "delivery_note" ||
-        subLower === "sales-delivery" ||
-        String(updated.id || "").toLowerCase().startsWith("entry_dn_") ||
-        invNorm.startsWith("dn-") ||
-        invNorm.startsWith("dln-");
-      const isBillUpdated = !subLower || subLower === "billing" || subLower === "sales";
 
-      if (isDnUpdated) {
-        const strippedBillInv = invNorm.replace(/^dn-/, "");
-        const billedRef = normRef(updated.billedInvoiceNo);
-        const noteBillMatch = String(updated.note || "").match(/sales bill #([a-z0-9\-]+)/i);
-        const noteBillRef = noteBillMatch ? normRef(noteBillMatch[1]) : "";
-        for (const e of allEntriesBefore) {
-          if (!e || alreadySyncedIds.has(e.id) || e.type !== "out") continue;
-          const eSub = String(e.subType || "").trim().toLowerCase();
-          if (eSub && eSub !== "billing" && eSub !== "sales") continue;
-          const eId = normRef(e.id);
-          const eInv = normRef(e.invoiceNo);
-          const eDn = normRef((e as any).deliveryNoteNo);
-          const matchesBill =
-            (billedRef && (eInv === billedRef || eId === billedRef)) ||
-            (strippedBillInv && strippedBillInv !== invNorm && eInv === strippedBillInv) ||
-            (noteBillRef && eInv === noteBillRef) ||
-            (invNorm && eDn === invNorm);
-          if (!matchesBill) continue;
+      if (updated.type === "out") {
+        const isDnUpdated =
+          subLower === "delivery_note" ||
+          subLower === "sales-delivery" ||
+          String(updated.id || "").toLowerCase().startsWith("entry_dn_") ||
+          invNorm.startsWith("dn-") ||
+          invNorm.startsWith("dln-");
+        const isBillUpdated = !subLower || subLower === "billing" || subLower === "sales";
 
-          const syncedItems = (e.items || []).map((it, idx) => {
-            const dnItem = (updated.items || [])[idx];
-            return {
-              ...it,
-              deliveryStatus: dnItem?.deliveryStatus || updated.deliveryStatus || it.deliveryStatus,
+        if (isDnUpdated) {
+          const strippedBillInv = invNorm.replace(/^dn-/, "");
+          const billedRef = normRef(updated.billedInvoiceNo);
+          const noteBillMatch = String(updated.note || "").match(/sales bill #([a-z0-9\-]+)/i);
+          const noteBillRef = noteBillMatch ? normRef(noteBillMatch[1]) : "";
+          for (const e of allEntriesBefore) {
+            if (!e || alreadySyncedIds.has(e.id) || e.type !== "out") continue;
+            const eSub = String(e.subType || "").trim().toLowerCase();
+            if (eSub && eSub !== "billing" && eSub !== "sales") continue;
+            const eId = normRef(e.id);
+            const eInv = normRef(e.invoiceNo);
+            const eDn = normRef((e as any).deliveryNoteNo);
+            const matchesBill =
+              (billedRef && (eInv === billedRef || eId === billedRef)) ||
+              (strippedBillInv && strippedBillInv !== invNorm && eInv === strippedBillInv) ||
+              (noteBillRef && eInv === noteBillRef) ||
+              (invNorm && eDn === invNorm);
+            if (!matchesBill) continue;
+
+            const syncedItems = (e.items || []).map((it, idx) => {
+              const dnItem = (updated.items || [])[idx];
+              return {
+                ...it,
+                deliveryStatus: dnItem?.deliveryStatus || updated.deliveryStatus || it.deliveryStatus,
+              };
+            });
+            const syncedBill: StockEntry = {
+              ...e,
+              deliveryStatus: updated.deliveryStatus,
+              godownDeliveryStatus: updated.godownDeliveryStatus || e.godownDeliveryStatus,
+              productDeliveryStatus: updated.productDeliveryStatus || e.productDeliveryStatus,
+              items: syncedItems,
             };
-          });
-          const syncedBill: StockEntry = {
-            ...e,
-            deliveryStatus: updated.deliveryStatus,
-            godownDeliveryStatus: updated.godownDeliveryStatus || e.godownDeliveryStatus,
-            productDeliveryStatus: updated.productDeliveryStatus || e.productDeliveryStatus,
-            items: syncedItems,
-          };
-          await persistEntryUpdate(syncedBill, syncedItems.length > 0, false);
-          syncedSiblings.push(syncedBill);
-          alreadySyncedIds.add(e.id);
+            await persistEntryUpdate(syncedBill, syncedItems.length > 0, false);
+            syncedSiblings.push(syncedBill);
+            alreadySyncedIds.add(e.id);
+          }
+        } else if (isBillUpdated) {
+          const dnRefs = new Set<string>(
+            [normRef((updated as any).deliveryNoteNo), invNorm ? `dn-${invNorm}` : ""].filter(Boolean)
+          );
+          for (const e of allEntriesBefore) {
+            if (!e || alreadySyncedIds.has(e.id) || e.type !== "out") continue;
+            const eSub = String(e.subType || "").trim().toLowerCase();
+            const eIsDn =
+              eSub === "delivery_note" ||
+              eSub === "sales-delivery" ||
+              String(e.id || "").toLowerCase().startsWith("entry_dn_") ||
+              normRef(e.invoiceNo).startsWith("dn-");
+            if (!eIsDn) continue;
+            const matchesDn =
+              dnRefs.has(normRef(e.id)) ||
+              dnRefs.has(normRef(e.invoiceNo)) ||
+              (invNorm && normRef(e.billedInvoiceNo) === invNorm);
+            if (!matchesDn) continue;
+
+            const syncedItems = (e.items || []).map((it, idx) => {
+              const billItem = (updated.items || [])[idx];
+              return {
+                ...it,
+                deliveryStatus: billItem?.deliveryStatus || updated.deliveryStatus || it.deliveryStatus,
+              };
+            });
+            const syncedDn: StockEntry = {
+              ...e,
+              deliveryStatus: updated.deliveryStatus,
+              godownDeliveryStatus: updated.godownDeliveryStatus || e.godownDeliveryStatus,
+              productDeliveryStatus: updated.productDeliveryStatus || e.productDeliveryStatus,
+              items: syncedItems,
+            };
+            await persistEntryUpdate(syncedDn, syncedItems.length > 0, false);
+            syncedSiblings.push(syncedDn);
+            alreadySyncedIds.add(e.id);
+          }
         }
-      } else if (isBillUpdated) {
-        const dnRefs = new Set<string>(
-          [normRef((updated as any).deliveryNoteNo), invNorm ? `dn-${invNorm}` : ""].filter(Boolean)
-        );
-        for (const e of allEntriesBefore) {
-          if (!e || alreadySyncedIds.has(e.id) || e.type !== "out") continue;
-          const eSub = String(e.subType || "").trim().toLowerCase();
-          const eIsDn =
-            eSub === "delivery_note" ||
-            eSub === "sales-delivery" ||
-            String(e.id || "").toLowerCase().startsWith("entry_dn_") ||
-            normRef(e.invoiceNo).startsWith("dn-");
-          if (!eIsDn) continue;
-          const matchesDn =
-            dnRefs.has(normRef(e.id)) ||
-            dnRefs.has(normRef(e.invoiceNo)) ||
-            (invNorm && normRef(e.billedInvoiceNo) === invNorm);
-          if (!matchesDn) continue;
+      } else if (updated.type === "in") {
+        const isGrnUpdated =
+          subLower === "grn" ||
+          subLower === "purchase-grn" ||
+          subLower === "purchase_grn" ||
+          String(updated.id || "").toLowerCase().startsWith("entry_grn_") ||
+          invNorm.startsWith("grn-");
+        const isPurBillUpdated = !subLower || subLower === "billing" || subLower === "purchase";
 
-          const syncedItems = (e.items || []).map((it, idx) => {
-            const billItem = (updated.items || [])[idx];
-            return {
-              ...it,
-              deliveryStatus: billItem?.deliveryStatus || updated.deliveryStatus || it.deliveryStatus,
+        if (isGrnUpdated) {
+          const strippedBillInv = invNorm.replace(/^grn-/, "");
+          const billedRef = normRef(updated.billedInvoiceNo);
+          const noteBillMatch = String(updated.note || "").match(/purchase bill #([a-z0-9\-]+)/i);
+          const noteBillRef = noteBillMatch ? normRef(noteBillMatch[1]) : "";
+          for (const e of allEntriesBefore) {
+            if (!e || alreadySyncedIds.has(e.id) || e.type !== "in") continue;
+            const eSub = String(e.subType || "").trim().toLowerCase();
+            if (eSub && eSub !== "billing" && eSub !== "purchase") continue;
+            const eId = normRef(e.id);
+            const eInv = normRef(e.invoiceNo);
+            const eGrn = normRef((e as any).grnNo);
+            const ePulledGrn = normRef((e as any).pulledGrnId);
+            const matchesBill =
+              (billedRef && (eInv === billedRef || eId === billedRef)) ||
+              (strippedBillInv && strippedBillInv !== invNorm && eInv === strippedBillInv) ||
+              (noteBillRef && eInv === noteBillRef) ||
+              (invNorm && eGrn === invNorm) ||
+              (normRef(updated.id) && ePulledGrn === normRef(updated.id));
+            if (!matchesBill) continue;
+
+            const syncedItems = (e.items || []).map((it, idx) => {
+              const grnItem = (updated.items || [])[idx];
+              return {
+                ...it,
+                deliveryStatus: grnItem?.deliveryStatus || updated.deliveryStatus || it.deliveryStatus,
+              };
+            });
+            const syncedBill: StockEntry = {
+              ...e,
+              deliveryStatus: updated.deliveryStatus,
+              godownDeliveryStatus: updated.godownDeliveryStatus || e.godownDeliveryStatus,
+              productDeliveryStatus: updated.productDeliveryStatus || e.productDeliveryStatus,
+              items: syncedItems,
             };
-          });
-          const syncedDn: StockEntry = {
-            ...e,
-            deliveryStatus: updated.deliveryStatus,
-            godownDeliveryStatus: updated.godownDeliveryStatus || e.godownDeliveryStatus,
-            productDeliveryStatus: updated.productDeliveryStatus || e.productDeliveryStatus,
-            items: syncedItems,
-          };
-          await persistEntryUpdate(syncedDn, syncedItems.length > 0, false);
-          syncedSiblings.push(syncedDn);
-          alreadySyncedIds.add(e.id);
+            await persistEntryUpdate(syncedBill, syncedItems.length > 0, false);
+            syncedSiblings.push(syncedBill);
+            alreadySyncedIds.add(e.id);
+          }
+        } else if (isPurBillUpdated) {
+          const grnRefs = new Set<string>(
+            [
+              normRef((updated as any).pulledGrnId),
+              normRef((updated as any).grnNo),
+              invNorm ? `grn-${invNorm}` : "",
+            ].filter(Boolean)
+          );
+          for (const e of allEntriesBefore) {
+            if (!e || alreadySyncedIds.has(e.id) || e.type !== "in") continue;
+            const eSub = String(e.subType || "").trim().toLowerCase();
+            const eIsGrn =
+              eSub === "grn" ||
+              eSub === "purchase-grn" ||
+              eSub === "purchase_grn" ||
+              String(e.id || "").toLowerCase().startsWith("entry_grn_") ||
+              normRef(e.invoiceNo).startsWith("grn-");
+            if (!eIsGrn) continue;
+            const matchesGrn =
+              grnRefs.has(normRef(e.id)) ||
+              grnRefs.has(normRef(e.invoiceNo)) ||
+              (invNorm && normRef(e.billedInvoiceNo) === invNorm);
+            if (!matchesGrn) continue;
+
+            const syncedItems = (e.items || []).map((it, idx) => {
+              const billItem = (updated.items || [])[idx];
+              return {
+                ...it,
+                deliveryStatus: billItem?.deliveryStatus || updated.deliveryStatus || it.deliveryStatus,
+              };
+            });
+            const syncedGrn: StockEntry = {
+              ...e,
+              deliveryStatus: updated.deliveryStatus,
+              godownDeliveryStatus: updated.godownDeliveryStatus || e.godownDeliveryStatus,
+              productDeliveryStatus: updated.productDeliveryStatus || e.productDeliveryStatus,
+              items: syncedItems,
+            };
+            await persistEntryUpdate(syncedGrn, syncedItems.length > 0, false);
+            syncedSiblings.push(syncedGrn);
+            alreadySyncedIds.add(e.id);
+          }
         }
       }
     }
