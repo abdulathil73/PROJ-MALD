@@ -1010,11 +1010,15 @@ export function computeGodownMovementStats(params: {
         return;
       }
       if (isTransfer) {
+        const hasExplicitLegs =
+          anyE.sourceDeliveryStatus !== undefined || anyE.destinationReceiveStatus !== undefined;
+        const srcDelivered = hasExplicitLegs ? anyE.sourceDeliveryStatus === "delivered" : true;
+        const dstReceived = hasExplicitLegs ? anyE.destinationReceiveStatus === "received" : true;
         if (e.type === "out") {
-          bump(realOutByGodown, rawGodown, qty);
-          if (targetGodown) bump(realInByGodown, targetGodown, qty);
+          if (srcDelivered) bump(realOutByGodown, rawGodown, qty);
+          if (targetGodown && dstReceived) bump(realInByGodown, targetGodown, qty);
         } else {
-          bump(realInByGodown, rawGodown, qty);
+          if (dstReceived) bump(realInByGodown, rawGodown, qty);
         }
         return;
       }

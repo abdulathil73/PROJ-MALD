@@ -400,6 +400,20 @@ export function buildStockIndexFromEntries(
     if (e.godown) entryGodowns.add(e.godown);
     const isStockTransfer = String(e.subType || "").toLowerCase().trim() === "stock_transfer";
     if (isStockTransfer && (e as any).targetGodown) entryGodowns.add((e as any).targetGodown);
+    const transferHasExplicitLegs =
+      isStockTransfer &&
+      ((e as any).sourceDeliveryStatus !== undefined || (e as any).destinationReceiveStatus !== undefined);
+    const transferSrcDelivered = !isStockTransfer
+      ? true
+      : transferHasExplicitLegs
+      ? (e as any).sourceDeliveryStatus === "delivered"
+      : true;
+    const transferDstReceived = !isStockTransfer
+      ? true
+      : transferHasExplicitLegs
+      ? (e as any).destinationReceiveStatus === "received"
+      : true;
+
     const statSkip =
       e.subType === "quotation" || e.subType === "purchase_order" || e.subType === "logistics";
     if (!statSkip) {
@@ -408,22 +422,30 @@ export function buildStockIndexFromEntries(
           const effQty = getEffQty(item.productId, item.quantity, (item as any).packingType, (item as any).unit);
           if (item.godown) {
             entryGodowns.add(item.godown);
-            recordGodownStat(item.godown, item.productId, effQty, isStockTransfer ? "out" : e.type, e.subType);
+            if (!isStockTransfer || transferSrcDelivered) {
+              recordGodownStat(item.godown, item.productId, effQty, isStockTransfer ? "out" : e.type, e.subType);
+            }
           }
           if (isStockTransfer) {
             const tgt = (item as any).targetGodown || (e as any).targetGodown;
             if (tgt) {
               entryGodowns.add(tgt);
-              recordGodownStat(tgt, item.productId, effQty, "in", e.subType);
+              if (transferDstReceived) {
+                recordGodownStat(tgt, item.productId, effQty, "in", e.subType);
+              }
             }
           }
         }
       } else if (e.godown) {
         const effQty = getEffQty(e.productId, e.quantity, (e as any).packingType, (e as any).unit);
-        recordGodownStat(e.godown, e.productId, effQty, isStockTransfer ? "out" : e.type, e.subType);
+        if (!isStockTransfer || transferSrcDelivered) {
+          recordGodownStat(e.godown, e.productId, effQty, isStockTransfer ? "out" : e.type, e.subType);
+        }
         if (isStockTransfer && (e as any).targetGodown) {
           entryGodowns.add((e as any).targetGodown);
-          recordGodownStat((e as any).targetGodown, e.productId, effQty, "in", e.subType);
+          if (transferDstReceived) {
+            recordGodownStat((e as any).targetGodown, e.productId, effQty, "in", e.subType);
+          }
         }
       }
     }
@@ -445,15 +467,15 @@ export function buildStockIndexFromEntries(
           const effQty = getEffQty(item.productId, item.quantity, (item as any).packingType, (item as any).unit);
           const srcG = item.godown || anyE.fromGodown || e.godown || "";
           const tgtG = (item as any).targetGodown || anyE.targetGodown || "";
-          if (srcG) addStockDelta(item.productId, srcG, -effQty);
-          if (tgtG) addStockDelta(item.productId, tgtG, effQty);
+          if (srcG && transferSrcDelivered) addStockDelta(item.productId, srcG, -effQty);
+          if (tgtG && transferDstReceived) addStockDelta(item.productId, tgtG, effQty);
         }
       } else if (e.productId) {
         const effQty = getEffQty(e.productId, e.quantity, anyE.packingType, anyE.unit);
         const srcG = anyE.fromGodown || e.godown || "";
         const tgtG = anyE.targetGodown || "";
-        if (srcG) addStockDelta(e.productId, srcG, -effQty);
-        if (tgtG) addStockDelta(e.productId, tgtG, effQty);
+        if (srcG && transferSrcDelivered) addStockDelta(e.productId, srcG, -effQty);
+        if (tgtG && transferDstReceived) addStockDelta(e.productId, tgtG, effQty);
       }
       continue;
     }

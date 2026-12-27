@@ -1018,6 +1018,10 @@ export function computeSystemStockIndex(
         : [];
 
     if (sub === "stock_transfer" || sub === "transfer") {
+      const hasExplicitLegs =
+        anyE.sourceDeliveryStatus !== undefined || anyE.destinationReceiveStatus !== undefined;
+      const srcDelivered = hasExplicitLegs ? anyE.sourceDeliveryStatus === "delivered" : true;
+      const dstReceived = hasExplicitLegs ? anyE.destinationReceiveStatus === "received" : true;
       for (const it of items as any[]) {
         if (!it?.productId) continue;
         const qty = Math.max(0, Number(it.quantity) || 0);
@@ -1025,11 +1029,13 @@ export function computeSystemStockIndex(
         const targetG = it.targetGodown || anyE.targetGodown;
         if (targetG) {
           const fromG = it.godown || anyE.fromGodown || e.godown;
-          applyDelta(it.productId, fromG, -qty);
-          applyDelta(it.productId, targetG, qty);
+          if (srcDelivered) applyDelta(it.productId, fromG, -qty);
+          if (dstReceived) applyDelta(it.productId, targetG, qty);
         } else {
           const coeff = e.type === "in" ? 1 : -1;
-          applyDelta(it.productId, it.godown || e.godown, qty * coeff);
+          if ((coeff < 0 && srcDelivered) || (coeff > 0 && dstReceived)) {
+            applyDelta(it.productId, it.godown || e.godown, qty * coeff);
+          }
         }
       }
       continue;

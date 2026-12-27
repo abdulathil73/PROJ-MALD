@@ -160,6 +160,7 @@ export interface InvoiceItem {
   sku?: string | null;
   hsnCode?: string | null;
   buyPrice?: number;
+  targetGodown?: Godown;
   deliveryStatus?: "delivered" | "not_delivered" | "";
   /** Server URL of the photo taken when this product was received / delivered. */
   deliveryPhoto?: string;
@@ -212,6 +213,11 @@ export interface StockEntry {
   purchasePerson?: string;
   
   deliveryStatus?: "delivered" | "not_delivered" | "";
+  /** Stock Transfer dual-leg statuses (Source Godown dispatch & Destination Godown receipt). */
+  sourceDeliveryStatus?: "delivered" | "not_delivered";
+  destinationReceiveStatus?: "received" | "not_received";
+  fromGodown?: Godown;
+  targetGodown?: Godown;
   /** Logistics shipment step (see utils/logisticsStages.ts); stored in the entry's extra JSON. */
   logisticsStage?: string;
   godownDeliveryStatus?: Record<string, "delivered" | "not_delivered" | "">;

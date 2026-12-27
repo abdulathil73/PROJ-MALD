@@ -60,15 +60,21 @@ import AIOrderSlipScannerModal from "../components/AIOrderSlipScannerModal";
 import FloatingVoiceBillingWidget from "../components/FloatingVoiceBillingWidget";
 import ViberShareInvoiceModal from "../components/ViberShareInvoiceModal";
 import { sendInvoiceDirectToViber } from "../utils/viberDirect";
+import {
+  getStockTransferLegStatus,
+  type StockTransferDestinationStatus,
+  type StockTransferSourceStatus,
+} from "../utils/stockTransferStatus";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { Select } from "../components/SearchableSelect";
 
-function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, onSalesCashLockChange, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
+function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, onSalesCashLockChange, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateStockTransferStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
   onUpdateEntry?: (id: string, updates: Partial<StockEntry> & Record<string, any>) => Promise<StockEntry | null>;
   onDeleteEntry?: (id: string) => Promise<boolean>;
   onCancelQuotation?: (quotationId: string) => Promise<boolean>;
   onUpdateDeliveryStatus?: (id: string, status: "delivered" | "not_delivered" | "", targetGodown?: string, targetProductId?: string, targetItemIndex?: number) => void;
+  onUpdateStockTransferStatus?: (id: string, patch: { sourceDeliveryStatus?: StockTransferSourceStatus; destinationReceiveStatus?: StockTransferDestinationStatus }) => void;
   onUpdateDeliveryPhoto?: (id: string, itemIndex: number, url: string) => void;
   products?: Product[];
   customers?: Customer[];
@@ -2528,7 +2534,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         const alreadyDeductedStock =
           isEditQuotationHeld ||
           editingEntryRecord.deliveryStatus === "delivered" ||
-          transactionType === "stock_transfer" ||
+          (transactionType === "stock_transfer" && getStockTransferLegStatus(editingEntryRecord).isSourceDelivered) ||
           linkedAutoDnDelivered;
         if (alreadyDeductedStock) {
           const priorItems =
@@ -2597,6 +2603,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         return;
       }
       setSubmitting(true);
+      const existingTransferLeg = editingEntryRecord ? getStockTransferLegStatus(editingEntryRecord) : null;
       const payload = {
         type: "out" as const,
         date,
@@ -2611,6 +2618,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         subType: "stock_transfer",
         fromGodown: godown,
         targetGodown: transferToGodown,
+        sourceDeliveryStatus: existingTransferLeg ? existingTransferLeg.sourceStatus : ("not_delivered" as const),
+        destinationReceiveStatus: existingTransferLeg ? existingTransferLeg.destinationStatus : ("not_received" as const),
+        deliveryStatus: existingTransferLeg ? existingTransferLeg.overallDeliveryStatus : ("not_delivered" as const),
       };
 
       const entry =
@@ -2620,7 +2630,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       setSubmitting(false);
       if (entry) {
         if (!editingEntryId) {
-          toast.success(`Transferred ${cartItems.reduce((s, i) => s + i.quantity, 0)} units from Godown #${godown} to Godown #${transferToGodown}!`);
+          toast.success(`Stock Transfer (${cartItems.reduce((s, i) => s + i.quantity, 0)} units: Godown #${godown} ➔ Godown #${transferToGodown}) created — mark Delivered (Source) & Received (Destination) in History!`);
         }
         clearSalesForm();
         setTimeout(() => sourceGodownInputRef.current?.focus({ preventScroll: true }), 0);
@@ -2873,15 +2883,22 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             <table className="w-full text-left text-xs font-sans">
               <thead className="bg-secondary/50 text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border">
                 <tr>
-                  <th className="px-4 py-3 font-semibold">Invoice #</th>
-                  <th className="px-4 py-3 font-semibold">Billing Date</th>
-                  <th className="px-4 py-3 font-semibold">Customer Account</th>
+                  <th className="px-4 py-3 font-semibold">{transactionType === "stock_transfer" ? "Transfer #" : "Invoice #"}</th>
+                  <th className="px-4 py-3 font-semibold">{transactionType === "stock_transfer" ? "Transfer Date" : "Billing Date"}</th>
+                  <th className="px-4 py-3 font-semibold">{transactionType === "stock_transfer" ? "Transfer Route" : "Customer Account"}</th>
                   <th className="px-4 py-3 font-semibold">Reference</th>
                   <th className="px-4 py-3 font-semibold text-left">Items / Products</th>
-                  {transactionType !== "delivery_note" && (
+                  {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (
                     <th className="px-4 py-3 font-semibold text-right">Grand Total (MVR)</th>
                   )}
-                  <th className="px-4 py-3 font-semibold text-center">{transactionType === "delivery_note" ? "Delivery Status" : "Payment Mode"}</th>
+                  {transactionType === "stock_transfer" ? (
+                    <>
+                      <th className="px-3 py-3 font-semibold text-center">Source Godown</th>
+                      <th className="px-3 py-3 font-semibold text-center">Destination Godown</th>
+                    </>
+                  ) : (
+                    <th className="px-4 py-3 font-semibold text-center">{transactionType === "delivery_note" ? "Delivery Status" : "Payment Mode"}</th>
+                  )}
                   {transactionType === "billing" && (
                     <th className="px-4 py-3 font-semibold text-center">Credit Pay</th>
                   )}
@@ -2894,8 +2911,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               <tbody className="divide-y divide-border/60">
                 {salesHistoryEntries.length === 0 ? (
                   <tr>
-                    <td colSpan={transactionType === "delivery_note" ? 7 : transactionType === "billing" ? 10 : 8} className="px-4 py-8 text-center text-muted-foreground tabular-nums text-xs">
-                      No sales history records found. Click "+ New Sales Bill" below to generate a bill.
+                    <td colSpan={transactionType === "delivery_note" ? 7 : transactionType === "stock_transfer" ? 8 : transactionType === "billing" ? 10 : 8} className="px-4 py-8 text-center text-muted-foreground tabular-nums text-xs">
+                      No {transactionType === "stock_transfer" ? "stock transfer" : "sales"} history records found. Click "+ New {transactionType === "stock_transfer" ? "Transfer Entry" : "Sales Bill"}" above to create one.
                     </td>
                   </tr>
                 ) : (
@@ -3055,12 +3072,123 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             (${itemsCount} ${itemsCount === 1 ? "item" : "items"})
                           </div>
                         </td>
-                        {transactionType !== "delivery_note" && (
+                        {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (
                           <td className="px-4 py-3 text-right font-mono font-bold text-primary">
                             MVR {amt.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                           </td>
                         )}
-                        {transactionType === "delivery_note" ? (
+                        {transactionType === "stock_transfer" ? (() => {
+                          const leg = getStockTransferLegStatus(e);
+                          return (
+                            <>
+                              {/* Source Godown: Delivered / Not Delivered */}
+                              <td
+                                className="px-3 py-2.5 text-center"
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  ev.preventDefault();
+                                }}
+                              >
+                                <div className="inline-flex flex-col items-center gap-1">
+                                  <span className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
+                                    From: Godown {leg.fromGodown}
+                                  </span>
+                                  <div className="inline-flex items-center gap-1" role="group" aria-label={`Source Godown ${leg.fromGodown} delivery status`}>
+                                    <button
+                                      type="button"
+                                      disabled={isReadOnlyAll}
+                                      aria-pressed={leg.isSourceDelivered}
+                                      onClick={(ev) => {
+                                        ev.stopPropagation();
+                                        ev.preventDefault();
+                                        onUpdateStockTransferStatus?.(e.id, { sourceDeliveryStatus: "delivered" });
+                                      }}
+                                      className={`px-2 py-1 rounded-md text-[10px] font-bold border transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap ${
+                                        leg.isSourceDelivered
+                                          ? "bg-primary text-primary-foreground border-primary shadow-xs"
+                                          : "bg-card text-muted-foreground border-border hover:border-primary/50 hover:text-primary"
+                                      }`}
+                                      title={`Mark Delivered from Source Godown ${leg.fromGodown} (deducts stock from ${leg.fromGodown})`}
+                                    >
+                                      ✓ Delivered
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isReadOnlyAll}
+                                      aria-pressed={!leg.isSourceDelivered}
+                                      onClick={(ev) => {
+                                        ev.stopPropagation();
+                                        ev.preventDefault();
+                                        onUpdateStockTransferStatus?.(e.id, { sourceDeliveryStatus: "not_delivered" });
+                                      }}
+                                      className={`px-2 py-1 rounded-md text-[10px] font-bold border transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap ${
+                                        !leg.isSourceDelivered
+                                          ? "bg-red-600 text-white border-red-600 shadow-xs"
+                                          : "bg-card text-muted-foreground border-border hover:border-red-500/50 hover:text-red-600"
+                                      }`}
+                                      title={`Mark Not Delivered from Source Godown ${leg.fromGodown}`}
+                                    >
+                                      ✕ Not Delivered
+                                    </button>
+                                  </div>
+                                </div>
+                              </td>
+
+                              {/* Destination Godown: Received / Not Received */}
+                              <td
+                                className="px-3 py-2.5 text-center"
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  ev.preventDefault();
+                                }}
+                              >
+                                <div className="inline-flex flex-col items-center gap-1">
+                                  <span className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
+                                    To: Godown {leg.toGodown || "—"}
+                                  </span>
+                                  <div className="inline-flex items-center gap-1" role="group" aria-label={`Destination Godown ${leg.toGodown || ""} receipt status`}>
+                                    <button
+                                      type="button"
+                                      disabled={isReadOnlyAll}
+                                      aria-pressed={leg.isDestinationReceived}
+                                      onClick={(ev) => {
+                                        ev.stopPropagation();
+                                        ev.preventDefault();
+                                        onUpdateStockTransferStatus?.(e.id, { destinationReceiveStatus: "received" });
+                                      }}
+                                      className={`px-2 py-1 rounded-md text-[10px] font-bold border transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap ${
+                                        leg.isDestinationReceived
+                                          ? "bg-primary text-primary-foreground border-primary shadow-xs"
+                                          : "bg-card text-muted-foreground border-border hover:border-primary/50 hover:text-primary"
+                                      }`}
+                                      title={`Mark Received at Destination Godown ${leg.toGodown || "Target"} (adds stock to ${leg.toGodown || "Target"})`}
+                                    >
+                                      ✓ Received
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isReadOnlyAll}
+                                      aria-pressed={!leg.isDestinationReceived}
+                                      onClick={(ev) => {
+                                        ev.stopPropagation();
+                                        ev.preventDefault();
+                                        onUpdateStockTransferStatus?.(e.id, { destinationReceiveStatus: "not_received" });
+                                      }}
+                                      className={`px-2 py-1 rounded-md text-[10px] font-bold border transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap ${
+                                        !leg.isDestinationReceived
+                                          ? "bg-amber-600 text-white border-amber-600 shadow-xs"
+                                          : "bg-card text-muted-foreground border-border hover:border-amber-500/50 hover:text-amber-700"
+                                      }`}
+                                      title={`Mark Not Received at Destination Godown ${leg.toGodown || "Target"}`}
+                                    >
+                                      ✕ Not Received
+                                    </button>
+                                  </div>
+                                </div>
+                              </td>
+                            </>
+                          );
+                        })() : transactionType === "delivery_note" ? (
                           <td className="px-4 py-3 text-center" onClick={ev => { ev.stopPropagation(); ev.preventDefault(); }}>
                             {(() => {
                               const eItems = (e.items && e.items.length > 0)

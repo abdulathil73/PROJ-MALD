@@ -22,6 +22,11 @@ import {
   normalizeCreditPartnerKey,
 } from "./utils/creditLimitUtils";
 import { getNormalizedEntryPayments } from "./utils/splitPaymentUtils";
+import {
+  getStockTransferLegStatus,
+  type StockTransferDestinationStatus,
+  type StockTransferSourceStatus,
+} from "./utils/stockTransferStatus";
 import PageErrorBoundary from "./components/PageErrorBoundary";
 
 import "./utils/storageBootstrap";
@@ -2921,7 +2926,10 @@ export default function App() {
     const shouldUpdateStock = (() => {
       if (!newEntry.items || newEntry.items.length === 0) return false;
       if (newEntry.subType === "quotation" || newEntry.subType === "purchase_order" || newEntry.subType === "logistics") return false;
-      if (newEntry.subType === "stock_transfer") return true;
+      if (newEntry.subType === "stock_transfer") {
+        const leg = getStockTransferLegStatus(newEntry);
+        return leg.isSourceDelivered || leg.isDestinationReceived;
+      }
       if (newEntry.subType === "credit_note" || newEntry.subType === "debit_note") return true;
 
       // Purchase Billing: If pulled from/linked to a GRN, the GRN already updated stock upon GRN creation/delivery. Skip duplicate stock update.
@@ -2961,10 +2969,15 @@ export default function App() {
           const targetG = item.targetGodown || newEntry.targetGodown;
 
           if (newEntry.subType === "stock_transfer" && targetG) {
+            const leg = getStockTransferLegStatus(newEntry);
             let fromG = item.godown || newEntry.fromGodown || "A";
             if (fromG === "1" || fromG === "Godown 1") fromG = "A";
-            gStocks[fromG] = Math.max(0, roundStockQty((Number(gStocks[fromG]) || 0) - effectiveQty));
-            gStocks[targetG] = roundStockQty((Number(gStocks[targetG]) || 0) + effectiveQty);
+            if (leg.isSourceDelivered) {
+              gStocks[fromG] = Math.max(0, roundStockQty((Number(gStocks[fromG]) || 0) - effectiveQty));
+            }
+            if (leg.isDestinationReceived) {
+              gStocks[targetG] = roundStockQty((Number(gStocks[targetG]) || 0) + effectiveQty);
+            }
           } else {
             const change = newEntry.type === "in" ? effectiveQty : -effectiveQty;
             const rawTgtG = item.godown || (newEntry.type === "in" ? "A" : "A");
@@ -3585,6 +3598,142 @@ export default function App() {
     }
   };
 
+  const handleUpdateStockTransferStatus = (
+    id: string,
+    patch: {
+      sourceDeliveryStatus?: StockTransferSourceStatus;
+      destinationReceiveStatus?: StockTransferDestinationStatus;
+    }
+  ) => {
+    if (activeCompanyId === "all") {
+      toast.error("🔒 Read-Only Mode: Updating stock transfer status is disabled in All Companies combined view.");
+      return;
+    }
+    const targetEntry = entries.find((e) => e && e.id === id);
+    if (!targetEntry) return;
+
+    const prevLeg = getStockTransferLegStatus(targetEntry);
+    const nextSrcStatus: StockTransferSourceStatus = patch.sourceDeliveryStatus ?? prevLeg.sourceStatus;
+    const nextDstStatus: StockTransferDestinationStatus = patch.destinationReceiveStatus ?? prevLeg.destinationStatus;
+    const nextSrcDelivered = nextSrcStatus === "delivered";
+    const nextDstReceived = nextDstStatus === "received";
+    const nextOverallStatus: "delivered" | "not_delivered" =
+      nextSrcDelivered && nextDstReceived ? "delivered" : "not_delivered";
+
+    if (
+      prevLeg.hasExplicitLegStatus &&
+      prevLeg.sourceStatus === nextSrcStatus &&
+      prevLeg.destinationStatus === nextDstStatus
+    ) {
+      return;
+    }
+
+    const rawItems =
+      targetEntry.items && targetEntry.items.length > 0
+        ? targetEntry.items
+        : targetEntry.productId && targetEntry.quantity
+        ? [
+            {
+              productId: targetEntry.productId,
+              godown: targetEntry.fromGodown || targetEntry.godown || prevLeg.fromGodown || "A",
+              targetGodown: targetEntry.targetGodown || prevLeg.toGodown,
+              quantity: targetEntry.quantity,
+              packingType: (targetEntry as any).packingType,
+            },
+          ]
+        : [];
+
+    const srcDeltaSign = nextSrcDelivered === prevLeg.isSourceDelivered ? 0 : nextSrcDelivered ? -1 : 1;
+    const dstDeltaSign = nextDstReceived === prevLeg.isDestinationReceived ? 0 : nextDstReceived ? 1 : -1;
+
+    const prodClone = [...products];
+    const touchedIds = new Set<string>();
+
+    if (srcDeltaSign !== 0 || dstDeltaSign !== 0) {
+      for (const item of rawItems as any[]) {
+        if (!item?.productId) continue;
+        const pIdx = prodClone.findIndex((p) => p && p.id === item.productId);
+        if (pIdx === -1) continue;
+        const p = { ...prodClone[pIdx] };
+        const gStocks = { ...(p.godownStocks || {}) };
+        const mult = getPackingMultiplier(item.packingType, p.unit);
+        const effQty = roundStockQty((Number(item.quantity) || 0) * mult);
+        if (effQty <= 0) continue;
+
+        let fromG = item.godown || targetEntry.fromGodown || prevLeg.fromGodown || "A";
+        if (fromG === "1" || fromG === "Godown 1") fromG = "A";
+        const toG = item.targetGodown || targetEntry.targetGodown || prevLeg.toGodown || "";
+
+        if (srcDeltaSign !== 0 && fromG) {
+          gStocks[fromG] = Math.max(0, roundStockQty((Number(gStocks[fromG]) || 0) + effQty * srcDeltaSign));
+        }
+        if (dstDeltaSign !== 0 && toG) {
+          gStocks[toG] = Math.max(0, roundStockQty((Number(gStocks[toG]) || 0) + effQty * dstDeltaSign));
+        }
+
+        p.godownStocks = gStocks;
+        p.stock = roundStockQty(Object.values(gStocks).reduce((a: number, b: any) => a + (Number(b) || 0), 0));
+        prodClone[pIdx] = p;
+        touchedIds.add(p.id);
+      }
+
+      if (touchedIds.size > 0) {
+        setProducts(prodClone);
+        localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(prodClone));
+      }
+    }
+
+    const updatedEntries = entries.map((e) =>
+      e && e.id === id
+        ? {
+            ...e,
+            sourceDeliveryStatus: nextSrcStatus,
+            destinationReceiveStatus: nextDstStatus,
+            deliveryStatus: nextOverallStatus,
+          }
+        : e
+    );
+    setEntries(updatedEntries);
+    localStorage.setItem(`company_${activeCompanyId}_stock_entries`, JSON.stringify(updatedEntries));
+
+    const syncHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
+    fetch(`/api/entries/${encodeURIComponent(targetEntry.id)}`, {
+      method: "PUT",
+      headers: syncHeaders,
+      body: JSON.stringify({
+        sourceDeliveryStatus: nextSrcStatus,
+        destinationReceiveStatus: nextDstStatus,
+        deliveryStatus: nextOverallStatus,
+      }),
+    }).catch((err) => console.warn("Failed to sync stock transfer status to server:", err));
+
+    for (const pid of touchedIds) {
+      const updatedP = prodClone.find((x) => x && x.id === pid);
+      if (updatedP) {
+        fetch(`/api/products/${encodeURIComponent(updatedP.id)}`, {
+          method: "PUT",
+          headers: syncHeaders,
+          body: JSON.stringify(updatedP),
+        }).catch(() => {});
+      }
+    }
+
+    const refNo = targetEntry.invoiceNo || targetEntry.id.slice(0, 6);
+    if (patch.sourceDeliveryStatus) {
+      if (nextSrcDelivered) {
+        toast.success(`✓ Transfer #${refNo} marked DELIVERED from Source Godown #${prevLeg.fromGodown} (stock deducted).`);
+      } else {
+        toast.info(`✕ Transfer #${refNo} marked NOT DELIVERED from Source Godown #${prevLeg.fromGodown} (source stock restored).`);
+      }
+    } else if (patch.destinationReceiveStatus) {
+      if (nextDstReceived) {
+        toast.success(`✓ Transfer #${refNo} marked RECEIVED at Destination Godown #${prevLeg.toGodown || "Target"} (stock added).`);
+      } else {
+        toast.info(`✕ Transfer #${refNo} marked NOT RECEIVED at Destination Godown #${prevLeg.toGodown || "Target"} (destination stock reversed).`);
+      }
+    }
+  };
+
   const handleUpdateEntry = async (entryId: string, updates: Partial<StockEntry> & Record<string, any>): Promise<StockEntry | null> => {
     if (activeCompanyId === "all") {
       toast.error("🔒 Read-Only Mode: Editing transactions is disabled in All Companies combined view. Please switch to a specific company branch.");
@@ -3963,7 +4112,7 @@ export default function App() {
         case "sales-delivery":
           return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="delivery_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-transfer":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="stock_transfer" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="stock_transfer" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateStockTransferStatus={handleUpdateStockTransferStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-credit":
           return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="credit_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "closing-stock-entry":

@@ -1355,8 +1355,13 @@ export class Database {
       }
     }
 
-    // Recompute affected product stocks in `products` table when items or delivery status changed
-    if (Array.isArray(updates.items) || updates.deliveryStatus !== undefined) {
+    // Recompute affected product stocks in `products` table when items, delivery status, or stock-transfer leg statuses changed
+    if (
+      Array.isArray(updates.items) ||
+      updates.deliveryStatus !== undefined ||
+      (updates as any).sourceDeliveryStatus !== undefined ||
+      (updates as any).destinationReceiveStatus !== undefined
+    ) {
       const updatedById = new Map<string, StockEntry>([[updated.id, updated]]);
       syncedSiblings.forEach((s) => updatedById.set(s.id, s));
       const allEntriesAfter = allEntriesBefore.map((e) => updatedById.get(e.id) || e);
