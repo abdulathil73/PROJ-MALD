@@ -138,7 +138,7 @@ export function buildDuplicateAuditPayload(groups: DuplicateGroupInfo[]): Record
     duplicateGroupsCount: groups.length,
     duplicateRecords: groups,
     handlingPolicy:
-      "Duplicate entries were hidden from the main list so each unique record is shown once. Explicitly inform the user under 'Duplicate Records Identified in Database' which records are identified as duplicates in the database and how many times they appear.",
+      "The user explicitly asked about duplicates. Report these duplicate records clearly under 'Duplicate Records Identified in Database' without repeating rows in lists.",
   };
 }
 
@@ -165,7 +165,8 @@ const KNOWN_DUPLICATE_SCAN_CONFIG: Record<string, { entityLabel: string; keyColu
   stock_entries: {
     entityLabel: "Invoice Number",
     keyColumn: "invoice_no",
-    extraWhere: "COALESCE(TRIM(invoice_no), '') <> '' AND COALESCE(sub_type, '') NOT IN ('stock_transfer')",
+    extraWhere:
+      "COALESCE(TRIM(invoice_no), '') <> '' AND COALESCE(sub_type, '') NOT IN ('stock_transfer', 'closing_stock', 'physical_stock') AND UPPER(TRIM(invoice_no)) NOT LIKE 'PHY-%'",
   },
   brs_reconciliations: { entityLabel: "BRS Reconciliation", keyColumn: "title", extraWhere: "COALESCE(TRIM(title), '') <> ''" },
   costing_records: {

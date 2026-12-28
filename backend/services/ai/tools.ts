@@ -84,8 +84,12 @@ export function buildGovernedErpTools(params: {
   schema: LiveSchemaSnapshot;
   trace: AgentTraceSession;
   collector: ToolExecutionCollector;
+  includeDuplicateReport?: boolean;
 }): DynamicStructuredTool[] {
   const { role, schema, trace, collector } = params;
+  const includeDuplicateReport = Boolean(params.includeDuplicateReport);
+  const maybeDuplicateAudit = (groups: DuplicateGroupInfo[]) =>
+    includeDuplicateReport ? buildDuplicateAuditPayload(groups) : undefined;
   const allowedSet = new Set(governancePolicy.roles[role]?.allowedTools || []);
 
   const wrapTool = <S extends z.ZodObject<any>>(config: {
@@ -127,7 +131,7 @@ export function buildGovernedErpTools(params: {
     wrapTool({
       name: "query_stock_and_godowns",
       description:
-        "Query live product inventory, multi-godown stock distribution, packing types/prices, unit buy/sell prices, GST, margins, low-stock items, perishable batches nearing expiry, closing stock, and warehouse spoilage records. Automatically hides duplicate DB rows while identifying any duplicates present in the database.",
+        "Query live product inventory, multi-godown stock distribution, packing types/prices, unit buy/sell prices, GST, margins, low-stock items, perishable batches nearing expiry, closing stock, and warehouse spoilage records. Automatically returns unique deduplicated records.",
       schema: z.object({
         productSearch: z
           .string()
@@ -327,7 +331,7 @@ export function buildGovernedErpTools(params: {
           label: "PostgreSQL Products, Godown Stocks & Spoilages",
         });
 
-        const dupAudit = buildDuplicateAuditPayload(duplicateGroups);
+        const dupAudit = maybeDuplicateAudit(duplicateGroups);
 
         return {
           currency: "MVR",
@@ -362,7 +366,7 @@ export function buildGovernedErpTools(params: {
     wrapTool({
       name: "query_customers_and_credit",
       description:
-        "Query customer details, contact/GST info, credit limits, total sales billed, paid amounts, outstanding receivables, overdue credit accounts, and credit recovery reminders. Automatically collapses duplicate customer records and identifies duplicates present in the database.",
+        "Query customer details, contact/GST info, credit limits, total sales billed, paid amounts, outstanding receivables, overdue credit accounts, and credit recovery reminders. Automatically returns unique deduplicated customer records.",
       schema: z.object({
         customerSearch: z.string().optional().describe("Optional customer name, GST, or city keyword."),
         onlyWithOutstandingBalance: z
@@ -432,7 +436,7 @@ export function buildGovernedErpTools(params: {
           label: "PostgreSQL Customers & Credit Receivables Ledger",
         });
 
-        const dupAudit = buildDuplicateAuditPayload(allDedup.duplicateGroups);
+        const dupAudit = maybeDuplicateAudit(allDedup.duplicateGroups);
 
         return {
           currency: "MVR",
@@ -448,7 +452,7 @@ export function buildGovernedErpTools(params: {
     wrapTool({
       name: "query_suppliers_and_purchases",
       description:
-        "Query supplier master records, contact/GST details, inbound shipment counts, and purchase totals. Automatically hides duplicate supplier entries and identifies any duplicates found in the database.",
+        "Query supplier master records, contact/GST details, inbound shipment counts, and purchase totals. Automatically returns unique deduplicated supplier entries.",
       schema: z.object({
         supplierSearch: z.string().optional().describe("Optional supplier/vendor name or location keyword."),
       }),
@@ -478,7 +482,7 @@ export function buildGovernedErpTools(params: {
           label: "PostgreSQL Suppliers & Purchase Shipments",
         });
 
-        const dupAudit = buildDuplicateAuditPayload(dedup.duplicateGroups);
+        const dupAudit = maybeDuplicateAudit(dedup.duplicateGroups);
 
         return {
           currency: "MVR",
@@ -549,12 +553,16 @@ export function buildGovernedErpTools(params: {
           executeReadOnlyQuery<{ spoilage_loss: number; spoilage_count: number }>(
             `SELECT COUNT(*)::int AS spoilage_count, ROUND(COALESCE(SUM(total_loss), 0)::numeric, 2)::double precision AS spoilage_loss FROM spoilages`
           ),
-          executeReadOnlyQuery<{ val: string; cnt: number }>(
-            `SELECT MIN(TRIM(voucher_no)) AS val, COUNT(*)::int AS cnt FROM vouchers WHERE COALESCE(TRIM(voucher_no), '') <> '' GROUP BY LOWER(TRIM(voucher_no)) HAVING COUNT(*) > 1 LIMIT 10`
-          ).catch(() => []),
-          executeReadOnlyQuery<{ val: string; cnt: number }>(
-            `SELECT MIN(TRIM(invoice_no)) AS val, COUNT(*)::int AS cnt FROM stock_entries WHERE COALESCE(TRIM(invoice_no), '') <> '' AND COALESCE(sub_type, '') NOT IN ('stock_transfer') GROUP BY LOWER(TRIM(invoice_no)) HAVING COUNT(*) > 1 LIMIT 10`
-          ).catch(() => []),
+          includeDuplicateReport
+            ? executeReadOnlyQuery<{ val: string; cnt: number }>(
+                `SELECT MIN(TRIM(voucher_no)) AS val, COUNT(*)::int AS cnt FROM vouchers WHERE COALESCE(TRIM(voucher_no), '') <> '' GROUP BY LOWER(TRIM(voucher_no)) HAVING COUNT(*) > 1 LIMIT 10`
+              ).catch(() => [])
+            : Promise.resolve([] as Array<{ val: string; cnt: number }>),
+          includeDuplicateReport
+            ? executeReadOnlyQuery<{ val: string; cnt: number }>(
+                `SELECT MIN(TRIM(invoice_no)) AS val, COUNT(*)::int AS cnt FROM stock_entries WHERE COALESCE(TRIM(invoice_no), '') <> '' AND COALESCE(sub_type, '') NOT IN ('stock_transfer', 'closing_stock', 'physical_stock') AND UPPER(TRIM(invoice_no)) NOT LIKE 'PHY-%' GROUP BY LOWER(TRIM(invoice_no)) HAVING COUNT(*) > 1 LIMIT 10`
+              ).catch(() => [])
+            : Promise.resolve([] as Array<{ val: string; cnt: number }>),
           schema.brsTableName && schema.tables[schema.brsTableName]
             ? executeReadOnlyQuery<any>(
                 `SELECT title, bank_account, currency, period_from, period_to, net_difference, matched_count, mismatch_count, status FROM "${schema.brsTableName}" ORDER BY created_at DESC LIMIT 3`
@@ -592,7 +600,7 @@ export function buildGovernedErpTools(params: {
           label: "PostgreSQL Trading Ledger, Vouchers & Spoilage Write-offs",
         });
 
-        const dupAudit = buildDuplicateAuditPayload(duplicateGroups);
+        const dupAudit = maybeDuplicateAudit(duplicateGroups);
 
         return {
           currency: "MVR",
@@ -614,7 +622,7 @@ export function buildGovernedErpTools(params: {
     wrapTool({
       name: "query_employees_and_staff",
       description:
-        "Query company employees, staff directory, roles, salaries, payroll sheets, daily attendance records, and warehouse/sales staff activity. Automatically adapts to live HR/users/attendance/salary tables, deduplicates repeated records, and identifies duplicates in the database.",
+        "Query company employees, staff directory, roles, salaries, payroll sheets, daily attendance records, and warehouse/sales staff activity. Automatically adapts to live HR/users/attendance/salary tables and returns unique deduplicated records.",
       schema: z.object({
         staffSearch: z.string().optional().describe("Optional employee/staff name, role, godown, or department."),
       }),
@@ -667,7 +675,7 @@ export function buildGovernedErpTools(params: {
             label: `PostgreSQL Live Staff, Attendance & Payroll Records`,
           });
 
-          const dupAudit = buildDuplicateAuditPayload(duplicateGroups);
+          const dupAudit = maybeDuplicateAudit(duplicateGroups);
 
           return {
             dedicatedEmployeesTablePresent: true,
@@ -720,7 +728,7 @@ export function buildGovernedErpTools(params: {
     wrapTool({
       name: "query_extended_modules_and_duplicates",
       description:
-        "Query newly added & extended ERP modules or run a full database duplicate check: (1) 'duplicates' scans all live tables including newly added custom tables and identifies every duplicate in the DB, (2) 'brs' for Bank Reconciliation Statements, (3) 'offers' for promotional offers/discounts, (4) 'costing' for landed import costing, (5) 'closing_stock' for closing stock snapshots, (6) 'credit_reminders' for reminder logs, (7) 'master_setup' for categories, units, packing types, account groups & ledgers, or (8) 'custom_table' to adaptively inspect any newly added table in PostgreSQL.",
+        "Query newly added & extended ERP modules or (ONLY when explicitly asked by the user) run a database duplicate check: (1) 'duplicates' scans all live tables and identifies duplicates ONLY when the user asks about duplicates, (2) 'brs' for Bank Reconciliation Statements, (3) 'offers' for promotional offers/discounts, (4) 'costing' for landed import costing, (5) 'closing_stock' for closing stock snapshots, (6) 'credit_reminders' for reminder logs, (7) 'master_setup' for categories, units, packing types, account groups & ledgers, or (8) 'custom_table' to adaptively inspect any newly added table in PostgreSQL.",
       schema: z.object({
         module: z.enum([
           "duplicates",
@@ -763,7 +771,7 @@ export function buildGovernedErpTools(params: {
             keyFn: (r) => r?.title || `${r?.bank_account}|${r?.period_from}|${r?.period_to}`,
             labelFn: (r) => String(r?.title || r?.bank_account || "BRS"),
           });
-          const dupAudit = buildDuplicateAuditPayload(dedup.duplicateGroups);
+          const dupAudit = maybeDuplicateAudit(dedup.duplicateGroups);
           addCitation(collector, { sourceType: "postgres_table", sourceId: schema.brsTableName, label: "Bank Reconciliations" });
           return {
             module: "brs",
@@ -782,7 +790,7 @@ export function buildGovernedErpTools(params: {
             keyFn: (r) => r?.code || r?.title,
             labelFn: (r) => String(r?.title || r?.code || "Offer"),
           });
-          const dupAudit = buildDuplicateAuditPayload(dedup.duplicateGroups);
+          const dupAudit = maybeDuplicateAudit(dedup.duplicateGroups);
           addCitation(collector, { sourceType: "postgres_table", sourceId: schema.offersTableName, label: "Offers & Discounts" });
           return {
             module: "offers",
@@ -801,7 +809,7 @@ export function buildGovernedErpTools(params: {
             keyFn: (r) => r?.reference_no || r?.id,
             labelFn: (r) => String(r?.reference_no || r?.supplier_name || "Costing"),
           });
-          const dupAudit = buildDuplicateAuditPayload(dedup.duplicateGroups);
+          const dupAudit = maybeDuplicateAudit(dedup.duplicateGroups);
           addCitation(collector, { sourceType: "postgres_table", sourceId: schema.costingTableName, label: "Import Costing Records" });
           return {
             module: "costing",
@@ -855,7 +863,7 @@ export function buildGovernedErpTools(params: {
           const groups = deduplicateRecords(groupsRaw, { entity: "Account Group", keyFn: (r) => r?.name, labelFn: (r) => r?.name });
           const ledgers = deduplicateRecords(ledgersRaw, { entity: "Account Ledger", keyFn: (r) => r?.name, labelFn: (r) => r?.name });
 
-          const dupAudit = buildDuplicateAuditPayload([
+          const dupAudit = maybeDuplicateAudit([
             ...cats.duplicateGroups,
             ...units.duplicateGroups,
             ...packs.duplicateGroups,
@@ -907,7 +915,7 @@ export function buildGovernedErpTools(params: {
                 labelFn: (r) => String(r?.[keyCol] || ""),
               })
             : deduplicateSqlResultRows(rawRows);
-          const dupAudit = buildDuplicateAuditPayload(dedup.duplicateGroups);
+          const dupAudit = maybeDuplicateAudit(dedup.duplicateGroups);
 
           return {
             module: "custom_table",
@@ -972,7 +980,7 @@ export function buildGovernedErpTools(params: {
     // 8. Dynamic Read-Only SQL Explorer (Auto-adapts to ALL live tables & auto-deduplicates output!)
     wrapTool({
       name: "run_readonly_erp_sql",
-      description: `Execute a strictly sandboxed READ-ONLY PostgreSQL SELECT query for complex ad-hoc analytics, joins, rankings, or newly added database tables/columns. Automatically deduplicates result rows and reports any duplicates found in the database.\nLive PostgreSQL Schema:\n${formatCompactSchemaDigest(schema)}`,
+      description: `Execute a strictly sandboxed READ-ONLY PostgreSQL SELECT query for complex ad-hoc analytics, joins, rankings, or newly added database tables/columns. Automatically deduplicates result rows.\nLive PostgreSQL Schema:\n${formatCompactSchemaDigest(schema)}`,
       schema: z.object({
         sql: z
           .string()
@@ -994,7 +1002,7 @@ export function buildGovernedErpTools(params: {
         try {
           const rawRows = await executeReadOnlyQuery(check.sanitizedSql);
           const dedup = deduplicateSqlResultRows(rawRows);
-          const dupAudit = buildDuplicateAuditPayload(dedup.duplicateGroups);
+          const dupAudit = maybeDuplicateAudit(dedup.duplicateGroups);
 
           addCitation(collector, {
             sourceType: "postgres_table",
