@@ -4428,7 +4428,7 @@ export default function App() {
           <InvoiceModal
             isOpen={isInvoiceOpen}
             onClose={() => setIsInvoiceOpen(false)}
-            invoice={activeInvoice}
+            invoice={(activeInvoice?.id ? entries.find((e) => e && e.id === activeInvoice.id) : null) || activeInvoice}
             products={products}
             customers={customers}
             suppliers={suppliers}

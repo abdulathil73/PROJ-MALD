@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   FileCheck, Printer, X, Download, Send, Loader2
 } from "lucide-react";
@@ -12,10 +13,15 @@ import { buildInvoicePdf, invoicePdfFileName } from "../utils/invoicePdf";
 import { getCompanyLogoUrl } from "../utils/companyLogos";
 import ViberShareInvoiceModal from "./ViberShareInvoiceModal";
 import { sendInvoiceDirectToViber } from "../utils/viberDirect";
+import PaymentStamp, { DeliveredStamp } from "./PaymentStamp";
 import {
-  PAYMENT_METHOD_LABELS,
   getNormalizedEntryPayments,
 } from "../utils/splitPaymentUtils";
+import {
+  formatPaymentMethodUpper,
+  getInvoiceDocumentFlags,
+  getInvoiceSealStatus,
+} from "../utils/invoiceSealUtils";
 
 function InvoiceModal({
   isOpen,
@@ -81,12 +87,15 @@ function InvoiceModal({
 
   if (!isOpen || !invoice) return null;
 
-  const isSale = invoice.type === "out";
-  const isQuotationDoc = invoice.subType === "quotation" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("QTN"));
-  const isDeliveryNoteDoc = invoice.subType === "delivery_note" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("DN"));
-  const isGrnDoc = invoice.subType === "grn" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("GRN"));
-  const isPoDoc = invoice.subType === "purchase_order" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("PO"));
-  const isLogisticsDoc = invoice.subType === "logistics" || (invoice.invoiceNo && invoice.invoiceNo.toUpperCase().startsWith("LOG"));
+  const {
+    isSale,
+    isQuotationDoc,
+    isDeliveryNoteDoc,
+    isGrnDoc,
+    isPoDoc,
+    isLogisticsDoc,
+    isCreditNoteDoc,
+  } = getInvoiceDocumentFlags(invoice);
   // Direct 1-click Viber sending is available on all customer-facing Sales documents (invoices, quotations, delivery notes, credit notes).
   const canSendViaViber = isSale && !isLogisticsDoc;
   const expectedEtaStr = formatDDMMYYYY(invoice.expectedDeliveryDate || invoice.items?.find(i => i.expectedDeliveryDate)?.expectedDeliveryDate);
@@ -100,21 +109,12 @@ function InvoiceModal({
   const effectiveGst = Math.max(0, effectiveGrandTotal - effectiveSubTotal);
 
   const isUsd = invoice.currency === "USD";
-  const invCurrency = isUsd ? "USD" : "MVR";
   const invSymbol = isUsd ? "$" : "MVR ";
   const invRate = invoice.currencyRate || 15.42;
 
-  const isBillingDoc =
-    !isQuotationDoc && !isDeliveryNoteDoc && !isGrnDoc && !isPoDoc && !isLogisticsDoc;
   const normalizedPayments = getNormalizedEntryPayments(invoice);
   const isMultiPayment = normalizedPayments.length > 1;
-  const displayPaymentSummary = isMultiPayment
-    ? normalizedPayments
-        .map((p) => `${PAYMENT_METHOD_LABELS[p.method]}: ${invSymbol}${fmtAmount(p.amount)}`)
-        .join(" | ")
-    : PAYMENT_METHOD_LABELS[
-        (normalizedPayments[0]?.method || invoice.paymentType || "cash") as keyof typeof PAYMENT_METHOD_LABELS
-      ] || (invoice.paymentType || "Cash").toUpperCase();
+  const sealStatus = getInvoiceSealStatus(invoice);
 
   // Resolve Customer / Supplier address, phone & GSTIN cleanly from invoice or master directory
   const cleanInfo = (val?: string | null) => {
@@ -186,31 +186,68 @@ function InvoiceModal({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[110] bg-black/55 flex items-center justify-center p-3 overflow-y-auto">
-      <style>{`
+  const modalContent = (
+    <div className="invoice-print-modal fixed inset-0 z-[110] bg-black/55 flex items-center justify-center p-3 overflow-y-auto">
+      <style
+        dangerouslySetInnerHTML={{
+          __html: `
         @media print {
           @page {
             size: A5 portrait;
             margin: 5mm;
           }
-          body * {
-            visibility: hidden !important;
+          html, body {
+            height: auto !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+            overflow: visible !important;
+            display: block !important;
           }
-          .print-area, .print-area * {
-            visibility: visible !important;
+          body > *:not(.invoice-print-modal) {
+            display: none !important;
+          }
+          .invoice-print-modal {
+            position: static !important;
+            inset: auto !important;
+            display: block !important;
+            align-items: flex-start !important;
+            justify-content: flex-start !important;
+            width: 100% !important;
+            height: auto !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+            overflow: visible !important;
+          }
+          .invoice-print-shell {
+            position: static !important;
+            display: block !important;
+            width: 100% !important;
+            max-width: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: none !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            overflow: visible !important;
+            background: #ffffff !important;
           }
           .print-area {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
+            position: static !important;
+            left: auto !important;
+            top: auto !important;
+            display: block !important;
             width: 100% !important;
-            max-width: 138mm !important;
-            background: white !important;
-            color: black !important;
+            max-width: none !important;
+            margin: 0 !important;
+            background: #ffffff !important;
+            color: #000000 !important;
             box-shadow: none !important;
             border: none !important;
-            padding: 2mm 1.5mm !important;
+            padding: 1mm 1.5mm !important;
             font-size: 9px !important;
             line-height: 1.3 !important;
             box-sizing: border-box !important;
@@ -220,8 +257,18 @@ function InvoiceModal({
           .print-area h1 {
             font-size: 13px !important;
           }
-          .print-area img {
+          .print-area img.company-print-logo {
             max-height: 36px !important;
+          }
+          .print-area .invoice-seal-paid {
+            width: 58px !important;
+            height: 58px !important;
+            max-height: 58px !important;
+          }
+          .print-area .invoice-seal-delivered {
+            width: 112px !important;
+            height: 50px !important;
+            max-height: 50px !important;
           }
           .print-area table {
             font-size: 8.5px !important;
@@ -234,9 +281,11 @@ function InvoiceModal({
             display: none !important;
           }
         }
-      `}</style>
+      `,
+        }}
+      />
 
-      <div className="bg-card border border-border rounded-lg shadow-xl w-full max-w-2xl overflow-hidden my-2 font-sans">
+      <div className="invoice-print-shell bg-card border border-border rounded-lg shadow-xl w-full max-w-2xl overflow-hidden my-2 font-sans">
         <div className="px-4 py-3 border-b border-border bg-secondary/50 text-foreground flex flex-wrap justify-between items-center gap-2 no-print">
           <div className="flex items-center gap-2">
             <Printer size={16} className="text-primary" />
@@ -386,7 +435,7 @@ function InvoiceModal({
               <img
                 src={getCompanyLogoUrl(postedCompanyId)!}
                 alt={`${companyName} logo`}
-                className="h-14 w-auto mx-auto mb-1 object-contain"
+                className="company-print-logo h-14 w-auto mx-auto mb-1 object-contain"
               />
             )}
             <h1 className="text-lg font-bold uppercase text-slate-950">
@@ -428,8 +477,22 @@ function InvoiceModal({
             </div>
             <div className="text-right text-[10px] tabular-nums">
               <div className="flex items-center justify-end gap-1 mb-0.5">
-                <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-900 border border-slate-300">
-                  {isDeliveryNoteDoc ? "Delivery Note" : isGrnDoc ? "Goods Receipt Note (GRN)" : isPoDoc ? "Purchase Order" : isLogisticsDoc ? "Logistics Shipment" : isSale ? "Sales Invoice" : "Purchase Invoice"}
+                <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-slate-100 text-slate-900 border border-slate-300">
+                  {isDeliveryNoteDoc
+                    ? "Delivery Note"
+                    : isGrnDoc
+                    ? "Goods Receipt Note (GRN)"
+                    : isPoDoc
+                    ? "Purchase Order"
+                    : isLogisticsDoc
+                    ? "Logistics Shipment"
+                    : isCreditNoteDoc
+                    ? "Credit Note"
+                    : isQuotationDoc
+                    ? "Sales Quotation"
+                    : isSale
+                    ? "TAX INVOICE"
+                    : "Purchase Invoice"}
                 </span>
                 {isUsd && (
                   <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-800 border border-slate-300">
@@ -446,6 +509,14 @@ function InvoiceModal({
                 </div>
               )}
               <div className="text-slate-600">Date: {formatDDMMYYYY(invoice.date)}</div>
+              {sealStatus.showPaymentOption && (
+                <div className="text-slate-700">
+                  Payment:{" "}
+                  <span className="font-bold uppercase text-slate-950">
+                    {sealStatus.paymentOptionLabel}
+                  </span>
+                </div>
+              )}
               {resolvedReference && (
                 <div className="text-slate-700 max-w-[260px] ml-auto break-words">
                   Reference: <span className="font-semibold text-slate-900">{resolvedReference}</span>
@@ -532,25 +603,21 @@ function InvoiceModal({
 
           <div className="flex flex-col sm:flex-row print:flex-row justify-between items-start gap-3 border-t border-slate-300 pt-2">
             <div className="w-full sm:w-auto sm:flex-1 print:flex-1 min-w-0 space-y-1.5">
-              {isBillingDoc && (isMultiPayment || invoice.paymentType) && (
+              {sealStatus.showPaymentOption && isMultiPayment && (
                 <div className="bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 text-[11px] tabular-nums">
                   <div className="text-[10px] font-bold uppercase text-slate-600 mb-0.5">
-                    {isMultiPayment ? "Payment Breakdown" : "Payment Mode"}
+                    Payment Breakdown
                   </div>
-                  {isMultiPayment ? (
-                    <div className="space-y-0.5">
-                      {normalizedPayments.map((p, idx) => (
-                        <div key={`${p.method}-${idx}`} className="flex justify-between gap-4 text-slate-800">
-                          <span className="font-medium">{PAYMENT_METHOD_LABELS[p.method]}</span>
-                          <span className="font-mono font-bold text-slate-950">
-                            {invSymbol}{fmtAmount(p.amount)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="font-bold uppercase text-slate-900">{displayPaymentSummary}</div>
-                  )}
+                  <div className="space-y-0.5">
+                    {normalizedPayments.map((p, idx) => (
+                      <div key={`${p.method}-${idx}`} className="flex justify-between gap-4 text-slate-800">
+                        <span className="font-semibold uppercase">{formatPaymentMethodUpper(p.method)}</span>
+                        <span className="font-mono font-bold text-slate-950">
+                          {invSymbol}{fmtAmount(p.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
               {isSale && !isDeliveryNoteDoc && postedCompany?.bankDetails && (
@@ -567,7 +634,7 @@ function InvoiceModal({
             {!isDeliveryNoteDoc && (
               <div className="w-full sm:w-60 print:w-48 shrink-0 space-y-0.5 text-xs print:text-[9px] tabular-nums">
                 <div className="flex justify-between text-slate-600">
-                  <span>Total Rate ({invCurrency}):</span>
+                  <span>Total Rate:</span>
                   <span className="font-semibold text-slate-900">{invSymbol}{fmtAmount(effectiveSubTotal)}</span>
                 </div>
                 <div className="flex justify-between text-slate-600">
@@ -575,7 +642,7 @@ function InvoiceModal({
                   <span className="font-semibold text-slate-900">{invSymbol}{fmtAmount(effectiveGst)}</span>
                 </div>
                 <div className="flex justify-between font-bold text-xs text-slate-950 border-t border-slate-300 pt-1">
-                  <span>Grand Total ({invCurrency}):</span>
+                  <span>Grand Total:</span>
                   <span className="text-slate-950 font-mono text-[13px] font-bold">{invSymbol}{fmtAmount(effectiveGrandTotal)}</span>
                 </div>
                 {isUsd && (
@@ -589,19 +656,52 @@ function InvoiceModal({
               </div>
             )}
           </div>
+
+          {(sealStatus.isPaid || sealStatus.isDelivered) && (
+            <div
+              className="flex items-center justify-end gap-5 pt-2 print:pt-1.5 invoice-seals-row"
+              data-testid="invoice-seals"
+            >
+              {sealStatus.isPaid && (
+                <PaymentStamp
+                  paid
+                  companyId={postedCompanyId}
+                  size={64}
+                  title="Paid"
+                  className="invoice-seal-paid"
+                />
+              )}
+              {sealStatus.isDelivered && (
+                <DeliveredStamp
+                  delivered
+                  companyName={companyName}
+                  size={58}
+                  title="Delivered"
+                  className="invoice-seal-delivered"
+                />
+              )}
+            </div>
+          )}
         </div>
       </div>
       {viberOpen && (
-        <ViberShareInvoiceModal
-          invoice={invoice}
-          products={products}
-          customers={customers}
-          activeCompanyId={activeCompanyId}
-          onClose={() => setViberOpen(false)}
-        />
+        <div className="no-print">
+          <ViberShareInvoiceModal
+            invoice={invoice}
+            products={products}
+            customers={customers}
+            activeCompanyId={activeCompanyId}
+            onClose={() => setViberOpen(false)}
+          />
+        </div>
       )}
     </div>
   );
+
+  if (typeof document !== "undefined" && document.body) {
+    return createPortal(modalContent, document.body);
+  }
+  return modalContent;
 }
 
 export default InvoiceModal;

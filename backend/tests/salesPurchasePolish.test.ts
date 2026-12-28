@@ -257,7 +257,7 @@ test("InvoiceModal Delivery Note hides prices, shows Packing Type separately, an
   assert.match(html, /12PKT CASE/);
   assert.match(html, />5</);
   assert.doesNotMatch(html, />5 PKT</);
-  assert.doesNotMatch(html, /Grand Total \(MVR\)/);
+  assert.doesNotMatch(html, /Grand Total/);
 });
 
 test("DeliveryItemsTable renders Packing Type separately and numeric-only Quantity without units", () => {

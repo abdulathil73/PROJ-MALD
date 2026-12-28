@@ -350,7 +350,7 @@ export function parseSalesOrderSlipText(rawText: string): SalesOrderSlipExtracte
       expectCustomerOnNextLine = true;
       continue;
     }
-    if (/^(?:payment\s*(?:mode|method|breakdown)|pay\s*mode)\s*:?$/i.test(line)) {
+    if (/^(?:payment\s*(?:mode|method|option|breakdown)|pay\s*mode)\s*:?$/i.test(line)) {
       expectPaymentModeOnNextLine = true;
       continue;
     }
@@ -424,8 +424,8 @@ export function parseSalesOrderSlipText(rawText: string): SalesOrderSlipExtracte
       continue;
     }
 
-    // Payment mode line
-    const payMatch = line.match(/^(?:payment\s*(?:mode|method|type)?|pay\s*mode|terms?)\s*[:\-]\s*(.+)$/i);
+    // Payment mode / option line
+    const payMatch = line.match(/^(?:payment\s*(?:mode|method|type|option)?|pay\s*mode|terms?)\s*[:\-]\s*(.+)$/i);
     if (payMatch) {
       const pMode = normalizeSlipPaymentType(payMatch[1]);
       if (pMode) paymentType = pMode;

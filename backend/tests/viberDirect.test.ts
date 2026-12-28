@@ -209,5 +209,7 @@ test("City Sales invoice renders AC NO. 7730000461303 -BML MVR beside Grand Tota
 
   assert.ok(html.includes("Bank Details"));
   assert.ok(html.includes("AC NO. 7730000461303 -BML MVR"));
-  assert.ok(html.includes("Grand Total (MVR):"));
+  assert.ok(html.includes("TAX INVOICE"));
+  assert.ok(html.includes("Grand Total:"));
+  assert.ok(!html.includes("Grand Total (MVR):"));
 });

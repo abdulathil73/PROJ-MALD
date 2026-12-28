@@ -3,8 +3,14 @@ import {
   PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY, formatDocumentReference, fmtAmount
 } from "./appUtils";
 import { formatStockQty } from "../packingUtils";
-import { PAYMENT_METHOD_LABELS, getNormalizedEntryPayments } from "./splitPaymentUtils";
+import { getNormalizedEntryPayments } from "./splitPaymentUtils";
 import { loadCompanyLogoDataUrl } from "./companyLogos";
+import { loadPaidStampDataUrl } from "../components/PaymentStamp";
+import {
+  formatPaymentMethodUpper,
+  getInvoiceDocumentFlags,
+  getInvoiceSealStatus,
+} from "./invoiceSealUtils";
 
 /** Download file name used by the existing "PDF" button, e.g. "INV-1001.pdf". */
 export function invoicePdfFileName(invoice: StockEntry): string {
@@ -21,12 +27,15 @@ export async function buildInvoicePdf(
   activeCompanyId?: string,
   partners?: { customers?: Customer[]; suppliers?: Supplier[] }
 ) {
-  const isSale = invoice.type === "out";
-  const isQuotationDoc = invoice.subType === "quotation" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("QTN"));
-  const isDeliveryNoteDoc = invoice.subType === "delivery_note" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("DN"));
-  const isGrnDoc = invoice.subType === "grn" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("GRN"));
-  const isPoDoc = invoice.subType === "purchase_order" || (invoice.invoiceNo && invoice.invoiceNo.startsWith("PO"));
-  const isLogisticsDoc = invoice.subType === "logistics" || (invoice.invoiceNo && invoice.invoiceNo.toUpperCase().startsWith("LOG"));
+  const {
+    isSale,
+    isQuotationDoc,
+    isDeliveryNoteDoc,
+    isGrnDoc,
+    isPoDoc,
+    isLogisticsDoc,
+    isCreditNoteDoc,
+  } = getInvoiceDocumentFlags(invoice);
   const expectedEtaStr = formatDDMMYYYY(invoice.expectedDeliveryDate || invoice.items?.find(i => i.expectedDeliveryDate)?.expectedDeliveryDate);
 
   const postedCompanyId = (invoice as any)?.companyId || (invoice as any)?.branchId || (activeCompanyId && activeCompanyId !== "all" ? activeCompanyId : "fb_evening");
@@ -38,21 +47,12 @@ export async function buildInvoicePdf(
   const effectiveGst = Math.max(0, effectiveGrandTotal - effectiveSubTotal);
 
   const isUsd = invoice.currency === "USD";
-  const invCurrency = isUsd ? "USD" : "MVR";
   const invSymbol = isUsd ? "$" : "MVR ";
   const invRate = invoice.currencyRate || 15.42;
 
-  const isBillingDoc =
-    !isQuotationDoc && !isDeliveryNoteDoc && !isGrnDoc && !isPoDoc && !isLogisticsDoc;
   const normalizedPayments = getNormalizedEntryPayments(invoice);
   const isMultiPayment = normalizedPayments.length > 1;
-  const displayPaymentSummary = isMultiPayment
-    ? normalizedPayments
-        .map((p) => `${PAYMENT_METHOD_LABELS[p.method]}: ${invSymbol}${fmtAmount(p.amount)}`)
-        .join(" | ")
-    : PAYMENT_METHOD_LABELS[
-        (normalizedPayments[0]?.method || invoice.paymentType || "cash") as keyof typeof PAYMENT_METHOD_LABELS
-      ] || (invoice.paymentType || "Cash").toUpperCase();
+  const sealStatus = getInvoiceSealStatus(invoice);
 
   const cleanInfo = (val?: string | null) => {
     const s = String(val || "").trim();
@@ -76,7 +76,10 @@ export async function buildInvoicePdf(
     const { jsPDF } = await import("jspdf");
     // Default A5 portrait (148mm × 210mm) for all Sale & Purchase print/PDF documents
     const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a5" });
-    const companyLogo = await loadCompanyLogoDataUrl(postedCompanyId);
+    const [companyLogo, paidStampDataUrl] = await Promise.all([
+      loadCompanyLogoDataUrl(postedCompanyId),
+      sealStatus.isPaid ? loadPaidStampDataUrl(postedCompanyId) : Promise.resolve(null),
+    ]);
 
     const pageW = 148;
     const pageH = 210;
@@ -137,6 +140,8 @@ export async function buildInvoicePdf(
       ? "PURCHASE ORDER"
       : isLogisticsDoc
       ? "LOGISTICS SHIPMENT"
+      : isCreditNoteDoc
+      ? "CREDIT NOTE"
       : isQuotationDoc
       ? "SALES QUOTATION"
       : isSale
@@ -331,7 +336,7 @@ export async function buildInvoicePdf(
       const totalsTopY = y;
       doc.setFontSize(7.1);
       doc.setTextColor(71, 85, 105);
-      doc.text(`Total Rate (${invCurrency}):`, 79, y);
+      doc.text("Total Rate:", 79, y);
       doc.setTextColor(15, 23, 42);
       doc.setFont("helvetica", "bold");
       doc.text(`${invSymbol}${fmtAmount(effectiveSubTotal)}`, R - 1.5, y, { align: "right" });
@@ -350,7 +355,7 @@ export async function buildInvoicePdf(
       doc.setTextColor(255, 255, 255);
       doc.setFontSize(7.6);
       doc.setFont("helvetica", "bold");
-      doc.text(`GRAND TOTAL (${invCurrency}):`, 78.5, y + 1.4);
+      doc.text("GRAND TOTAL:", 78.5, y + 1.4);
       doc.text(`${invSymbol}${fmtAmount(effectiveGrandTotal)}`, R - 1.5, y + 1.4, { align: "right" });
 
       if (isSale && postedCompany?.bankDetails) {
@@ -384,7 +389,7 @@ export async function buildInvoicePdf(
       }
     }
 
-    if (isBillingDoc && (isMultiPayment || invoice.paymentType)) {
+    if (sealStatus.showPaymentOption) {
       const boxHeight = isMultiPayment ? 6.8 + normalizedPayments.length * 4.0 : 6.8;
       ensurePageSpace(boxHeight + 8);
       y += 8;
@@ -396,7 +401,9 @@ export async function buildInvoicePdf(
       doc.setFontSize(6.8);
       doc.setTextColor(15, 23, 42);
       doc.text(
-        isMultiPayment ? "PAYMENT BREAKDOWN (MULTIPLE METHODS):" : `PAYMENT MODE: ${displayPaymentSummary.toUpperCase()}`,
+        isMultiPayment
+          ? `PAYMENT OPTION: ${sealStatus.paymentOptionLabel}`
+          : `PAYMENT: ${sealStatus.paymentOptionLabel}`,
         M + 3,
         y + 1.8
       );
@@ -406,7 +413,7 @@ export async function buildInvoicePdf(
         let py = y + 5.6;
         normalizedPayments.forEach((p) => {
           doc.setTextColor(71, 85, 105);
-          doc.text(`${PAYMENT_METHOD_LABELS[p.method]}:`, M + 6, py);
+          doc.text(`${formatPaymentMethodUpper(p.method)}:`, M + 6, py);
           doc.setFont("helvetica", "bold");
           doc.setTextColor(15, 23, 42);
           doc.text(`${invSymbol}${fmtAmount(p.amount)}`, 68, py, { align: "right" });
@@ -414,6 +421,66 @@ export async function buildInvoicePdf(
           py += 4.0;
         });
       }
+      y += boxHeight - 2.5;
+    }
+
+    if (sealStatus.isPaid || sealStatus.isDelivered) {
+      ensurePageSpace(24);
+      y += 5;
+      let sealRightX = R - 1;
+
+      if (sealStatus.isDelivered) {
+        const boxW = 34;
+        const boxH = 14.5;
+        const boxX = sealRightX - boxW;
+        const boxY = y + 1.5;
+        doc.setDrawColor(30, 64, 175);
+        doc.setLineWidth(0.75);
+        doc.roundedRect(boxX, boxY, boxW, boxH, 1.6, 1.6, "S");
+        doc.setLineWidth(0.3);
+        doc.roundedRect(boxX + 1.1, boxY + 1.1, boxW - 2.2, boxH - 2.2, 1.0, 1.0, "S");
+        doc.line(boxX + 3, boxY + 9.8, boxX + boxW - 3, boxY + 9.8);
+        doc.setTextColor(30, 64, 175);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(9.5);
+        doc.text("DELIVERED", boxX + boxW / 2, boxY + 7.4, { align: "center" });
+        doc.setFontSize(4.7);
+        const subLbl = companyName.toUpperCase();
+        doc.text(subLbl.length > 26 ? `${subLbl.slice(0, 25)}...` : subLbl, boxX + boxW / 2, boxY + 12.4, { align: "center" });
+        sealRightX = boxX - 5;
+      }
+
+      if (sealStatus.isPaid) {
+        const stampSize = 18;
+        const stampX = sealRightX - stampSize;
+        const stampY = y;
+        let drewImg = false;
+        if (paidStampDataUrl) {
+          try {
+            const fmt = paidStampDataUrl.includes("image/png") ? "PNG" : "JPEG";
+            doc.addImage(paidStampDataUrl, fmt, stampX, stampY, stampSize, stampSize);
+            drewImg = true;
+          } catch {}
+        }
+        if (!drewImg) {
+          const cx = stampX + stampSize / 2;
+          const cy = stampY + stampSize / 2;
+          const r = stampSize / 2;
+          doc.setDrawColor(21, 128, 61);
+          doc.setLineWidth(0.75);
+          doc.circle(cx, cy, r, "S");
+          doc.setLineWidth(0.35);
+          doc.circle(cx, cy, r - 1.4, "S");
+          doc.setTextColor(21, 128, 61);
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(9.2);
+          doc.text("PAID", cx, cy + 1.4, { align: "center" });
+          doc.setFontSize(4.3);
+          doc.text("THANK YOU", cx, cy + 5.2, { align: "center" });
+        }
+      }
+      doc.setLineWidth(0.2);
+      doc.setDrawColor(203, 213, 225);
     }
 
   return doc;
