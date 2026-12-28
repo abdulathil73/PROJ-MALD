@@ -143,17 +143,32 @@ function InvoiceModal({
         invoice,
         products,
         customers,
+        suppliers,
         activeCompanyId,
       });
       if (result.status === "needs_phone") {
         setViberOpen(true);
         return;
       }
+      if (result.status === "sent_via_api") {
+        toast.success(
+          `Invoice PDF (${result.fileName || "PDF"}) sent directly to ${result.customerName} (${result.phone}) on Viber!`,
+          { duration: 6000 }
+        );
+        return;
+      }
+      if (result.status === "shared_file") {
+        toast.success(
+          `Invoice PDF (${result.fileName || "PDF"}) handed to Viber share for ${result.customerName} (${result.phone}).`,
+          { duration: 6000 }
+        );
+        return;
+      }
       toast.success(
         result.pdfUrl
-          ? `Opening Viber chat for ${result.customerName} (${result.phone}) with invoice & PDF link ready — press Enter in Viber to send.`
-          : `Opening Viber chat for ${result.customerName} (${result.phone}) with invoice details ready — press Enter in Viber to send.`,
-        { duration: 6000 }
+          ? `${result.pdfDownloaded ? `PDF (${result.fileName}) downloaded & ` : ""}Viber opened for ${result.customerName} (${result.phone}) with direct PDF link ready — press Enter to send (or drop the PDF file into chat).`
+          : `${result.pdfDownloaded ? `PDF (${result.fileName}) downloaded & ` : ""}Viber opened for ${result.customerName} (${result.phone}) — attach the downloaded PDF and press Enter.`,
+        { duration: 7000 }
       );
     } finally {
       setViberLaunching(false);
@@ -176,8 +191,8 @@ function InvoiceModal({
       <style>{`
         @media print {
           @page {
-            margin: 0;
-            size: auto;
+            size: A5 portrait;
+            margin: 5mm;
           }
           body * {
             visibility: hidden !important;
@@ -190,12 +205,30 @@ function InvoiceModal({
             left: 0 !important;
             top: 0 !important;
             width: 100% !important;
+            max-width: 138mm !important;
             background: white !important;
             color: black !important;
             box-shadow: none !important;
             border: none !important;
-            padding: 10mm 8mm !important;
+            padding: 2mm 1.5mm !important;
+            font-size: 9px !important;
+            line-height: 1.3 !important;
             box-sizing: border-box !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          .print-area h1 {
+            font-size: 13px !important;
+          }
+          .print-area img {
+            max-height: 36px !important;
+          }
+          .print-area table {
+            font-size: 8.5px !important;
+          }
+          .print-area th,
+          .print-area td {
+            padding: 2.5px 4px !important;
           }
           .no-print {
             display: none !important;
@@ -208,6 +241,9 @@ function InvoiceModal({
           <div className="flex items-center gap-2">
             <Printer size={16} className="text-primary" />
             <h3 className="font-semibold text-sm text-foreground">Invoice preview</h3>
+            <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/25 text-[10px] font-semibold">
+              A5 Default
+            </span>
           </div>
 
           <div className="flex flex-wrap gap-1.5 items-center">
@@ -320,8 +356,9 @@ function InvoiceModal({
                 window.print();
               }}
               className="px-2.5 py-1.5 bg-card border border-border hover:bg-secondary text-foreground rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Print in A5 portrait format (default for all Sales & Purchase prints)"
             >
-              <Printer size={13} /> Print
+              <Printer size={13} /> Print (A5)
             </button>
             <button
               ref={nextButtonRef}
@@ -342,7 +379,7 @@ function InvoiceModal({
           </div>
         </div>
 
-        {/* Printable A4 Invoice Canvas */}
+        {/* Printable A5 Default Invoice Canvas */}
         <div className="p-4 space-y-2.5 print-area bg-white text-slate-900 font-sans text-xs">
           <div className="text-center pb-2 border-b-2 border-slate-900">
             {getCompanyLogoUrl(postedCompanyId) && (
@@ -528,7 +565,7 @@ function InvoiceModal({
               )}
             </div>
             {!isDeliveryNoteDoc && (
-              <div className="w-full sm:w-60 print:w-56 shrink-0 space-y-0.5 text-xs tabular-nums">
+              <div className="w-full sm:w-60 print:w-48 shrink-0 space-y-0.5 text-xs print:text-[9px] tabular-nums">
                 <div className="flex justify-between text-slate-600">
                   <span>Total Rate ({invCurrency}):</span>
                   <span className="font-semibold text-slate-900">{invSymbol}{fmtAmount(effectiveSubTotal)}</span>

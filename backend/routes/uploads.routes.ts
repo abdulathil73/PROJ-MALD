@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isViberConfigured, sendViberFile } from "../services/messagingChannels.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -19,7 +20,7 @@ fs.mkdirSync(VIBER_PDF_DIR, { recursive: true });
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
-const VIBER_PDF_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const VIBER_PDF_TTL_MS = 180 * 24 * 60 * 60 * 1000;
 const FILE_RE = /^[a-f0-9]{32}\.(jpg|png|webp)$/;
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_BYTES, files: 1 } });
@@ -93,7 +94,33 @@ router.use(
   })
 );
 
-/** POST /api/uploads/viber-pdf  (multipart field "pdf") -> { url, fileName } */
+/** Helper to validate & persist a Viber PDF buffer to disk and return its shareable metadata. */
+function storeViberPdfBuffer(buffer: Buffer, rawFileName?: string): { url: string; fileName: string; size: number } {
+  const safeBase = sanitizePdfBaseName(rawFileName);
+  const token = crypto.randomBytes(12).toString("hex");
+  const storedName = `${token}_${safeBase}.pdf`;
+  fs.mkdirSync(VIBER_PDF_DIR, { recursive: true });
+  fs.writeFileSync(path.join(VIBER_PDF_DIR, storedName), buffer);
+  pruneExpiredViberPdfs();
+  return {
+    url: `/api/uploads/viber-pdfs/${storedName}`,
+    fileName: `${safeBase}.pdf`,
+    size: buffer.length,
+  };
+}
+
+/** Decode a raw or data-URL base64 PDF payload into a validated Buffer. */
+function decodeBase64Pdf(raw?: unknown): Buffer | null {
+  const str = String(raw || "").trim();
+  if (!str) return null;
+  const cleaned = str.replace(/^data:application\/pdf(?:;[^,]*)?,/i, "").replace(/\s+/g, "");
+  if (!cleaned) return null;
+  const buf = Buffer.from(cleaned, "base64");
+  if (!buf.length || buf.length > MAX_PDF_BYTES || !isValidPdfBuffer(buf)) return null;
+  return buf;
+}
+
+/** POST /api/uploads/viber-pdf  (multipart field "pdf") -> { url, fileName, size } */
 router.post("/viber-pdf", (req: Request, res: Response) => {
   uploadPdf.single("pdf")(req, res, (err: any) => {
     if (err) {
@@ -105,20 +132,77 @@ router.post("/viber-pdf", (req: Request, res: Response) => {
     if (!isValidPdfBuffer(file.buffer)) {
       return res.status(400).json({ error: "Only valid PDF files are allowed." });
     }
-    const safeBase = sanitizePdfBaseName((req.body as any)?.fileName || file.originalname);
-    const token = crypto.randomBytes(12).toString("hex");
-    const storedName = `${token}_${safeBase}.pdf`;
     try {
-      fs.writeFileSync(path.join(VIBER_PDF_DIR, storedName), file.buffer);
-      pruneExpiredViberPdfs();
+      const stored = storeViberPdfBuffer(file.buffer, (req.body as any)?.fileName || file.originalname);
+      return res.status(201).json(stored);
     } catch (e: any) {
       console.error("[UPLOAD] viber-pdf write failed:", e.message);
       return res.status(500).json({ error: "Could not save the PDF on the server." });
     }
-    res.status(201).json({
-      url: `/api/uploads/viber-pdfs/${storedName}`,
-      fileName: `${safeBase}.pdf`,
+  });
+});
+
+/** POST /api/uploads/viber-pdf-base64  ({ pdfBase64, fileName }) -> { url, fileName, size } */
+router.post("/viber-pdf-base64", (req: Request, res: Response) => {
+  const buf = decodeBase64Pdf(req.body?.pdfBase64);
+  if (!buf) {
+    return res.status(400).json({ error: "Only valid base64 PDF files (up to 10 MB) are allowed." });
+  }
+  try {
+    const stored = storeViberPdfBuffer(buf, req.body?.fileName);
+    return res.status(201).json(stored);
+  } catch (e: any) {
+    console.error("[UPLOAD] viber-pdf-base64 write failed:", e.message);
+    return res.status(500).json({ error: "Could not save the PDF on the server." });
+  }
+});
+
+/**
+ * POST /api/uploads/viber-send-pdf
+ * Stores the invoice PDF and, when Viber Business / Bot API credentials are configured on the server,
+ * dispatches the actual PDF file attachment directly to the customer's Viber in 1 click.
+ */
+router.post("/viber-send-pdf", async (req: Request, res: Response) => {
+  const buf = decodeBase64Pdf(req.body?.pdfBase64);
+  if (!buf) {
+    return res.status(400).json({ error: "Only valid PDF payloads (up to 10 MB) are allowed." });
+  }
+  let stored: { url: string; fileName: string; size: number };
+  try {
+    stored = storeViberPdfBuffer(buf, req.body?.fileName);
+  } catch (e: any) {
+    console.error("[UPLOAD] viber-send-pdf write failed:", e.message);
+    return res.status(500).json({ error: "Could not save the PDF on the server." });
+  }
+
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+  const host = String(req.headers["x-forwarded-host"] || req.get("host") || "").trim();
+  const originFromReq = host ? `${forwardedProto}://${host}` : "";
+  const explicitOrigin = String(req.body?.origin || "").trim().replace(/\/+$/, "");
+  const origin = /^https?:\/\//i.test(explicitOrigin) ? explicitOrigin : originFromReq;
+  const publicPdfUrl = origin ? `${origin}${stored.url}` : stored.url;
+
+  if (!isViberConfigured()) {
+    return res.status(201).json({
+      ...stored,
+      publicUrl: publicPdfUrl,
+      sentViaApi: false,
+      detail: "PDF hosted for direct 1-click Viber sharing.",
     });
+  }
+
+  const delivery = await sendViberFile(
+    { phone: req.body?.phone, viberId: req.body?.viberId },
+    publicPdfUrl,
+    stored.fileName,
+    stored.size,
+    typeof req.body?.caption === "string" ? req.body.caption : undefined
+  );
+  return res.status(201).json({
+    ...stored,
+    publicUrl: publicPdfUrl,
+    sentViaApi: delivery.ok,
+    detail: delivery.detail,
   });
 });
 

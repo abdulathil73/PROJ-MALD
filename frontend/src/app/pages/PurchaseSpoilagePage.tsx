@@ -11,6 +11,12 @@ import {
 } from "../components/SharedWidgets";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { Select } from "../components/SearchableSelect";
+import {
+  HISTORY_RANGE_OPTIONS,
+  filterHistoryByRange,
+  sortHistoryNewestFirst,
+  type HistoryRangeFilter,
+} from "../utils/historySortUtils";
 
 interface CartSpoilageItem {
   id: string;
@@ -133,6 +139,7 @@ function PurchaseSpoilagePage({
   // History search state
   const [historySearch, setHistorySearch] = useState("");
   const [historyGodownFilter, setHistoryGodownFilter] = useState("all");
+  const [historyRange, setHistoryRange] = useState<HistoryRangeFilter>("all");
 
   // Products available in the selected Godown
   const productsInGodown = useMemo(() => {
@@ -328,9 +335,9 @@ function PurchaseSpoilagePage({
 
   const fmt = (val: number) => `MVR ${(val || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
-  // Filtered History
+  // Filtered History (newest on top)
   const filteredHistory = useMemo(() => {
-    return safeSpoilages.filter(s => {
+    const filtered = safeSpoilages.filter(s => {
       if (!s) return false;
       if (historyGodownFilter !== "all" && s.godown !== historyGodownFilter) {
         const hasGodownInItems = s.items && s.items.some(i => i.godown === historyGodownFilter);
@@ -349,7 +356,8 @@ function PurchaseSpoilagePage({
       }
       return true;
     });
-  }, [safeSpoilages, historySearch, historyGodownFilter]);
+    return sortHistoryNewestFirst(filterHistoryByRange(filtered, historyRange));
+  }, [safeSpoilages, historySearch, historyGodownFilter, historyRange]);
 
   const historyTotalLoss = useMemo(() => {
     return filteredHistory.reduce((acc, item) => acc + (item.totalLoss || 0), 0);
@@ -1070,13 +1078,31 @@ function PurchaseSpoilagePage({
                 <option key={g} value={g}>Godown {g}</option>
               ))}
             </Select>
+
+            <div className="flex items-center gap-1.5">
+              {HISTORY_RANGE_OPTIONS.map(opt => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setHistoryRange(opt.value)}
+                  className={`px-2 py-1 rounded-md text-[10px] font-bold border transition-all cursor-pointer ${
+                    historyRange === opt.value
+                      ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                      : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* History Log Table */}
           <div className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
+            <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
             <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
+              <thead className="sticky top-0 z-10 bg-secondary/95 backdrop-blur">
+                <tr className="border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
                   <th className="p-3">Ref No</th>
                   <th className="p-3">Date</th>
                   <th className="p-3">Products Logged</th>
@@ -1095,7 +1121,7 @@ function PurchaseSpoilagePage({
                     </td>
                   </tr>
                 ) : (
-                  filteredHistory.slice().reverse().map((s, idx) => (
+                  filteredHistory.map((s, idx) => (
                     <tr key={s.id || idx} className="hover:bg-secondary/20 transition-colors">
                       <td className="p-3 font-bold text-red-600">{s.spoilageNo}</td>
                       <td className="p-3 text-muted-foreground">{formatDDMMYYYY(s.date)}</td>
@@ -1133,6 +1159,7 @@ function PurchaseSpoilagePage({
                 )}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
       )}

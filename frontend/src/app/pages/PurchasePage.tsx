@@ -24,6 +24,12 @@ import {
   normalizeSupplierNameKey,
 } from "../utils/purchaseGrnUtils";
 import { Select } from "../components/SearchableSelect";
+import {
+  HISTORY_RANGE_OPTIONS,
+  filterHistoryByRange,
+  sortHistoryNewestFirst,
+  type HistoryRangeFilter,
+} from "../utils/historySortUtils";
 
 // ─── Purchase Billing Dashboard (Split Screen & Popup Details Flow) ────────────
 
@@ -108,6 +114,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   }, [activeCompanyId]);
   const [historySearch, setHistorySearch] = useState("");
   const [historyPaymentFilter, setHistoryPaymentFilter] = useState("all");
+  const [historyRange, setHistoryRange] = useState<HistoryRangeFilter>("all");
 
   const companyGodownsList = useMemo(() => {
     const list = getCompanyGodowns(activeCompanyId || localStorage.getItem("active_company_id") || "fb_evening");
@@ -200,10 +207,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       return true;
     });
 
-    // Deduplicate history records by invoiceNo / id so NO duplicates ever appear
+    // Sort strictly newest on top BEFORE deduplicating so the newest record wins if duplicates exist
+    const sorted = sortHistoryNewestFirst(filterHistoryByRange(filtered, historyRange));
     const seen = new Set<string>();
     const deduplicated: StockEntry[] = [];
-    for (const item of filtered) {
+    for (const item of sorted) {
       const key = (item.invoiceNo || item.id || "").toLowerCase().trim();
       if (!seen.has(key)) {
         seen.add(key);
@@ -211,7 +219,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       }
     }
     return deduplicated;
-  }, [entries, transactionType, historyPaymentFilter, historySearch, products]);
+  }, [entries, transactionType, historyPaymentFilter, historySearch, historyRange, products]);
 
   const totalHistoryAmount = useMemo(() => {
     return purchaseHistoryEntries.reduce((sum, e) => sum + getStockEntryGrandTotal(e), 0);
@@ -1790,32 +1798,51 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             <Search size={14} className="absolute left-3 top-2.5 text-muted-foreground" />
           </div>
 
-          {transactionType !== "grn" && (
-            <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto">
-              <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Payment Filter:</span>
-              {(["all", "cash", "credit", "card", "transfer"] as const).map(mode => (
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Range:</span>
+              {HISTORY_RANGE_OPTIONS.map(opt => (
                 <button
-                  key={mode}
+                  key={opt.value}
                   type="button"
-                  onClick={() => setHistoryPaymentFilter(mode)}
-                  className={`px-2.5 py-1 rounded-md text-[10px] tabular-nums font-bold capitalize border transition-all cursor-pointer ${
-                    historyPaymentFilter === mode
+                  onClick={() => setHistoryRange(opt.value)}
+                  className={`px-2 py-1 rounded-md text-[10px] tabular-nums font-bold border transition-all cursor-pointer ${
+                    historyRange === opt.value
                       ? "bg-primary text-primary-foreground border-primary shadow-sm"
                       : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
                   }`}
                 >
-                  {mode}
+                  {opt.label}
                 </button>
               ))}
             </div>
-          )}
+            {transactionType !== "grn" && (
+              <div className="flex items-center gap-2 overflow-x-auto">
+                <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Payment Filter:</span>
+                {(["all", "cash", "credit", "card", "transfer"] as const).map(mode => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setHistoryPaymentFilter(mode)}
+                    className={`px-2.5 py-1 rounded-md text-[10px] tabular-nums font-bold capitalize border transition-all cursor-pointer ${
+                      historyPaymentFilter === mode
+                        ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                        : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
+                    }`}
+                  >
+                    {mode}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* History Table */}
         <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
             <table className="w-full text-left text-xs font-sans">
-              <thead className="bg-secondary/50 text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border">
+              <thead className="bg-secondary/95 backdrop-blur text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border sticky top-0 z-10">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Bill / Ref #</th>
                   <th className="px-4 py-3 font-semibold">Date</th>

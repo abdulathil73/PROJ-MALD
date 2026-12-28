@@ -180,3 +180,97 @@ export async function sendViber(customer: { phone?: unknown; viberId?: unknown }
   }
   return provider === "infobip" ? sendViberInfobip(customer?.phone, text) : sendViberBot(customer?.viberId, text);
 }
+
+/**
+ * Send a native PDF document attachment over Viber when a Viber Business (Infobip) or Bot provider is configured.
+ * Sends the actual PDF file (`type: "FILE"` / `type: "file"`) directly to the customer's Viber chat.
+ */
+export async function sendViberFile(
+  customer: { phone?: unknown; viberId?: unknown },
+  pdfUrl: string,
+  fileName: string,
+  sizeBytes: number,
+  caption?: string
+): Promise<ChannelResult> {
+  const provider = getViberProvider();
+  if (!provider) {
+    return { ok: false, detail: "Viber API not configured." };
+  }
+  const cleanUrl = String(pdfUrl || "").trim();
+  if (!/^https?:\/\//i.test(cleanUrl)) {
+    return { ok: false, detail: "A public HTTPS PDF URL is required for Viber file delivery." };
+  }
+  const cleanFileName = String(fileName || "Invoice.pdf").trim() || "Invoice.pdf";
+
+  if (provider === "infobip") {
+    const to = normalizePhone(customer?.phone);
+    if (!to) return { ok: false, detail: `No valid phone number on file (${String(customer?.phone ?? "").trim() || "empty"}).` };
+    const base = String(process.env.INFOBIP_BASE_URL).trim().replace(/\/+$/, "");
+    const url = `${/^https?:\/\//i.test(base) ? base : `https://${base}`}/viber/2/messages`;
+    const sender = String(process.env.VIBER_SENDER).trim();
+    const messages: any[] = [
+      {
+        sender,
+        destinations: [{ to }],
+        content: {
+          type: "FILE",
+          mediaUrl: cleanUrl,
+          filename: cleanFileName,
+        },
+      },
+    ];
+    if (caption && caption.trim()) {
+      messages.push({
+        sender,
+        destinations: [{ to }],
+        content: {
+          type: "TEXT",
+          text: caption.trim().slice(0, 1000),
+        },
+      });
+    }
+    try {
+      const { status, json } = await postJson(
+        url,
+        { Authorization: `App ${String(process.env.INFOBIP_API_KEY).trim()}`, Accept: "application/json" },
+        { messages }
+      );
+      const msg = json?.messages?.[0];
+      const group = String(msg?.status?.groupName || "").toUpperCase();
+      if (status >= 200 && status < 300 && msg && group !== "REJECTED") {
+        return { ok: true, detail: `Viber PDF sent directly to +${to}` };
+      }
+      const reason =
+        msg?.status?.description ||
+        json?.description ||
+        json?.violations?.[0]?.violation ||
+        json?.requestError?.serviceException?.text ||
+        `HTTP ${status}`;
+      return { ok: false, detail: `Viber PDF (Infobip) refused: ${reason}` };
+    } catch (err: any) {
+      return { ok: false, detail: `Viber PDF request failed: ${err?.name === "AbortError" ? "timed out" : err?.message}` };
+    }
+  }
+
+  const receiver = String(customer?.viberId ?? "").trim();
+  if (!receiver) return { ok: false, detail: "No Viber Bot ID on file for this customer." };
+  try {
+    const { status, json } = await postJson(
+      "https://chatapi.viber.com/pa/send_message",
+      { "X-Viber-Auth-Token": String(process.env.VIBER_AUTH_TOKEN) },
+      {
+        receiver,
+        min_api_version: 1,
+        sender: { name: (process.env.VIBER_SENDER_NAME || process.env.COMPANY_NAME || "Accounts").slice(0, 28) },
+        type: "file",
+        media: cleanUrl,
+        size: Math.max(1, Number(sizeBytes) || 1),
+        file_name: cleanFileName,
+      }
+    );
+    if (status === 200 && json?.status === 0) return { ok: true, detail: "Viber PDF sent via Bot API" };
+    return { ok: false, detail: `Viber Bot PDF API: ${json?.status_message || `HTTP ${status}`}` };
+  } catch (err: any) {
+    return { ok: false, detail: `Viber Bot PDF request failed: ${err?.name === "AbortError" ? "timed out" : err?.message}` };
+  }
+}

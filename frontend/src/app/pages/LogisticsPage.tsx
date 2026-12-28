@@ -13,6 +13,12 @@ import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { LOGISTICS_STAGES, getLogisticsStage, getStageInfo, stageDeliveryStatus, type LogisticsStage } from "../utils/logisticsStages";
 import { Select } from "../components/SearchableSelect";
+import {
+  HISTORY_RANGE_OPTIONS,
+  filterHistoryByRange,
+  sortHistoryNewestFirst,
+  type HistoryRangeFilter,
+} from "../utils/historySortUtils";
 
 // ─── Logistics Console (Upcoming Deliveries & Purchases Tracker) ──────────────
 
@@ -120,6 +126,7 @@ function LogisticsPage({
 
   const [historySearch, setHistorySearch] = useState("");
   const [historyStatusFilter, setHistoryStatusFilter] = useState<"all" | "upcoming" | "delivered" | "overdue">("all");
+  const [historyRange, setHistoryRange] = useState<HistoryRangeFilter>("all");
 
   useEffect(() => {
     if (activeCompanyId === "all") {
@@ -140,10 +147,12 @@ function LogisticsPage({
   };
 
   const allLogisticsEntries = useMemo(() => {
-    const raw = (entries || []).filter(e => {
-      if (!e || e.type !== "in") return false;
-      return e.subType === "logistics" || (!!e.invoiceNo && e.invoiceNo.toUpperCase().startsWith("LOG"));
-    });
+    const raw = sortHistoryNewestFirst(
+      (entries || []).filter(e => {
+        if (!e || e.type !== "in") return false;
+        return e.subType === "logistics" || (!!e.invoiceNo && e.invoiceNo.toUpperCase().startsWith("LOG"));
+      })
+    );
     const seen = new Set<string>();
     const deduped: StockEntry[] = [];
     for (const item of raw) {
@@ -157,7 +166,7 @@ function LogisticsPage({
   }, [entries]);
 
   const logisticsHistoryEntries = useMemo(() => {
-    return allLogisticsEntries.filter(e => {
+    const filtered = filterHistoryByRange(allLogisticsEntries, historyRange).filter(e => {
       const isDelivered = e.deliveryStatus === "delivered";
       const etaIso = getEntryExpectedDate(e);
       const isOverdue = !isDelivered && !!etaIso && etaIso < todayIso;
@@ -189,7 +198,8 @@ function LogisticsPage({
 
       return true;
     });
-  }, [allLogisticsEntries, historyStatusFilter, historySearch, products, todayIso]);
+    return sortHistoryNewestFirst(filtered);
+  }, [allLogisticsEntries, historyStatusFilter, historySearch, historyRange, products, todayIso]);
 
   const historyMetrics = useMemo(() => {
     const totalCount = allLogisticsEntries.length;
@@ -1157,6 +1167,23 @@ function LogisticsPage({
 
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1.5">
+              <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Range:</span>
+              {HISTORY_RANGE_OPTIONS.map(opt => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setHistoryRange(opt.value)}
+                  className={`px-2 py-1 rounded-md text-[10px] tabular-nums font-bold border transition-all cursor-pointer ${
+                    historyRange === opt.value
+                      ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                      : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5">
               <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Shipment:</span>
               {(
                 [
@@ -1185,9 +1212,9 @@ function LogisticsPage({
 
         {/* History Table */}
         <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
             <table className="w-full text-left text-xs font-sans">
-              <thead className="bg-secondary/50 text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border">
+              <thead className="bg-secondary/95 backdrop-blur text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border sticky top-0 z-10">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Logistics Ref #</th>
                   <th className="px-4 py-3 font-semibold">Purchase Date</th>

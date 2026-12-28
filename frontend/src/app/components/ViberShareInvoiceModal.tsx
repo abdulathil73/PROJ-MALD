@@ -8,8 +8,11 @@ import {
   buildViberDirectUrl,
   copyTextReliably,
   findCustomerForInvoice,
+  isMobileSharePreferred,
   openViberProtocol,
   resolveCustomerViberPhone,
+  triggerPdfBlobDownload,
+  uploadAndTryNativeViberPdf,
   uploadPdfForViberLink,
 } from "../utils/viberDirect";
 import { Select } from "./SearchableSelect";
@@ -145,17 +148,46 @@ export default function ViberShareInvoiceModal({
     }
   };
 
-  /** Primary action: open the customer's exact Viber chat with pre-typed invoice + direct PDF link ready for Enter. */
+  /** Primary action: send PDF via Viber (native API if configured, mobile file share, or desktop A5 PDF download + direct Viber chat with PDF link). */
   const handleDirectViber = async () => {
     setTouched(true);
     if (error) return;
     setSending(true);
     try {
       let resolvedPdfUrl = pdfUrl;
-      if (!resolvedPdfUrl && docRef.current) {
+      let sentViaApi = false;
+      let pdfBlob: Blob | null = file ? file : docRef.current ? docRef.current.output("blob") : null;
+
+      if (docRef.current) {
+        const baseMsg = buildInvoiceViberMessage({
+          invoice,
+          products,
+          activeCompanyId,
+          pdfUrl: null,
+        });
+        const uploaded = await uploadAndTryNativeViberPdf({
+          doc: docRef.current,
+          fileName,
+          phone: fullNumber,
+          caption: baseMsg,
+        });
+        if (uploaded.pdfUrl) {
+          resolvedPdfUrl = uploaded.pdfUrl;
+          setPdfUrl(uploaded.pdfUrl);
+        }
+        if (uploaded.blob) pdfBlob = uploaded.blob;
+        sentViaApi = uploaded.sentViaApi;
+      } else if (!resolvedPdfUrl && docRef.current) {
         resolvedPdfUrl = await uploadPdfForViberLink(docRef.current, fileName);
         if (resolvedPdfUrl) setPdfUrl(resolvedPdfUrl);
       }
+
+      if (sentViaApi) {
+        toast.success(`Invoice PDF (${fileName}) sent directly to ${fullNumber} on Viber!`, { duration: 6000 });
+        onClose();
+        return;
+      }
+
       const message = buildInvoiceViberMessage({
         invoice,
         products,
@@ -163,13 +195,28 @@ export default function ViberShareInvoiceModal({
         pdfUrl: resolvedPdfUrl,
       });
       await copyTextReliably(message);
+
+      if (file && isMobileSharePreferred() && canShareFile(file)) {
+        try {
+          await navigator.share({ files: [file], title: `Invoice ${invoiceNo}`, text: message });
+          toast.success(`Invoice PDF (${fileName}) shared to Viber for ${fullNumber}.`, { duration: 6000 });
+          onClose();
+          return;
+        } catch (err: any) {
+          if (err?.name === "AbortError") {
+            return;
+          }
+        }
+      }
+
+      const downloaded = pdfBlob ? triggerPdfBlobDownload(pdfBlob, fileName) : false;
       const viberUrl = buildViberDirectUrl(fullNumber, message);
       openViberProtocol(viberUrl);
       toast.success(
         resolvedPdfUrl
-          ? `Opening Viber chat for ${fullNumber} with invoice & PDF link ready — press Enter in Viber to send.`
-          : `Opening Viber chat for ${fullNumber} with invoice summary ready — press Enter in Viber to send.`,
-        { duration: 6000 }
+          ? `${downloaded ? `PDF (${fileName}) downloaded & ` : ""}Viber chat opened for ${fullNumber} with direct PDF link ready — press Enter in Viber to send (or drop the PDF file into chat).`
+          : `${downloaded ? `PDF (${fileName}) downloaded & ` : ""}Viber chat opened for ${fullNumber} — drag the downloaded PDF into Viber and press Enter.`,
+        { duration: 7000 }
       );
       onClose();
     } finally {

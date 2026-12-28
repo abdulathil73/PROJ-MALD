@@ -37,6 +37,7 @@ import {
   type BrsStatementRow,
 } from "../utils/brsEngine";
 import { Select } from "../components/SearchableSelect";
+import { sortHistoryNewestFirst } from "../utils/historySortUtils";
 
 interface BrsHistoryItem {
   id: string;
@@ -163,7 +164,7 @@ export default function BrsPage({
       });
       if (res.ok) {
         const data = await res.json();
-        setHistory(Array.isArray(data) ? data : []);
+        setHistory(Array.isArray(data) ? sortHistoryNewestFirst(data) : []);
       }
     } catch {
       // Non-fatal
@@ -1894,9 +1895,9 @@ export default function BrsPage({
                 No saved BRS snapshots yet. Upload a bank statement and click <strong>Save BRS</strong> to archive it.
               </div>
             ) : (
-              <div className="overflow-x-auto border border-border/60 rounded-lg">
+              <div className="overflow-x-auto max-h-[65vh] overflow-y-auto border border-border/60 rounded-lg">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-secondary/40 text-muted-foreground uppercase text-[10px] font-bold border-b border-border/60">
+                  <thead className="bg-secondary/95 backdrop-blur text-muted-foreground uppercase text-[10px] font-bold border-b border-border/60 sticky top-0 z-10">
                     <tr>
                       <th className="px-3 py-2.5">Saved Date</th>
                       <th className="px-3 py-2.5">BRS Title / File</th>

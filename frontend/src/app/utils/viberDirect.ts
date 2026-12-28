@@ -1,4 +1,4 @@
-import type { Customer, Product, StockEntry } from "../types";
+import type { Customer, Product, StockEntry, Supplier } from "../types";
 import {
   PRECONFIGURED_COMPANIES,
   fmtAmount,
@@ -245,6 +245,10 @@ export function buildInvoiceViberMessage({
     ...(refText ? [`Reference: ${refText}`] : []),
   ];
 
+  if (pdfUrl) {
+    lines.push("", `Invoice PDF (Open / Download):`, pdfUrl);
+  }
+
   if (itemLines.length > 0) {
     lines.push("", `Items (${itemsList.length}):`, ...itemLines);
   }
@@ -256,22 +260,92 @@ export function buildInvoiceViberMessage({
     }
   }
 
-  if (pdfUrl) {
-    lines.push("", `Invoice PDF:`, pdfUrl);
-  }
-
   lines.push("", "Thank you for your business!");
   return lines.join("\n");
 }
 
-/** Upload a generated jsPDF document to /api/uploads/viber-pdf and return an absolute viewable PDF URL. */
+/** Convert a Blob to a base64 string (without data URL prefix) for reliable JSON upload fallback. */
+async function blobToBase64(blob: Blob): Promise<string> {
+  if (typeof FileReader !== "undefined") {
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || "");
+        const idx = res.indexOf(",");
+        resolve(idx >= 0 ? res.slice(idx + 1) : res);
+      };
+      reader.onerror = () => reject(reader.error || new Error("FileReader failed"));
+      reader.readAsDataURL(blob);
+    });
+  }
+  const arrayBuf = await blob.arrayBuffer();
+  const bytes = new Uint8Array(arrayBuf);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return typeof btoa === "function" ? btoa(binary) : Buffer.from(bytes).toString("base64");
+}
+
+/** Safely resolve an absolute public URL from a server-returned relative upload path. */
+function resolveAbsolutePdfUrl(rawUrl: string, originOverride?: string): string {
+  if (/^https?:\/\//i.test(rawUrl)) return rawUrl;
+  const origin =
+    originOverride ||
+    (typeof window !== "undefined" && window.location?.origin ? window.location.origin : "");
+  return origin ? `${origin}${rawUrl}` : rawUrl;
+}
+
+/** Trigger an immediate browser file download for a PDF Blob (so desktop users have the PDF file ready in 1 click). */
+export function triggerPdfBlobDownload(blob: Blob, fileName: string): boolean {
+  try {
+    if (
+      typeof document === "undefined" ||
+      !document.body ||
+      typeof URL === "undefined" ||
+      typeof URL.createObjectURL !== "function"
+    ) {
+      return false;
+    }
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objUrl;
+    a.download = fileName || "Invoice.pdf";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => {
+      try {
+        URL.revokeObjectURL(objUrl);
+      } catch {}
+    }, 30_000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Detect mobile/tablet browsers where navigator.share({ files }) hands the raw PDF file directly to Viber. */
+export function isMobileSharePreferred(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+}
+
+/** Upload a generated jsPDF document to /api/uploads/viber-pdf (with automatic base64 JSON fallback) and return an absolute viewable PDF URL. */
 export async function uploadPdfForViberLink(
   doc: { output: (type: "blob") => Blob },
   fileName: string,
   originOverride?: string
 ): Promise<string | null> {
+  let blob: Blob;
   try {
-    const blob = doc.output("blob");
+    blob = doc.output("blob");
+  } catch {
+    return null;
+  }
+
+  // Primary: multipart/form-data upload
+  try {
     const form = new FormData();
     form.append("pdf", blob, fileName);
     form.append("fileName", fileName);
@@ -279,17 +353,98 @@ export async function uploadPdfForViberLink(
       method: "POST",
       body: form,
     });
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (data?.url) return resolveAbsolutePdfUrl(data.url, originOverride);
+    }
+  } catch {
+    // Fall through to base64 JSON upload fallback
+  }
+
+  // Fallback: JSON base64 upload (bypasses any proxy/FormData quirks)
+  try {
+    const pdfBase64 = await blobToBase64(blob);
+    const res = await fetch("/api/uploads/viber-pdf-base64", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pdfBase64, fileName }),
+    });
     if (!res.ok) return null;
     const data = await res.json().catch(() => null);
     if (!data?.url) return null;
-    if (/^https?:\/\//i.test(data.url)) return data.url;
-    const origin =
-      originOverride ||
-      (typeof window !== "undefined" && window.location?.origin ? window.location.origin : "");
-    return origin ? `${origin}${data.url}` : data.url;
+    return resolveAbsolutePdfUrl(data.url, originOverride);
   } catch {
     return null;
   }
+}
+
+/**
+ * Host a PDF and attempt server-side native Viber PDF file delivery (when Viber Business/Bot API is configured).
+ * Always returns the hosted absolute PDF URL when upload succeeds so 1-click Viber sharing never loses the PDF.
+ */
+export async function uploadAndTryNativeViberPdf({
+  doc,
+  fileName,
+  phone,
+  viberId,
+  caption,
+  originOverride,
+}: {
+  doc: { output: (type: "blob") => Blob };
+  fileName: string;
+  phone?: string;
+  viberId?: string;
+  caption?: string;
+  originOverride?: string;
+}): Promise<{ pdfUrl: string | null; sentViaApi: boolean; detail: string; blob: Blob | null }> {
+  let blob: Blob | null = null;
+  try {
+    blob = doc.output("blob");
+  } catch {
+    return { pdfUrl: null, sentViaApi: false, detail: "Could not render PDF blob.", blob: null };
+  }
+
+  const origin =
+    originOverride ||
+    (typeof window !== "undefined" && window.location?.origin ? window.location.origin : "");
+
+  try {
+    const pdfBase64 = await blobToBase64(blob);
+    const res = await fetch("/api/uploads/viber-send-pdf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pdfBase64,
+        fileName,
+        phone: normalizeViberPhone(phone),
+        viberId: viberId || "",
+        caption: caption || "",
+        origin,
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (data?.url || data?.publicUrl) {
+        const resolvedUrl = resolveAbsolutePdfUrl(data.publicUrl || data.url, originOverride);
+        return {
+          pdfUrl: resolvedUrl,
+          sentViaApi: Boolean(data.sentViaApi),
+          detail: String(data.detail || ""),
+          blob,
+        };
+      }
+    }
+  } catch {
+    // Fall back to standard PDF upload helper
+  }
+
+  const fallbackUrl = await uploadPdfForViberLink(doc, fileName, originOverride);
+  return {
+    pdfUrl: fallbackUrl,
+    sentViaApi: false,
+    detail: fallbackUrl ? "PDF hosted for Viber sharing." : "PDF upload failed.",
+    blob,
+  };
 }
 
 /** Copy text to clipboard with an execCommand fallback so async flows never lose the clipboard backup. */
@@ -340,29 +495,36 @@ export function openViberProtocol(viberUrl: string): void {
 }
 
 /**
- * 1-click direct Viber launcher for Sales Invoices / Quotations / Delivery Notes / Credit Notes.
+ * 1-click direct Viber PDF launcher for Sales Invoices / Quotations / Delivery Notes / Credit Notes.
  * - Looks up the customer's saved Viber/phone number automatically.
- * - Generates & hosts the official PDF so a direct clickable PDF link is included in the message.
- * - Copies the message to clipboard and opens the customer's Viber chat with the message pre-filled.
+ * - Builds the official A5 invoice PDF & hosts it on `/api/uploads/viber-pdfs/...` (with base64 retry).
+ * - If Viber Business/Bot API is configured on the server, dispatches the native PDF file directly in 1 click.
+ * - On mobile browsers supporting Web Share with files, hands the actual `.pdf` File straight to Viber.
+ * - On desktop, auto-downloads the A5 `.pdf` file (ready to drag/drop) AND opens the customer's exact Viber
+ *   chat with the direct clickable PDF link & summary pre-filled so pressing Enter sends immediately.
  * - Returns `{ status: "needs_phone" }` only when no phone number exists for that customer.
  */
 export async function sendInvoiceDirectToViber({
   invoice,
   products,
   customers = [],
+  suppliers = [],
   activeCompanyId,
   overridePhone,
 }: {
   invoice: StockEntry;
   products: Product[];
   customers?: Customer[];
+  suppliers?: Supplier[];
   activeCompanyId?: string;
   overridePhone?: string;
 }): Promise<{
-  status: "opened" | "needs_phone";
+  status: "sent_via_api" | "shared_file" | "opened" | "needs_phone";
   phone: string;
   customerName: string;
   pdfUrl: string | null;
+  pdfDownloaded?: boolean;
+  fileName?: string;
   message: string;
   viberUrl: string;
 }> {
@@ -387,11 +549,30 @@ export async function sendInvoiceDirectToViber({
     };
   }
 
+  const fileName = invoicePdfFileName(invoice);
   let pdfUrl: string | null = null;
+  let pdfBlob: Blob | null = null;
+  let sentViaApi = false;
+
+  const baseCaption = buildInvoiceViberMessage({
+    invoice,
+    products,
+    activeCompanyId,
+    pdfUrl: null,
+  });
+
   try {
-    const doc = await buildInvoicePdf(invoice, products, activeCompanyId, { customers });
-    const fileName = invoicePdfFileName(invoice);
-    pdfUrl = await uploadPdfForViberLink(doc, fileName);
+    const doc = await buildInvoicePdf(invoice, products, activeCompanyId, { customers, suppliers });
+    const uploaded = await uploadAndTryNativeViberPdf({
+      doc,
+      fileName,
+      phone: resolved.phone,
+      viberId: (matchedCustomer as any)?.viberId,
+      caption: baseCaption,
+    });
+    pdfUrl = uploaded.pdfUrl;
+    pdfBlob = uploaded.blob;
+    sentViaApi = uploaded.sentViaApi;
   } catch {
     pdfUrl = null;
   }
@@ -403,7 +584,59 @@ export async function sendInvoiceDirectToViber({
     pdfUrl,
   });
   const viberUrl = buildViberDirectUrl(resolved.phone, message);
+
+  if (sentViaApi) {
+    return {
+      status: "sent_via_api",
+      phone: resolved.phone,
+      customerName,
+      pdfUrl,
+      fileName,
+      message,
+      viberUrl,
+    };
+  }
+
   await copyTextReliably(message);
+
+  // Mobile browsers: try native OS share with the actual PDF File so Viber receives a real PDF attachment
+  if (pdfBlob && isMobileSharePreferred() && typeof File !== "undefined") {
+    try {
+      const pdfFile = new File([pdfBlob], fileName, { type: "application/pdf" });
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function" && navigator.canShare?.({ files: [pdfFile] })) {
+        await navigator.share({
+          files: [pdfFile],
+          title: `Invoice ${invoice.invoiceNo || ""}`.trim(),
+          text: message,
+        });
+        return {
+          status: "shared_file",
+          phone: resolved.phone,
+          customerName,
+          pdfUrl,
+          fileName,
+          message,
+          viberUrl,
+        };
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError") {
+        return {
+          status: "shared_file",
+          phone: resolved.phone,
+          customerName,
+          pdfUrl,
+          fileName,
+          message,
+          viberUrl,
+        };
+      }
+      // Fall through to direct Viber protocol if native share wasn't permitted
+    }
+  }
+
+  // Desktop (and mobile fallback): auto-download the A5 PDF file AND open the customer's exact Viber chat with PDF link pre-filled
+  const pdfDownloaded = pdfBlob ? triggerPdfBlobDownload(pdfBlob, fileName) : false;
   openViberProtocol(viberUrl);
 
   return {
@@ -411,6 +644,8 @@ export async function sendInvoiceDirectToViber({
     phone: resolved.phone,
     customerName,
     pdfUrl,
+    pdfDownloaded,
+    fileName,
     message,
     viberUrl,
   };

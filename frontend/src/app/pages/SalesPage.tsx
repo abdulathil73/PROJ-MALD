@@ -67,6 +67,12 @@ import {
 } from "../utils/stockTransferStatus";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { Select } from "../components/SearchableSelect";
+import {
+  HISTORY_RANGE_OPTIONS,
+  filterHistoryByRange,
+  sortHistoryNewestFirst,
+  type HistoryRangeFilter,
+} from "../utils/historySortUtils";
 
 function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, onSalesCashLockChange, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateStockTransferStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
@@ -142,11 +148,25 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         setViberShareInvoice(entry);
         return;
       }
+      if (result.status === "sent_via_api") {
+        toast.success(
+          `Invoice PDF (${result.fileName || "PDF"}) sent directly to ${result.customerName} (${result.phone}) on Viber!`,
+          { duration: 6000 }
+        );
+        return;
+      }
+      if (result.status === "shared_file") {
+        toast.success(
+          `Invoice PDF (${result.fileName || "PDF"}) handed to Viber share for ${result.customerName} (${result.phone}).`,
+          { duration: 6000 }
+        );
+        return;
+      }
       toast.success(
         result.pdfUrl
-          ? `Opening Viber chat for ${result.customerName} (${result.phone}) with invoice & PDF link ready — press Enter in Viber to send.`
-          : `Opening Viber chat for ${result.customerName} (${result.phone}) with invoice details ready — press Enter in Viber to send.`,
-        { duration: 6000 }
+          ? `${result.pdfDownloaded ? `PDF (${result.fileName}) downloaded & ` : ""}Viber opened for ${result.customerName} (${result.phone}) with direct PDF link ready — press Enter to send (or drop the PDF file into chat).`
+          : `${result.pdfDownloaded ? `PDF (${result.fileName}) downloaded & ` : ""}Viber opened for ${result.customerName} (${result.phone}) — attach the downloaded PDF and press Enter.`,
+        { duration: 7000 }
       );
     } finally {
       setViberLaunchingId(null);
@@ -253,6 +273,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   const [historySearch, setHistorySearch] = useState("");
   const [historyPaymentFilter, setHistoryPaymentFilter] = useState("all");
+  const [historyRange, setHistoryRange] = useState<HistoryRangeFilter>("all");
 
   const [selectedCustomerId, setSelectedCustomerId] = useDraftState(`${__draftScope}.selectedCustomerId`, "");
   const [salesPerson, setSalesPerson] = useDraftState(`${__draftScope}.salesPerson`, "");
@@ -315,7 +336,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [note, setNote] = useDraftState(`${__draftScope}.note`, "");
 
   const salesHistoryEntries = useMemo(() => {
-    return (entries || [])
+    const filtered = (entries || [])
       .filter(e => {
         if (transactionType === "credit_note") {
           return (
@@ -396,9 +417,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           return prodName.toLowerCase().includes(q);
         });
         return matchesInv || matchesPartner || matchesNote || matchesRef || matchesItems;
-      })
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [entries, transactionType, historySearch, historyPaymentFilter, products]);
+      });
+
+    return sortHistoryNewestFirst(filterHistoryByRange(filtered, historyRange));
+  }, [entries, transactionType, historySearch, historyPaymentFilter, historyRange, products]);
 
   const totalHistoryRevenue = useMemo(() => {
     return salesHistoryEntries.reduce((sum, e) => sum + getStockEntryGrandTotal(e), 0);
@@ -2868,30 +2890,49 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             <Search size={14} className="absolute left-3 top-2.5 text-muted-foreground" />
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto">
-            <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Payment Filter:</span>
-            {(["all", "cash", "credit", "transfer", "card"] as const).map(mode => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setHistoryPaymentFilter(mode)}
-                className={`px-2.5 py-1 rounded-md text-[10px] tabular-nums font-bold capitalize border transition-all ${
-                  historyPaymentFilter === mode
-                    ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                    : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
-                }`}
-              >
-                {mode}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Range:</span>
+              {HISTORY_RANGE_OPTIONS.map(opt => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setHistoryRange(opt.value)}
+                  className={`px-2 py-1 rounded-md text-[10px] tabular-nums font-bold border transition-all cursor-pointer ${
+                    historyRange === opt.value
+                      ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                      : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2 overflow-x-auto">
+              <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Payment Filter:</span>
+              {(["all", "cash", "credit", "transfer", "card"] as const).map(mode => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setHistoryPaymentFilter(mode)}
+                  className={`px-2.5 py-1 rounded-md text-[10px] tabular-nums font-bold capitalize border transition-all cursor-pointer ${
+                    historyPaymentFilter === mode
+                      ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                      : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
+                  }`}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
         {/* History Table */}
         <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
             <table className="w-full text-left text-xs font-sans">
-              <thead className="bg-secondary/50 text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border">
+              <thead className="bg-secondary/95 backdrop-blur text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border sticky top-0 z-10">
                 <tr>
                   <th className="px-4 py-3 font-semibold">{transactionType === "stock_transfer" ? "Transfer #" : "Invoice #"}</th>
                   <th className="px-4 py-3 font-semibold">{transactionType === "stock_transfer" ? "Transfer Date" : "Billing Date"}</th>

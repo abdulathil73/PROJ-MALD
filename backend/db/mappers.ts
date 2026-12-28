@@ -254,13 +254,16 @@ export function rowToEntry(r: any, items: InvoiceItem[], payments: { method: "ca
   if (r.created_at && !entry.createdAt) {
     entry.createdAt = r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at);
   }
+  if (r.seq_order !== undefined && r.seq_order !== null) {
+    entry.seqOrder = Number(r.seq_order);
+  }
   if (payments.length > 0) entry.payments = payments;
   return entry;
 }
 
 export function rowToVoucher(r: any): Voucher {
   const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
-  return {
+  const voucher: any = {
     ...extra,
     id: r.id,
     voucherNo: r.voucher_no,
@@ -273,11 +276,18 @@ export function rowToVoucher(r: any): Voucher {
     referenceNo: r.reference_no || "",
     narration: r.narration || "",
   };
+  if (r.created_at && !voucher.createdAt) {
+    voucher.createdAt = r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at);
+  }
+  if (r.seq_order !== undefined && r.seq_order !== null) {
+    voucher.seqOrder = Number(r.seq_order);
+  }
+  return voucher;
 }
 
 export function rowToSpoilage(r: any): SpoilageRecord {
   const extra = r.extra && typeof r.extra === "object" ? r.extra : {};
-  return {
+  const spoilage: any = {
     ...extra,
     id: r.id,
     spoilageNo: r.spoilage_no,
@@ -293,6 +303,13 @@ export function rowToSpoilage(r: any): SpoilageRecord {
     ...(r.logged_by ? { loggedBy: r.logged_by } : {}),
     ...(r.notes ? { notes: r.notes } : {}),
   };
+  if (r.created_at && !spoilage.createdAt) {
+    spoilage.createdAt = r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at);
+  }
+  if (r.seq_order !== undefined && r.seq_order !== null) {
+    spoilage.seqOrder = Number(r.seq_order);
+  }
+  return spoilage;
 }
 
 export function rowToUser(r: any): EmployeeUser & Record<string, any> {

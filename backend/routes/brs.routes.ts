@@ -107,7 +107,7 @@ router.get("/history", async (_req, res) => {
   try {
     await ensureBrsTable();
     const { rows } = await pool.query(
-      `SELECT * FROM brs_reconciliations ORDER BY seq_order DESC LIMIT 100`
+      `SELECT * FROM brs_reconciliations ORDER BY created_at DESC, seq_order DESC`
     );
     res.json(
       rows.map((r) => ({

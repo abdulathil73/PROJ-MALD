@@ -16,6 +16,12 @@ import {
 } from "../utils/voucherUtils";
 import { classifyMasterLedgers, findConnectedLedger, useMasterLedgers } from "../utils/masterLedgers";
 import { Select } from "../components/SearchableSelect";
+import {
+  HISTORY_RANGE_OPTIONS,
+  filterHistoryByRange,
+  sortHistoryNewestFirst,
+  type HistoryRangeFilter,
+} from "../utils/historySortUtils";
 
 function voucherTypeToPage(type: VoucherType): string {
   return type === "usd_contra" ? "vouchers-usd-contra" : `vouchers-${type}`;
@@ -64,6 +70,7 @@ function VouchersPage({
   const debitAccountInputRef = useRef<any>(null);
   const [registerFilter, setRegisterFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [historyRange, setHistoryRange] = useState<HistoryRangeFilter>("all");
 
   // Form State
   const [formType, setFormType] = useDraftState<VoucherType>(`${__draftScope}.formType`, () => pageToVoucherType(currentPage));
@@ -418,7 +425,7 @@ function VouchersPage({
   };
 
   const filteredVouchers = useMemo(() => {
-    return (vouchers || []).filter(v => {
+    const filtered = (vouchers || []).filter(v => {
       let matchesType = true;
       if (currentPage === "vouchers-receipt") matchesType = v.type === "receipt";
       else if (currentPage === "vouchers-payment") matchesType = v.type === "payment";
@@ -439,7 +446,8 @@ function VouchersPage({
         (v.referenceNo || "").toLowerCase().includes(q)
       );
     });
-  }, [vouchers, currentPage, registerFilter, searchQuery]);
+    return sortHistoryNewestFirst(filterHistoryByRange(filtered, historyRange));
+  }, [vouchers, currentPage, registerFilter, searchQuery, historyRange]);
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
@@ -877,7 +885,23 @@ function VouchersPage({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1">
+              {HISTORY_RANGE_OPTIONS.map(opt => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setHistoryRange(opt.value)}
+                  className={`px-2 py-1 rounded-md text-[10px] font-bold border transition-all cursor-pointer ${
+                    historyRange === opt.value
+                      ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                      : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
             <div className="relative">
               <Search size={14} className="absolute left-2.5 top-2.5 text-muted-foreground" />
               <input
@@ -916,9 +940,9 @@ function VouchersPage({
         </div>
 
         {/* Table of Vouchers */}
-        <div className="overflow-x-auto border border-border/60 rounded-lg">
+        <div className="overflow-x-auto max-h-[70vh] overflow-y-auto border border-border/60 rounded-lg">
           <table className="w-full text-left text-xs">
-            <thead className="bg-secondary/40 text-muted-foreground tabular-nums font-bold uppercase text-[10px] border-b border-border/60">
+            <thead className="bg-secondary/95 backdrop-blur text-muted-foreground tabular-nums font-bold uppercase text-[10px] border-b border-border/60 sticky top-0 z-10">
               <tr>
                 <th className="px-3.5 py-2.5">Date</th>
                 <th className="px-3.5 py-2.5">Voucher #</th>

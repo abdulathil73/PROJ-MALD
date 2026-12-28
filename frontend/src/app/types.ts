@@ -205,6 +205,7 @@ export interface StockEntry {
   isBilled?: boolean;
   createdAt?: string;
   postedAt?: string;
+  seqOrder?: number;
   holdExpiresAt?: string;
   deliveryNoteNo?: string;
   poNo?: string;
@@ -242,6 +243,8 @@ export interface Voucher {
   currency?: "MVR" | "USD" | string;
   usdAmount?: number;
   exchangeRate?: number;
+  createdAt?: string;
+  seqOrder?: number;
 }
 
 
@@ -283,6 +286,8 @@ export interface SpoilageRecord {
   loggedBy?: string;
   notes?: string;
   items?: SpoilageItem[];
+  createdAt?: string;
+  seqOrder?: number;
 }
 
 export interface Analytics {

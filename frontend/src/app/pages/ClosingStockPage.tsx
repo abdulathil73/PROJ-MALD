@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import {
-  Calendar, Lock, CircleCheck, History, Boxes, RefreshCw, Warehouse, AlertTriangle, ChevronDown, ChevronUp, Plus, X, CornerDownLeft
+  Calendar, Lock, CircleCheck, History, Boxes, RefreshCw, Warehouse, AlertTriangle, ChevronDown, ChevronUp, Plus, X, CornerDownLeft, Search
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Product, StockEntry } from "../types";
@@ -41,6 +41,12 @@ import {
   type PhysicalGodownInfo,
 } from "../utils/physicalStockUtils";
 import { Select } from "../components/SearchableSelect";
+import {
+  HISTORY_RANGE_OPTIONS,
+  filterHistoryByRange,
+  sortHistoryNewestFirst,
+  type HistoryRangeFilter,
+} from "../utils/historySortUtils";
 
 // ─── Daily Closing / Physical Stock Reconciliation & Opening Balance Ledger ───
 
@@ -75,15 +81,45 @@ interface DailyClosingStockItem {
   isDraft?: boolean;
 }
 
+interface PhysicalStockHistoryEntryItem {
+  productId: string;
+  productName: string;
+  category?: string;
+  unit: string;
+  openingStock: number;
+  addedQty: number;
+  enteredPhysicalQty?: number;
+  unitQty?: number | null;
+  packMultiplier?: number | null;
+  packSpec?: string | null;
+  physicalClosing: number;
+  systemStock?: number;
+  variance: number;
+  varianceVal?: number;
+  pricePerUnit: number;
+  expiryDate?: string;
+  expiryDates?: string[];
+  expiryBatches?: PhysicalExpiryBatchSaved[];
+  godownBreakdown?: Record<string, number>;
+  isDraft?: boolean;
+}
+
 interface DailyClosingStockRecord {
   id: string;
   date: string;
   companyId: string;
   godownId: string;
   items: DailyClosingStockItem[];
+  entryItems?: PhysicalStockHistoryEntryItem[];
+  enteredCount?: number;
+  totalAddedQty?: number;
+  totalAddedVal?: number;
   postedAt: string;
   postedBy: string;
+  seqOrder?: number;
   status?: "draft" | "posted";
+  sourceType?: "closing_record" | "stock_entry";
+  refNo?: string;
 }
 
 function ClosingStockPage({
@@ -132,6 +168,10 @@ function ClosingStockPage({
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [activeTab, setActiveTab] = useState<"reconciliation" | "history">("reconciliation");
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
+  const [showAllProductsInLogId, setShowAllProductsInLogId] = useState<Record<string, boolean>>({});
+  const [historySearch, setHistorySearch] = useState<string>("");
+  const [historyGodownFilter, setHistoryGodownFilter] = useState<string>("all");
+  const [historyRange, setHistoryRange] = useState<HistoryRangeFilter>("all");
 
   const [closingRecords, setClosingRecords] = useState<DailyClosingStockRecord[]>([]);
   const [serverGodowns, setServerGodowns] = useState<Array<{ id?: string; code?: string; name?: string; location?: string }>>([]);
@@ -291,7 +331,7 @@ function ClosingStockPage({
             }
           })
         );
-        if (!cancelled) setClosingRecords(all);
+        if (!cancelled) setClosingRecords(sortHistoryNewestFirst(all));
         return;
       }
       try {
@@ -299,9 +339,10 @@ function ClosingStockPage({
         if (!cancelled && res.ok) {
           const rows = await res.json().catch(() => []);
           if (Array.isArray(rows)) {
-            setClosingRecords(rows);
-            localStorage.setItem(`company_${activeCompanyId}_daily_closing_stocks`, JSON.stringify(rows));
-            localStorage.setItem("daily_closing_stocks", JSON.stringify(rows));
+            const sortedRows = sortHistoryNewestFirst(rows);
+            setClosingRecords(sortedRows);
+            localStorage.setItem(`company_${activeCompanyId}_daily_closing_stocks`, JSON.stringify(sortedRows));
+            localStorage.setItem("daily_closing_stocks", JSON.stringify(sortedRows));
             return;
           }
         }
@@ -454,16 +495,16 @@ function ClosingStockPage({
       }
     }
 
-    // 1. Today's saved/posted record (when Post closing is clicked, openingStock updates to that product's posted qty;
-    //    while draft entries are pending post, openingStock stays at the pre-post opening balance).
-    const sameDayRecord = closingRecords.find(
+    // 1. Today's saved/posted records (newest-first; checks across drafts & same-day postings so partial drafts never mask earlier posted items)
+    const sameDayRecords = closingRecords.filter(
       (r) =>
         r &&
         r.date === targetDateStr &&
         (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
         matchesRecordGodown(r.godownId, godownId)
     );
-    if (sameDayRecord && Array.isArray(sameDayRecord.items)) {
+    for (const sameDayRecord of sameDayRecords) {
+      if (!Array.isArray(sameDayRecord.items)) continue;
       const sameDayItem = sameDayRecord.items.find((i) => i.productId === productId);
       if (sameDayItem) {
         return resolveSameDayItemOpeningStock(sameDayItem);
@@ -509,15 +550,16 @@ function ClosingStockPage({
       return 0;
     }
 
-    // 1. Same-day closing record for this godown
-    const sameDayRecord = closingRecords.find(
+    // 1. Same-day closing records for this godown (newest-first)
+    const sameDayRecords = closingRecords.filter(
       (r) =>
         r &&
         r.date === targetDateStr &&
         (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
         matchesRecordGodown(r.godownId, godownId)
     );
-    if (sameDayRecord && Array.isArray(sameDayRecord.items)) {
+    for (const sameDayRecord of sameDayRecords) {
+      if (!Array.isArray(sameDayRecord.items)) continue;
       const sameDayItem = sameDayRecord.items.find((i) => i.productId === productId);
       if (sameDayItem) {
         if (sameDayItem.isDraft === true) {
@@ -610,7 +652,7 @@ function ClosingStockPage({
   const reconciliationItems = useMemo(() => {
     const prevDateStr = getPreviousDateStr(selectedDate);
 
-    const existingRecord = closingRecords.find(
+    const sameDayRecords = closingRecords.filter(
       (r) =>
         r &&
         r.date === selectedDate &&
@@ -618,7 +660,7 @@ function ClosingStockPage({
         matchesRecordGodown(r.godownId, selectedGodown)
     );
 
-    const prevRecord = closingRecords.find(
+    const prevRecords = closingRecords.filter(
       (r) =>
         r &&
         r.date === prevDateStr &&
@@ -635,8 +677,12 @@ function ClosingStockPage({
       // System stock = net inward/outward from Purchases & Sales only (excludes direct physical stock entries)
       const systemStock = getSystemStockForProduct(systemStockIndex, pId, selectedGodown);
 
-      const savedItem = existingRecord?.items?.find((i) => i.productId === pId);
-      const prevItem = prevRecord?.items?.find((i) => i.productId === pId);
+      const savedItem = sameDayRecords
+        .map((r) => r.items?.find((i) => i.productId === pId))
+        .find((hit) => Boolean(hit));
+      const prevItem = prevRecords
+        .map((r) => r.items?.find((i) => i.productId === pId))
+        .find((hit) => Boolean(hit));
 
       const packInfo = getProductPackXMultiplier(prod);
       const currentGodownStock = getProductStockForGodown(prod, selectedGodown);
@@ -1098,12 +1144,19 @@ function ClosingStockPage({
           const data = await res.json();
           if (data?.record) {
             setClosingRecords((prev) => {
-              const nextRecords = [
+              // Replace only matching draft record or same ID — never delete previously posted physical stock history!
+              const nextRecords = sortHistoryNewestFirst([
                 data.record,
                 ...prev.filter(
-                  (r) => !(r.date === targetDate && matchesRecordGodown(r.godownId, normalizedTargetGodown))
+                  (r) =>
+                    r.id !== data.record.id &&
+                    !(
+                      r.status === "draft" &&
+                      r.date === targetDate &&
+                      matchesRecordGodown(r.godownId, normalizedTargetGodown)
+                    )
                 ),
-              ];
+              ]);
               localStorage.setItem(`company_${activeCompanyId}_daily_closing_stocks`, JSON.stringify(nextRecords));
               localStorage.setItem("daily_closing_stocks", JSON.stringify(nextRecords));
               return nextRecords;
@@ -1293,12 +1346,62 @@ function ClosingStockPage({
         };
       });
 
+      const entryItems: PhysicalStockHistoryEntryItem[] = reconciliationItems
+        .filter((item) => item.pendingAddQty > 0 || item.hasPendingEntry)
+        .map((item) => {
+          const addedQty = Math.max(0, item.pendingAddQty);
+          const nextPhysicalStock = roundPhysicalQty(item.storedPhysicalStock + addedQty);
+          const nextGodownStock = roundPhysicalQty(item.currentGodownStock + addedQty);
+          const updatedBreakdown = { ...item.godownBreakdown };
+          updatedBreakdown[normalizedSelectedGodown] = nextGodownStock;
+          return {
+            productId: item.productId,
+            productName: item.productName,
+            category: item.category,
+            unit: item.unit,
+            openingStock: item.opening,
+            addedQty,
+            enteredPhysicalQty: item.inputPhysicalQty ?? 0,
+            unitQty: item.isUnitQtyActive ? (item.inputUnitQty ?? undefined) : undefined,
+            packMultiplier: item.packMultiplier ?? undefined,
+            packSpec: item.packSpec ?? undefined,
+            physicalClosing: nextPhysicalStock,
+            systemStock: item.systemStock,
+            variance: item.variance,
+            varianceVal: item.varianceVal,
+            pricePerUnit: item.pricePerUnit,
+            expiryDate: item.expiryDate || undefined,
+            expiryDates: item.expiryDates.length > 0 ? item.expiryDates : undefined,
+            expiryBatches:
+              item.batches.some((b) => b.effectiveQty > 0 || Boolean(b.expiryDate))
+                ? item.batches
+                    .filter((b) => b.effectiveQty > 0 || Boolean(b.expiryDate))
+                    .map((b) => ({
+                      expiryDate: b.expiryDate || undefined,
+                      enteredPhysicalQty: b.inputPhysicalQty ?? 0,
+                      unitQty: item.isUnitQtyActive ? (b.inputUnitQty ?? 0) : undefined,
+                      effectiveQty: b.effectiveQty,
+                    }))
+                : undefined,
+            godownBreakdown: updatedBreakdown,
+            isDraft: false,
+          };
+        });
+      const totalAddedQty = roundPhysicalQty(entryItems.reduce((sum, it) => sum + (it.addedQty || 0), 0));
+      const totalAddedVal = roundPhysicalQty(
+        entryItems.reduce((sum, it) => sum + (it.addedQty || 0) * (Number(it.pricePerUnit) || 0), 0)
+      );
+
       const newRecord: DailyClosingStockRecord = {
         id: recordId,
         date: selectedDate,
         companyId: activeCompanyId,
         godownId: normalizedSelectedGodown,
         items: itemsToSave,
+        entryItems,
+        enteredCount: entryItems.length,
+        totalAddedQty,
+        totalAddedVal,
         postedAt: new Date().toISOString(),
         postedBy: "Merchant Admin",
         status: "posted",
@@ -1319,12 +1422,19 @@ function ClosingStockPage({
       }
       const saved = await res.json().catch(() => newRecord);
       setClosingRecords((prev) => {
-        const updatedRecords = [
+        // Keep all previously posted entries in Physical Stock History; remove only drafts replaced by this posting
+        const updatedRecords = sortHistoryNewestFirst([
           saved,
           ...prev.filter(
-            (r) => !(r.date === selectedDate && matchesRecordGodown(r.godownId, normalizedSelectedGodown))
+            (r) =>
+              r.id !== saved.id &&
+              !(
+                (r.status === "draft" || (Array.isArray(r.items) && r.items.length > 0 && r.items.every((it) => it.isDraft))) &&
+                r.date === selectedDate &&
+                matchesRecordGodown(r.godownId, normalizedSelectedGodown)
+              )
           ),
-        ];
+        ]);
         localStorage.setItem(`company_${activeCompanyId}_daily_closing_stocks`, JSON.stringify(updatedRecords));
         localStorage.setItem("daily_closing_stocks", JSON.stringify(updatedRecords));
         return updatedRecords;
@@ -1373,6 +1483,147 @@ function ClosingStockPage({
     }
   };
 
+  // Unified Physical Stock Entries History: combines all closing_stocks postings/drafts + any legacy
+  // standalone physical_adjustment / physical_stock entries from stock_entries, strictly newest on top.
+  const unifiedPhysicalHistory = useMemo<DailyClosingStockRecord[]>(() => {
+    const existingKeys = new Set<string>();
+    const combined: DailyClosingStockRecord[] = (closingRecords || []).map((rec) => {
+      const gNorm = normalizePhysicalGodownCode(rec.godownId || "all");
+      existingKeys.add(`${rec.date || ""}::${gNorm}`);
+      return {
+        ...rec,
+        sourceType: "closing_record",
+      };
+    });
+
+    // Group legacy standalone physical_adjustment stock entries by (date, godown) when no closing_stocks record covers them
+    const legacyGroups = new Map<string, StockEntry[]>();
+    (entries || []).forEach((e) => {
+      if (!e) return;
+      const sub = String(e.subType || "").toLowerCase();
+      const idStr = String(e.id || "").toLowerCase();
+      if (sub !== "physical_adjustment" && sub !== "physical_stock" && !idStr.startsWith("phys_adj_")) return;
+      const eDate = (e.date || "").split("T")[0];
+      const gNorm = normalizePhysicalGodownCode(e.godown || e.items?.[0]?.godown || "all");
+      const groupKey = `${eDate}::${gNorm}`;
+      if (existingKeys.has(groupKey)) return;
+      const arr = legacyGroups.get(groupKey) || [];
+      arr.push(e);
+      legacyGroups.set(groupKey, arr);
+    });
+
+    legacyGroups.forEach((groupEntries, key) => {
+      const [eDate, gNorm] = key.split("::");
+      const items: DailyClosingStockItem[] = [];
+      const entryItems: PhysicalStockHistoryEntryItem[] = [];
+      let totalAddedQty = 0;
+      let totalAddedVal = 0;
+      let latestPostedAt = "";
+      let maxSeq = 0;
+
+      groupEntries.forEach((e) => {
+        if (e.createdAt && e.createdAt > latestPostedAt) latestPostedAt = e.createdAt;
+        if (typeof e.seqOrder === "number" && e.seqOrder > maxSeq) maxSeq = e.seqOrder;
+        const lineItems =
+          Array.isArray(e.items) && e.items.length > 0
+            ? e.items
+            : e.productId
+            ? [{ productId: e.productId, godown: e.godown, quantity: e.quantity || 0, pricePerUnit: e.pricePerUnit || 0, expiryDate: e.expiryDate }]
+            : [];
+        lineItems.forEach((it: any) => {
+          const prod = (products || []).find((p) => p && p.id === it.productId);
+          const qty = Math.max(0, Number(it.quantity) || 0);
+          const price = Number(it.pricePerUnit ?? prod?.buyPrice ?? 0);
+          const unit = it.unit || prod?.unit || "unit";
+          const prodName = prod?.name || it.productName || "Product";
+          totalAddedQty += qty;
+          totalAddedVal += qty * price;
+          const mappedItem: DailyClosingStockItem = {
+            productId: it.productId,
+            productName: prodName,
+            category: prod?.category || "",
+            unit,
+            openingStock: 0,
+            stockIn: 0,
+            stockOut: 0,
+            expectedClosing: qty,
+            physicalClosing: qty,
+            enteredPhysicalQty: qty,
+            consumption: 0,
+            consumptionVal: 0,
+            variance: 0,
+            varianceVal: 0,
+            pricePerUnit: price,
+            expiryDate: it.expiryDate || e.expiryDate || undefined,
+            expiryDates: Array.isArray(it.expiryDates) ? it.expiryDates : undefined,
+            godownBreakdown: gNorm ? { [gNorm]: qty } : undefined,
+            isDraft: false,
+          };
+          items.push(mappedItem);
+          entryItems.push({
+            productId: it.productId,
+            productName: prodName,
+            category: prod?.category || "",
+            unit,
+            openingStock: 0,
+            addedQty: qty,
+            enteredPhysicalQty: qty,
+            physicalClosing: qty,
+            variance: 0,
+            varianceVal: 0,
+            pricePerUnit: price,
+            expiryDate: it.expiryDate || e.expiryDate || undefined,
+            expiryDates: Array.isArray(it.expiryDates) ? it.expiryDates : undefined,
+            godownBreakdown: gNorm ? { [gNorm]: qty } : undefined,
+            isDraft: false,
+          });
+        });
+      });
+
+      combined.push({
+        id: `legacy_phys_${eDate}_${gNorm}`,
+        date: eDate,
+        companyId: activeCompanyId,
+        godownId: gNorm || "all",
+        items,
+        entryItems,
+        enteredCount: entryItems.length,
+        totalAddedQty: roundPhysicalQty(totalAddedQty),
+        totalAddedVal: roundPhysicalQty(totalAddedVal),
+        postedAt: latestPostedAt || `${eDate}T00:00:00.000Z`,
+        postedBy: "Physical Stock Adjustment",
+        seqOrder: maxSeq,
+        status: "posted",
+        sourceType: "stock_entry",
+        refNo: groupEntries[0]?.invoiceNo || `PHY-${eDate.replace(/-/g, "").slice(2)}-${gNorm}`,
+      });
+    });
+
+    return sortHistoryNewestFirst(combined);
+  }, [closingRecords, entries, products, activeCompanyId]);
+
+  const filteredPhysicalHistory = useMemo(() => {
+    const ranged = filterHistoryByRange(unifiedPhysicalHistory, historyRange);
+    return ranged.filter((rec) => {
+      if (historyGodownFilter !== "all" && !matchesRecordGodown(rec.godownId, historyGodownFilter)) {
+        return false;
+      }
+      if (historySearch.trim()) {
+        const q = historySearch.toLowerCase().trim();
+        const dateStr = `${rec.date || ""} ${formatISOToDDMMYYYY(rec.date || "")}`.toLowerCase();
+        const gLabel = getGodownLabel(rec.godownId).toLowerCase();
+        const postedBy = String(rec.postedBy || "").toLowerCase();
+        const refStr = String(rec.refNo || rec.id || "").toLowerCase();
+        const itemsPool = Array.isArray(rec.entryItems) && rec.entryItems.length > 0 ? rec.entryItems : rec.items || [];
+        const hasItemMatch = itemsPool.some((it: any) =>
+          String(it?.productName || "").toLowerCase().includes(q)
+        );
+        return dateStr.includes(q) || gLabel.includes(q) || postedBy.includes(q) || refStr.includes(q) || hasItemMatch;
+      }
+      return true;
+    });
+  }, [unifiedPhysicalHistory, historyRange, historyGodownFilter, historySearch]);
+
   // Category filter options: every category in the Category catalog (plus any category a product uses),
   // shown in CAPS, without duplicates, in alphabetical order.
   const masterCategories = useMemo(
@@ -1399,7 +1650,7 @@ function ClosingStockPage({
           <p className="text-xs text-muted-foreground mt-0.5">
             Enter physical counts and multiple expiry dates, compare{" "}
             <strong className="text-foreground font-medium">Physical stock vs System stock</strong>, and click{" "}
-            <strong className="text-foreground font-medium">Post closing</strong> to store stock in the selected godown &amp; update Opening.
+            <strong className="text-foreground font-medium">Post closing</strong> to store stock in the selected godown &amp; log in Physical Stock History.
           </p>
         </div>
 
@@ -1421,7 +1672,7 @@ function ClosingStockPage({
               activeTab === "history" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <History size={14} /> Closing logs ({closingRecords.length})
+            <History size={14} /> Physical Stock History ({unifiedPhysicalHistory.length})
           </button>
         </div>
       </div>
@@ -2643,30 +2894,193 @@ function ClosingStockPage({
               </table>
             </div>
           </div>
+
+          {/* Quick Recent Physical Stock History Preview (Newest on Top) */}
+          <div className="bg-card border border-border rounded-lg p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                <History size={15} className="text-primary" />
+                <span>Recent Physical Stock Entries History ({unifiedPhysicalHistory.length})</span>
+                <span className="text-[10px] font-normal text-muted-foreground">Newest on top</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab("history")}
+                className="px-2.5 py-1 rounded-md border border-border bg-secondary hover:bg-secondary/80 text-foreground text-[11px] font-semibold cursor-pointer"
+              >
+                Open Full History ({unifiedPhysicalHistory.length})
+              </button>
+            </div>
+            {unifiedPhysicalHistory.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-2">
+                No physical stock entries posted yet. Enter counts above and click <strong className="text-foreground">Post closing</strong> to save your first entry to history.
+              </p>
+            ) : (
+              <div className="max-h-48 overflow-y-auto divide-y divide-border/60 border border-border/60 rounded-md">
+                {unifiedPhysicalHistory.slice(0, 10).map((rec) => {
+                  const enteredList =
+                    Array.isArray(rec.entryItems) && rec.entryItems.length > 0
+                      ? rec.entryItems
+                      : (rec.items || []).filter(
+                          (it) =>
+                            (Number(it.enteredPhysicalQty) || 0) > 0 ||
+                            (Number(it.unitQty) || 0) > 0 ||
+                            (Number(it.pendingAddQty) || 0) > 0
+                        );
+                  const addedQtyTotal =
+                    typeof rec.totalAddedQty === "number" && rec.totalAddedQty > 0
+                      ? rec.totalAddedQty
+                      : enteredList.reduce(
+                          (s, it: any) =>
+                            s + (Number(it.addedQty ?? it.unitQty ?? it.enteredPhysicalQty ?? 0) || 0),
+                          0
+                        );
+                  const isDraftRec = rec.status === "draft" || (rec.items || []).some((i) => i.isDraft);
+                  return (
+                    <div
+                      key={rec.id}
+                      onClick={() => {
+                        setActiveTab("history");
+                        setExpandedLogId(rec.id);
+                      }}
+                      className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-secondary/40 cursor-pointer transition-colors"
+                    >
+                      <div className="flex items-center gap-2 flex-wrap tabular-nums">
+                        <span className="font-semibold text-foreground">{formatISOToDDMMYYYY(rec.date) || rec.date}</span>
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-primary/10 text-primary border border-primary/25">
+                          {getGodownLabel(rec.godownId)}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {enteredList.length > 0
+                            ? `${enteredList.length} entered item${enteredList.length === 1 ? "" : "s"}`
+                            : `${rec.items?.length || 0} monitored items`}
+                        </span>
+                        {addedQtyTotal > 0 && (
+                          <span className="font-semibold text-primary">+{fmtQty(addedQtyTotal)} qty</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 tabular-nums">
+                        <span className="text-[11px] text-muted-foreground">{formatDateTimeDDMMYYYY(rec.postedAt)}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                            isDraftRec
+                              ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25"
+                              : "bg-primary/10 text-primary border-primary/25"
+                          }`}
+                        >
+                          {isDraftRec ? "Draft" : "Posted"}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </>
       )}
 
       {activeTab === "history" && (
         <div className="bg-card border border-border rounded-lg p-4 space-y-4">
-          <div className="flex justify-between items-center border-b border-border pb-3">
-            <h3 className="font-semibold text-sm text-foreground flex items-center gap-2">
-              <History size={16} className="text-primary" /> Saved daily closing stock logs ({closingRecords.length})
-            </h3>
+          <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 border-b border-border pb-3">
+            <div>
+              <h3 className="font-semibold text-sm text-foreground flex items-center gap-2">
+                <History size={16} className="text-primary" /> Physical Stock Entries History ({filteredPhysicalHistory.length})
+              </h3>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Every physical stock entry &amp; daily closing log — newest on top, scrollable across 3+ months of history.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {HISTORY_RANGE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setHistoryRange(opt.value)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    historyRange === opt.value
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          {closingRecords.length === 0 ? (
+          {/* Search & Godown Filter Bar */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search size={14} className="absolute left-3 top-2.5 text-muted-foreground" />
+              <input
+                type="text"
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+                placeholder="Search physical stock history by product, godown, date, posted by..."
+                className="w-full pl-9 pr-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+            </div>
+            <Select
+              value={historyGodownFilter}
+              onChange={(e) => setHistoryGodownFilter(e.target.value)}
+              className="px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold sm:w-52"
+            >
+              <option value="all">All Godowns</option>
+              {allGodowns.map((g) => (
+                <option key={g.code} value={g.code}>
+                  {formatGodownOptionLabel(g)}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          {filteredPhysicalHistory.length === 0 ? (
             <div className="py-12 px-4 text-center text-muted-foreground text-xs space-y-1.5">
               <Boxes size={28} className="mx-auto opacity-35 mb-1.5" />
-              <p className="font-semibold text-foreground text-sm">No daily closing stock entries posted yet</p>
+              <p className="font-semibold text-foreground text-sm">
+                {unifiedPhysicalHistory.length === 0
+                  ? "No physical stock entries posted yet"
+                  : "No physical stock entries match the active search or date filter"}
+              </p>
               <p>
-                Switch to the Physical Stock tab, verify physical counts and expiry dates, and click Post closing to lock your first daily snapshot.
+                Switch to the Physical Stock tab, enter physical counts and expiry dates, and click Post closing to log your physical stock entry.
               </p>
             </div>
           ) : (
-            <div className="space-y-2.5">
-              {closingRecords.map((rec) => {
+            <div className="space-y-2.5 max-h-[70vh] overflow-y-auto pr-1">
+              {filteredPhysicalHistory.map((rec) => {
                 const isExpanded = expandedLogId === rec.id;
+                const enteredOnlyItems: any[] =
+                  Array.isArray(rec.entryItems) && rec.entryItems.length > 0
+                    ? rec.entryItems
+                    : (rec.items || []).filter(
+                        (i) =>
+                          (Number(i.enteredPhysicalQty) || 0) > 0 ||
+                          (Number(i.unitQty) || 0) > 0 ||
+                          (Number(i.pendingAddQty) || 0) > 0
+                      );
+                const hasFilteredEntered = enteredOnlyItems.length > 0 && enteredOnlyItems.length < (rec.items?.length || 0);
+                const showAllProducts = Boolean(showAllProductsInLogId[rec.id]) || enteredOnlyItems.length === 0;
+                const displayItems = showAllProducts ? rec.items || [] : enteredOnlyItems;
                 const withExpiryCount = (rec.items || []).filter((i) => Boolean(i.expiryDate)).length;
+                const totalAddedQty =
+                  typeof rec.totalAddedQty === "number" && rec.totalAddedQty > 0
+                    ? rec.totalAddedQty
+                    : enteredOnlyItems.reduce(
+                        (sum, it: any) => sum + (Number(it.addedQty ?? it.unitQty ?? it.enteredPhysicalQty ?? 0) || 0),
+                        0
+                      );
+                const totalAddedVal =
+                  typeof rec.totalAddedVal === "number" && rec.totalAddedVal > 0
+                    ? rec.totalAddedVal
+                    : enteredOnlyItems.reduce(
+                        (sum, it: any) =>
+                          sum +
+                          (Number(it.addedQty ?? it.unitQty ?? it.enteredPhysicalQty ?? 0) || 0) *
+                            (Number(it.pricePerUnit) || 0),
+                        0
+                      );
                 return (
                   <div key={rec.id} className="p-3.5 bg-secondary/35 border border-border rounded-lg space-y-2 text-xs">
                     <div className="flex flex-wrap justify-between items-center gap-2 border-b border-border/70 pb-2">
@@ -2676,10 +3090,20 @@ function ClosingStockPage({
                         <span className="text-[11px] font-medium px-2 py-0.5 bg-primary/10 text-primary border border-primary/25 rounded">
                           {getGodownLabel(rec.godownId)}
                         </span>
+                        {rec.refNo && (
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 bg-card border border-border rounded text-muted-foreground">
+                            {rec.refNo}
+                          </span>
+                        )}
+                        {totalAddedQty > 0 && (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 rounded">
+                            +{fmtQty(totalAddedQty)} added{totalAddedVal > 0 ? ` (${fmt(totalAddedVal)})` : ""}
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-xs text-muted-foreground tabular-nums">
-                          Posted: {formatDateTimeDDMMYYYY(rec.postedAt)}
+                          Posted: {formatDateTimeDDMMYYYY(rec.postedAt)}{rec.postedBy ? ` · ${rec.postedBy}` : ""}
                         </span>
                         <button
                           type="button"
@@ -2687,14 +3111,24 @@ function ClosingStockPage({
                           className="px-2 py-1 rounded border border-border bg-card hover:bg-secondary text-foreground text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
                         >
                           {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                          {isExpanded ? "Hide items" : "View items"}
+                          {isExpanded
+                            ? "Hide items"
+                            : enteredOnlyItems.length > 0
+                            ? `View ${enteredOnlyItems.length} entered item${enteredOnlyItems.length === 1 ? "" : "s"}`
+                            : `View items (${rec.items?.length || 0})`}
                         </button>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs tabular-nums pt-1">
                       <div>
-                        Total items: <strong className="text-foreground">{rec.items?.length || 0}</strong>
+                        Entered items:{" "}
+                        <strong className="text-foreground">
+                          {enteredOnlyItems.length > 0 ? enteredOnlyItems.length : rec.items?.length || 0}
+                        </strong>
+                        {hasFilteredEntered && (
+                          <span className="text-muted-foreground"> / {rec.items?.length || 0}</span>
+                        )}
                       </div>
                       <div>
                         With expiry: <strong className="text-foreground">{withExpiryCount}</strong>
@@ -2721,16 +3155,35 @@ function ClosingStockPage({
                       </div>
                     </div>
 
-                    {isExpanded && Array.isArray(rec.items) && rec.items.length > 0 && (
-                      <div className="mt-2 border border-border rounded-md overflow-x-auto bg-card">
+                    {isExpanded && displayItems.length > 0 && (
+                      <div className="mt-2 space-y-1.5">
+                        {hasFilteredEntered && (
+                          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                            <span>
+                              Showing {showAllProducts ? `all ${rec.items.length} monitored products` : `${enteredOnlyItems.length} physical stock entries recorded in this post`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShowAllProductsInLogId((prev) => ({ ...prev, [rec.id]: !showAllProducts }))
+                              }
+                              className="text-primary hover:underline font-semibold cursor-pointer"
+                            >
+                              {showAllProducts
+                                ? `Show entered items only (${enteredOnlyItems.length})`
+                                : `Show all monitored products (${rec.items.length})`}
+                            </button>
+                          </div>
+                        )}
+                        <div className="border border-border rounded-md overflow-x-auto max-h-96 overflow-y-auto bg-card">
                         <table className="w-full text-left text-[11px] border-collapse">
-                          <thead className="bg-secondary/60 border-b border-border text-muted-foreground">
+                          <thead className="bg-secondary/60 border-b border-border text-muted-foreground sticky top-0 z-10">
                             <tr>
                               <th className="px-2.5 py-2">Product</th>
                               <th className="px-2.5 py-2">Godowns</th>
                               <th className="px-2.5 py-2 text-right">Opening</th>
                               <th className="px-2.5 py-2 text-right">Unit Qty</th>
-                              <th className="px-2.5 py-2 text-right">Physical</th>
+                              <th className="px-2.5 py-2 text-right">Physical Entered</th>
                               <th className="px-2.5 py-2">Expiry Date</th>
                               <th className="px-2.5 py-2 text-right">Physical stock</th>
                               <th className="px-2.5 py-2 text-right">System stock</th>
@@ -2738,7 +3191,7 @@ function ClosingStockPage({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-border/60 tabular-nums">
-                            {rec.items.map((it) => {
+                            {displayItems.map((it: any) => {
                               const gEntries = it.godownBreakdown ? Object.entries(it.godownBreakdown) : [];
                               const sysQty =
                                 typeof it.systemStock === "number" ? it.systemStock : it.expectedClosing;
@@ -2758,12 +3211,12 @@ function ClosingStockPage({
                                           <span
                                             key={code}
                                             className={`px-1.5 py-0.2 rounded border text-[10px] ${
-                                              qty > 0
+                                              Number(qty) > 0
                                                 ? "bg-primary/10 text-foreground border-primary/25 font-medium"
                                                 : "bg-secondary/40 text-muted-foreground border-border/60"
                                             }`}
                                           >
-                                            {code}: {qty}
+                                            {code}: {String(qty)}
                                           </span>
                                         ))}
                                       </div>
@@ -2782,17 +3235,21 @@ function ClosingStockPage({
                                     )}
                                   </td>
                                   <td className="px-2.5 py-1.5 text-right font-semibold">
-                                    {typeof it.enteredPhysicalQty === "number" ? it.enteredPhysicalQty : it.physicalClosing}
+                                    {typeof it.addedQty === "number" && it.addedQty > 0
+                                      ? `+${fmtQty(it.addedQty)}`
+                                      : typeof it.enteredPhysicalQty === "number"
+                                      ? it.enteredPhysicalQty
+                                      : it.physicalClosing}
                                   </td>
                                   <td className="px-2.5 py-1.5">
                                     {(() => {
                                       const batchesWithData = Array.isArray(it.expiryBatches)
-                                        ? it.expiryBatches.filter((b) => Boolean(b?.expiryDate) || (b?.effectiveQty || 0) > 0)
+                                        ? it.expiryBatches.filter((b: any) => Boolean(b?.expiryDate) || (b?.effectiveQty || 0) > 0)
                                         : [];
-                                      if (batchesWithData.length > 0 && batchesWithData.some((b) => Boolean(b.expiryDate))) {
+                                      if (batchesWithData.length > 0 && batchesWithData.some((b: any) => Boolean(b.expiryDate))) {
                                         return (
                                           <div className="flex flex-wrap gap-1">
-                                            {batchesWithData.map((b, bIdx) => {
+                                            {batchesWithData.map((b: any, bIdx: number) => {
                                               if (!b.expiryDate) return null;
                                               const st = getExpiryBadgeStatus(b.expiryDate, rec.date);
                                               return (
@@ -2867,6 +3324,7 @@ function ClosingStockPage({
                             })}
                           </tbody>
                         </table>
+                      </div>
                       </div>
                     )}
                   </div>

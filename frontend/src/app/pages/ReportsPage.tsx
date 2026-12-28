@@ -38,6 +38,7 @@ import {
 } from "../utils/financialStatementsUtils";
 import DayEndReportView from "../components/DayEndReportView";
 import { loadCompanyLogoDataUrl } from "../utils/companyLogos";
+import { sortHistoryNewestFirst, THREE_MONTHS_HISTORY_DAYS } from "../utils/historySortUtils";
 
 // ─── Cargo Spoilage Audit Report View ────────────────────────────────────────
 
@@ -60,7 +61,7 @@ export function SpoilageReportView({
   const fmt = (val: number) => `MVR ${(val || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
   const filtered = useMemo(() => {
-    return safeSpoilages.filter(s => {
+    const matched = safeSpoilages.filter(s => {
       if (!s) return false;
       const pName = s.productName || "";
       const reason = s.reason || "";
@@ -75,6 +76,7 @@ export function SpoilageReportView({
       if (endDate && s.date > endDate) return false;
       return true;
     });
+    return sortHistoryNewestFirst(matched);
   }, [safeSpoilages, search, selectedGodown, startDate, endDate]);
 
   const totalQtyLoss = filtered.reduce((acc, item) => acc + item.quantity, 0);
@@ -210,9 +212,10 @@ export function SpoilageReportView({
 
       {/* Spoilages Table */}
       <div className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
+        <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
         <table className="w-full text-left text-xs border-collapse">
-          <thead>
-            <tr className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
+          <thead className="sticky top-0 z-10 bg-secondary/95 backdrop-blur">
+            <tr className="border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
               <th className="p-3">Ref No</th>
               <th className="p-3">Date</th>
               <th className="p-3">Product Name</th>
@@ -248,6 +251,7 @@ export function SpoilageReportView({
             )}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );
@@ -325,7 +329,7 @@ function ReportsPage({
   }, [currentPage]);
 
   const [reportType, setReportType] = useState<"all" | "out" | "in">("all");
-  const [periodPreset, setPeriodPreset] = useState<"today" | "yesterday" | "this_week" | "this_month" | "last_30" | "all_time" | "custom">("today");
+  const [periodPreset, setPeriodPreset] = useState<"today" | "yesterday" | "this_week" | "this_month" | "last_30" | "last_3m" | "all_time" | "custom">("today");
   
   const todayStr = useMemo(() => new Date().toISOString().split("T")[0], []);
   const [startDate, setStartDate] = useState(todayStr);
@@ -553,6 +557,11 @@ function ReportsPage({
       l.setDate(l.getDate() - 30);
       setStartDate(l.toISOString().split("T")[0]);
       setEndDate(todayStr);
+    } else if (preset === "last_3m") {
+      const l = new Date();
+      l.setDate(l.getDate() - THREE_MONTHS_HISTORY_DAYS);
+      setStartDate(l.toISOString().split("T")[0]);
+      setEndDate(todayStr);
     } else if (preset === "all_time") {
       setStartDate("2020-01-01");
       setEndDate(todayStr);
@@ -620,6 +629,8 @@ function ReportsPage({
       return true;
     });
   }, [entries, reportType, startDate, endDate, periodPreset, selectedProductId, selectedGodown, searchPartner]);
+
+  const sortedFilteredEntries = useMemo(() => sortHistoryNewestFirst(filteredEntries), [filteredEntries]);
 
   // Compute Aggregates & KPIs
   const kpis = useMemo(() => {
@@ -1735,8 +1746,8 @@ function ReportsPage({
       } else if (activeReportTab === "gst-submission") {
         drawHeader("Official GST Tax Submission & Return Statement");
 
-        const salesEntries = (entries || []).filter(e => e.type === "out" && isFinancialEntry(e) && e.date >= startDate && e.date <= endDate);
-        const purchaseEntries = (entries || []).filter(e => e.type === "in" && isFinancialEntry(e) && e.date >= startDate && e.date <= endDate);
+        const salesEntries = sortHistoryNewestFirst((entries || []).filter(e => e.type === "out" && isFinancialEntry(e) && e.date >= startDate && e.date <= endDate));
+        const purchaseEntries = sortHistoryNewestFirst((entries || []).filter(e => e.type === "in" && isFinancialEntry(e) && e.date >= startDate && e.date <= endDate));
 
         const outwardTaxable = salesEntries.reduce((sum, e) => sum + (e.subTotal || (e.grandTotal ? e.grandTotal / 1.18 : 0)), 0);
         const outputGst = salesEntries.reduce((sum, e) => sum + (e.gst || Math.max(0, (e.grandTotal || 0) - (e.subTotal || 0))), 0);
@@ -2514,6 +2525,7 @@ function ReportsPage({
             { id: "this_week", label: "This Week" },
             { id: "this_month", label: "This Month" },
             { id: "last_30", label: "Last 30 Days" },
+            { id: "last_3m", label: "Last 3 Months" },
             { id: "all_time", label: "All Time" }
           ].map(p => (
             <button
@@ -4030,17 +4042,17 @@ function ReportsPage({
           }
         });
 
-        dbTxs.sort((a, b) => a.date.localeCompare(b.date));
+        const sortedDbTxs = sortHistoryNewestFirst(dbTxs);
 
-        const totalDr = dbTxs.reduce((sum, t) => sum + t.dr, 0);
-        const totalCr = dbTxs.reduce((sum, t) => sum + t.cr, 0);
+        const totalDr = sortedDbTxs.reduce((sum, t) => sum + t.dr, 0);
+        const totalCr = sortedDbTxs.reduce((sum, t) => sum + t.cr, 0);
 
         return (
           <div className="space-y-6 animate-in fade-in duration-200">
             <div className="bg-card border border-border p-5 rounded-lg shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <h3 className="font-serif font-bold text-lg text-foreground">Day Book Ledger</h3>
-                <p className="text-xs text-muted-foreground tabular-nums">Daily chronological log of all accounts transactions and system vouchers</p>
+                <p className="text-xs text-muted-foreground tabular-nums">Daily chronological log of all accounts transactions and system vouchers (newest on top)</p>
               </div>
               <div className="flex gap-4">
                 <div className="bg-primary/10 border border-primary/25 px-3 py-1.5 rounded-lg text-right">
@@ -4060,14 +4072,14 @@ function ReportsPage({
                   Chronological Daily Ledger Entries
                 </span>
                 <span className="text-xs tabular-nums font-bold px-2 py-0.5 bg-primary/10 text-primary rounded-lg border border-primary/20">
-                  {dbTxs.length} Transactions
+                  {sortedDbTxs.length} Transactions
                 </span>
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
+                  <thead className="sticky top-0 z-10 bg-secondary/95 backdrop-blur">
+                    <tr className="border-b border-border text-[10px] tabular-nums text-muted-foreground">
                       <th className="px-4 py-2.5">Date</th>
                       <th className="px-4 py-2.5">Voucher Type</th>
                       <th className="px-4 py-2.5">Voucher / Invoice Ref</th>
@@ -4077,14 +4089,14 @@ function ReportsPage({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60 font-mono">
-                    {dbTxs.length === 0 ? (
+                    {sortedDbTxs.length === 0 ? (
                       <tr>
                         <td className="px-4 py-8 text-center text-muted-foreground" colSpan={6}>
                           No transactions recorded for the selected period.
                         </td>
                       </tr>
                     ) : (
-                      dbTxs.map((t, idx) => (
+                      sortedDbTxs.map((t, idx) => (
                         <tr
                           key={idx}
                           onClick={() => onEditEntryFromHistory && onEditEntryFromHistory(t.ref)}
@@ -4546,10 +4558,10 @@ function ReportsPage({
               <span className="text-[10px] tabular-nums text-muted-foreground">Showing results for {periodPreset.replace("_", " ")} ({formatDDMMYYYY(startDate)} → {formatDDMMYYYY(endDate)})</span>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
+                <thead className="sticky top-0 z-10 bg-secondary/95 backdrop-blur">
+                  <tr className="border-b border-border text-[10px] tabular-nums text-muted-foreground">
                     <th className="px-4 py-3 text-center">Invoice No</th>
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3 text-center">Type</th>
@@ -4561,14 +4573,14 @@ function ReportsPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {filteredEntries.length === 0 ? (
+                  {sortedFilteredEntries.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground bg-secondary/5">
                         Zero ledger entries match the active report period and filters.
                       </td>
                     </tr>
                   ) : (
-                    filteredEntries.map((e, idx) => {
+                    sortedFilteredEntries.map((e, idx) => {
                       const subTotal = e.subTotal || (e.quantity || 0) * (e.pricePerUnit || 0);
                       const grandTotal = e.grandTotal || subTotal * 1.12;
 
@@ -4825,10 +4837,10 @@ function ReportsPage({
                   </button>
                 )}
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto max-h-[65vh] overflow-y-auto">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground uppercase">
+                  <thead className="sticky top-0 z-10 bg-secondary/95 backdrop-blur">
+                    <tr className="border-b border-border text-[10px] tabular-nums text-muted-foreground uppercase">
                       <th className="px-4 py-3 text-center">Invoice No</th>
                       <th className="px-4 py-3">Date</th>
                       <th className="px-4 py-3">Customer Name</th>
@@ -4844,7 +4856,7 @@ function ReportsPage({
                         <td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">Zero sales bills match the active report filters.</td>
                       </tr>
                     ) : (
-                      salesInvoices.map(e => (
+                      sortHistoryNewestFirst(salesInvoices).map(e => (
                         <tr key={e.id} className="hover:bg-secondary/30 transition-colors">
                           <td className="px-4 py-3 text-center font-mono font-bold text-primary">{e.invoiceNo || `INV-${e.id.slice(0, 6)}`}</td>
                           <td className="px-4 py-3 font-mono text-muted-foreground">{formatDDMMYYYY(e.date)}</td>
@@ -5064,10 +5076,10 @@ function ReportsPage({
                   </button>
                 )}
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto max-h-[65vh] overflow-y-auto">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground uppercase">
+                  <thead className="sticky top-0 z-10 bg-secondary/95 backdrop-blur">
+                    <tr className="border-b border-border text-[10px] tabular-nums text-muted-foreground uppercase">
                       <th className="px-4 py-3 text-center">GRN Bill No</th>
                       <th className="px-4 py-3">Date</th>
                       <th className="px-4 py-3">Supplier Name</th>
@@ -5083,7 +5095,7 @@ function ReportsPage({
                         <td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">Zero purchase bills match the active report filters.</td>
                       </tr>
                     ) : (
-                      purchaseInvoices.map(e => (
+                      sortHistoryNewestFirst(purchaseInvoices).map(e => (
                         <tr key={e.id} className="hover:bg-secondary/30 transition-colors">
                           <td className="px-4 py-3 text-center font-mono font-bold text-amber-600">{e.invoiceNo || `GRN-${e.id.slice(0, 6)}`}</td>
                           <td className="px-4 py-3 font-mono text-muted-foreground">{formatDDMMYYYY(e.date)}</td>
@@ -5514,8 +5526,8 @@ function ReportsPage({
         const postedCompany = PRECONFIGURED_COMPANIES.find(c => c && c.id === activeCompId) || PRECONFIGURED_COMPANIES[0];
         const companyName = postedCompany ? postedCompany.name : "City Sales Pvt Ltd";
 
-        const salesEntries = (entries || []).filter(e => e.type === "out" && isFinancialEntry(e) && e.date >= startDate && e.date <= endDate);
-        const purchaseEntries = (entries || []).filter(e => e.type === "in" && isFinancialEntry(e) && e.date >= startDate && e.date <= endDate);
+        const salesEntries = sortHistoryNewestFirst((entries || []).filter(e => e.type === "out" && isFinancialEntry(e) && e.date >= startDate && e.date <= endDate));
+        const purchaseEntries = sortHistoryNewestFirst((entries || []).filter(e => e.type === "in" && isFinancialEntry(e) && e.date >= startDate && e.date <= endDate));
 
         const outwardTaxable = salesEntries.reduce((sum, e) => sum + (e.subTotal || (e.grandTotal ? e.grandTotal / 1.18 : 0)), 0);
         const outputGst = salesEntries.reduce((sum, e) => sum + (e.gst || Math.max(0, (e.grandTotal || 0) - (e.subTotal || 0))), 0);

@@ -10,6 +10,7 @@ import {
   getPackingMultiplier,
   roundStockQty,
 } from "../packingUtils";
+import { sortHistoryNewestFirst } from "../utils/historySortUtils";
 
 // ─── 360 Product Audit & History Modal ──────────────────────────────────────
 
@@ -64,6 +65,9 @@ function ProductHistoryModal({
     const list: Array<{
       id: string;
       date: string;
+      createdAt?: string;
+      postedAt?: string;
+      seqOrder?: number;
       invoiceNo: string;
       partner: string;
       godown: Godown;
@@ -87,6 +91,9 @@ function ProductHistoryModal({
             list.push({
               id: `${e.id}_${it.godown}_${Math.random()}`,
               date: e.date,
+              createdAt: e.createdAt,
+              postedAt: e.postedAt,
+              seqOrder: e.seqOrder,
               invoiceNo: e.invoiceNo || (e.id ? e.id.slice(0, 8) : "N/A"),
               partner: e.partner || (e.type === "in" ? "Supplier" : "Customer"),
               godown: isTransfer && tgtG ? `${it.godown || e.godown || "A"} ➔ ${tgtG}` : (it.godown || e.godown || "A"),
@@ -107,6 +114,9 @@ function ProductHistoryModal({
         list.push({
           id: e.id,
           date: e.date,
+          createdAt: e.createdAt,
+          postedAt: e.postedAt,
+          seqOrder: e.seqOrder,
           invoiceNo: e.invoiceNo || e.id.slice(0, 8),
           partner: e.partner || (e.type === "in" ? "Supplier" : "Customer"),
           godown: isTransfer && tgtG ? `${e.godown || "A"} ➔ ${tgtG}` : (e.godown || "A"),
@@ -121,8 +131,8 @@ function ProductHistoryModal({
       }
     });
 
-    // Sort chronologically newest first
-    const sortedDesc = list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    // Sort chronologically newest first (including same-day creation time & seqOrder tie-breaking)
+    const sortedDesc = sortHistoryNewestFirst(list);
 
     // Backwards running stock starting from product.stock (current ground-truth total stock)
     let currentStock = roundStockQty(product.stock || 0);

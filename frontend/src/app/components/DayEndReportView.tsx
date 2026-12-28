@@ -36,6 +36,7 @@ import { buildDayEndPdf, dayEndPdfFileName } from "../utils/dayEndPdf";
 import { getCompanyLogoUrl } from "../utils/companyLogos";
 import { LIVE_SYNC_DOM_EVENT, type LiveSyncBatchDetail } from "../utils/liveSyncClient";
 import { notifyMasterLedgersUpdated } from "../utils/masterLedgers";
+import { sortHistoryNewestFirst } from "../utils/historySortUtils";
 
 interface DayEndReportViewProps {
   entries: StockEntry[];
@@ -154,7 +155,7 @@ export default function DayEndReportView({
         } catch {}
       }
       if (!cancelled) {
-        setSavedReports(list);
+        setSavedReports(sortHistoryNewestFirst(list));
         setLoadingSaved(false);
       }
     };
@@ -307,7 +308,7 @@ export default function DayEndReportView({
 
       setSavedReports((prev) => {
         const filtered = prev.filter((r) => r.date !== savedRecord.date && r.id !== savedRecord.id);
-        const next = [savedRecord, ...filtered].sort((a, b) => b.date.localeCompare(a.date));
+        const next = sortHistoryNewestFirst([savedRecord, ...filtered]);
         localStorage.setItem(getStorageKey(activeCompanyId), JSON.stringify(next));
         return next;
       });
@@ -325,7 +326,7 @@ export default function DayEndReportView({
       };
       setSavedReports((prev) => {
         const filtered = prev.filter((r) => r.date !== fallback.date && r.id !== fallback.id);
-        const next = [fallback, ...filtered].sort((a, b) => b.date.localeCompare(a.date));
+        const next = sortHistoryNewestFirst([fallback, ...filtered]);
         localStorage.setItem(getStorageKey(activeCompanyId), JSON.stringify(next));
         return next;
       });
@@ -963,7 +964,7 @@ export default function DayEndReportView({
                 <strong className="text-foreground">Save Day End</strong>.
               </div>
             ) : (
-              <div className="max-h-[420px] overflow-y-auto divide-y divide-border/60">
+              <div className="max-h-[60vh] overflow-y-auto divide-y divide-border/60">
                 {savedReports.map((rec) => {
                   const recComputed = calculateDayEndSheet(
                     normalizeDayEndPayload(rec.payload as any, rec.date, rec.sheetNo || "1")

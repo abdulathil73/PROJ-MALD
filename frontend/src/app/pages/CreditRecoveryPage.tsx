@@ -11,8 +11,11 @@ import { getFirstCreatedLedgerName } from "../utils/masterLedgers";
 import {
   buildViberDirectUrl,
   copyTextReliably,
+  isMobileSharePreferred,
   openViberProtocol,
   resolveCustomerViberPhone,
+  triggerPdfBlobDownload,
+  uploadAndTryNativeViberPdf,
   uploadPdfForViberLink,
 } from "../utils/viberDirect";
 
@@ -520,21 +523,50 @@ function CreditRecoveryPage({
   const handleOpenViber = async (p: typeof partnerSummaries[0]) => {
     const { phone } = resolveCustomerViberPhone(p.customer);
     const baseMsg = buildReminderMessage("viber", p, companyName, bank);
+    const fileName = `Demand_Notice_${p.partner.replace(/\s+/g, "_")}.pdf`;
     let pdfUrl: string | null = null;
+    let pdfBlob: Blob | null = null;
+    let sentViaApi = false;
     try {
       const doc = await buildDemandNoticePdfDoc(p);
-      pdfUrl = await uploadPdfForViberLink(doc, `Demand_Notice_${p.partner.replace(/\s+/g, "_")}.pdf`);
+      const uploaded = await uploadAndTryNativeViberPdf({
+        doc,
+        fileName,
+        phone,
+        viberId: (p.customer as any)?.viberId,
+        caption: baseMsg,
+      });
+      pdfUrl = uploaded.pdfUrl || (await uploadPdfForViberLink(doc, fileName));
+      pdfBlob = uploaded.blob;
+      sentViaApi = uploaded.sentViaApi;
     } catch {
       pdfUrl = null;
     }
-    const fullMsg = pdfUrl ? `${baseMsg}\n\nStatement Notice PDF:\n${pdfUrl}` : baseMsg;
+    if (sentViaApi) {
+      toast.success(`Statement Notice PDF (${fileName}) sent directly to ${p.partner} (${phone}) on Viber!`, { duration: 6000 });
+      return;
+    }
+    const fullMsg = pdfUrl ? `Statement Notice PDF:\n${pdfUrl}\n\n${baseMsg}` : baseMsg;
     await copyTextReliably(fullMsg);
+    if (pdfBlob && isMobileSharePreferred() && typeof File !== "undefined") {
+      try {
+        const pdfFile = new File([pdfBlob], fileName, { type: "application/pdf" });
+        if (typeof navigator !== "undefined" && typeof navigator.share === "function" && navigator.canShare?.({ files: [pdfFile] })) {
+          await navigator.share({ files: [pdfFile], title: `Statement Notice - ${p.partner}`, text: fullMsg });
+          toast.success(`Statement Notice PDF shared for ${p.partner}.`, { duration: 6000 });
+          return;
+        }
+      } catch (err: any) {
+        if (err?.name === "AbortError") return;
+      }
+    }
+    const downloaded = pdfBlob ? triggerPdfBlobDownload(pdfBlob, fileName) : false;
     openViberProtocol(buildViberDirectUrl(phone, fullMsg));
     toast.success(
       phone
-        ? `Opening Viber chat for ${p.partner} (${phone}) with statement & PDF link ready — press Enter in Viber to send.`
-        : `No Viber/phone number on file for ${p.partner}. Opening Viber forward with message ready.`,
-      { duration: 6000 }
+        ? `${downloaded ? `PDF (${fileName}) downloaded & ` : ""}Viber chat opened for ${p.partner} (${phone}) with statement & PDF link ready — press Enter in Viber to send.`
+        : `${downloaded ? `PDF (${fileName}) downloaded & ` : ""}No Viber/phone number on file for ${p.partner}. Opening Viber forward with message & PDF ready.`,
+      { duration: 7000 }
     );
   };
 

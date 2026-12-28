@@ -74,148 +74,197 @@ export async function buildInvoicePdf(
 
 
     const { jsPDF } = await import("jspdf");
-    const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
+    // Default A5 portrait (148mm × 210mm) for all Sale & Purchase print/PDF documents
+    const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a5" });
     const companyLogo = await loadCompanyLogoDataUrl(postedCompanyId);
+
+    const pageW = 148;
+    const pageH = 210;
+    const M = 7;
+    const R = pageW - M; // 141mm
+    const W = pageW - M * 2; // 134mm
 
     const compRgb = postedCompany?.rgb || [31, 84, 61];
     doc.setFillColor(compRgb[0], compRgb[1], compRgb[2]);
-    doc.rect(0, 0, 210, 32, "F");
+    doc.rect(0, 0, pageW, 25, "F");
 
     if (companyLogo) {
       try {
         const fmt = companyLogo.includes("image/png") ? "PNG" : "JPEG";
         doc.setFillColor(255, 255, 255);
-        doc.roundedRect(14, 3, 21, 16, 1.5, 1.5, "F");
-        doc.addImage(companyLogo, fmt, 15.2, 3.8, 18.6, 13.9);
+        doc.roundedRect(M, 2.4, 16, 12.2, 1.2, 1.2, "F");
+        doc.addImage(companyLogo, fmt, M + 0.9, 3.0, 14.2, 10.8);
       } catch {}
     }
 
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(13);
-    doc.text(companyName.toUpperCase(), 105, 9, { align: "center" });
+    doc.setFontSize(10.5);
+    doc.text(companyName.toUpperCase(), pageW / 2, 7.2, { align: "center" });
 
-    doc.setFontSize(7.5);
+    doc.setFontSize(6.4);
     doc.setFont("helvetica", "normal");
     if (postedCompany?.address) {
-      doc.text(postedCompany.address, 105, 13.5, { align: "center" });
+      const compAddr =
+        postedCompany.address.length > 62 ? postedCompany.address.slice(0, 62) + "..." : postedCompany.address;
+      doc.text(compAddr, pageW / 2, 10.8, { align: "center" });
     }
     const compContactLine = [
       postedCompany?.phone ? `Tel: ${postedCompany.phone}` : "",
       postedCompany?.gstNo ? `TIN: ${postedCompany.gstNo}` : "",
     ].filter(Boolean).join("  |  ");
     if (compContactLine) {
-      doc.setFontSize(7);
-      doc.text(compContactLine, 105, 17.5, { align: "center" });
+      doc.setFontSize(5.9);
+      doc.text(compContactLine, pageW / 2, 13.8, { align: "center" });
     }
 
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(10);
-    doc.text((isSale ? "CUSTOMER: " + (invoice.partner || "N/A") : "SUPPLIER: " + (invoice.partner || "N/A")).toUpperCase(), 14, 22);
+    doc.setFontSize(7.5);
+    const headerPartnerText = (
+      isSale ? "CUSTOMER: " + (invoice.partner || "N/A") : "SUPPLIER: " + (invoice.partner || "N/A")
+    ).toUpperCase();
+    doc.text(
+      headerPartnerText.length > 34 ? headerPartnerText.slice(0, 34) + "..." : headerPartnerText,
+      M,
+      19.5
+    );
 
-    const docTypeTitle = isDeliveryNoteDoc ? "DELIVERY NOTE" : isGrnDoc ? "GOODS RECEIPT NOTE (GRN)" : isPoDoc ? "PURCHASE ORDER" : isLogisticsDoc ? "LOGISTICS SHIPMENT" : isSale ? "TAX INVOICE" : "PURCHASE INVOICE";
+    const docTypeTitle = isDeliveryNoteDoc
+      ? "DELIVERY NOTE"
+      : isGrnDoc
+      ? "GOODS RECEIPT NOTE (GRN)"
+      : isPoDoc
+      ? "PURCHASE ORDER"
+      : isLogisticsDoc
+      ? "LOGISTICS SHIPMENT"
+      : isQuotationDoc
+      ? "SALES QUOTATION"
+      : isSale
+      ? "TAX INVOICE"
+      : "PURCHASE INVOICE";
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.text(docTypeTitle, 196, 17, { align: "right" });
+    doc.setFontSize(8.2);
+    doc.text(docTypeTitle, R, 15.6, { align: "right" });
 
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    doc.text(`Bill #: ${invoice.invoiceNo || invoice.id.slice(0, 8)}`, 196, 22, { align: "right" });
-    doc.text(`Date: ${formatDDMMYYYY(invoice.date)}`, 196, (isUsd || expectedEtaStr || (!isSale && resolvedSupplierInvoiceNo)) ? 26 : 27, { align: "right" });
+    doc.setFontSize(6.6);
+    doc.text(`Bill #: ${invoice.invoiceNo || invoice.id.slice(0, 8)}`, R, 19.2, { align: "right" });
+    doc.text(
+      `Date: ${formatDDMMYYYY(invoice.date)}`,
+      R,
+      isUsd || expectedEtaStr || (!isSale && resolvedSupplierInvoiceNo) ? 21.8 : 22.4,
+      { align: "right" }
+    );
     if (!isSale && resolvedSupplierInvoiceNo) {
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(7.5);
-      doc.text(`Supplier Inv #: ${resolvedSupplierInvoiceNo}`, 196, 30, { align: "right" });
+      doc.setFontSize(6.1);
+      doc.text(`Supplier Inv #: ${resolvedSupplierInvoiceNo}`, R, 24.2, { align: "right" });
       doc.setFont("helvetica", "normal");
     } else if (expectedEtaStr) {
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(7.5);
-      doc.text(`ETA: ${expectedEtaStr}`, 196, 30, { align: "right" });
+      doc.setFontSize(6.1);
+      doc.text(`ETA: ${expectedEtaStr}`, R, 24.2, { align: "right" });
       doc.setFont("helvetica", "normal");
     } else if (isUsd) {
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(7.5);
-      doc.text(`USD ($) | 1 USD = ${invRate} MVR`, 196, 30, { align: "right" });
+      doc.setFontSize(6.1);
+      doc.text(`USD ($) | 1 USD = ${invRate} MVR`, R, 24.2, { align: "right" });
       doc.setFont("helvetica", "normal");
     }
 
-    let y = 38;
+    let y = 28.5;
     const hasExtraRefLine = Boolean(resolvedReference || (!isSale && resolvedSupplierInvoiceNo));
-    const partnerBoxH = 16 + (resolvedPartnerAddress ? 5 : 0) + (hasExtraRefLine ? 5.5 : 0);
+    const partnerBoxH = 12.5 + (resolvedPartnerAddress ? 4.2 : 0) + (hasExtraRefLine ? 4.4 : 0);
     doc.setFillColor(248, 250, 252);
-    doc.rect(14, y, 182, partnerBoxH, "F");
+    doc.rect(M, y, W, partnerBoxH, "F");
     doc.setDrawColor(226, 232, 240);
-    doc.rect(14, y, 182, partnerBoxH, "S");
+    doc.rect(M, y, W, partnerBoxH, "S");
 
     doc.setFillColor(isSale ? 31 : 35, isSale ? 84 : 82, isSale ? 61 : 124);
-    doc.rect(14, y, 2.5, partnerBoxH, "F");
+    doc.rect(M, y, 2, partnerBoxH, "F");
 
     doc.setTextColor(100, 116, 139);
-    doc.setFontSize(7.5);
+    doc.setFontSize(6.3);
     doc.setFont("helvetica", "bold");
-    doc.text((isSale ? "CUSTOMER DETAILS:" : "SUPPLIER DETAILS:").toUpperCase(), 20, y + 4.8);
+    doc.text((isSale ? "CUSTOMER DETAILS:" : "SUPPLIER DETAILS:").toUpperCase(), M + 4, y + 3.8);
 
     doc.setTextColor(15, 23, 42);
-    doc.setFontSize(10.5);
-    doc.text(invoice.partner || "N/A", 20, y + 10.5);
+    doc.setFontSize(8.4);
+    const partnerDisplay = String(invoice.partner || "N/A");
+    doc.text(partnerDisplay.length > 44 ? partnerDisplay.slice(0, 44) + "..." : partnerDisplay, M + 4, y + 8.3);
 
-    let detailY = y + 15.8;
+    let detailY = y + 12.2;
     if (resolvedPartnerAddress) {
       doc.setTextColor(71, 85, 105);
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(7.5);
-      const addrLine = resolvedPartnerAddress.length > 78 ? resolvedPartnerAddress.slice(0, 78) + "..." : resolvedPartnerAddress;
-      doc.text(`Address: ${addrLine}`, 20, detailY);
-      detailY += 5;
+      doc.setFontSize(6.4);
+      const addrLine =
+        resolvedPartnerAddress.length > 58 ? resolvedPartnerAddress.slice(0, 58) + "..." : resolvedPartnerAddress;
+      doc.text(`Address: ${addrLine}`, M + 4, detailY);
+      detailY += 4.2;
     }
 
     if (hasExtraRefLine) {
       doc.setTextColor(30, 41, 59);
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(7.5);
+      doc.setFontSize(6.3);
       const refParts = [
         !isSale && resolvedSupplierInvoiceNo ? `Supplier Inv #: ${resolvedSupplierInvoiceNo}` : "",
         resolvedReference ? `Reference: ${resolvedReference}` : "",
-      ].filter(Boolean).join("   |   ");
-      const trimmedRef = refParts.length > 92 ? refParts.slice(0, 92) + "..." : refParts;
-      doc.text(trimmedRef, 20, detailY);
+      ].filter(Boolean).join("  |  ");
+      const trimmedRef = refParts.length > 68 ? refParts.slice(0, 68) + "..." : refParts;
+      doc.text(trimmedRef, M + 4, detailY);
     }
 
     if (resolvedPartnerGst) {
       doc.setTextColor(100, 116, 139);
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(7.5);
-      doc.text(`GSTIN: ${resolvedPartnerGst}`, 190, y + 9, { align: "right" });
+      doc.setFontSize(6.3);
+      doc.text(`GSTIN: ${resolvedPartnerGst}`, R - 2, y + 7.2, { align: "right" });
     }
     if (resolvedPartnerPhone) {
       doc.setTextColor(71, 85, 105);
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(7.5);
-      doc.text(`Phone: ${resolvedPartnerPhone}`, 190, y + 14.5, { align: "right" });
+      doc.setFontSize(6.3);
+      doc.text(`Phone: ${resolvedPartnerPhone}`, R - 2, y + 11.2, { align: "right" });
     }
 
-    y += partnerBoxH + 5;
-    doc.setFillColor(15, 23, 42);
-    doc.rect(14, y, 182, 8, "F");
+    y += partnerBoxH + 3.5;
 
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(7.2);
-    doc.setFont("helvetica", "bold");
-    doc.text("PRODUCT DESCRIPTION", 17, y + 5.5);
-    doc.text("PACKING TYPE", 82, y + 5.5, { align: "center" });
-    doc.text("QTY", 104, y + 5.5, { align: "center" });
-    if (!isDeliveryNoteDoc) {
-      doc.text("RATE", 124, y + 5.5, { align: "right" });
-      doc.text("GST AMT", 145, y + 5.5, { align: "right" });
-    }
-    doc.text("EXPIRY", 164, y + 5.5, { align: "center" });
-    if (!isDeliveryNoteDoc) {
-      doc.text("TOTAL RATE", 193, y + 5.5, { align: "right" });
-    }
+    const drawTableHeader = (headerY: number) => {
+      doc.setFillColor(15, 23, 42);
+      doc.rect(M, headerY, W, 6.6, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(6.1);
+      doc.setFont("helvetica", "bold");
+      doc.text("PRODUCT", M + 2, headerY + 4.4);
+      if (isDeliveryNoteDoc) {
+        doc.text("PACKING TYPE", 85, headerY + 4.4, { align: "center" });
+        doc.text("QTY", 107, headerY + 4.4, { align: "center" });
+        doc.text("EXPIRY", 130, headerY + 4.4, { align: "center" });
+      } else {
+        doc.text("PACKING", 58, headerY + 4.4, { align: "center" });
+        doc.text("QTY", 73, headerY + 4.4, { align: "center" });
+        doc.text("RATE", 90, headerY + 4.4, { align: "right" });
+        doc.text("GST AMT", 106, headerY + 4.4, { align: "right" });
+        doc.text("EXPIRY", 119, headerY + 4.4, { align: "center" });
+        doc.text("TOTAL", R - 1.5, headerY + 4.4, { align: "right" });
+      }
+      return headerY + 6.6;
+    };
 
-    y += 8;
+    const ensurePageSpace = (neededMm: number, repeatTableHeader = false) => {
+      if (y + neededMm <= pageH - 8) return;
+      doc.addPage("a5", "p");
+      y = 9;
+      if (repeatTableHeader) {
+        y = drawTableHeader(y);
+      }
+    };
+
+    y = drawTableHeader(y);
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(8.2);
+    doc.setFontSize(6.8);
     doc.setTextColor(15, 23, 42);
 
     const itemsList = (invoice.items && invoice.items.length > 0) ? invoice.items : [{
@@ -230,6 +279,11 @@ export async function buildInvoicePdf(
     }];
 
     itemsList.forEach((item: any, idx: number) => {
+      ensurePageSpace(6.2, true);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6.8);
+      doc.setTextColor(15, 23, 42);
+
       const prod = products.find(p => p && p.id === item.productId);
       const pName = prod?.name || item.productName || "Product Line Item";
       const packStr = item.packingType || "-";
@@ -245,109 +299,119 @@ export async function buildInvoicePdf(
 
       if (idx % 2 === 1) {
         doc.setFillColor(248, 250, 252);
-        doc.rect(14, y, 182, 7, "F");
+        doc.rect(M, y, W, 5.8, "F");
       }
 
-      doc.text(pName.length > 26 ? pName.substring(0, 26) + "..." : pName, 17, y + 5);
-      doc.text(packStr.length > 14 ? packStr.substring(0, 14) : packStr, 82, y + 5, { align: "center" });
-      doc.text(qtyStr, 104, y + 5, { align: "center" });
-      if (!isDeliveryNoteDoc) {
-        doc.text(rateStr, 124, y + 5, { align: "right" });
-        doc.text(gstStr, 145, y + 5, { align: "right" });
-      }
-      doc.text(expStr, 164, y + 5, { align: "center" });
-      if (!isDeliveryNoteDoc) {
+      if (isDeliveryNoteDoc) {
+        doc.text(pName.length > 36 ? pName.substring(0, 36) + "..." : pName, M + 2, y + 4.1);
+        doc.text(packStr.length > 14 ? packStr.substring(0, 14) : packStr, 85, y + 4.1, { align: "center" });
+        doc.text(qtyStr, 107, y + 4.1, { align: "center" });
+        doc.text(expStr, 130, y + 4.1, { align: "center" });
+      } else {
+        doc.text(pName.length > 22 ? pName.substring(0, 22) + "..." : pName, M + 2, y + 4.1);
+        doc.text(packStr.length > 11 ? packStr.substring(0, 11) : packStr, 58, y + 4.1, { align: "center" });
+        doc.text(qtyStr, 73, y + 4.1, { align: "center" });
+        doc.text(rateStr, 90, y + 4.1, { align: "right" });
+        doc.text(gstStr, 106, y + 4.1, { align: "right" });
+        doc.text(expStr, 119, y + 4.1, { align: "center" });
         doc.setFont("helvetica", "bold");
-        doc.text(totStr, 193, y + 5, { align: "right" });
+        doc.text(totStr, R - 1.5, y + 4.1, { align: "right" });
         doc.setFont("helvetica", "normal");
       }
 
-      y += 7;
+      y += 5.8;
     });
 
     doc.setDrawColor(203, 213, 225);
-    doc.line(14, y + 2, 196, y + 2);
+    doc.line(M, y + 1.5, R, y + 1.5);
 
     if (!isDeliveryNoteDoc) {
-      y += 8;
+      ensurePageSpace(24);
+      y += 6.2;
       const totalsTopY = y;
-      doc.setFontSize(8.5);
+      doc.setFontSize(7.1);
       doc.setTextColor(71, 85, 105);
-      doc.text(`Total Rate (${invCurrency}):`, 130, y);
+      doc.text(`Total Rate (${invCurrency}):`, 79, y);
       doc.setTextColor(15, 23, 42);
       doc.setFont("helvetica", "bold");
-      doc.text(`${invSymbol}${fmtAmount(effectiveSubTotal)}`, 192, y, { align: "right" });
+      doc.text(`${invSymbol}${fmtAmount(effectiveSubTotal)}`, R - 1.5, y, { align: "right" });
 
-      y += 5.5;
+      y += 4.5;
       doc.setFont("helvetica", "normal");
       doc.setTextColor(71, 85, 105);
-      doc.text("Total GST Tax:", 130, y);
+      doc.text("Total GST Tax:", 79, y);
       doc.setTextColor(15, 23, 42);
       doc.setFont("helvetica", "bold");
-      doc.text(`${invSymbol}${fmtAmount(effectiveGst)}`, 192, y, { align: "right" });
+      doc.text(`${invSymbol}${fmtAmount(effectiveGst)}`, R - 1.5, y, { align: "right" });
 
-      y += 7.5;
+      y += 6.2;
       doc.setFillColor(15, 23, 42);
-      doc.rect(125, y - 4, 71, 9, "F");
+      doc.rect(76, y - 3.6, R - 76, 7.6, "F");
       doc.setTextColor(255, 255, 255);
-      doc.setFontSize(9.5);
+      doc.setFontSize(7.6);
       doc.setFont("helvetica", "bold");
-      doc.text(`GRAND TOTAL (${invCurrency}):`, 128, y + 2);
-      doc.text(`${invSymbol}${fmtAmount(effectiveGrandTotal)}`, 192, y + 2, { align: "right" });
+      doc.text(`GRAND TOTAL (${invCurrency}):`, 78.5, y + 1.4);
+      doc.text(`${invSymbol}${fmtAmount(effectiveGrandTotal)}`, R - 1.5, y + 1.4, { align: "right" });
 
       if (isSale && postedCompany?.bankDetails) {
-        const bankBoxY = totalsTopY - 3;
-        const bankBoxH = y + 5 - bankBoxY;
+        const bankBoxY = totalsTopY - 2.6;
+        const bankBoxH = y + 4.0 - bankBoxY;
         doc.setFillColor(248, 250, 252);
-        doc.rect(14, bankBoxY, 105, bankBoxH, "F");
+        doc.rect(M, bankBoxY, 66, bankBoxH, "F");
         doc.setDrawColor(203, 213, 225);
-        doc.rect(14, bankBoxY, 105, bankBoxH, "S");
+        doc.rect(M, bankBoxY, 66, bankBoxH, "S");
         doc.setTextColor(71, 85, 105);
         doc.setFont("helvetica", "bold");
-        doc.setFontSize(7.5);
-        doc.text("BANK DETAILS", 18, bankBoxY + 5.5);
+        doc.setFontSize(6.3);
+        doc.text("BANK DETAILS", M + 3, bankBoxY + 4.6);
         doc.setTextColor(15, 23, 42);
         doc.setFont("helvetica", "bold");
-        doc.setFontSize(9);
-        doc.text(postedCompany.bankDetails, 18, bankBoxY + 12.5);
+        doc.setFontSize(7.1);
+        doc.text(postedCompany.bankDetails, M + 3, bankBoxY + 10.2);
       }
 
       if (isUsd) {
-        y += 8;
-        doc.setFontSize(7.5);
+        y += 6.5;
+        doc.setFontSize(6.3);
         doc.setFont("helvetica", "italic");
         doc.setTextColor(100, 116, 139);
-        doc.text(`(Exchange Rate: 1 USD = ${invRate} MVR  ≈ MVR ${fmtAmount(effectiveGrandTotal * invRate)})`, 192, y + 1, { align: "right" });
+        doc.text(
+          `(Exchange Rate: 1 USD = ${invRate} MVR  ≈ MVR ${fmtAmount(effectiveGrandTotal * invRate)})`,
+          R - 1.5,
+          y + 0.8,
+          { align: "right" }
+        );
       }
     }
 
     if (isBillingDoc && (isMultiPayment || invoice.paymentType)) {
-      y += 10;
+      const boxHeight = isMultiPayment ? 6.8 + normalizedPayments.length * 4.0 : 6.8;
+      ensurePageSpace(boxHeight + 8);
+      y += 8;
       doc.setFillColor(248, 250, 252);
-      const boxHeight = isMultiPayment ? 8 + normalizedPayments.length * 4.5 : 8;
-      doc.rect(14, y - 3, 182, boxHeight, "F");
+      doc.rect(M, y - 2.5, W, boxHeight, "F");
       doc.setDrawColor(226, 232, 240);
-      doc.rect(14, y - 3, 182, boxHeight, "S");
+      doc.rect(M, y - 2.5, W, boxHeight, "S");
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(8);
+      doc.setFontSize(6.8);
       doc.setTextColor(15, 23, 42);
       doc.text(
         isMultiPayment ? "PAYMENT BREAKDOWN (MULTIPLE METHODS):" : `PAYMENT MODE: ${displayPaymentSummary.toUpperCase()}`,
-        18,
-        y + 2
+        M + 3,
+        y + 1.8
       );
       if (isMultiPayment) {
         doc.setFont("helvetica", "normal");
-        doc.setFontSize(8);
-        let py = y + 6.5;
+        doc.setFontSize(6.8);
+        let py = y + 5.6;
         normalizedPayments.forEach((p) => {
           doc.setTextColor(71, 85, 105);
-          doc.text(`${PAYMENT_METHOD_LABELS[p.method]}:`, 22, py);
+          doc.text(`${PAYMENT_METHOD_LABELS[p.method]}:`, M + 6, py);
           doc.setFont("helvetica", "bold");
           doc.setTextColor(15, 23, 42);
-          doc.text(`${invSymbol}${fmtAmount(p.amount)}`, 80, py, { align: "right" });
+          doc.text(`${invSymbol}${fmtAmount(p.amount)}`, 68, py, { align: "right" });
           doc.setFont("helvetica", "normal");
-          py += 4.5;
+          py += 4.0;
         });
       }
     }

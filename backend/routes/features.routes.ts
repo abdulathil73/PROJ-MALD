@@ -231,10 +231,10 @@ router.post("/salary-sheets", async (req, res) => {
   }
 });
 
-// ─── DAILY CLOSING STOCKS ────────────────────────────────────────────────────
+// ─── DAILY CLOSING STOCKS & PHYSICAL STOCK HISTORY ───────────────────────────
 router.get("/closing-stocks", async (_req, res) => {
   try {
-    const { rows } = await pool.query(`SELECT * FROM closing_stocks ORDER BY date DESC, seq_order DESC`);
+    const { rows } = await pool.query(`SELECT * FROM closing_stocks ORDER BY date DESC, posted_at DESC, seq_order DESC`);
     res.json(
       rows.map((r) => ({
         ...(r.extra && typeof r.extra === "object" ? r.extra : {}),
@@ -245,6 +245,7 @@ router.get("/closing-stocks", async (_req, res) => {
         items: Array.isArray(r.items) ? r.items : [],
         postedAt: r.posted_at || r.created_at,
         postedBy: r.posted_by || "",
+        seqOrder: Number(r.seq_order || 0),
       }))
     );
   } catch (err: any) {
@@ -263,22 +264,39 @@ router.post("/closing-stocks", async (req, res) => {
     if (!date) return res.status(400).json({ error: "Closing stock date is required." });
     const id = makeId("closing", req.body?.id);
     const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const entryItems = Array.isArray(req.body?.entryItems) ? req.body.entryItems : undefined;
+    const totalAddedQty = Number(req.body?.totalAddedQty || 0);
+    const totalAddedVal = Number(req.body?.totalAddedVal || 0);
     const postedAt = String(req.body?.postedAt || new Date().toISOString());
     const postedBy = String(req.body?.postedBy || "Admin");
     const syncGodownStock = req.body?.syncGodownStock !== false;
 
+    const extraPayload: Record<string, any> = {
+      status: "posted",
+      ...(entryItems ? { entryItems, enteredCount: entryItems.length } : {}),
+      ...(totalAddedQty > 0 ? { totalAddedQty } : {}),
+      ...(totalAddedVal > 0 ? { totalAddedVal } : {}),
+    };
+
     let syncedProducts: Array<{ productId: string; godown: string; stock: number; godownStocks: Record<string, number> }> = [];
+    let insertedSeqOrder = 0;
 
     await withTransaction(async (client) => {
+      // Clear only unposted drafts for this (date, godown) — preserve all previously posted physical stock entries in history!
       await client.query(
-        `DELETE FROM closing_stocks WHERE date = $1 AND LOWER(TRIM(godown_id)) = LOWER(TRIM($2))`,
+        `DELETE FROM closing_stocks
+         WHERE date = $1
+           AND LOWER(TRIM(godown_id)) = LOWER(TRIM($2))
+           AND COALESCE(extra->>'status', '') = 'draft'`,
         [date, godownId]
       );
-      await client.query(
+      const ins = await client.query(
         `INSERT INTO closing_stocks (id, date, godown_id, items, posted_at, posted_by, extra)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [id, date, godownId, JSON.stringify(items), postedAt, postedBy, JSON.stringify({ status: "posted" })]
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         RETURNING seq_order`,
+        [id, date, godownId, JSON.stringify(items), postedAt, postedBy, JSON.stringify(extraPayload)]
       );
+      insertedSeqOrder = Number(ins.rows?.[0]?.seq_order || 0);
 
       if (syncGodownStock && godownId !== "all" && items.length > 0) {
         syncedProducts = await Database.syncPhysicalStockItemsToGodown(client, {
@@ -291,6 +309,7 @@ router.post("/closing-stocks", async (req, res) => {
     });
 
     res.status(201).json({
+      ...extraPayload,
       id,
       date,
       companyId: getActiveCompanyId(),
@@ -298,7 +317,7 @@ router.post("/closing-stocks", async (req, res) => {
       items,
       postedAt,
       postedBy,
-      status: "posted",
+      seqOrder: insertedSeqOrder,
       syncedProducts,
     });
   } catch (err: any) {
@@ -345,13 +364,24 @@ router.post("/closing-stocks/item", async (req, res) => {
         ...(synced ? { godownBreakdown: synced.godownStocks } : {}),
       };
 
-      const existingRes = await client.query(
-        `SELECT * FROM closing_stocks
-         WHERE date = $1 AND LOWER(TRIM(godown_id)) = LOWER(TRIM($2))
-         ORDER BY seq_order DESC
-         LIMIT 1`,
-        [date, godownId]
-      );
+      // Look for an existing draft row first so previously posted physical stock history snapshots stay immutable
+      const existingRes = !syncGodownStock
+        ? await client.query(
+            `SELECT * FROM closing_stocks
+             WHERE date = $1
+               AND LOWER(TRIM(godown_id)) = LOWER(TRIM($2))
+               AND COALESCE(extra->>'status', '') = 'draft'
+             ORDER BY seq_order DESC
+             LIMIT 1`,
+            [date, godownId]
+          )
+        : await client.query(
+            `SELECT * FROM closing_stocks
+             WHERE date = $1 AND LOWER(TRIM(godown_id)) = LOWER(TRIM($2))
+             ORDER BY seq_order DESC
+             LIMIT 1`,
+            [date, godownId]
+          );
 
       if (existingRes.rows.length > 0) {
         const existingRow = existingRes.rows[0];
