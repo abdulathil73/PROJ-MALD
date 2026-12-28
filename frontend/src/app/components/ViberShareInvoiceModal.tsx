@@ -148,16 +148,41 @@ export default function ViberShareInvoiceModal({
     }
   };
 
-  /** Primary action: send PDF via Viber (native API if configured, mobile file share, or desktop A5 PDF download + direct Viber chat with PDF link). */
+  /** Primary action: open customer's exact Viber chat in 1 click with invoice text & hosted PDF link (synchronously when PDF is pre-warmed). */
   const handleDirectViber = async () => {
     setTouched(true);
     if (error) return;
     setSending(true);
     try {
       let resolvedPdfUrl = pdfUrl;
-      let sentViaApi = false;
-      let pdfBlob: Blob | null = file ? file : docRef.current ? docRef.current.output("blob") : null;
+      const pdfBlob: Blob | null = file ? file : docRef.current ? docRef.current.output("blob") : null;
 
+      // Fast synchronous launch when PDF URL is already prepared on mount (keeps browser user-gesture activation intact!)
+      if (resolvedPdfUrl) {
+        const message = buildInvoiceViberMessage({
+          invoice,
+          products,
+          activeCompanyId,
+          pdfUrl: resolvedPdfUrl,
+        });
+        const viberUrl = buildViberDirectUrl(fullNumber, message);
+        void copyTextReliably(message);
+        openViberProtocol(viberUrl);
+        toast.success(
+          `Viber chat opened for ${fullNumber} with invoice text & PDF link ready — press Enter (or Paste) to send.`,
+          {
+            duration: 7000,
+            action: {
+              label: "Open Viber",
+              onClick: () => openViberProtocol(viberUrl),
+            },
+          }
+        );
+        onClose();
+        return;
+      }
+
+      let sentViaApi = false;
       if (docRef.current) {
         const baseMsg = buildInvoiceViberMessage({
           invoice,
@@ -175,11 +200,7 @@ export default function ViberShareInvoiceModal({
           resolvedPdfUrl = uploaded.pdfUrl;
           setPdfUrl(uploaded.pdfUrl);
         }
-        if (uploaded.blob) pdfBlob = uploaded.blob;
         sentViaApi = uploaded.sentViaApi;
-      } else if (!resolvedPdfUrl && docRef.current) {
-        resolvedPdfUrl = await uploadPdfForViberLink(docRef.current, fileName);
-        if (resolvedPdfUrl) setPdfUrl(resolvedPdfUrl);
       }
 
       if (sentViaApi) {
@@ -194,29 +215,27 @@ export default function ViberShareInvoiceModal({
         activeCompanyId,
         pdfUrl: resolvedPdfUrl,
       });
-      await copyTextReliably(message);
+      const viberUrl = buildViberDirectUrl(fullNumber, message);
+      void copyTextReliably(message);
+      openViberProtocol(viberUrl);
 
-      if (file && isMobileSharePreferred() && canShareFile(file)) {
-        try {
-          await navigator.share({ files: [file], title: `Invoice ${invoiceNo}`, text: message });
-          toast.success(`Invoice PDF (${fileName}) shared to Viber for ${fullNumber}.`, { duration: 6000 });
-          onClose();
-          return;
-        } catch (err: any) {
-          if (err?.name === "AbortError") {
-            return;
-          }
-        }
+      if (!isMobileSharePreferred() && !resolvedPdfUrl && pdfBlob) {
+        setTimeout(() => {
+          triggerPdfBlobDownload(pdfBlob, fileName);
+        }, 900);
       }
 
-      const downloaded = pdfBlob ? triggerPdfBlobDownload(pdfBlob, fileName) : false;
-      const viberUrl = buildViberDirectUrl(fullNumber, message);
-      openViberProtocol(viberUrl);
       toast.success(
         resolvedPdfUrl
-          ? `${downloaded ? `PDF (${fileName}) downloaded & ` : ""}Viber chat opened for ${fullNumber} with direct PDF link ready — press Enter in Viber to send (or drop the PDF file into chat).`
-          : `${downloaded ? `PDF (${fileName}) downloaded & ` : ""}Viber chat opened for ${fullNumber} — drag the downloaded PDF into Viber and press Enter.`,
-        { duration: 7000 }
+          ? `Viber chat opened for ${fullNumber} with invoice text & PDF link ready — press Enter (or Paste) to send.`
+          : `Viber chat opened for ${fullNumber} with invoice text ready (copied to clipboard).`,
+        {
+          duration: 7000,
+          action: {
+            label: "Open Viber",
+            onClick: () => openViberProtocol(viberUrl),
+          },
+        }
       );
       onClose();
     } finally {

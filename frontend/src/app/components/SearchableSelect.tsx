@@ -220,6 +220,7 @@ export default function SearchableSelect({
   const listRef = useRef<HTMLUListElement>(null);
   const innerInputRef = useRef<HTMLInputElement>(null);
   const justFocusedRef = useRef(false);
+  const interactingWithListRef = useRef(false);
 
   useImperativeHandle(inputRef, () => innerInputRef.current as HTMLInputElement);
 
@@ -267,6 +268,7 @@ export default function SearchableSelect({
 
   const pick = (opt: SelectOptionItem) => {
     if (opt.disabled) return;
+    interactingWithListRef.current = false;
     onChange(opt.value);
     setQuery(opt.label);
     setOpen(false);
@@ -359,6 +361,7 @@ export default function SearchableSelect({
           if (!disabled) setOpen(true);
         }}
         onBlur={(e) => {
+          if (interactingWithListRef.current) return;
           const nextTarget = e.relatedTarget as Node | null;
           if (nextTarget && (wrapRef.current?.contains(nextTarget) || listRef.current?.contains(nextTarget))) {
             return;
@@ -369,11 +372,12 @@ export default function SearchableSelect({
             return;
           }
           setTimeout(() => {
+            if (interactingWithListRef.current) return;
             const activeEl = document.activeElement;
             if (activeEl && (wrapRef.current?.contains(activeEl) || listRef.current?.contains(activeEl))) return;
             setOpen(false);
             setQuery(selectedLabel);
-          }, 120);
+          }, 150);
         }}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
@@ -412,6 +416,17 @@ export default function SearchableSelect({
             ref={listRef}
             role="listbox"
             style={dropdownStyle}
+            onPointerDown={() => {
+              interactingWithListRef.current = true;
+            }}
+            onPointerUp={() => {
+              setTimeout(() => {
+                interactingWithListRef.current = false;
+              }, 0);
+            }}
+            onPointerCancel={() => {
+              interactingWithListRef.current = false;
+            }}
             className="overflow-auto overscroll-contain bg-card border border-border rounded-lg shadow-2xl py-1 text-xs font-sans"
           >
             {matches.length === 0 ? (
@@ -518,6 +533,7 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
   const listRef = useRef<HTMLUListElement>(null);
   const innerInputRef = useRef<HTMLInputElement>(null);
   const justFocusedRef = useRef(false);
+  const interactingWithListRef = useRef(false);
 
   useImperativeHandle(forwardedRef, () => innerInputRef.current as HTMLInputElement);
 
@@ -564,6 +580,7 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
   const dropdownStyle = usePortalDropdownPosition(open, wrapRef, 190);
 
   const emitChange = (nextVal: string, nextLabel: string) => {
+    interactingWithListRef.current = false;
     if (!isControlled) setUncontrolledValue(nextVal);
     setQuery(nextLabel);
     setOpen(false);
@@ -686,6 +703,7 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
           (onClick as any)?.(e);
         }}
         onBlur={(e) => {
+          if (interactingWithListRef.current) return;
           const nextTarget = e.relatedTarget as Node | null;
           if (nextTarget && (wrapRef.current?.contains(nextTarget) || listRef.current?.contains(nextTarget))) {
             return;
@@ -695,11 +713,12 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
             setQuery(selectedLabel);
           } else {
             setTimeout(() => {
+              if (interactingWithListRef.current) return;
               const activeEl = document.activeElement;
               if (activeEl && (wrapRef.current?.contains(activeEl) || listRef.current?.contains(activeEl))) return;
               setOpen(false);
               setQuery(selectedLabel);
-            }, 120);
+            }, 150);
           }
           (onBlur as any)?.(e);
         }}
@@ -720,6 +739,17 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
             ref={listRef}
             role="listbox"
             style={dropdownStyle}
+            onPointerDown={() => {
+              interactingWithListRef.current = true;
+            }}
+            onPointerUp={() => {
+              setTimeout(() => {
+                interactingWithListRef.current = false;
+              }, 0);
+            }}
+            onPointerCancel={() => {
+              interactingWithListRef.current = false;
+            }}
             className="overflow-auto overscroll-contain bg-card border border-border rounded-lg shadow-2xl py-1 text-xs font-sans"
           >
             {matches.length === 0 ? (

@@ -12,7 +12,11 @@ import { formatStockQty } from "../packingUtils";
 import { buildInvoicePdf, invoicePdfFileName } from "../utils/invoicePdf";
 import { getCompanyLogoUrl } from "../utils/companyLogos";
 import ViberShareInvoiceModal from "./ViberShareInvoiceModal";
-import { sendInvoiceDirectToViber } from "../utils/viberDirect";
+import {
+  openViberProtocol,
+  prepareInvoicePdfForViber,
+  sendInvoiceDirectToViber,
+} from "../utils/viberDirect";
 import PaymentStamp, { DeliveredStamp } from "./PaymentStamp";
 import {
   getNormalizedEntryPayments,
@@ -20,6 +24,7 @@ import {
 import {
   formatPaymentMethodUpper,
   getInvoiceDocumentFlags,
+  getInvoiceDocumentTitle,
   getInvoiceSealStatus,
 } from "../utils/invoiceSealUtils";
 
@@ -60,8 +65,18 @@ function InvoiceModal({
     if (!isOpen) {
       setViberOpen(false);
       setViberLaunching(false);
+      return;
     }
-  }, [isOpen]);
+    if (invoice && invoice.type === "out" && invoice.subType !== "logistics") {
+      void prepareInvoicePdfForViber({
+        invoice,
+        products,
+        customers,
+        suppliers,
+        activeCompanyId,
+      });
+    }
+  }, [isOpen, invoice, products, customers, suppliers, activeCompanyId]);
 
   useEffect(() => {
     if (isOpen) {
@@ -94,8 +109,8 @@ function InvoiceModal({
     isGrnDoc,
     isPoDoc,
     isLogisticsDoc,
-    isCreditNoteDoc,
   } = getInvoiceDocumentFlags(invoice);
+  const documentHeading = getInvoiceDocumentTitle(invoice);
   // Direct 1-click Viber sending is available on all customer-facing Sales documents (invoices, quotations, delivery notes, credit notes).
   const canSendViaViber = isSale && !isLogisticsDoc;
   const expectedEtaStr = formatDDMMYYYY(invoice.expectedDeliveryDate || invoice.items?.find(i => i.expectedDeliveryDate)?.expectedDeliveryDate);
@@ -166,9 +181,17 @@ function InvoiceModal({
       }
       toast.success(
         result.pdfUrl
-          ? `${result.pdfDownloaded ? `PDF (${result.fileName}) downloaded & ` : ""}Viber opened for ${result.customerName} (${result.phone}) with direct PDF link ready — press Enter to send (or drop the PDF file into chat).`
-          : `${result.pdfDownloaded ? `PDF (${result.fileName}) downloaded & ` : ""}Viber opened for ${result.customerName} (${result.phone}) — attach the downloaded PDF and press Enter.`,
-        { duration: 7000 }
+          ? `Viber opened for ${result.customerName} (${result.phone}) with invoice text & PDF link ready — press Enter (or Paste) to send.`
+          : `Viber opened for ${result.customerName} (${result.phone}) with invoice text ready (copied to clipboard).`,
+        {
+          duration: 7000,
+          action: result.viberUrl
+            ? {
+                label: "Open Viber",
+                onClick: () => openViberProtocol(result.viberUrl),
+              }
+            : undefined,
+        }
       );
     } finally {
       setViberLaunching(false);
@@ -289,7 +312,7 @@ function InvoiceModal({
         <div className="px-4 py-3 border-b border-border bg-secondary/50 text-foreground flex flex-wrap justify-between items-center gap-2 no-print">
           <div className="flex items-center gap-2">
             <Printer size={16} className="text-primary" />
-            <h3 className="font-semibold text-sm text-foreground">Invoice preview</h3>
+            <h3 className="font-semibold text-sm text-foreground">{documentHeading} Preview</h3>
             <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/25 text-[10px] font-semibold">
               A5 Default
             </span>
@@ -478,21 +501,7 @@ function InvoiceModal({
             <div className="text-right text-[10px] tabular-nums">
               <div className="flex items-center justify-end gap-1 mb-0.5">
                 <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-slate-100 text-slate-900 border border-slate-300">
-                  {isDeliveryNoteDoc
-                    ? "Delivery Note"
-                    : isGrnDoc
-                    ? "Goods Receipt Note (GRN)"
-                    : isPoDoc
-                    ? "Purchase Order"
-                    : isLogisticsDoc
-                    ? "Logistics Shipment"
-                    : isCreditNoteDoc
-                    ? "Credit Note"
-                    : isQuotationDoc
-                    ? "Sales Quotation"
-                    : isSale
-                    ? "TAX INVOICE"
-                    : "Purchase Invoice"}
+                  {documentHeading}
                 </span>
                 {isUsd && (
                   <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-800 border border-slate-300">

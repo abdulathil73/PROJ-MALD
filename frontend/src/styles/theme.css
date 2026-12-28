@@ -57,6 +57,23 @@ html[data-workspace="true"] {
   --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
+/* Optional Auto Capital Letters (ALL CAPS) workspace mode */
+html[data-workspace="true"][data-uppercase-mode="true"] main,
+html[data-workspace="true"][data-uppercase-mode="true"] .print-area {
+  text-transform: uppercase;
+}
+
+html[data-workspace="true"][data-uppercase-mode="true"] input[type="email"],
+html[data-workspace="true"][data-uppercase-mode="true"] input[type="password"],
+html[data-workspace="true"][data-uppercase-mode="true"] input[type="url"],
+html[data-workspace="true"][data-uppercase-mode="true"] [data-no-uppercase="true"],
+html[data-workspace="true"][data-uppercase-mode="true"] code,
+html[data-workspace="true"][data-uppercase-mode="true"] pre,
+html[data-workspace="true"][data-uppercase-mode="true"] a[href^="mailto:"],
+html[data-workspace="true"][data-uppercase-mode="true"] a[href^="http"] {
+  text-transform: none;
+}
+
 .legacy-auth-scope {
   --font-ui: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;

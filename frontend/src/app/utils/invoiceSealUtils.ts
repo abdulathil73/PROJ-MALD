@@ -15,6 +15,8 @@ export interface InvoiceDocumentFlags {
   isPoDoc: boolean;
   isLogisticsDoc: boolean;
   isCreditNoteDoc: boolean;
+  isDebitNoteDoc: boolean;
+  isStockTransferDoc: boolean;
   isBillingDoc: boolean;
 }
 
@@ -33,24 +35,40 @@ export function getInvoiceDocumentFlags(invoice: StockEntry): InvoiceDocumentFla
   const invNoUpper = String(invoice.invoiceNo || "").trim().toUpperCase();
   const sub = String(invoice.subType || "").trim().toLowerCase();
   const isSale = invoice.type === "out";
-  const isCreditNoteDoc = sub === "credit_note";
   const isQuotationDoc =
-    sub === "quotation" || (!sub && invNoUpper.startsWith("QTN"));
+    sub === "quotation" || sub === "sales-quotation" || invNoUpper.startsWith("QTN");
   const isDeliveryNoteDoc =
-    sub === "delivery_note" || (!sub && (invNoUpper.startsWith("DN") || invNoUpper.startsWith("DEL")));
+    sub === "delivery_note" ||
+    sub === "sales-delivery" ||
+    invNoUpper.startsWith("DN") ||
+    invNoUpper.startsWith("DLN") ||
+    invNoUpper.startsWith("DEL");
   const isGrnDoc =
-    sub === "grn" || sub === "purchase-grn" || (!sub && invNoUpper.startsWith("GRN"));
+    sub === "grn" || sub === "purchase-grn" || invNoUpper.startsWith("GRN");
   const isPoDoc =
-    sub === "purchase_order" || (!sub && invNoUpper.startsWith("PO"));
+    sub === "purchase_order" || sub === "purchase-order" || invNoUpper.startsWith("PO");
   const isLogisticsDoc =
-    sub === "logistics" || (!sub && invNoUpper.startsWith("LOG"));
+    sub === "logistics" || invNoUpper.startsWith("LOG");
+  const isCreditNoteDoc =
+    sub === "credit_note" ||
+    sub === "sales_return" ||
+    invNoUpper.startsWith("CRN") ||
+    invNoUpper.startsWith("CN-");
+  const isDebitNoteDoc =
+    sub === "debit_note" ||
+    sub === "purchase_return" ||
+    invNoUpper.startsWith("DRN");
+  const isStockTransferDoc =
+    sub === "stock_transfer" || invNoUpper.startsWith("TRF") || invNoUpper.startsWith("STF");
   const isBillingDoc =
     !isQuotationDoc &&
     !isDeliveryNoteDoc &&
     !isGrnDoc &&
     !isPoDoc &&
     !isLogisticsDoc &&
-    !isCreditNoteDoc;
+    !isCreditNoteDoc &&
+    !isDebitNoteDoc &&
+    !isStockTransferDoc;
 
   return {
     isSale,
@@ -60,8 +78,43 @@ export function getInvoiceDocumentFlags(invoice: StockEntry): InvoiceDocumentFla
     isPoDoc,
     isLogisticsDoc,
     isCreditNoteDoc,
+    isDebitNoteDoc,
+    isStockTransferDoc,
     isBillingDoc,
   };
+}
+
+/**
+ * Canonical display heading for every document type so quotations, delivery notes,
+ * GRNs, purchase orders, credit/debit notes, transfers, and tax invoices always carry
+ * their exact own name across preview, print, PDF, and Viber.
+ */
+export function getInvoiceDocumentTitle(
+  invoice: StockEntry,
+  options?: { uppercase?: boolean }
+): string {
+  const flags = getInvoiceDocumentFlags(invoice);
+  const title = flags.isDeliveryNoteDoc
+    ? "Delivery Note"
+    : flags.isGrnDoc
+    ? "Goods Receipt Note (GRN)"
+    : flags.isPoDoc
+    ? "Purchase Order"
+    : flags.isLogisticsDoc
+    ? "Logistics Shipment"
+    : flags.isCreditNoteDoc
+    ? "Credit Note"
+    : flags.isDebitNoteDoc
+    ? "Debit Note"
+    : flags.isStockTransferDoc
+    ? "Stock Transfer"
+    : flags.isQuotationDoc
+    ? "Sales Quotation"
+    : flags.isSale
+    ? "TAX INVOICE"
+    : "Purchase Invoice";
+
+  return options?.uppercase ? title.toUpperCase() : title;
 }
 
 export function isEntryFullyDelivered(invoice: StockEntry): boolean {

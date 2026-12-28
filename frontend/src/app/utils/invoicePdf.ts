@@ -9,6 +9,7 @@ import { loadPaidStampDataUrl } from "../components/PaymentStamp";
 import {
   formatPaymentMethodUpper,
   getInvoiceDocumentFlags,
+  getInvoiceDocumentTitle,
   getInvoiceSealStatus,
 } from "./invoiceSealUtils";
 
@@ -34,8 +35,8 @@ export async function buildInvoicePdf(
     isGrnDoc,
     isPoDoc,
     isLogisticsDoc,
-    isCreditNoteDoc,
   } = getInvoiceDocumentFlags(invoice);
+  const documentTitle = getInvoiceDocumentTitle(invoice, { uppercase: true });
   const expectedEtaStr = formatDDMMYYYY(invoice.expectedDeliveryDate || invoice.items?.find(i => i.expectedDeliveryDate)?.expectedDeliveryDate);
 
   const postedCompanyId = (invoice as any)?.companyId || (invoice as any)?.branchId || (activeCompanyId && activeCompanyId !== "all" ? activeCompanyId : "fb_evening");
@@ -132,21 +133,7 @@ export async function buildInvoicePdf(
       19.5
     );
 
-    const docTypeTitle = isDeliveryNoteDoc
-      ? "DELIVERY NOTE"
-      : isGrnDoc
-      ? "GOODS RECEIPT NOTE (GRN)"
-      : isPoDoc
-      ? "PURCHASE ORDER"
-      : isLogisticsDoc
-      ? "LOGISTICS SHIPMENT"
-      : isCreditNoteDoc
-      ? "CREDIT NOTE"
-      : isQuotationDoc
-      ? "SALES QUOTATION"
-      : isSale
-      ? "TAX INVOICE"
-      : "PURCHASE INVOICE";
+    const docTypeTitle = documentTitle;
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.2);
     doc.text(docTypeTitle, R, 15.6, { align: "right" });

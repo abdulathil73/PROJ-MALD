@@ -59,7 +59,7 @@ import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import AIOrderSlipScannerModal from "../components/AIOrderSlipScannerModal";
 import FloatingVoiceBillingWidget from "../components/FloatingVoiceBillingWidget";
 import ViberShareInvoiceModal from "../components/ViberShareInvoiceModal";
-import { sendInvoiceDirectToViber } from "../utils/viberDirect";
+import { openViberProtocol, sendInvoiceDirectToViber } from "../utils/viberDirect";
 import {
   getStockTransferLegStatus,
   type StockTransferDestinationStatus,
@@ -74,8 +74,9 @@ import {
   type HistoryRangeFilter,
 } from "../utils/historySortUtils";
 
-function SalesPage({ products = [], customers = [], suppliers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, onSalesCashLockChange, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateStockTransferStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
+function SalesPage({ products = [], customers = [], suppliers = [], entries = [], users, activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, onSalesCashLockChange, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateStockTransferStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
+  users?: { id: string; employeeName?: string; username: string; role: string }[];
   onUpdateEntry?: (id: string, updates: Partial<StockEntry> & Record<string, any>) => Promise<StockEntry | null>;
   onDeleteEntry?: (id: string) => Promise<boolean>;
   onCancelQuotation?: (quotationId: string) => Promise<boolean>;
@@ -113,7 +114,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   let pageSub = "Generate standard sales invoice bills and update inventory/ledgers";
   let headerAccent = "border-l-4 border-l-emerald-500 pl-3";
   if (transactionType === "quotation") {
-    pageTitle = "Sales Quotation (Cotation)";
+    pageTitle = "Sales Quotation";
     pageSub = "Create and print customer sales quotations — optional Hold Stock toggle lets you reserve qty when needed";
     headerAccent = "border-l-4 border-l-indigo-500 pl-3";
   } else if (transactionType === "delivery_note") {
@@ -164,9 +165,17 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       }
       toast.success(
         result.pdfUrl
-          ? `${result.pdfDownloaded ? `PDF (${result.fileName}) downloaded & ` : ""}Viber opened for ${result.customerName} (${result.phone}) with direct PDF link ready — press Enter to send (or drop the PDF file into chat).`
-          : `${result.pdfDownloaded ? `PDF (${result.fileName}) downloaded & ` : ""}Viber opened for ${result.customerName} (${result.phone}) — attach the downloaded PDF and press Enter.`,
-        { duration: 7000 }
+          ? `Viber opened for ${result.customerName} (${result.phone}) with invoice text & PDF link ready — press Enter (or Paste) to send.`
+          : `Viber opened for ${result.customerName} (${result.phone}) with invoice text ready (copied to clipboard).`,
+        {
+          duration: 7000,
+          action: result.viberUrl
+            ? {
+                label: "Open Viber",
+                onClick: () => openViberProtocol(result.viberUrl),
+              }
+            : undefined,
+        }
       );
     } finally {
       setViberLaunchingId(null);
@@ -277,40 +286,76 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   const [selectedCustomerId, setSelectedCustomerId] = useDraftState(`${__draftScope}.selectedCustomerId`, "");
   const [salesPerson, setSalesPerson] = useDraftState(`${__draftScope}.salesPerson`, "");
-  const [employeesList, setEmployeesList] = useState<{ id: string; employeeName?: string; username: string; role: string }[]>([]);
-
-  useEffect(() => {
+  const [employeesList, setEmployeesList] = useState<{ id: string; employeeName?: string; username: string; role: string }[]>(() => {
+    if (Array.isArray(users)) return users;
     try {
-      const raw = localStorage.getItem("master_users");
+      const companyKey = activeCompanyId && activeCompanyId !== "all" ? `company_${activeCompanyId}_users` : "";
+      const raw = (companyKey ? localStorage.getItem(companyKey) : null) || localStorage.getItem("master_users");
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) setEmployeesList(parsed);
+        if (Array.isArray(parsed)) return parsed;
       }
-    } catch (err) {
-      console.error("Failed to load employees for sales person datalist", err);
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    if (Array.isArray(users)) {
+      setEmployeesList(users);
+      return;
     }
-  }, []);
+    let cancelled = false;
+    const loadUsers = async () => {
+      try {
+        const companyKey = activeCompanyId && activeCompanyId !== "all" ? `company_${activeCompanyId}_users` : "";
+        const raw = (companyKey ? localStorage.getItem(companyKey) : null) || localStorage.getItem("master_users");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (!cancelled && Array.isArray(parsed)) setEmployeesList(parsed);
+        }
+      } catch {}
+      if (typeof fetch !== "undefined" && activeCompanyId && activeCompanyId !== "all") {
+        try {
+          const res = await fetch("/api/users", { headers: { "X-Company-Id": activeCompanyId } });
+          if (res.ok) {
+            const data = await res.json();
+            if (!cancelled && Array.isArray(data)) setEmployeesList(data);
+          }
+        } catch {}
+      }
+    };
+    void loadUsers();
+    return () => {
+      cancelled = true;
+    };
+  }, [users, activeCompanyId]);
 
   const availableSalesPersonsList = useMemo(() => {
-    const list = employeesList.length > 0 ? employeesList : [
-      { id: "usr-admin", employeeName: "System Administrator / Owner", username: "admin", role: "Admin" },
-      { id: "usr-cashier", employeeName: "Ibrahim Cashier", username: "cashier", role: "Cashier" }
-    ];
-    const items = list.map(u => ({
-      name: (u.employeeName || u.username).trim(),
-      role: u.role || "Staff"
-    })).filter(u => u.name.length > 0);
+    // Only show real users created in Master Users (never fallback demo accounts like "Ibrahim Cashier").
+    const sourceList = Array.isArray(users) ? users : employeesList;
+    const items = (sourceList || [])
+      .filter((u) => {
+        if (!u) return false;
+        const idLower = String(u.id || "").trim().toLowerCase();
+        const nameLower = String(u.employeeName || u.username || "").trim().toLowerCase();
+        if (idLower === "usr-cashier" && nameLower === "ibrahim cashier") return false;
+        return nameLower.length > 0;
+      })
+      .map((u) => ({
+        name: (u.employeeName || u.username).trim(),
+        role: u.role || "Staff",
+      }));
 
     const seen = new Set<string>();
     const unique: { name: string; role: string }[] = [];
-    items.forEach(it => {
+    items.forEach((it) => {
       if (!seen.has(it.name.toLowerCase())) {
         seen.add(it.name.toLowerCase());
         unique.push(it);
       }
     });
     return unique;
-  }, [employeesList]);
+  }, [users, employeesList]);
 
   const availableSalesPersons = useMemo(() => {
     return availableSalesPersonsList.map(u => u.name);
@@ -2806,9 +2851,17 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         } else {
           toast.success(
             res.pdfUrl
-              ? `Opening Viber chat for ${res.customerName} (${res.phone}) with invoice & PDF link ready — press Enter in Viber to send.`
-              : `Opening Viber chat for ${res.customerName} (${res.phone}) with invoice details ready — press Enter in Viber to send.`,
-            { duration: 6000 }
+              ? `Viber chat opened for ${res.customerName} (${res.phone}) with invoice text & PDF link ready — press Enter (or Paste) to send.`
+              : `Viber chat opened for ${res.customerName} (${res.phone}) with invoice text ready (copied to clipboard).`,
+            {
+              duration: 7000,
+              action: res.viberUrl
+                ? {
+                    label: "Open Viber",
+                    onClick: () => openViberProtocol(res.viberUrl),
+                  }
+                : undefined,
+            }
           );
         }
       }

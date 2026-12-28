@@ -11,6 +11,10 @@ import {
   PAYMENT_METHOD_LABELS,
   getNormalizedEntryPayments,
 } from "./splitPaymentUtils";
+import {
+  getInvoiceDocumentFlags,
+  getInvoiceDocumentTitle,
+} from "./invoiceSealUtils";
 
 /** Known international calling codes ordered longest-first for clean E.164 normalization. */
 const KNOWN_COUNTRY_CODES = [
@@ -176,21 +180,11 @@ export function buildInvoiceViberMessage({
   const companyName = (company?.name || "RJ Group").toUpperCase();
 
   const invoiceNo = invoice.invoiceNo || `INV-${invoice.id.slice(0, 6)}`;
-  const isQuotation =
-    invoice.subType === "quotation" || invoiceNo.toUpperCase().startsWith("QTN");
-  const isDeliveryNote =
-    invoice.subType === "delivery_note" || invoiceNo.toUpperCase().startsWith("DN");
-  const isCreditNote =
-    invoice.subType === "credit_note" || invoiceNo.toUpperCase().startsWith("CN");
-  const docTitle = isQuotation
-    ? "SALES QUOTATION"
-    : isDeliveryNote
-    ? "DELIVERY NOTE"
-    : isCreditNote
-    ? "CREDIT NOTE"
-    : invoice.paymentType === "credit"
-    ? "CREDIT INVOICE"
-    : "TAX INVOICE";
+  const docFlags = getInvoiceDocumentFlags(invoice);
+  const isQuotation = docFlags.isQuotationDoc;
+  const isDeliveryNote = docFlags.isDeliveryNoteDoc;
+  const isCreditNote = docFlags.isCreditNoteDoc;
+  const docTitle = getInvoiceDocumentTitle(invoice, { uppercase: true });
 
   const isUsd = invoice.currency === "USD";
   const sym = isUsd ? "$" : "MVR ";
@@ -331,6 +325,24 @@ export function isMobileSharePreferred(): boolean {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
 }
 
+/** Fetch wrapper with a bounded timeout so slow networks never stall 1-click Viber launch. */
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 3500
+): Promise<Response> {
+  if (typeof AbortController === "undefined") {
+    return await fetch(url, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Upload a generated jsPDF document to /api/uploads/viber-pdf (with automatic base64 JSON fallback) and return an absolute viewable PDF URL. */
 export async function uploadPdfForViberLink(
   doc: { output: (type: "blob") => Blob },
@@ -349,7 +361,7 @@ export async function uploadPdfForViberLink(
     const form = new FormData();
     form.append("pdf", blob, fileName);
     form.append("fileName", fileName);
-    const res = await fetch("/api/uploads/viber-pdf", {
+    const res = await fetchWithTimeout("/api/uploads/viber-pdf", {
       method: "POST",
       body: form,
     });
@@ -364,7 +376,7 @@ export async function uploadPdfForViberLink(
   // Fallback: JSON base64 upload (bypasses any proxy/FormData quirks)
   try {
     const pdfBase64 = await blobToBase64(blob);
-    const res = await fetch("/api/uploads/viber-pdf-base64", {
+    const res = await fetchWithTimeout("/api/uploads/viber-pdf-base64", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pdfBase64, fileName }),
@@ -410,7 +422,7 @@ export async function uploadAndTryNativeViberPdf({
 
   try {
     const pdfBase64 = await blobToBase64(blob);
-    const res = await fetch("/api/uploads/viber-send-pdf", {
+    const res = await fetchWithTimeout("/api/uploads/viber-send-pdf", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -447,6 +459,100 @@ export async function uploadAndTryNativeViberPdf({
   };
 }
 
+interface PreparedViberPdfEntry {
+  pdfUrl: string | null;
+  pdfBlob: Blob | null;
+  fileName: string;
+  createdAt: number;
+}
+
+const PREPARED_VIBER_PDF_TTL_MS = 10 * 60 * 1000;
+const preparedViberPdfCache = new Map<string, PreparedViberPdfEntry>();
+const preparedViberPdfInflight = new Map<string, Promise<PreparedViberPdfEntry>>();
+
+export function getPreparedViberPdfKey(invoice: StockEntry, activeCompanyId?: string): string {
+  return [
+    activeCompanyId || (invoice as any)?.companyId || "",
+    invoice.id || "",
+    invoice.invoiceNo || "",
+    invoice.grandTotal ?? "",
+    invoice.items?.length ?? 0,
+    invoice.paymentType || "",
+    String(Boolean((invoice as any)?.isPaid)),
+    invoice.deliveryStatus || "",
+  ].join("|");
+}
+
+/** Synchronous cache lookup so 1-click Viber can launch without awaiting when already pre-warmed. */
+export function getPreparedInvoicePdfForViber(
+  invoice: StockEntry,
+  activeCompanyId?: string
+): PreparedViberPdfEntry | null {
+  const key = getPreparedViberPdfKey(invoice, activeCompanyId);
+  const hit = preparedViberPdfCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.createdAt > PREPARED_VIBER_PDF_TTL_MS) {
+    preparedViberPdfCache.delete(key);
+    return null;
+  }
+  return hit;
+}
+
+/**
+ * Background pre-warmer: builds and hosts the A5 invoice PDF while the user views the invoice,
+ * so clicking "Send via Viber" launches the customer's Viber chat synchronously in 0ms.
+ */
+export async function prepareInvoicePdfForViber({
+  invoice,
+  products,
+  customers = [],
+  suppliers = [],
+  activeCompanyId,
+}: {
+  invoice: StockEntry;
+  products: Product[];
+  customers?: Customer[];
+  suppliers?: Supplier[];
+  activeCompanyId?: string;
+}): Promise<PreparedViberPdfEntry> {
+  const existing = getPreparedInvoicePdfForViber(invoice, activeCompanyId);
+  if (existing && existing.pdfUrl) return existing;
+
+  const key = getPreparedViberPdfKey(invoice, activeCompanyId);
+  const inflight = preparedViberPdfInflight.get(key);
+  if (inflight) return inflight;
+
+  const fileName = invoicePdfFileName(invoice);
+  const task = (async (): Promise<PreparedViberPdfEntry> => {
+    try {
+      const doc = await buildInvoicePdf(invoice, products, activeCompanyId, { customers, suppliers });
+      const pdfBlob: Blob | null = (() => {
+        try {
+          return doc.output("blob");
+        } catch {
+          return null;
+        }
+      })();
+      const pdfUrl = await uploadPdfForViberLink(doc, fileName);
+      const entry: PreparedViberPdfEntry = {
+        pdfUrl,
+        pdfBlob,
+        fileName,
+        createdAt: Date.now(),
+      };
+      preparedViberPdfCache.set(key, entry);
+      return entry;
+    } catch {
+      return { pdfUrl: null, pdfBlob: null, fileName, createdAt: Date.now() };
+    } finally {
+      preparedViberPdfInflight.delete(key);
+    }
+  })();
+
+  preparedViberPdfInflight.set(key, task);
+  return task;
+}
+
 /** Copy text to clipboard with an execCommand fallback so async flows never lose the clipboard backup. */
 export async function copyTextReliably(text: string): Promise<boolean> {
   if (!text) return false;
@@ -477,12 +583,23 @@ export async function copyTextReliably(text: string): Promise<boolean> {
 }
 
 /**
- * Trigger a viber:// deep link without opening an orphaned blank browser tab or triggering popup blockers.
+ * Trigger a viber:// deep link reliably on both mobile (iOS/Android) and desktop (Windows/macOS)
+ * without opening an orphaned blank browser tab or triggering popup blockers.
  */
 export function openViberProtocol(viberUrl: string): void {
+  if (!viberUrl) return;
+  if (isMobileSharePreferred() && typeof window !== "undefined") {
+    try {
+      window.location.assign(viberUrl);
+      return;
+    } catch {
+      // Fall through to anchor click
+    }
+  }
   if (typeof document !== "undefined" && document.body) {
     const a = document.createElement("a");
     a.href = viberUrl;
+    a.rel = "noopener";
     a.style.display = "none";
     document.body.appendChild(a);
     a.click();
@@ -495,14 +612,13 @@ export function openViberProtocol(viberUrl: string): void {
 }
 
 /**
- * 1-click direct Viber PDF launcher for Sales Invoices / Quotations / Delivery Notes / Credit Notes.
+ * 1-click direct-to-chat Viber launcher for Sales Invoices / Quotations / Delivery Notes / Credit Notes.
  * - Looks up the customer's saved Viber/phone number automatically.
- * - Builds the official A5 invoice PDF & hosts it on `/api/uploads/viber-pdfs/...` (with base64 retry).
- * - If Viber Business/Bot API is configured on the server, dispatches the native PDF file directly in 1 click.
- * - On mobile browsers supporting Web Share with files, hands the actual `.pdf` File straight to Viber.
- * - On desktop, auto-downloads the A5 `.pdf` file (ready to drag/drop) AND opens the customer's exact Viber
- *   chat with the direct clickable PDF link & summary pre-filled so pressing Enter sends immediately.
- * - Returns `{ status: "needs_phone" }` only when no phone number exists for that customer.
+ * - Uses pre-hosted PDF URL immediately when cached (0ms synchronous launch inside the click gesture!)
+ *   or builds & hosts the A5 PDF on `/api/uploads/viber-pdfs/...` with a bounded timeout.
+ * - Always routes DIRECTLY into that exact customer's 1-on-1 Viber chat (`viber://chat?number=...&draft=...`)
+ *   with the invoice text & clickable PDF link pre-filled (and copied to clipboard for Windows Desktop Viber).
+ * - Never lets a file download collide with the `viber://` protocol launch.
  */
 export async function sendInvoiceDirectToViber({
   invoice,
@@ -550,6 +666,31 @@ export async function sendInvoiceDirectToViber({
   }
 
   const fileName = invoicePdfFileName(invoice);
+  const cachedPrepared = getPreparedInvoicePdfForViber(invoice, activeCompanyId);
+
+  // Fast synchronous path: PDF is already built & hosted -> open customer's Viber chat immediately inside user gesture!
+  if (cachedPrepared && cachedPrepared.pdfUrl) {
+    const message = buildInvoiceViberMessage({
+      invoice,
+      products,
+      activeCompanyId,
+      pdfUrl: cachedPrepared.pdfUrl,
+    });
+    const viberUrl = buildViberDirectUrl(resolved.phone, message);
+    void copyTextReliably(message);
+    openViberProtocol(viberUrl);
+    return {
+      status: "opened",
+      phone: resolved.phone,
+      customerName,
+      pdfUrl: cachedPrepared.pdfUrl,
+      pdfDownloaded: false,
+      fileName,
+      message,
+      viberUrl,
+    };
+  }
+
   let pdfUrl: string | null = null;
   let pdfBlob: Blob | null = null;
   let sentViaApi = false;
@@ -573,6 +714,14 @@ export async function sendInvoiceDirectToViber({
     pdfUrl = uploaded.pdfUrl;
     pdfBlob = uploaded.blob;
     sentViaApi = uploaded.sentViaApi;
+    if (pdfUrl) {
+      preparedViberPdfCache.set(getPreparedViberPdfKey(invoice, activeCompanyId), {
+        pdfUrl,
+        pdfBlob,
+        fileName,
+        createdAt: Date.now(),
+      });
+    }
   } catch {
     pdfUrl = null;
   }
@@ -597,47 +746,21 @@ export async function sendInvoiceDirectToViber({
     };
   }
 
-  await copyTextReliably(message);
+  // Copy full text + PDF link to clipboard (essential for Windows Viber Desktop if it clears draft=)
+  void copyTextReliably(message);
 
-  // Mobile browsers: try native OS share with the actual PDF File so Viber receives a real PDF attachment
-  if (pdfBlob && isMobileSharePreferred() && typeof File !== "undefined") {
-    try {
-      const pdfFile = new File([pdfBlob], fileName, { type: "application/pdf" });
-      if (typeof navigator !== "undefined" && typeof navigator.share === "function" && navigator.canShare?.({ files: [pdfFile] })) {
-        await navigator.share({
-          files: [pdfFile],
-          title: `Invoice ${invoice.invoiceNo || ""}`.trim(),
-          text: message,
-        });
-        return {
-          status: "shared_file",
-          phone: resolved.phone,
-          customerName,
-          pdfUrl,
-          fileName,
-          message,
-          viberUrl,
-        };
-      }
-    } catch (err: any) {
-      if (err?.name === "AbortError") {
-        return {
-          status: "shared_file",
-          phone: resolved.phone,
-          customerName,
-          pdfUrl,
-          fileName,
-          message,
-          viberUrl,
-        };
-      }
-      // Fall through to direct Viber protocol if native share wasn't permitted
-    }
-  }
-
-  // Desktop (and mobile fallback): auto-download the A5 PDF file AND open the customer's exact Viber chat with PDF link pre-filled
-  const pdfDownloaded = pdfBlob ? triggerPdfBlobDownload(pdfBlob, fileName) : false;
+  // Launch Viber chat FIRST so a file download never cancels the viber:// protocol navigation
   openViberProtocol(viberUrl);
+
+  // On desktop only, if PDF upload failed to produce a hosted link, download the PDF after a safe delay
+  // so the user still has the file ready to drop into Viber without interfering with the protocol jump.
+  let pdfDownloaded = false;
+  if (!isMobileSharePreferred() && !pdfUrl && pdfBlob && typeof setTimeout !== "undefined") {
+    pdfDownloaded = true;
+    setTimeout(() => {
+      triggerPdfBlobDownload(pdfBlob!, fileName);
+    }, 900);
+  }
 
   return {
     status: "opened",

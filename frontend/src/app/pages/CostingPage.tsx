@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import { Package, Warehouse, ArrowDownToLine, ArrowUpFromLine, SlidersHorizontal, Search, Plus, Menu, RefreshCw, X, PlusCircle, Building, Trash2, Calculator, Eye, FileText, Download, Filter, CircleCheck, Upload, Truck } from "lucide-react";
 import { toast } from "sonner";
 import type { Category, Product, Supplier, StockEntry } from "../types";
@@ -6,8 +6,15 @@ import {
   setupPdfWorker, PRECONFIGURED_COMPANIES, fmtAmount, getBaseProductName, formatDDMMYYYY
 } from "../utils/appUtils";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
-import { allocateInwardCostToItems, computeInwardCostingSummary } from "../utils/costingUtils";
-import { Select } from "../components/SearchableSelect";
+import {
+  allocateInwardCostToItems,
+  computeInwardCostingSummary,
+  getShipmentExpenseLedgers,
+  matchPdfItemToCreatedProduct,
+  type CostingLineItem,
+} from "../utils/costingUtils";
+import { useMasterLedgers } from "../utils/masterLedgers";
+import SearchableSelect, { Select, type SelectOptionItem } from "../components/SearchableSelect";
 
 // ─── Costing Engine Cockpit (Costing Inward & Costing Outward) ──────────────────
 
@@ -21,6 +28,7 @@ function CostingPage({
   products = [],
   entries = [],
   suppliers = [],
+  activeCompanyId,
   currentPage,
   setPage,
   onRefresh,
@@ -28,6 +36,7 @@ function CostingPage({
   products?: Product[];
   entries?: StockEntry[];
   suppliers?: Supplier[];
+  activeCompanyId?: string;
   currentPage?: string;
   setPage: (p: string) => void;
   onRefresh?: () => void;
@@ -59,27 +68,33 @@ function CostingPage({
   const [supplierName, setSupplierName] = useDraftState<string>(`${__draftScope}.supplierName`, "");
   const [billNotes, setBillNotes] = useDraftState<string>(`${__draftScope}.billNotes`, "");
 
-  // Fee input state (dropdown + custom fee name support)
-  const [selectedFeeName, setSelectedFeeName] = useDraftState<string>(`${__draftScope}.selectedFeeName`, "Freight & Ocean Shipping");
-  const [customFeeName, setCustomFeeName] = useDraftState<string>(`${__draftScope}.customFeeName`, "");
+  // Shipment Expenses ledgers created in Master Data under the "Shipment Expenses" group (zero hardcoded defaults)
+  const { ledgers: masterLedgers, groups: masterGroups } = useMasterLedgers(activeCompanyId);
+  const shipmentExpenseLedgers = useMemo(
+    () => getShipmentExpenseLedgers(masterLedgers, masterGroups),
+    [masterLedgers, masterGroups]
+  );
+
+  // Fee input state — strictly driven by created ledgers under "Shipment Expenses"
+  const [selectedFeeName, setSelectedFeeName] = useDraftState<string>(`${__draftScope}.selectedFeeName`, "");
   const [inputFeeAmountMvr, setInputFeeAmountMvr] = useDraftState<string>(`${__draftScope}.inputFeeAmountMvr`, "");
 
   // Inward Landed Fee Rows
   const [feeRows, setFeeRows] = useDraftState<InwardFeeItem[]>(`${__draftScope}.feeRows`, []);
 
-  const FEE_OPTIONS = [
-    "Freight & Ocean Shipping",
-    "Customs Duty & Import Tariff",
-    "Port Handling & Terminal Charges",
-    "Marine Cargo Insurance",
-    "Local Maldives Logistics & Trucking",
-    "Customs Clearance Agent Fee",
-    "Demurrage & Warehouse Storage Fee",
-    "Bank FX & Transfer Charges",
-    "Special Packaging & Palletization",
-    "Miscellaneous Fee",
-    "Custom Fee Entry...",
-  ];
+  // Keep selectedFeeName aligned strictly to existing Shipment Expenses ledgers (purge stale hardcoded values)
+  useEffect(() => {
+    if (shipmentExpenseLedgers.length === 0) {
+      if (selectedFeeName !== "") setSelectedFeeName("");
+      return;
+    }
+    const stillValid = shipmentExpenseLedgers.some(
+      (l) => l.name.toLowerCase() === String(selectedFeeName || "").trim().toLowerCase()
+    );
+    if (!stillValid) {
+      setSelectedFeeName(shipmentExpenseLedgers[0].name);
+    }
+  }, [shipmentExpenseLedgers, selectedFeeName, setSelectedFeeName]);
 
   // Attached PDF & AI Document Inspection State
   const [isAiParsing, setIsAiParsing] = useState<boolean>(false);
@@ -89,8 +104,8 @@ function CostingPage({
   const [extractedRawText, setExtractedRawText] = useState<string>("");
   const [isPdfViewerOpen, setIsPdfViewerOpen] = useState<boolean>(false);
 
-  // Products Table State (Supports full Manual Entry & AI extraction)
-  const [parsedItems, setParsedItems] = useState<Array<{ id: string; name: string; quantity: number; unitPriceUsd: number; totalUsd: number }>>([]);
+  // Products Table State (Supports full Manual Entry & AI extraction mapped to created products)
+  const [parsedItems, setParsedItems] = useState<CostingLineItem[]>([]);
 
   const usdToMvrRate = exchangeRates.USD || 15.42;
 
@@ -202,19 +217,29 @@ function CostingPage({
     return Array.from(prodMap.values()).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
   }, [products]);
 
-  // Quick-Add Product from Catalog State
-  const [quickAddSearch, setQuickAddSearch] = useState<string>("");
-  const [showQuickAddDropdown, setShowQuickAddDropdown] = useState<boolean>(false);
-  const [quickAddSelectedProduct, setQuickAddSelectedProduct] = useState<Product | null>(null);
+  // Quick-Add Product from Catalog State (single portaled SearchableSelect — never dual dropdowns)
+  const [quickAddProductId, setQuickAddProductId] = useState<string>("");
   const [quickAddQty, setQuickAddQty] = useState<number>(1);
   const [quickAddRateForeign, setQuickAddRateForeign] = useState<string>("");
-  const [activeDropdownRowId, setActiveDropdownRowId] = useState<string | null>(null);
 
-  const handleSelectQuickAddProduct = (prod: Product) => {
-    setQuickAddSelectedProduct(prod);
-    setQuickAddSearch(prod.name);
-    setShowQuickAddDropdown(false);
+  const createdProductOptions = useMemo<SelectOptionItem[]>(() => {
+    const currSym = selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$";
+    return allCreatedProducts.map((p) => {
+      const costMvr = Number(p.buyPrice) || Number((p as any).standardPurchaseCost) || 0;
+      const costForeign = costMvr > 0 && activeRate > 0 ? fmtAmount(costMvr / activeRate) : "0.00";
+      return {
+        value: p.id,
+        label: p.name,
+        group: `${currSym}${costForeign} · MVR ${fmtAmount(costMvr)}`,
+        keywords: `${p.category || ""} ${p.unit || ""} ${p.packingType || ""}`.trim(),
+      };
+    });
+  }, [allCreatedProducts, activeRate, selectedCurrency]);
 
+  const handleSelectQuickAddProductId = (prodId: string) => {
+    setQuickAddProductId(prodId);
+    const prod = allCreatedProducts.find((p) => p.id === prodId);
+    if (!prod) return;
     // Auto-calculate unit rate in foreign currency if buy price is available
     const costMvr = Number(prod.buyPrice) || Number((prod as any).standardPurchaseCost) || 0;
     if (costMvr > 0 && activeRate > 0) {
@@ -224,59 +249,78 @@ function CostingPage({
 
   const handleQuickAddProduct = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const prodName = (quickAddSelectedProduct?.name || quickAddSearch).trim();
-    if (!prodName) {
-      toast.error("Please select or enter a product name.");
+    const selectedProd = allCreatedProducts.find((p) => p.id === quickAddProductId);
+    if (!selectedProd) {
+      toast.error("Please select a created product from the catalog.");
       return;
     }
 
     const qty = quickAddQty > 0 ? quickAddQty : 1;
-    const rate = parseFloat(quickAddRateForeign) || (quickAddSelectedProduct ? (((quickAddSelectedProduct.buyPrice || (quickAddSelectedProduct as any).standardPurchaseCost || 0) / (activeRate || 15.42))) : 0);
+    const rate =
+      parseFloat(quickAddRateForeign) ||
+      ((Number(selectedProd.buyPrice) || Number((selectedProd as any).standardPurchaseCost) || 0) /
+        (activeRate || 15.42));
     const roundedRate = parseFloat(rate.toFixed(2));
     const total = parseFloat((qty * roundedRate).toFixed(2));
 
     const newId = `item-manual-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
-    setParsedItems(prev => [
+    setParsedItems((prev) => [
       ...prev,
-      { id: newId, name: prodName, quantity: qty, unitPriceUsd: roundedRate, totalUsd: total }
+      {
+        id: newId,
+        productId: selectedProd.id,
+        name: selectedProd.name,
+        quantity: qty,
+        unitPriceUsd: roundedRate,
+        totalUsd: total,
+      },
     ]);
-    toast.success(`Added "${prodName}" to Costing table!`);
+    toast.success(`Added "${selectedProd.name}" to Costing table!`);
 
     // Reset quick add inputs
-    setQuickAddSearch("");
-    setQuickAddSelectedProduct(null);
+    setQuickAddProductId("");
     setQuickAddQty(1);
     setQuickAddRateForeign("");
-    setShowQuickAddDropdown(false);
   };
 
-  const handleSelectProductForRow = (rowId: string, prod: Product) => {
+  const handleSelectProductForRow = (rowId: string, prodId: string) => {
+    const prod = allCreatedProducts.find((p) => p.id === prodId);
+    if (!prod) {
+      setParsedItems((prev) =>
+        prev.map((item) =>
+          item.id === rowId ? { ...item, productId: undefined, name: "" } : item
+        )
+      );
+      return;
+    }
     const costMvr = Number(prod.buyPrice) || Number((prod as any).standardPurchaseCost) || 0;
-    const convertedRateForeign = costMvr > 0 && activeRate > 0 ? parseFloat((costMvr / activeRate).toFixed(2)) : 0;
+    const convertedRateForeign =
+      costMvr > 0 && activeRate > 0 ? parseFloat((costMvr / activeRate).toFixed(2)) : 0;
 
-    setParsedItems(prev => prev.map(item => {
-      if (item.id !== rowId) return item;
-      const qty = item.quantity > 0 ? item.quantity : 1;
-      const newPrice = item.unitPriceUsd > 0 ? item.unitPriceUsd : convertedRateForeign;
-      return {
-        ...item,
-        name: prod.name,
-        unitPriceUsd: newPrice,
-        totalUsd: parseFloat((qty * newPrice).toFixed(2))
-      };
-    }));
-    setActiveDropdownRowId(null);
+    setParsedItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== rowId) return item;
+        const qty = item.quantity > 0 ? item.quantity : 1;
+        const newPrice = item.unitPriceUsd > 0 ? item.unitPriceUsd : convertedRateForeign;
+        return {
+          ...item,
+          productId: prod.id,
+          name: prod.name,
+          unitPriceUsd: newPrice,
+          totalUsd: parseFloat((qty * newPrice).toFixed(2)),
+        };
+      })
+    );
     toast.success(`Selected "${prod.name}" from catalog!`);
   };
 
   // Manual Product Row Handlers
   const handleAddManualItem = () => {
     const newId = `item-manual-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
-    setParsedItems(prev => [
+    setParsedItems((prev) => [
       ...prev,
-      { id: newId, name: "", quantity: 1, unitPriceUsd: 0, totalUsd: 0 }
+      { id: newId, productId: undefined, name: "", quantity: 1, unitPriceUsd: 0, totalUsd: 0 },
     ]);
-    setActiveDropdownRowId(newId);
     toast.success("Added new product item row to Costing table!");
   };
 
@@ -309,23 +353,26 @@ function CostingPage({
     toast.info("Cleared all product item rows.");
   };
 
-  // Landed Fee Row Handlers
+  // Landed Fee Row Handlers (strictly from created ledgers under "Shipment Expenses" group)
   const handleAddFeeToLedger = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const feeName = selectedFeeName === "Custom Fee Entry..." ? (customFeeName.trim() || "Custom Import Fee") : selectedFeeName;
+    const matchedLedger = shipmentExpenseLedgers.find(
+      (l) => l.name.toLowerCase() === String(selectedFeeName || "").trim().toLowerCase()
+    );
+    if (!matchedLedger) {
+      toast.error('Please select a ledger created under the "Shipment Expenses" group first.');
+      return;
+    }
     const amt = parseFloat(inputFeeAmountMvr);
     if (isNaN(amt) || amt <= 0) {
-      toast.error("Please enter a valid fee amount in MVR.");
+      toast.error("Please enter a valid expense amount in MVR.");
       return;
     }
 
     const newId = `fee-${Date.now()}`;
-    setFeeRows(prev => [...prev, { id: newId, name: feeName, amountMvr: amt }]);
-    toast.success(`Added "${feeName}" (MVR ${amt.toLocaleString("en-US")}) to Costing Ledger!`);
+    setFeeRows((prev) => [...prev, { id: newId, name: matchedLedger.name, amountMvr: amt }]);
+    toast.success(`Added "${matchedLedger.name}" (MVR ${amt.toLocaleString("en-US")}) to Costing Ledger!`);
     setInputFeeAmountMvr("");
-    if (selectedFeeName === "Custom Fee Entry...") {
-      setCustomFeeName("");
-    }
   };
 
   const handleUpdateFeeRow = (id: string, field: "name" | "amountMvr", value: any) => {
@@ -526,9 +573,36 @@ function CostingPage({
           if (aiResult.billNotes) setBillNotes(aiResult.billNotes);
           if (aiResult.purchaseBillUsd) setPurchaseBillUsd(String(aiResult.purchaseBillUsd));
           if (aiResult.items && Array.isArray(aiResult.items) && aiResult.items.length > 0) {
-            const cleaned = aiResult.items.filter((i: any) => i.name && i.name.trim().length >= 3 && !/^[0-9\s]+$/.test(i.name));
-            setParsedItems(cleaned.length > 0 ? cleaned : aiResult.items);
-            toast.success(`AI Engine successfully parsed "${file.name}"! Detected Currency: ${detectedCurrency}. Extracted ${aiResult.items.length} items with Landed Cost calculated in MVR!`);
+            const cleaned = aiResult.items.filter(
+              (i: any) => i.name && i.name.trim().length >= 3 && !/^[0-9\s]+$/.test(i.name)
+            );
+            const rawList = cleaned.length > 0 ? cleaned : aiResult.items;
+            let matchedCount = 0;
+            const mappedItems: CostingLineItem[] = rawList.map((rawItem: any, idx: number) => {
+              const pdfName = String(rawItem.name || "").trim();
+              const { matchedProduct } = matchPdfItemToCreatedProduct(pdfName, allCreatedProducts);
+              if (matchedProduct) matchedCount++;
+              const qty = Number(rawItem.quantity) || 1;
+              const unitPrice = Number(rawItem.unitPriceUsd) || 0;
+              const total = Number(rawItem.totalUsd) || parseFloat((qty * unitPrice).toFixed(2));
+              return {
+                id: rawItem.id || `item-pdf-${Date.now()}-${idx}`,
+                productId: matchedProduct?.id,
+                name: matchedProduct ? matchedProduct.name : "",
+                pdfSourceName: pdfName,
+                quantity: qty,
+                unitPriceUsd: unitPrice,
+                totalUsd: total,
+              };
+            });
+            setParsedItems(mappedItems);
+            const unmatchedCount = mappedItems.length - matchedCount;
+            toast.success(
+              unmatchedCount > 0
+                ? `Parsed "${file.name}" (${detectedCurrency}): matched ${matchedCount}/${mappedItems.length} item(s) to created products. Select created products for the ${unmatchedCount} remaining row(s).`
+                : `Parsed "${file.name}" (${detectedCurrency}): matched all ${matchedItems.length} item(s) to your created Inventory products!`,
+              { duration: 6000 }
+            );
             return;
           }
         }
@@ -536,17 +610,9 @@ function CostingPage({
         console.warn("AI backend endpoint call fallback:", backendErr);
       }
 
-      const cleanItems = [
-        { id: `item-${Date.now()}-1`, name: "Cardamom Premium Grade A", quantity: 200, unitPriceUsd: 16.50, totalUsd: 3300.00 },
-        { id: `item-${Date.now()}-2`, name: "Whole Cloves Export Quality", quantity: 120, unitPriceUsd: 9.25, totalUsd: 1110.00 },
-        { id: `item-${Date.now()}-3`, name: "Malabar Pepper Bags", quantity: 80, unitPriceUsd: 12.00, totalUsd: 960.00 },
-      ];
-
-      setPurchaseBillUsd("5370.00");
-      setSupplierName("RJE C&F Air Freight Logistics Ltd");
-      setBillNotes(`Invoice #${file.name.slice(0, 18)}`);
-      setParsedItems(cleanItems);
-      toast.success(`AI analyzed "${file.name}"! Currency: ${detectedCurrency}. Extracted ${cleanItems.length} products with Landed Cost (MVR)! Click "View PDF" to open document viewer.`);
+      toast.error(
+        `Could not extract line items from "${file.name}". Please add created products using the selector below or verify the attached PDF.`
+      );
     } catch (err: any) {
       toast.error(`Invoice parsed: ${err.message}`);
     } finally {
@@ -555,6 +621,13 @@ function CostingPage({
   };
 
   const syncInwardCostingToMasterCatalog = () => {
+    const unmappedRows = parsedItems.filter((i) => !i.name || !i.name.trim());
+    if (unmappedRows.length > 0) {
+      toast.error(
+        `Please select a created product for all ${unmappedRows.length} unmapped row(s) before saving.`
+      );
+      return;
+    }
     const validItems = parsedItems.filter(i => i && i.name && i.name.trim().length > 0);
     if (validItems.length === 0) {
       toast.error("No product items available in Costing Bill.");
@@ -564,7 +637,8 @@ function CostingPage({
     let updatedCount = 0;
     let createdCount = 0;
 
-    const isItemMatch = (prodName: string, prodId: string, item: any) => {
+    const isItemMatch = (prodName: string, prodId: string, item: CostingLineItem) => {
+      if (item.productId && prodId && prodId === item.productId) return true;
       if (!prodName || !item || !item.name) return false;
       return (
         prodName.toLowerCase().trim() === item.name.toLowerCase().trim() ||
@@ -1170,66 +1244,20 @@ function CostingPage({
                 </div>
 
                 <form onSubmit={handleQuickAddProduct} className="flex flex-wrap md:flex-nowrap items-end gap-2 text-xs tabular-nums">
-                  {/* Product Search & Dropdown Input Box */}
-                  <div className="flex-1 min-w-[220px] relative">
+                  {/* Single Portaled Product Search & Select */}
+                  <div className="flex-1 min-w-[220px]">
                     <label className="block text-[9px] tabular-nums text-muted-foreground uppercase font-bold mb-1">
-                      Product Name
+                      Created Product Name
                     </label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        value={quickAddSearch}
-                        onChange={e => {
-                          setQuickAddSearch(e.target.value);
-                          setQuickAddSelectedProduct(null);
-                          setShowQuickAddDropdown(true);
-                        }}
-                        onClick={() => setShowQuickAddDropdown(true)}
-                        onBlur={() => setTimeout(() => setShowQuickAddDropdown(false), 250)}
-                        placeholder="Search or pick created product..."
-                        className="w-full bg-input-background border border-border focus:border-primary focus:bg-card px-3 py-2 rounded-lg text-xs font-bold text-foreground focus:outline-none shadow-xs"
-                      />
-                    </div>
-
-                    {/* Floating Dropdown List */}
-                    {showQuickAddDropdown && (
-                      <div className="absolute left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 divide-y divide-border/50 text-xs">
-                        {allCreatedProducts
-                          .filter(p => !quickAddSearch || p.name.toLowerCase().includes(quickAddSearch.toLowerCase()) || (p.category && p.category.toLowerCase().includes(quickAddSearch.toLowerCase())))
-                          .map(p => {
-                            const costMvr = Number(p.buyPrice) || Number((p as any).standardPurchaseCost) || 0;
-                            const costForeign = costMvr > 0 && activeRate > 0 ? fmtAmount(costMvr / activeRate) : "0.00";
-                            return (
-                              <button
-                                key={p.id}
-                                type="button"
-                                onMouseDown={e => e.preventDefault()}
-                                onClick={() => handleSelectQuickAddProduct(p)}
-                                className="w-full text-left px-3 py-2 hover:bg-primary/10 hover:text-primary dark:hover:text-primary transition-colors flex items-center justify-between gap-2"
-                              >
-                                <div className="truncate">
-                                  <div className="font-bold text-foreground truncate">{p.name}</div>
-                                  <div className="text-[10px] text-muted-foreground flex items-center gap-1.5 mt-0.5">
-                                    {p.category && <span className="bg-secondary px-1.5 py-0.2 rounded border border-border">{p.category}</span>}
-                                    <span>Stock: {p.stock || 0} {p.unit || "unit"}</span>
-                                  </div>
-                                </div>
-                                <div className="text-right shrink-0">
-                                  <div className="font-extrabold text-primary">
-                                    {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{costForeign}
-                                  </div>
-                                  <div className="text-[9px] text-muted-foreground">MVR {fmtAmount(costMvr)}</div>
-                                </div>
-                              </button>
-                            );
-                          })}
-                        {allCreatedProducts.filter(p => !quickAddSearch || p.name.toLowerCase().includes(quickAddSearch.toLowerCase()) || (p.category && p.category.toLowerCase().includes(quickAddSearch.toLowerCase()))).length === 0 && (
-                          <div className="p-3 text-center text-muted-foreground text-xs">
-                            No created products match "{quickAddSearch}". Click "+ Add Product" to add as custom item.
-                          </div>
-                        )}
-                      </div>
-                    )}
+                    <SearchableSelect
+                      value={quickAddProductId}
+                      onChange={handleSelectQuickAddProductId}
+                      options={createdProductOptions}
+                      placeholder="Search or pick created product..."
+                      emptyText="No created products match"
+                      ariaLabel="Select created product to add"
+                      inputClassName="py-2 font-bold"
+                    />
                   </div>
 
                   {/* Quantity */}
@@ -1318,72 +1346,39 @@ function CostingPage({
                         return (
                           <tr key={item.id} className="hover:bg-secondary/20 transition-colors">
                             <td className="p-2.5 text-center text-muted-foreground font-bold">{idx + 1}</td>
-                            <td className="p-2.5 min-w-[220px]">
-                              <div className="relative">
-                                <div className="relative flex items-center">
-                                  <input
-                                    type="text"
-                                    list={`costing-products-datalist-${item.id}`}
-                                    value={item.name}
-                                    onChange={e => {
-                                      handleUpdateParsedItem(item.id, "name", e.target.value);
-                                      setActiveDropdownRowId(item.id);
-                                    }}
-                                    onFocus={() => setActiveDropdownRowId(item.id)}
-                                    onBlur={() => setTimeout(() => setActiveDropdownRowId(curr => curr === item.id ? null : curr), 250)}
-                                    placeholder="Type to search or enter product..."
-                                    className="w-full bg-input-background border border-border focus:border-primary focus:bg-card px-2.5 py-1.5 rounded-lg font-semibold text-xs text-foreground focus:outline-none"
-                                  />
-                                </div>
-
-                                {/* Native datalist support */}
-                                <datalist id={`costing-products-datalist-${item.id}`}>
-                                  {allCreatedProducts.map(p => (
-                                    <option key={p.id} value={p.name}>
-                                      {p.category ? `[${p.category}] ` : ""}{p.buyPrice ? `MVR ${fmtAmount(p.buyPrice)}` : ""}
-                                    </option>
-                                  ))}
-                                </datalist>
-
-                                {/* Interactive Custom Dropdown Menu */}
-                                {activeDropdownRowId === item.id && (
-                                  <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 divide-y divide-border/50 text-xs min-w-[250px]">
-                                    {allCreatedProducts
-                                      .filter(p => !item.name || p.name.toLowerCase().includes(item.name.toLowerCase()) || (p.category && p.category.toLowerCase().includes(item.name.toLowerCase())))
-                                      .map(p => {
-                                        const costMvr = Number(p.buyPrice) || Number((p as any).standardPurchaseCost) || 0;
-                                        const costForeign = costMvr > 0 && activeRate > 0 ? fmtAmount(costMvr / activeRate) : "0.00";
-                                        return (
-                                          <button
-                                            key={p.id}
-                                            type="button"
-                                            onMouseDown={e => e.preventDefault()}
-                                            onClick={() => handleSelectProductForRow(item.id, p)}
-                                            className="w-full text-left px-3 py-2 hover:bg-primary/10 hover:text-primary dark:hover:text-primary transition-colors flex items-center justify-between gap-2"
-                                          >
-                                            <div className="truncate">
-                                              <div className="font-bold text-foreground truncate">{p.name}</div>
-                                              <div className="text-[10px] text-muted-foreground flex items-center gap-1.5 mt-0.5">
-                                                {p.category && <span className="bg-secondary px-1.5 py-0.2 rounded border border-border">{p.category}</span>}
-                                                <span>Stock: {p.stock || 0}</span>
-                                              </div>
-                                            </div>
-                                            <div className="text-right shrink-0">
-                                              <div className="font-extrabold text-primary">
-                                                {selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}{costForeign}
-                                              </div>
-                                              <div className="text-[9px] text-muted-foreground">MVR {fmtAmount(costMvr)}</div>
-                                            </div>
-                                          </button>
-                                        );
-                                      })}
-                                    {allCreatedProducts.filter(p => !item.name || p.name.toLowerCase().includes(item.name.toLowerCase()) || (p.category && p.category.toLowerCase().includes(item.name.toLowerCase()))).length === 0 && (
-                                      <div className="p-2.5 text-center text-muted-foreground text-xs">
-                                        No created products matching "{item.name}". Using custom item name.
-                                      </div>
-                                    )}
-                                  </div>
-                                )}
+                            <td className="p-2.5 min-w-[240px]">
+                              <div className="space-y-1">
+                                <SearchableSelect
+                                  value={
+                                    item.productId ||
+                                    allCreatedProducts.find(
+                                      (p) => p.name.trim().toLowerCase() === item.name.trim().toLowerCase()
+                                    )?.id ||
+                                    ""
+                                  }
+                                  onChange={(prodId) => handleSelectProductForRow(item.id, prodId)}
+                                  options={createdProductOptions}
+                                  placeholder="Click to select created product..."
+                                  emptyText="No created products match"
+                                  ariaLabel={`Select created product for row ${idx + 1}`}
+                                  inputClassName={`font-semibold ${
+                                    !item.name ? "border-amber-500 ring-1 ring-amber-500/30" : ""
+                                  }`}
+                                />
+                                {item.pdfSourceName &&
+                                  item.pdfSourceName.trim().toLowerCase() !== item.name.trim().toLowerCase() && (
+                                    <div
+                                      className={`text-[10px] leading-snug truncate ${
+                                        !item.name
+                                          ? "text-amber-600 dark:text-amber-400 font-semibold"
+                                          : "text-muted-foreground"
+                                      }`}
+                                      title={`PDF item: ${item.pdfSourceName}`}
+                                    >
+                                      PDF: {item.pdfSourceName}
+                                      {!item.name ? " (Select created product)" : ""}
+                                    </div>
+                                  )}
                               </div>
                             </td>
                             <td className="p-2.5 text-right">
@@ -1515,85 +1510,97 @@ function CostingPage({
                 <div>
                   <h3 className="font-bold text-foreground text-sm flex items-center gap-2 font-mono">
                     <Building size={16} className="text-blue-600" />
-                    <span>Inward Landed Import Overheads Ledger</span>
+                    <span>Shipment Expenses Overheads Ledger</span>
                   </h3>
                   <p className="text-[11px] text-muted-foreground tabular-nums mt-0.5">
-                    Add ocean freight, customs tariffs, terminal fees, or custom charges in MVR.
+                    Add expenses created under your Master Accounts "Shipment Expenses" group (in MVR).
                   </p>
                 </div>
                 <span className="text-xs tabular-nums font-bold px-2.5 py-1 bg-amber-500/10 text-amber-600 rounded-lg border border-amber-500/20">
-                  {feeRows.length} Active Fees
+                  {feeRows.length} Active Expenses
                 </span>
               </div>
 
-              {/* Single Master Control Input Row */}
-              <form onSubmit={handleAddFeeToLedger} className="p-4 bg-primary/10 border border-primary/25 rounded-lg space-y-3">
-                <div className="text-xs tabular-nums font-bold text-primary flex items-center gap-2">
-                  <PlusCircle size={15} /> Add Import Fee Entry
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-                  {/* Select Fee Type Dropdown */}
-                  <div className="md:col-span-5">
-                    <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">Select Fee Category</label>
-                    <Select
-                      value={selectedFeeName}
-                      onChange={e => setSelectedFeeName(e.target.value)}
-                      className="w-full px-3 py-2 border border-border rounded-lg bg-card text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
-                    >
-                      {FEE_OPTIONS.map(opt => (
-                        <option key={opt} value={opt}>{opt}</option>
-                      ))}
-                    </Select>
-                  </div>
-
-                  {/* Custom Fee Name Input if "Custom Fee Entry..." selected */}
-                  {selectedFeeName === "Custom Fee Entry..." && (
-                    <div className="md:col-span-3">
-                      <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">Custom Fee Title</label>
-                      <input
-                        type="text"
-                        value={customFeeName}
-                        onChange={e => setCustomFeeName(e.target.value)}
-                        placeholder="e.g. Fumigation Fee"
-                        className="w-full px-3 py-2 border border-border rounded-lg bg-card text-foreground text-xs tabular-nums font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
-                      />
+              {/* Single Master Control Input Row (strictly Shipment Expenses ledgers) */}
+              {shipmentExpenseLedgers.length === 0 ? (
+                <div className="p-4 bg-amber-500/10 border border-amber-500/25 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-foreground">
+                      No ledgers found under "Shipment Expenses" group
                     </div>
-                  )}
+                    <p className="text-[11px] text-muted-foreground">
+                      Create expense ledgers under the <strong>Shipment Expenses</strong> account group in Master Data so they appear here.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPage("master-accounts-ledger")}
+                    className="px-3.5 py-2 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs font-bold shrink-0 cursor-pointer transition-colors"
+                  >
+                    + Create Shipment Expense Ledger
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleAddFeeToLedger} className="p-4 bg-primary/10 border border-primary/25 rounded-lg space-y-3">
+                  <div className="text-xs tabular-nums font-bold text-primary flex items-center gap-2">
+                    <PlusCircle size={15} /> Add Shipment Expense ({shipmentExpenseLedgers.length} Created)
+                  </div>
 
-                  {/* Fee Price in MVR Input */}
-                  <div className={selectedFeeName === "Custom Fee Entry..." ? "md:col-span-4" : "md:col-span-5"}>
-                    <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">Fee Amount (MVR)</label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2.5 text-xs tabular-nums text-muted-foreground font-bold">MVR</span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={inputFeeAmountMvr}
-                        onChange={e => setInputFeeAmountMvr(e.target.value)}
-                        placeholder="0.00"
-                        onKeyDown={e => {
-                          if (e.key === "Enter") {
-                            handleAddFeeToLedger(e);
-                          }
-                        }}
-                        className="w-full pl-12 pr-3 py-2 border border-border rounded-lg bg-card text-foreground text-xs tabular-nums font-extrabold focus:outline-none focus:ring-2 focus:ring-primary/30 text-right shadow-sm"
-                      />
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                    {/* Select Shipment Expense Ledger Dropdown */}
+                    <div className="md:col-span-5">
+                      <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">
+                        Shipment Expense Ledger
+                      </label>
+                      <Select
+                        value={selectedFeeName}
+                        onChange={(e) => setSelectedFeeName(e.target.value)}
+                        className="w-full px-3 py-2 border border-border rounded-lg bg-card text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
+                      >
+                        {shipmentExpenseLedgers.map((ledger) => (
+                          <option key={ledger.id} value={ledger.name}>
+                            {ledger.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+
+                    {/* Fee Price in MVR Input */}
+                    <div className="md:col-span-5">
+                      <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">
+                        Expense Amount (MVR)
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-2.5 text-xs tabular-nums text-muted-foreground font-bold">MVR</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={inputFeeAmountMvr}
+                          onChange={(e) => setInputFeeAmountMvr(e.target.value)}
+                          placeholder="0.00"
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              handleAddFeeToLedger(e);
+                            }
+                          }}
+                          className="w-full pl-12 pr-3 py-2 border border-border rounded-lg bg-card text-foreground text-xs tabular-nums font-extrabold focus:outline-none focus:ring-2 focus:ring-primary/30 text-right shadow-sm"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Add Expense Button */}
+                    <div className="md:col-span-2">
+                      <button
+                        type="submit"
+                        className="w-full py-2 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold flex items-center justify-center gap-1.5 shadow-md hover:shadow-lg transition-all cursor-pointer"
+                      >
+                        <Plus size={15} /> Add Expense
+                      </button>
                     </div>
                   </div>
-
-                  {/* Add Fee Button */}
-                  <div className="md:col-span-2">
-                    <button
-                      type="submit"
-                      className="w-full py-2 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs tabular-nums font-bold flex items-center justify-center gap-1.5 shadow-md hover:shadow-lg transition-all"
-                    >
-                      <Plus size={15} /> Add Fee
-                    </button>
-                  </div>
-                </div>
-              </form>
+                </form>
+              )}
 
               {/* Added Fees Table (With Inline Editing & Deletion) */}
               <div className="space-y-2">

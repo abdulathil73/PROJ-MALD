@@ -26,6 +26,8 @@ interface TopHeaderProps {
   currentUser: any;
   darkMode: boolean;
   setDarkMode: (v: boolean) => void;
+  uppercaseMode?: boolean;
+  onToggleUppercaseMode?: () => void;
   setAppState: (s: "intro" | "login" | "main") => void;
   liveSyncStatus?: LiveSyncStatus;
   lastLiveSyncAt?: string | null;
@@ -127,6 +129,8 @@ function TopHeader({
   currentUser,
   darkMode,
   setDarkMode,
+  uppercaseMode = false,
+  onToggleUppercaseMode,
   setAppState,
   liveSyncStatus = "live",
   lastLiveSyncAt = null,
@@ -290,6 +294,27 @@ function TopHeader({
           >
             <User size={14} className="text-muted-foreground" aria-hidden="true" />
           </button>
+
+          {onToggleUppercaseMode && (
+            <button
+              type="button"
+              onClick={onToggleUppercaseMode}
+              aria-label={uppercaseMode ? "Disable Capital Letters (ALL CAPS) mode" : "Enable Capital Letters (ALL CAPS) mode"}
+              aria-pressed={uppercaseMode}
+              className={`inline-flex items-center justify-center min-w-[34px] min-h-[34px] px-1.5 border rounded-md text-[11px] font-bold tracking-tight transition-colors cursor-pointer shrink-0 ${
+                uppercaseMode
+                  ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                  : "border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground"
+              }`}
+              title={
+                uppercaseMode
+                  ? "Capital Letters (ALL CAPS) ON — click to switch back to normal case"
+                  : "Convert small letters to CAPITAL LETTERS (ALL CAPS)"
+              }
+            >
+              {uppercaseMode ? "AA" : "Aa"}
+            </button>
+          )}
 
           <button
             type="button"
@@ -463,6 +488,28 @@ function TopHeader({
             {currentUser?.role || "Admin"}
           </span>
         </button>
+
+        {/* Auto Capital Letters (ALL CAPS) Toggle (Tablet & Desktop) */}
+        {onToggleUppercaseMode && (
+          <button
+            type="button"
+            onClick={onToggleUppercaseMode}
+            aria-label={uppercaseMode ? "Disable Capital Letters (ALL CAPS) mode" : "Enable Capital Letters (ALL CAPS) mode"}
+            aria-pressed={uppercaseMode}
+            className={`hidden sm:inline-flex items-center justify-center min-w-[36px] min-h-[36px] px-2 border rounded-md text-xs font-bold tracking-tight transition-colors cursor-pointer shrink-0 ${
+              uppercaseMode
+                ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                : "border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground"
+            }`}
+            title={
+              uppercaseMode
+                ? "Capital Letters (ALL CAPS) ON — typed text automatically converts to CAPITAL LETTERS"
+                : "Convert small letters to CAPITAL LETTERS (ALL CAPS)"
+            }
+          >
+            {uppercaseMode ? "AA" : "Aa"}
+          </button>
+        )}
 
         {/* Light/Dark Theme Toggle (Tablet & Desktop) */}
         <button

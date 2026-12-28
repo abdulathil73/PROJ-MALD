@@ -33,8 +33,9 @@ import {
 
 // ─── Purchase Billing Dashboard (Split Screen & Popup Details Flow) ────────────
 
-function PurchasePage({ products = [], suppliers = [], customers = [], entries = [], activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onAddSupplier, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", activeEditRecord, setActiveEditRecord, onViewInvoice, onUpdateDeliveryStatus, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
+function PurchasePage({ products = [], suppliers = [], customers = [], entries = [], users, activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onAddSupplier, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", activeEditRecord, setActiveEditRecord, onViewInvoice, onUpdateDeliveryStatus, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
+  users?: { id: string; employeeName?: string; username: string; role: string }[];
   onUpdateEntry?: (id: string, updates: Partial<StockEntry> & Record<string, any>) => Promise<StockEntry | null>;
   onDeleteEntry?: (id: string) => Promise<boolean>;
   onUpdateDeliveryStatus?: (id: string, status: "delivered" | "not_delivered" | "", targetGodown?: string, targetProductId?: string, targetItemIndex?: number) => void;
@@ -234,56 +235,82 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
   const [purchasePerson, setPurchasePerson] = useDraftState(`${__draftScope}.purchasePerson`, "");
   const [employeesList, setEmployeesList] = useState<{ id: string; employeeName?: string; username: string; role: string }[]>(() => {
+    if (Array.isArray(users)) return users;
     try {
-      const raw = localStorage.getItem("master_users");
+      const companyKey = activeCompanyId && activeCompanyId !== "all" ? `company_${activeCompanyId}_users` : "";
+      const raw = (companyKey ? localStorage.getItem(companyKey) : null) || localStorage.getItem("master_users");
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
-    } catch (err) {}
-    return [
-      { id: "usr-admin", employeeName: "System Administrator / Owner", username: "admin", role: "Admin" },
-      { id: "usr-cashier", employeeName: "Ibrahim Cashier", username: "cashier", role: "Cashier" }
-    ];
+    } catch {}
+    return [];
   });
 
   useEffect(() => {
-    const loadUsers = () => {
+    if (Array.isArray(users)) {
+      setEmployeesList(users);
+      return;
+    }
+    let cancelled = false;
+    const loadUsers = async () => {
       try {
-        const raw = localStorage.getItem("master_users");
+        const companyKey = activeCompanyId && activeCompanyId !== "all" ? `company_${activeCompanyId}_users` : "";
+        const raw = (companyKey ? localStorage.getItem(companyKey) : null) || localStorage.getItem("master_users");
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed.length > 0) setEmployeesList(parsed);
+          if (!cancelled && Array.isArray(parsed)) setEmployeesList(parsed);
         }
       } catch (err) {
         console.error("Failed to load employees for purchase person datalist", err);
       }
+      if (typeof fetch !== "undefined" && activeCompanyId && activeCompanyId !== "all") {
+        try {
+          const res = await fetch("/api/users", { headers: { "X-Company-Id": activeCompanyId } });
+          if (res.ok) {
+            const data = await res.json();
+            if (!cancelled && Array.isArray(data)) setEmployeesList(data);
+          }
+        } catch {}
+      }
     };
-    loadUsers();
-    window.addEventListener("focus", loadUsers);
-    return () => window.removeEventListener("focus", loadUsers);
-  }, []);
+    void loadUsers();
+    const onFocus = () => {
+      void loadUsers();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [users, activeCompanyId]);
 
   const availablePurchasePersonsList = useMemo(() => {
-    const list = employeesList.length > 0 ? employeesList : [
-      { id: "usr-admin", employeeName: "System Administrator / Owner", username: "admin", role: "Admin" },
-      { id: "usr-cashier", employeeName: "Ibrahim Cashier", username: "cashier", role: "Cashier" }
-    ];
-    const items = list.map(u => ({
-      name: (u.employeeName || u.username).trim(),
-      role: u.role || "Staff"
-    })).filter(u => u.name.length > 0);
+    // Only show real users created in Master Users (never fallback demo accounts like "Ibrahim Cashier").
+    const sourceList = Array.isArray(users) ? users : employeesList;
+    const items = (sourceList || [])
+      .filter((u) => {
+        if (!u) return false;
+        const idLower = String(u.id || "").trim().toLowerCase();
+        const nameLower = String(u.employeeName || u.username || "").trim().toLowerCase();
+        if (idLower === "usr-cashier" && nameLower === "ibrahim cashier") return false;
+        return nameLower.length > 0;
+      })
+      .map((u) => ({
+        name: (u.employeeName || u.username).trim(),
+        role: u.role || "Staff",
+      }));
 
     const seen = new Set<string>();
     const unique: { name: string; role: string }[] = [];
-    items.forEach(it => {
+    items.forEach((it) => {
       if (!seen.has(it.name.toLowerCase())) {
         seen.add(it.name.toLowerCase());
         unique.push(it);
       }
     });
     return unique;
-  }, [employeesList]);
+  }, [users, employeesList]);
 
   const availablePurchasePersons = useMemo(() => {
     return availablePurchasePersonsList.map(u => u.name);

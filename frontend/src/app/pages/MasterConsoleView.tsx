@@ -8093,7 +8093,7 @@ export default function MasterConsoleView({
                       <label className="block text-[10px] tabular-nums text-muted-foreground uppercase mb-1">Warehouse Manager / Supervisor</label>
                       <input
                         type="text"
-                        placeholder="e.g. Supervisor Ibrahim"
+                        placeholder="e.g. Staff Name"
                         value={godownForm.managerName}
                         onChange={e => setGodownForm(prev => ({ ...prev, managerName: e.target.value }))}
                         className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-semibold"
