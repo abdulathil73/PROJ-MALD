@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { Package, Search, X, PlusCircle, Keyboard, Lock, Filter, Boxes } from "lucide-react";
+import { Package, Search, X, PlusCircle, Keyboard, Lock, Filter, Boxes, Warehouse, LayoutGrid, List } from "lucide-react";
 import { toast } from "sonner";
 import type { Product, StockEntry } from "../types";
 import {
@@ -8,9 +8,19 @@ import {
   fmtAmount,
   formatDDMMYYYY,
   getAvailableMasterCategories,
+  getCompanyGodowns,
   getDaysRemainingFromExpiry,
+  getGodownDisplayName,
+  getPreconfiguredCompanyGodowns,
   parseExpiryDateToTimestamp,
 } from "../utils/appUtils";
+import {
+  collectInventoryGodowns,
+  computeInventoryGodownSummaries,
+  formatInventoryGodownLabel,
+  getProductQtyInGodown,
+  normalizeInventoryGodownCode,
+} from "../utils/inventoryGodownUtils";
 import { computeHeldStockSummary } from "../utils/quotationHoldUtils";
 import { computeStockByPackingTypes, formatStockQty } from "../packingUtils";
 import {
@@ -34,9 +44,66 @@ function InventoryPage({
 }) {
   const [search, setSearch] = useState("");
   const [filterCat, setFilterCat] = useState<string>("All");
+  const [selectedGodown, setSelectedGodown] = useState<string>("all");
+  const [viewLayout, setViewLayout] = useState<"list" | "matrix">("list");
+  const [includeZeroInGodown, setIncludeZeroInGodown] = useState<boolean>(false);
+  const [serverGodowns, setServerGodowns] = useState<Array<{ id?: string; code?: string; name?: string }>>([]);
+  const [godownsTick, setGodownsTick] = useState<number>(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [selectedProductForHistory, setSelectedProductForHistory] = useState<Product | null>(null);
+
+  useEffect(() => {
+    setSelectedGodown("all");
+    setIncludeZeroInGodown(false);
+  }, [activeCompanyId]);
+
+  useEffect(() => {
+    const onGodownsUpdate = () => setGodownsTick((n) => n + 1);
+    window.addEventListener("godowns_updated", onGodownsUpdate);
+    window.addEventListener("storage", onGodownsUpdate);
+    return () => {
+      window.removeEventListener("godowns_updated", onGodownsUpdate);
+      window.removeEventListener("storage", onGodownsUpdate);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadGodowns = async () => {
+      if (typeof fetch !== "function") return;
+      if (!activeCompanyId || activeCompanyId === "all") {
+        const companyIds = ["city_sales", "fb_evening", "fb_fihara", "annlee"];
+        const combined: Array<{ id?: string; code?: string; name?: string }> = [];
+        await Promise.all(
+          companyIds.map(async (cId) => {
+            const res = await fetch("/api/master/godowns", { headers: { "X-Company-Id": cId } }).catch(() => null);
+            if (res && res.ok) {
+              const rows = await res.json().catch(() => []);
+              if (Array.isArray(rows)) combined.push(...rows);
+            }
+          })
+        );
+        if (!cancelled) setServerGodowns(combined);
+        return;
+      }
+      try {
+        const res = await fetch("/api/master/godowns", { headers: { "X-Company-Id": activeCompanyId } });
+        if (!cancelled && res.ok) {
+          const rows = await res.json().catch(() => []);
+          if (Array.isArray(rows)) {
+            setServerGodowns(rows);
+            return;
+          }
+        }
+      } catch {}
+      if (!cancelled) setServerGodowns([]);
+    };
+    void loadGodowns();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCompanyId, godownsTick]);
 
   const masterCategoriesList = useMemo(() =>{
     return getAvailableMasterCategories(products);
@@ -52,16 +119,57 @@ function InventoryPage({
     return computeHeldStockSummary(entries, products, { activeCompanyId, nowMs: holdClockTick });
   }, [entries, products, activeCompanyId, holdClockTick]);
 
+  const inventoryGodowns = useMemo(() => {
+    return collectInventoryGodowns({
+      serverGodowns,
+      companyGodownCodes: getCompanyGodowns(activeCompanyId),
+      defaultGodownCodes: getPreconfiguredCompanyGodowns(activeCompanyId),
+      products,
+      resolveDisplayName: (code) => getGodownDisplayName(activeCompanyId === "all" ? undefined : activeCompanyId, code),
+    });
+  }, [serverGodowns, activeCompanyId, products, godownsTick]);
+
+  // Keep selectedGodown valid if company godowns change
+  useEffect(() => {
+    if (
+      selectedGodown !== "all" &&
+      inventoryGodowns.length > 0 &&
+      !inventoryGodowns.some((g) => g.code === selectedGodown)
+    ) {
+      setSelectedGodown("all");
+    }
+  }, [inventoryGodowns, selectedGodown]);
+
+  const godownSummaries = useMemo(() => {
+    return computeInventoryGodownSummaries(products, inventoryGodowns, (productId, gCode) =>
+      heldStockSummary.getHeldQty(productId, gCode)
+    );
+  }, [products, inventoryGodowns, heldStockSummary]);
+
+  const activeGodownSummary = useMemo(() => {
+    if (selectedGodown === "all") return null;
+    return godownSummaries.find((g) => g.code === selectedGodown) || null;
+  }, [godownSummaries, selectedGodown]);
+
+  // Helper returning the relevant stock qty for the currently selected godown (or total stock for "all")
+  const getScopedQty = (p: Product): number => getProductQtyInGodown(p, selectedGodown);
+
   const filtered = useMemo(() =>{
     return (products || [])
       .filter(p =>{
         if (!p || !p.name) return false;
         const matchSearch = p.name.toLowerCase().includes(search.toLowerCase());
         const matchCat = filterCat === "All"|| (p.category && p.category.toLowerCase().trim() === filterCat.toLowerCase().trim());
-        return matchSearch && matchCat;
+        const matchGodown =
+          selectedGodown === "all" || includeZeroInGodown || getProductQtyInGodown(p, selectedGodown) > 0;
+        return matchSearch && matchCat && matchGodown;
       })
-      .sort((a, b) =>(b.stock || 0) - (a.stock || 0) || a.name.localeCompare(b.name));
-  }, [products, search, filterCat]);
+      .sort((a, b) => {
+        const qa = getProductQtyInGodown(a, selectedGodown);
+        const qb = getProductQtyInGodown(b, selectedGodown);
+        return qb - qa || a.name.localeCompare(b.name);
+      });
+  }, [products, search, filterCat, selectedGodown, includeZeroInGodown]);
 
   // Grand Total Stock Cost Value & Quantities (Linked Directly with Closing Stock)
   const grandTotalCostValue = useMemo(() =>{
@@ -72,13 +180,24 @@ function InventoryPage({
     return (products || []).reduce((acc, p) =>acc + (Number(p.stock) || 0), 0);
   }, [products]);
 
+  const totalStockedProductsAll = useMemo(() => {
+    return (products || []).filter((p) => (Number(p?.stock) || 0) > 0).length;
+  }, [products]);
+
   const filteredCostValue = useMemo(() =>{
-    return (filtered || []).reduce((acc, p) =>acc + ((Number(p.stock) || 0) * (Number(p.buyPrice) || 0)), 0);
-  }, [filtered]);
+    return (filtered || []).reduce((acc, p) =>acc + (getProductQtyInGodown(p, selectedGodown) * (Number(p.buyPrice) || 0)), 0);
+  }, [filtered, selectedGodown]);
 
   const filteredStockQty = useMemo(() =>{
-    return (filtered || []).reduce((acc, p) =>acc + (Number(p.stock) || 0), 0);
-  }, [filtered]);
+    return (filtered || []).reduce((acc, p) =>acc + getProductQtyInGodown(p, selectedGodown), 0);
+  }, [filtered, selectedGodown]);
+
+  // Per-godown totals across the currently filtered products (used for Godown Matrix sticky footer)
+  const filteredMatrixGodownTotals = useMemo(() => {
+    return computeInventoryGodownSummaries(filtered, inventoryGodowns, (productId, gCode) =>
+      heldStockSummary.getHeldQty(productId, gCode)
+    );
+  }, [filtered, inventoryGodowns, heldStockSummary]);
 
   // Pre-index recorded batch expiry dates per product in O(N) so 370+ rows render smoothly
   const productExpiryMap = useMemo(() => {
@@ -258,29 +377,37 @@ function InventoryPage({
     return () => window.removeEventListener("keydown", handleGlobalKeys);
   }, [activeCompanyId]);
 
-  // Helper to render godown badges showing where product is located
+  // Helper to render godown badges showing where product is located (scoped when a specific godown is selected)
   const renderGodownBadges = (p: Product) =>{
     if (!p || !p.godownStocks) {
       return <span className="text-xs text-muted-foreground">—</span>;
     }
 
-    const legacyCodes = new Set("ABCDEFGHIJKLMNOPQR".split(""));
     const godownsMap = new Map<string, number>();
 
     Object.entries(p.godownStocks).forEach(([gKey, val]) =>{
-      if (!val || val <= 0) return;
-      const cleanKey = gKey.replace(/^Godown\s+/i, "").trim().toUpperCase();
-      if (legacyCodes.has(cleanKey)) return;
-      godownsMap.set(cleanKey, val);
+      const numVal = Number(val) || 0;
+      if (numVal <= 0) return;
+      const cleanKey = normalizeInventoryGodownCode(gKey);
+      if (!cleanKey) return;
+      godownsMap.set(cleanKey, (godownsMap.get(cleanKey) || 0) + numVal);
     });
 
-    if (godownsMap.size === 0) {
+    const entriesToRender =
+      selectedGodown !== "all"
+        ? (() => {
+            const qty = godownsMap.get(selectedGodown) || 0;
+            return qty > 0 ? [[selectedGodown, qty] as [string, number]] : [];
+          })()
+        : Array.from(godownsMap.entries());
+
+    if (entriesToRender.length === 0) {
       return <span className="text-xs text-muted-foreground">—</span>;
     }
 
     return (
       <div className="flex flex-wrap gap-1">
-        {Array.from(godownsMap.entries()).map(([gName, qty]) => {
+        {entriesToRender.map(([gName, qty]) => {
           const heldQty = heldStockSummary.getHeldQty(p.id, gName);
           const freeQty = Math.max(0, qty - heldQty);
           const holdingDetails = heldQty > 0 ? heldStockSummary.getHoldingQuotations(p.id, gName) : [];
@@ -301,10 +428,15 @@ function InventoryPage({
           );
           const baseLabel = `${formatStockQty(qty)} ${p.unit || ""}`.trim();
           const packingLabel = packingExtras.map((b) => `${b.packingType}: ${b.formattedQty}`).join(" · ");
+          const isHighlighted = selectedGodown !== "all" && selectedGodown === gName;
           return (
             <span
               key={gName}
-              className="px-1.5 py-0.5 rounded text-[11px] font-medium tabular-nums border border-border bg-secondary/70 text-foreground inline-flex flex-wrap items-center gap-1"
+              className={`px-1.5 py-0.5 rounded text-[11px] font-medium tabular-nums border inline-flex flex-wrap items-center gap-1 ${
+                isHighlighted
+                  ? "border-primary/40 bg-primary/10 text-foreground"
+                  : "border-border bg-secondary/70 text-foreground"
+              }`}
               title={
                 heldQty > 0
                   ? `Godown ${gName}: ${baseLabel}${packingLabel ? ` | ${packingLabel}` : ""} | 🔒 ${formatStockQty(heldQty)} held by ${holdSourceLabel} [${holdingRefs}] | ${formatStockQty(freeQty)} available`
@@ -332,10 +464,10 @@ function InventoryPage({
     );
   };
 
-  // Reset selectedIndex to 0 whenever search or category filter changes
+  // Reset selectedIndex to 0 whenever search, category, or godown filter changes
   useEffect(() =>{
     setSelectedIndex(0);
-  }, [search, filterCat]);
+  }, [search, filterCat, selectedGodown, viewLayout]);
 
   // Handle Keyboard Arrow Navigation & Enter Selection
   const handleKeyDown = (e: React.KeyboardEvent) =>{
@@ -380,19 +512,25 @@ function InventoryPage({
         <div className="p-3.5 bg-card border border-border rounded-lg">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">
-              Total stock cost value
+              {activeGodownSummary ? `${formatInventoryGodownLabel(activeGodownSummary)} cost value` : "Total stock cost value"}
             </span>
             <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-secondary text-muted-foreground border border-border">
-              Closing stock
+              {activeGodownSummary ? activeGodownSummary.code : "Closing stock"}
             </span>
           </div>
           <div className="text-[22px] leading-tight font-semibold tabular-nums tracking-[-0.02em] text-foreground mt-1.5">
-            {fmt(grandTotalCostValue)}
+            {fmt(activeGodownSummary ? activeGodownSummary.totalCostValue : grandTotalCostValue)}
           </div>
           <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums mt-1">
-            <span>{filtered.length !== products.length ? `Showing ${filtered.length} of ${products.length} items`: `All ${products.length} products`}</span>
-            {filtered.length !== products.length && (
-              <span className="text-foreground font-medium">Filtered: {fmt(filteredCostValue)}</span>
+            <span>
+              {activeGodownSummary
+                ? `Branch total: ${fmt(grandTotalCostValue)}`
+                : filtered.length !== products.length
+                ? `Showing ${filtered.length} of ${products.length} items`
+                : `All ${products.length} products`}
+            </span>
+            {(filtered.length !== products.length || selectedGodown !== "all") && (
+              <span className="text-foreground font-medium">Visible: {fmt(filteredCostValue)}</span>
             )}
           </div>
         </div>
@@ -400,15 +538,29 @@ function InventoryPage({
         <div className="p-3.5 bg-card border border-border rounded-lg">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">
-              Total stock on hand
+              {activeGodownSummary ? `${activeGodownSummary.code} stock on hand` : "Total stock on hand"}
             </span>
             <Package size={15} className="text-muted-foreground"/>
           </div>
           <div className="text-[22px] leading-tight font-semibold tabular-nums tracking-[-0.02em] text-foreground mt-1.5">
-            {grandTotalStockQty.toLocaleString()} <span className="text-xs font-normal text-muted-foreground">units</span>
+            {(activeGodownSummary ? activeGodownSummary.totalQty : grandTotalStockQty).toLocaleString()}{" "}
+            <span className="text-xs font-normal text-muted-foreground">units</span>
           </div>
           <div className="text-xs text-muted-foreground tabular-nums mt-1">
-            Weighted avg buy rate: <strong className="text-foreground font-medium">{fmt(avgBuyRate)}</strong>
+            {activeGodownSummary ? (
+              <>
+                {activeGodownSummary.stockedItemsCount} stocked items ·{" "}
+                {activeGodownSummary.heldQty > 0 ? (
+                  <strong className="text-amber-700 dark:text-amber-400 font-medium">
+                    🔒 {formatStockQty(activeGodownSummary.heldQty)} held
+                  </strong>
+                ) : (
+                  <>Branch total: {grandTotalStockQty.toLocaleString()}</>
+                )}
+              </>
+            ) : (
+              <>Weighted avg buy rate: <strong className="text-foreground font-medium">{fmt(avgBuyRate)}</strong></>
+            )}
           </div>
         </div>
 
@@ -428,7 +580,7 @@ function InventoryPage({
               <button
                 type="button"
                 onClick={() =>setPage("closing-stock-entry")}
-                className="text-xs font-medium text-primary hover:underline"
+                className="text-xs font-medium text-primary hover:underline cursor-pointer"
               >
                 Reconcile
               </button>
@@ -449,17 +601,146 @@ function InventoryPage({
             </div>
           </div>
           <div className="text-xs text-muted-foreground tabular-nums mt-1 flex items-center justify-between pt-1.5 border-t border-border/70">
-            <span>Categories: {masterCategoriesList.length}</span>
+            <span>{inventoryGodowns.length} Godowns · {masterCategoriesList.length} Categories</span>
             {setPage && (
               <button
                 type="button"
                 onClick={() =>setPage("reports-closing-stock")}
-                className="font-medium text-primary hover:underline text-xs"
+                className="font-medium text-primary hover:underline text-xs cursor-pointer"
               >
                 Audit report
               </button>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Godown-Wise Stock Visibility Strip */}
+      <div className="bg-card border border-border rounded-lg p-3.5 space-y-2.5" data-godown-visibility-panel="true">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Warehouse size={15} className="text-primary" />
+            <span className="text-xs font-semibold text-foreground">
+              Godown-wise stock visibility ({inventoryGodowns.length} {inventoryGodowns.length === 1 ? "Godown" : "Godowns"})
+            </span>
+            {selectedGodown !== "all" && (
+              <button
+                type="button"
+                onClick={() => setSelectedGodown("all")}
+                className="px-2 py-0.5 rounded text-[11px] font-medium bg-primary/10 text-primary border border-primary/25 hover:bg-primary/15 transition-colors cursor-pointer"
+              >
+                Showing {selectedGodown} ×
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {selectedGodown !== "all" && (
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={includeZeroInGodown}
+                  onChange={(e) => setIncludeZeroInGodown(e.target.checked)}
+                  className="rounded border-border accent-primary"
+                />
+                <span>Include 0-stock items</span>
+              </label>
+            )}
+            <div className="inline-flex items-center bg-secondary/70 border border-border rounded-md p-0.5 text-[11px] font-medium">
+              <button
+                type="button"
+                onClick={() => setViewLayout("list")}
+                className={`px-2.5 py-1 rounded inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                  viewLayout === "list"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <List size={12} /> List view
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewLayout("matrix")}
+                className={`px-2.5 py-1 rounded inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                  viewLayout === "matrix"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <LayoutGrid size={12} /> Godown matrix
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+          <button
+            type="button"
+            onClick={() => setSelectedGodown("all")}
+            className={`text-left p-2.5 rounded-lg border transition-all cursor-pointer ${
+              selectedGodown === "all"
+                ? "bg-primary/10 border-primary ring-1 ring-primary/30"
+                : "bg-secondary/35 border-border hover:bg-secondary/70"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-semibold text-foreground truncate">All Godowns</span>
+              <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-card border border-border text-muted-foreground">
+                ALL
+              </span>
+            </div>
+            <div className="text-sm font-bold tabular-nums text-primary mt-1 truncate">
+              {fmt(grandTotalCostValue)}
+            </div>
+            <div className="text-[11px] text-muted-foreground tabular-nums mt-0.5 truncate">
+              {grandTotalStockQty.toLocaleString()} units · {totalStockedProductsAll} items
+            </div>
+          </button>
+
+          {godownSummaries.map((g) => {
+            const isSelected = selectedGodown === g.code;
+            return (
+              <button
+                key={g.code}
+                type="button"
+                onClick={() => setSelectedGodown(isSelected ? "all" : g.code)}
+                className={`text-left p-2.5 rounded-lg border transition-all cursor-pointer ${
+                  isSelected
+                    ? "bg-primary/10 border-primary ring-1 ring-primary/30"
+                    : "bg-secondary/35 border-border hover:bg-secondary/70"
+                }`}
+                title={`Click to filter Inventory to ${formatInventoryGodownLabel(g)} (${g.stockedItemsCount} stocked items, ${g.totalQty.toLocaleString()} units, cost value ${fmt(g.totalCostValue)})`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-semibold text-foreground truncate">
+                    {formatInventoryGodownLabel(g)}
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold border ${
+                      isSelected
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-card text-foreground border-border"
+                    }`}
+                  >
+                    {g.code}
+                  </span>
+                </div>
+                <div className="text-sm font-bold tabular-nums text-foreground mt-1 truncate">
+                  {fmt(g.totalCostValue)}
+                </div>
+                <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground tabular-nums mt-0.5">
+                  <span className="truncate">
+                    {g.totalQty.toLocaleString()} units · {g.stockedItemsCount} items
+                  </span>
+                  {g.heldQty > 0 && (
+                    <span className="shrink-0 px-1 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/35 text-[9.5px] font-mono font-bold">
+                      🔒 {formatStockQty(g.heldQty)}
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -521,7 +802,154 @@ function InventoryPage({
         </div>
       </div>
 
-      {/* Ledger Data Table */}
+      {/* Ledger Data Table (List View or Godown-Wise Stock Matrix) */}
+      {viewLayout === "matrix" ? (
+        <div className="bg-card rounded-lg border border-border overflow-hidden" data-godown-matrix="true">
+          <div className="overflow-x-auto max-h-[calc(100dvh-16rem)] overflow-y-auto custom-scrollbar relative">
+            <table className="w-full border-collapse">
+              <thead className="sticky top-0 z-20 bg-secondary border-b border-border">
+                <tr>
+                  <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary sticky left-0 z-30 min-w-[200px] border-r border-border/70">
+                    Product
+                  </th>
+                  <th className="text-left px-3 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">
+                    Category
+                  </th>
+                  {inventoryGodowns.map((g) => (
+                    <th
+                      key={g.code}
+                      onClick={() => setSelectedGodown(selectedGodown === g.code ? "all" : g.code)}
+                      className={`text-right px-3 py-2.5 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors border-l border-border/50 ${
+                        selectedGodown === g.code
+                          ? "bg-primary/15 text-primary"
+                          : "bg-secondary text-foreground hover:bg-secondary/70"
+                      }`}
+                      title={`Click to filter by ${formatInventoryGodownLabel(g)}`}
+                    >
+                      <div>{g.code}</div>
+                      {g.name && g.name.toUpperCase() !== g.code && g.name.toUpperCase() !== `GODOWN ${g.code}` && (
+                        <div className="text-[10px] font-normal text-muted-foreground truncate max-w-[110px] ml-auto">
+                          {g.name}
+                        </div>
+                      )}
+                    </th>
+                  ))}
+                  <th className="text-right px-3.5 py-2.5 text-xs font-semibold text-foreground bg-secondary border-l border-border">
+                    Total stock
+                  </th>
+                  <th className="text-right px-3.5 py-2.5 text-xs font-semibold text-foreground bg-secondary border-l border-border">
+                    {selectedGodown !== "all" ? `${selectedGodown} cost value` : "Total stock cost value"}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={inventoryGodowns.length + 4} className="text-center py-10 px-4 text-muted-foreground text-xs">
+                      {search
+                        ? `No catalog products match "${search}" in the selected godown filter.`
+                        : "No stocked products match the active godown / category filters."}
+                    </td>
+                  </tr>
+                ) : (
+                  filtered.map((p, i) => {
+                    const isSelected = i === selectedIndex;
+                    const scopedQty = getScopedQty(p);
+                    const totalQty = Number(p.stock) || 0;
+                    return (
+                      <tr
+                        key={p.id}
+                        onClick={() => {
+                          setSelectedIndex(i);
+                          setSelectedProductForHistory(p);
+                        }}
+                        className={`border-b border-border/70 cursor-pointer transition-colors ${
+                          isSelected ? "bg-primary/10 text-foreground" : "hover:bg-secondary/40"
+                        }`}
+                      >
+                        <td className="px-3.5 py-2 sticky left-0 z-10 bg-card border-r border-border/70">
+                          <div className="flex items-center gap-2">
+                            {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-primary shrink-0" aria-hidden="true" />}
+                            <div>
+                              <div className={`text-xs sm:text-sm ${isSelected ? "font-semibold text-primary" : "font-medium text-foreground"}`}>
+                                {p.name}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground">per {p.unit}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2">
+                          <Badge label={p.category} color={CATEGORY_COLORS[p.category]} />
+                        </td>
+                        {inventoryGodowns.map((g) => {
+                          const gQty = getProductQtyInGodown(p, g.code);
+                          const heldQty = heldStockSummary.getHeldQty(p.id, g.code);
+                          const isColSelected = selectedGodown === g.code;
+                          return (
+                            <td
+                              key={g.code}
+                              className={`px-3 py-2 text-right tabular-nums text-xs border-l border-border/40 whitespace-nowrap ${
+                                isColSelected ? "bg-primary/5" : ""
+                              }`}
+                            >
+                              {gQty > 0 ? (
+                                <div className="inline-flex flex-col items-end">
+                                  <span className="font-semibold text-foreground">
+                                    {formatStockQty(gQty)} <span className="text-[10px] font-normal text-muted-foreground">{p.unit}</span>
+                                  </span>
+                                  {heldQty > 0 && (
+                                    <span className="text-[9.5px] font-mono font-bold text-amber-700 dark:text-amber-300">
+                                      🔒 {formatStockQty(heldQty)} held
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-muted-foreground/45">—</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                        <td className="px-3.5 py-2 text-right tabular-nums text-xs font-bold text-foreground border-l border-border whitespace-nowrap">
+                          {formatStockQty(selectedGodown !== "all" ? scopedQty : totalQty)}{" "}
+                          <span className="text-[10px] font-normal text-muted-foreground">{p.unit}</span>
+                        </td>
+                        <td className="px-3.5 py-2 text-right tabular-nums text-xs font-semibold text-foreground bg-secondary/25 border-l border-border whitespace-nowrap">
+                          {fmt(scopedQty * (Number(p.buyPrice) || 0))}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+              <tfoot className="sticky bottom-0 z-20 bg-secondary border-t border-border">
+                <tr>
+                  <td colSpan={2} className="px-3.5 py-2.5 text-xs font-semibold text-foreground sticky left-0 z-30 bg-secondary border-r border-border/70">
+                    <div>Godown-wise totals ({filtered.length} products)</div>
+                    <div className="text-[10px] font-normal text-muted-foreground">Units &amp; cost valuation per godown</div>
+                  </td>
+                  {filteredMatrixGodownTotals.map((g) => (
+                    <td
+                      key={g.code}
+                      className={`px-3 py-2.5 text-right tabular-nums border-l border-border/50 whitespace-nowrap ${
+                        selectedGodown === g.code ? "bg-primary/15" : ""
+                      }`}
+                    >
+                      <div className="text-xs font-bold text-foreground">{g.totalQty.toLocaleString()}</div>
+                      <div className="text-[10px] font-medium text-primary">{fmt(g.totalCostValue)}</div>
+                    </td>
+                  ))}
+                  <td className="px-3.5 py-2.5 text-right tabular-nums font-bold text-xs text-foreground border-l border-border whitespace-nowrap">
+                    {filteredStockQty.toLocaleString()} units
+                  </td>
+                  <td className="px-3.5 py-2.5 text-right tabular-nums font-bold text-sm text-primary border-l border-border whitespace-nowrap">
+                    {fmt(filteredCostValue)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      ) : (
       <div className="bg-card rounded-lg border border-border overflow-hidden">
         <div className="overflow-x-auto max-h-[calc(100dvh-16rem)] overflow-y-auto custom-scrollbar relative">
           <table className="w-full border-collapse">
@@ -530,11 +958,15 @@ function InventoryPage({
                 <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Product</th>
                 <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Packing types</th>
                 <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Category</th>
-                <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Godown</th>
+                <th className="text-left px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">
+                  {selectedGodown !== "all" ? `Godown (${selectedGodown})` : "Godown"}
+                </th>
                 <th className="text-right px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Expiry date</th>
                 <th className="text-right px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Est. buy rate</th>
                 <th className="text-right px-3.5 py-2.5 text-xs font-medium text-muted-foreground bg-secondary">Est. sell rate</th>
-                <th className="text-right px-3.5 py-2.5 text-xs font-medium text-foreground bg-secondary">Total stock cost value</th>
+                <th className="text-right px-3.5 py-2.5 text-xs font-medium text-foreground bg-secondary">
+                  {selectedGodown !== "all" ? `${selectedGodown} stock cost value` : "Total stock cost value"}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -542,13 +974,24 @@ function InventoryPage({
                 <tr>
                   <td colSpan={8} className="text-center py-10 px-4 text-muted-foreground text-xs">
                     {search
-                      ? `No catalog products match "${search}". Clear the search query or switch category filters.`
+                      ? `No catalog products match "${search}". Clear the search query or switch godown / category filters.`
+                      : selectedGodown !== "all"
+                      ? `No stocked items currently in Godown ${selectedGodown}. Toggle "Include 0-stock items" or switch godown above.`
                       : "Branch stock catalog is empty. Press Ctrl+C or click Add product to register an item."}
                   </td>
                 </tr>
               ) : (
                 filtered.map((p, i) =>{
                   const isSelected = i === selectedIndex;
+                  const scopedQty = getScopedQty(p);
+                  const rawExpList = productExpiryMap.get(p.id) || [];
+                  const scopedExpList =
+                    selectedGodown !== "all"
+                      ? (() => {
+                          const byG = rawExpList.filter((exp) => exp.godown === selectedGodown);
+                          return byG.length > 0 ? byG : rawExpList;
+                        })()
+                      : rawExpList;
                   return (
                     <tr
                       key={p.id}
@@ -597,7 +1040,7 @@ function InventoryPage({
                       </td>
                       <td className="px-3.5 py-2.5 text-right tabular-nums">
                         {(() => {
-                          const expList = productExpiryMap.get(p.id) || [];
+                          const expList = scopedExpList;
                           if (expList.length === 0) {
                             return (
                               <span
@@ -608,7 +1051,7 @@ function InventoryPage({
                               </span>
                             );
                           }
-                          const showGodownTag = expList.length > 1;
+                          const showGodownTag = selectedGodown === "all" && expList.length > 1;
                           return (
                             <div className="flex flex-col items-end gap-1">
                               {expList.slice(0, 3).map((exp) => {
@@ -661,7 +1104,12 @@ function InventoryPage({
                       <td className="px-3.5 py-2.5 text-right tabular-nums text-sm text-muted-foreground">{fmt(p.buyPrice)}</td>
                       <td className="px-3.5 py-2.5 text-right tabular-nums text-sm text-primary font-medium">{fmt(p.sellPrice)}</td>
                       <td className="px-3.5 py-2.5 text-right tabular-nums text-sm text-foreground font-semibold bg-secondary/25">
-                        {fmt(p.stock * p.buyPrice)}
+                        <div>{fmt(scopedQty * p.buyPrice)}</div>
+                        {selectedGodown !== "all" && (Number(p.stock) || 0) > scopedQty && (
+                          <div className="text-[10px] font-normal text-muted-foreground">
+                            All: {formatStockQty(p.stock)} {p.unit}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -672,13 +1120,15 @@ function InventoryPage({
               <tr>
                 <td colSpan={4} className="px-3.5 py-3 text-xs font-semibold text-foreground">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-semibold text-foreground">Grand total (Closing stock)</span>
-                    <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-primary/10 text-primary border border-primary/25">
-                      Live closing valuation
+                    <span className="text-sm font-semibold text-foreground">
+                      {selectedGodown !== "all" ? `Godown ${selectedGodown} total` : "Grand total (Closing stock)"}
                     </span>
-                    {filtered.length !== products.length && (
+                    <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-primary/10 text-primary border border-primary/25">
+                      {selectedGodown !== "all" ? `${filteredStockQty.toLocaleString()} units` : "Live closing valuation"}
+                    </span>
+                    {(filtered.length !== products.length || selectedGodown !== "all") && (
                       <span className="text-xs text-muted-foreground font-normal tabular-nums">
-                        (Filtered {filtered.length} of {products.length} products; full total: {fmt(grandTotalCostValue)})
+                        (Showing {filtered.length} of {products.length} products; branch total: {fmt(grandTotalCostValue)})
                       </span>
                     )}
                   </div>
@@ -710,7 +1160,7 @@ function InventoryPage({
                 </td>
                 <td className="px-3.5 py-3 text-right tabular-nums font-semibold text-foreground bg-secondary border-l border-border">
                   <div className="text-[11px] text-muted-foreground font-medium leading-none mb-0.5">
-                    Closing stock total
+                    {selectedGodown !== "all" ? `${selectedGodown} stock total` : "Closing stock total"}
                   </div>
                   <div className="text-base font-semibold text-primary">{fmt(filteredCostValue)}</div>
                 </td>
@@ -719,6 +1169,7 @@ function InventoryPage({
           </table>
         </div>
       </div>
+      )}
 
       {/* Keyboard helper bar */}
       <div className="bg-card border border-border px-3.5 py-2.5 rounded-lg flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground no-print">
