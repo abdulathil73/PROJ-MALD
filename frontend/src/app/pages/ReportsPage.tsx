@@ -29,7 +29,10 @@ import {
   computeMasterTrialBalance,
   getConnectedLedgerBadge,
   useMasterLedgers,
+  type MasterLedgerTx,
 } from "../utils/masterLedgers";
+import { getPayableLedgers } from "../utils/costingUtils";
+import { getVoucherUsdDisplayInfo, isUsdCurrencyVoucher } from "../utils/voucherUtils";
 import { LIVE_SYNC_DOM_EVENT, type LiveSyncBatchDetail } from "../utils/liveSyncClient";
 import type { SavedDayEndReport } from "../utils/dayEndUtils";
 import {
@@ -511,7 +514,11 @@ function ReportsPage({
         matchedLedger: null,
         initialBalance: 0,
         balanceType: "Dr" as "Dr" | "Cr",
-        finalTxs: [] as { date: string; ref: string; type: string; dr: number; cr: number; balance: number }[],
+        finalTxs: [] as MasterLedgerTx[],
+        hasUsdTransactions: false,
+        totalUsdDr: 0,
+        totalUsdCr: 0,
+        closingUsdBalance: 0,
       };
     }
 
@@ -530,6 +537,10 @@ function ReportsPage({
       initialBalance: stmt.initialBalance,
       balanceType: stmt.balanceType,
       finalTxs: stmt.finalTxs,
+      hasUsdTransactions: stmt.hasUsdTransactions,
+      totalUsdDr: stmt.totalUsdDr,
+      totalUsdCr: stmt.totalUsdCr,
+      closingUsdBalance: stmt.closingUsdBalance,
     };
   }, [selectedLedger, masterLedgers, masterGroups, entries, vouchers, reportDayEndReports]);
 
@@ -726,6 +737,13 @@ function ReportsPage({
 
       const customerNames = new Set((customers || []).map(c => (c?.name || "").toLowerCase().trim()));
       const supplierNames = new Set((suppliers || []).map(s => (s?.name || "").toLowerCase().trim()));
+      const stripSupplierRole = (raw: string) => raw.replace(/\s*\(supplier\)\s*$/i, "").trim().toLowerCase();
+      const stripCustomerRole = (raw: string) => raw.replace(/\s*\(customer\)\s*$/i, "").trim().toLowerCase();
+      const expenseLedgerNames = new Set(
+        (masterLedgers || [])
+          .filter((l) => /expense/i.test(`${l?.group || l?.groupName || ""}`))
+          .map((l) => (l?.name || "").toLowerCase().trim())
+      );
 
       const getEntryAmt = (e: StockEntry) => {
         if (typeof e.grandTotal === "number" && e.grandTotal > 0) return e.grandTotal;
@@ -802,11 +820,27 @@ function ReportsPage({
           if (creditAccLower.includes("bank")) bankCr += amount;
           else cashCr += amount;
         } else if (v.type === "journal") {
-          if (debitAccLower.includes("rent") || debitAccLower.includes("expense") || debitAccLower.includes("salary") || debitAccLower.includes("wage")) {
+          const debitSupplierKey = stripSupplierRole(debitAccLower);
+          const creditSupplierKey = stripSupplierRole(creditAccLower);
+          const debitCustomerKey = stripCustomerRole(debitAccLower);
+          const creditCustomerKey = stripCustomerRole(creditAccLower);
+
+          if (
+            debitAccLower.includes("purchase") && !debitAccLower.includes("return")
+          ) {
+            purchaseDr += amount;
+          } else if (
+            debitAccLower.includes("rent") ||
+            debitAccLower.includes("expense") ||
+            debitAccLower.includes("salary") ||
+            debitAccLower.includes("wage") ||
+            expenseLedgerNames.has(debitAccLower) ||
+            (v as any).source === "costing_expense_mvr"
+          ) {
             expenseDr += amount;
-          } else if (debitAccLower.includes("creditors") || supplierNames.has(debitAccLower)) {
+          } else if (debitAccLower.includes("creditors") || supplierNames.has(debitAccLower) || supplierNames.has(debitSupplierKey)) {
             creditorsDr += amount;
-          } else if (debitAccLower.includes("debtors") || customerNames.has(debitAccLower)) {
+          } else if (debitAccLower.includes("debtors") || customerNames.has(debitAccLower) || customerNames.has(debitCustomerKey)) {
             debtorsDr += amount;
           } else if (debitAccLower.includes("bank")) {
             bankDr += amount;
@@ -816,9 +850,9 @@ function ReportsPage({
 
           if (creditAccLower.includes("capital")) {
             capitalCr += amount;
-          } else if (creditAccLower.includes("creditors") || supplierNames.has(creditAccLower)) {
+          } else if (creditAccLower.includes("creditors") || supplierNames.has(creditAccLower) || supplierNames.has(creditSupplierKey)) {
             creditorsCr += amount;
-          } else if (creditAccLower.includes("debtors") || customerNames.has(creditAccLower)) {
+          } else if (creditAccLower.includes("debtors") || customerNames.has(creditAccLower) || customerNames.has(creditCustomerKey)) {
             debtorsCr += amount;
           } else if (creditAccLower.includes("income") || creditAccLower.includes("sales")) {
             otherIncomeCr += amount;
@@ -877,10 +911,18 @@ function ReportsPage({
 
     // Compute customer and supplier specific balances for AP / AR
     const customerBalances: Record<string, { sales: number; receipts: number }> = {};
-    const supplierBalances: Record<string, { purchases: number; payments: number }> = {};
+    const supplierBalances: Record<string, { purchases: number; payments: number; purchasesUsd: number; paymentsUsd: number }> = {};
 
     const customerNames = new Set((customers || []).map(c => (c?.name || "").toLowerCase().trim()));
     const supplierNames = new Set((suppliers || []).map(s => (s?.name || "").toLowerCase().trim()));
+    const stripSupplierSuffix = (raw: string) => raw.replace(/\s*\(supplier\)\s*$/i, "").trim().toLowerCase();
+    const stripCustomerSuffix = (raw: string) => raw.replace(/\s*\(customer\)\s*$/i, "").trim().toLowerCase();
+    const ensureSupplierBal = (key: string) => {
+      if (!supplierBalances[key]) {
+        supplierBalances[key] = { purchases: 0, payments: 0, purchasesUsd: 0, paymentsUsd: 0 };
+      }
+      return supplierBalances[key];
+    };
 
     (entries || []).forEach(e => {
       if (!isFinancialEntry(e)) return;
@@ -907,8 +949,7 @@ function ReportsPage({
         const pays = e.payments && e.payments.length > 0 ? e.payments : [{ method: e.paymentType || "cash", amount }];
         pays.forEach(p => {
           if (p.method === "credit") {
-            if (!supplierBalances[partnerKey]) supplierBalances[partnerKey] = { purchases: 0, payments: 0 };
-            supplierBalances[partnerKey].purchases += p.amount;
+            ensureSupplierBal(partnerKey).purchases += p.amount;
           }
         });
       }
@@ -920,46 +961,56 @@ function ReportsPage({
       }
 
       const amount = v.amount || 0;
+      const isUsdVch = isUsdCurrencyVoucher(v);
+      const usdVal = isUsdVch ? getVoucherUsdDisplayInfo(v).usdAmount : 0;
       const creditAccLower = (v.creditAccount || "").toLowerCase().trim();
       const debitAccLower = (v.debitAccount || "").toLowerCase().trim();
+      const creditSuppKey = stripSupplierSuffix(creditAccLower);
+      const debitSuppKey = stripSupplierSuffix(debitAccLower);
+      const creditCustKey = stripCustomerSuffix(creditAccLower);
+      const debitCustKey = stripCustomerSuffix(debitAccLower);
+
+      const resolveSupplierName = (rawAcc: string, lowerKey: string) =>
+        (suppliers || []).find(s => (s?.name || "").toLowerCase().trim() === lowerKey)?.name ||
+        rawAcc.replace(/\s*\(supplier\)\s*$/i, "").trim();
+      const resolveCustomerName = (rawAcc: string, lowerKey: string) =>
+        (customers || []).find(c => (c?.name || "").toLowerCase().trim() === lowerKey)?.name ||
+        rawAcc.replace(/\s*\(customer\)\s*$/i, "").trim();
 
       if (v.type === "payment") {
-        const isSupplier = supplierNames.has(debitAccLower) || debitAccLower.includes("creditor") || debitAccLower.includes("supplier");
+        const isSupplier = supplierNames.has(debitAccLower) || supplierNames.has(debitSuppKey) || debitAccLower.includes("creditor") || debitAccLower.includes("supplier");
         if (isSupplier) {
-          const supplierName = (suppliers || []).find(s => (s?.name || "").toLowerCase().trim() === debitAccLower)?.name || v.debitAccount;
-          const partnerKey = supplierName.trim();
-          if (!supplierBalances[partnerKey]) supplierBalances[partnerKey] = { purchases: 0, payments: 0 };
-          supplierBalances[partnerKey].payments += amount;
+          const partnerKey = resolveSupplierName(v.debitAccount, debitSuppKey);
+          const bal = ensureSupplierBal(partnerKey);
+          bal.payments += amount;
+          if (usdVal > 0) bal.paymentsUsd += usdVal;
         }
       } else if (v.type === "receipt") {
-        const isCustomer = customerNames.has(creditAccLower) || creditAccLower.includes("debtor") || creditAccLower.includes("customer");
+        const isCustomer = customerNames.has(creditAccLower) || customerNames.has(creditCustKey) || creditAccLower.includes("debtor") || creditAccLower.includes("customer");
         if (isCustomer) {
-          const customerName = (customers || []).find(c => (c?.name || "").toLowerCase().trim() === creditAccLower)?.name || v.creditAccount;
-          const partnerKey = customerName.trim();
+          const partnerKey = resolveCustomerName(v.creditAccount, creditCustKey);
           if (!customerBalances[partnerKey]) customerBalances[partnerKey] = { sales: 0, receipts: 0 };
           customerBalances[partnerKey].receipts += amount;
         }
       } else if (v.type === "journal") {
-        if (debitAccLower.includes("creditors") || supplierNames.has(debitAccLower)) {
-          const supplierName = (suppliers || []).find(s => (s?.name || "").toLowerCase().trim() === debitAccLower)?.name || v.debitAccount;
-          const partnerKey = supplierName.trim();
-          if (!supplierBalances[partnerKey]) supplierBalances[partnerKey] = { purchases: 0, payments: 0 };
-          supplierBalances[partnerKey].payments += amount;
-        } else if (debitAccLower.includes("debtors") || customerNames.has(debitAccLower)) {
-          const customerName = (customers || []).find(c => (c?.name || "").toLowerCase().trim() === debitAccLower)?.name || v.debitAccount;
-          const partnerKey = customerName.trim();
+        if (debitAccLower.includes("creditors") || supplierNames.has(debitAccLower) || supplierNames.has(debitSuppKey)) {
+          const partnerKey = resolveSupplierName(v.debitAccount, debitSuppKey);
+          const bal = ensureSupplierBal(partnerKey);
+          bal.payments += amount;
+          if (usdVal > 0) bal.paymentsUsd += usdVal;
+        } else if (debitAccLower.includes("debtors") || customerNames.has(debitAccLower) || customerNames.has(debitCustKey)) {
+          const partnerKey = resolveCustomerName(v.debitAccount, debitCustKey);
           if (!customerBalances[partnerKey]) customerBalances[partnerKey] = { sales: 0, receipts: 0 };
           customerBalances[partnerKey].sales += amount;
         }
 
-        if (creditAccLower.includes("creditors") || supplierNames.has(creditAccLower)) {
-          const supplierName = (suppliers || []).find(s => (s?.name || "").toLowerCase().trim() === creditAccLower)?.name || v.creditAccount;
-          const partnerKey = supplierName.trim();
-          if (!supplierBalances[partnerKey]) supplierBalances[partnerKey] = { purchases: 0, payments: 0 };
-          supplierBalances[partnerKey].purchases += amount;
-        } else if (creditAccLower.includes("debtors") || customerNames.has(creditAccLower)) {
-          const customerName = (customers || []).find(c => (c?.name || "").toLowerCase().trim() === creditAccLower)?.name || v.creditAccount;
-          const partnerKey = customerName.trim();
+        if (creditAccLower.includes("creditors") || supplierNames.has(creditAccLower) || supplierNames.has(creditSuppKey)) {
+          const partnerKey = resolveSupplierName(v.creditAccount, creditSuppKey);
+          const bal = ensureSupplierBal(partnerKey);
+          bal.purchases += amount;
+          if (usdVal > 0) bal.purchasesUsd += usdVal;
+        } else if (creditAccLower.includes("debtors") || customerNames.has(creditAccLower) || customerNames.has(creditCustKey)) {
+          const partnerKey = resolveCustomerName(v.creditAccount, creditCustKey);
           if (!customerBalances[partnerKey]) customerBalances[partnerKey] = { sales: 0, receipts: 0 };
           customerBalances[partnerKey].receipts += amount;
         }
@@ -1977,7 +2028,8 @@ function ReportsPage({
 
           if (t.dr > 0) {
             doc.setTextColor(16, 185, 129);
-            doc.text(fmt(t.dr), 144, y + 4.5, { align: "right" });
+            const drTxt = Number(t.usdDr) > 0 ? `$${Number(t.usdDr).toFixed(2)} USD / ${fmt(t.dr)}` : fmt(t.dr);
+            doc.text(drTxt, 144, y + 4.5, { align: "right" });
           } else {
             doc.setTextColor(148, 163, 184);
             doc.text("-", 144, y + 4.5, { align: "right" });
@@ -1985,7 +2037,8 @@ function ReportsPage({
 
           if (t.cr > 0) {
             doc.setTextColor(59, 130, 246);
-            doc.text(fmt(t.cr), 170, y + 4.5, { align: "right" });
+            const crTxt = Number(t.usdCr) > 0 ? `$${Number(t.usdCr).toFixed(2)} USD / ${fmt(t.cr)}` : fmt(t.cr);
+            doc.text(crTxt, 170, y + 4.5, { align: "right" });
           } else {
             doc.setTextColor(148, 163, 184);
             doc.text("-", 170, y + 4.5, { align: "right" });
@@ -4188,9 +4241,16 @@ function ReportsPage({
                     </span>
                   )}
                 </div>
-                <span className="text-xs tabular-nums font-bold px-3 py-1 bg-primary/10 text-primary border border-primary/20 rounded-lg">
-                  Opening Balance: {fmt(ledgerDetails.initialBalance)} ({ledgerDetails.balanceType})
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {ledgerDetails.hasUsdTransactions && (
+                    <span className="text-xs tabular-nums font-bold px-3 py-1 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 rounded-lg font-mono">
+                      USD Balance: ${ledgerDetails.closingUsdBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD ({ledgerDetails.balanceType})
+                    </span>
+                  )}
+                  <span className="text-xs tabular-nums font-bold px-3 py-1 bg-primary/10 text-primary border border-primary/20 rounded-lg">
+                    Opening Balance: {fmt(ledgerDetails.initialBalance)} ({ledgerDetails.balanceType})
+                  </span>
+                </div>
               </div>
 
               <div className="overflow-x-auto">
@@ -4227,16 +4287,68 @@ function ReportsPage({
                           title="Click to re-open transaction in Editable Procedure Form"
                         >
                           <td className="px-4 py-2.5 text-muted-foreground group-hover:text-foreground">{formatDDMMYYYY(t.date)}</td>
-                          <td className="px-4 py-2.5 font-bold text-foreground group-hover:text-blue-600">{t.type}</td>
+                          <td className="px-4 py-2.5">
+                            <div className="font-bold text-foreground group-hover:text-blue-600">{t.type}</div>
+                            {t.narration && (
+                              <div className="text-[10px] font-sans text-muted-foreground mt-0.5 max-w-md truncate" title={t.narration}>
+                                {t.narration}
+                              </div>
+                            )}
+                          </td>
                           <td className="px-4 py-2.5 font-bold">
                             <span className="text-blue-600 dark:text-blue-400 group-hover:underline flex items-center gap-1">
                               {t.ref}
                             </span>
                           </td>
-                          <td className="px-4 py-2.5 text-right text-primary font-semibold">{t.dr > 0 ? fmt(t.dr) : "-"}</td>
-                          <td className="px-4 py-2.5 text-right text-blue-600 font-semibold">{t.cr > 0 ? fmt(t.cr) : "-"}</td>
+                          <td className="px-4 py-2.5 text-right text-primary font-semibold">
+                            {t.dr > 0 ? (
+                              Number(t.usdDr) > 0 ? (
+                                <div>
+                                  <div className="text-emerald-700 dark:text-emerald-400 font-bold">
+                                    ${Number(t.usdDr).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                                  </div>
+                                  <div className="text-[10px] text-muted-foreground font-normal">
+                                    {fmt(t.dr)} @ {t.exchangeRate || 15.42}
+                                  </div>
+                                </div>
+                              ) : (
+                                fmt(t.dr)
+                              )
+                            ) : (
+                              "-"
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 text-right text-blue-600 font-semibold">
+                            {t.cr > 0 ? (
+                              Number(t.usdCr) > 0 ? (
+                                <div>
+                                  <div className="text-emerald-700 dark:text-emerald-400 font-bold">
+                                    ${Number(t.usdCr).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                                  </div>
+                                  <div className="text-[10px] text-muted-foreground font-normal">
+                                    {fmt(t.cr)} @ {t.exchangeRate || 15.42}
+                                  </div>
+                                </div>
+                              ) : (
+                                fmt(t.cr)
+                              )
+                            ) : (
+                              "-"
+                            )}
+                          </td>
                           <td className="px-4 py-2.5 text-right font-bold text-foreground">
-                            {fmt(t.balance)} ({ledgerDetails.balanceType})
+                            {typeof t.usdBalance === "number" ? (
+                              <div>
+                                <div className="text-emerald-700 dark:text-emerald-400">
+                                  ${t.usdBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD ({ledgerDetails.balanceType})
+                                </div>
+                                <div className="text-[10px] text-muted-foreground font-normal">
+                                  {fmt(t.balance)} ({ledgerDetails.balanceType})
+                                </div>
+                              </div>
+                            ) : (
+                              `${fmt(t.balance)} (${ledgerDetails.balanceType})`
+                            )}
                           </td>
                         </tr>
                       ))
@@ -4244,16 +4356,33 @@ function ReportsPage({
                     <tr className="bg-primary/5 font-bold border-primary/20 text-[13px]">
                       <td className="px-4 py-3" colSpan={3}>CLOSING BALANCE AS OF PERIOD END</td>
                       <td className="px-4 py-3 text-right text-primary font-bold">
-                        {fmt(ledgerDetails.finalTxs.reduce((sum, t) => sum + t.dr, 0))} (Dr)
+                        {ledgerDetails.hasUsdTransactions && ledgerDetails.totalUsdDr > 0 && (
+                          <div className="text-emerald-700 dark:text-emerald-400 text-xs">
+                            ${ledgerDetails.totalUsdDr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD (Dr)
+                          </div>
+                        )}
+                        <div>{fmt(ledgerDetails.finalTxs.reduce((sum, t) => sum + t.dr, 0))} (Dr)</div>
                       </td>
                       <td className="px-4 py-3 text-right text-blue-600 font-bold">
-                        {fmt(ledgerDetails.finalTxs.reduce((sum, t) => sum + t.cr, 0))} (Cr)
+                        {ledgerDetails.hasUsdTransactions && ledgerDetails.totalUsdCr > 0 && (
+                          <div className="text-emerald-700 dark:text-emerald-400 text-xs">
+                            ${ledgerDetails.totalUsdCr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD (Cr)
+                          </div>
+                        )}
+                        <div>{fmt(ledgerDetails.finalTxs.reduce((sum, t) => sum + t.cr, 0))} (Cr)</div>
                       </td>
                       <td className="px-4 py-3 text-right text-foreground font-black">
-                        {ledgerDetails.finalTxs.length > 0
-                          ? `${fmt(ledgerDetails.finalTxs[ledgerDetails.finalTxs.length - 1].balance)} (${ledgerDetails.balanceType})`
-                          : `${fmt(ledgerDetails.initialBalance)} (${ledgerDetails.balanceType})`
-                        }
+                        {ledgerDetails.hasUsdTransactions && (
+                          <div className="text-emerald-700 dark:text-emerald-400 text-xs">
+                            ${ledgerDetails.closingUsdBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD ({ledgerDetails.balanceType})
+                          </div>
+                        )}
+                        <div>
+                          {ledgerDetails.finalTxs.length > 0
+                            ? `${fmt(ledgerDetails.finalTxs[ledgerDetails.finalTxs.length - 1].balance)} (${ledgerDetails.balanceType})`
+                            : `${fmt(ledgerDetails.initialBalance)} (${ledgerDetails.balanceType})`
+                          }
+                        </div>
                       </td>
                     </tr>
                   </tbody>
@@ -4363,15 +4492,18 @@ function ReportsPage({
       {activeReportTab === ("payable" as any) && (() => {
         const supplierList = suppliers.map(s => {
           const key = (s.name || "").trim();
-          const balance = (doubleEntryBalances?.supplierBalances || {})[key] || { purchases: 0, payments: 0 };
+          const balance = (doubleEntryBalances?.supplierBalances || {})[key] || { purchases: 0, payments: 0, purchasesUsd: 0, paymentsUsd: 0 };
           let purchasesVal = balance.purchases;
           let paymentsVal = balance.payments;
+          const purchasesUsd = balance.purchasesUsd || 0;
+          const paymentsUsd = balance.paymentsUsd || 0;
           if (purchasesVal === 0 && paymentsVal === 0) {
             purchasesVal = entries.filter(e => e.type === "in" && e.partner === s.name && e.paymentType === "credit").reduce((tot, e) => tot + (e.grandTotal || 0), 0);
             paymentsVal = vouchers.filter(v => v.type === "payment" && v.debitAccount === s.name).reduce((tot, v) => tot + v.amount, 0);
           }
           const outstanding = purchasesVal - paymentsVal;
-          return { ...s, purchases: purchasesVal, payments: paymentsVal, outstanding };
+          const outstandingUsd = Math.round((purchasesUsd - paymentsUsd) * 100) / 100;
+          return { ...s, purchases: purchasesVal, payments: paymentsVal, outstanding, purchasesUsd, paymentsUsd, outstandingUsd };
         }).filter(s => {
           if (!payableSearch.trim()) return true;
           const sName = (s.name || "").toLowerCase();
@@ -4381,19 +4513,44 @@ function ReportsPage({
         });
 
         const grandTotalPayable = supplierList.reduce((tot, s) => tot + s.outstanding, 0);
+        const grandTotalPayableUsd = supplierList.reduce((tot, s) => tot + (s.outstandingUsd || 0), 0);
+
+        const createdPayableLedgerRows = getPayableLedgers(masterLedgers, masterGroups)
+          .filter((l) => {
+            if (!payableSearch.trim()) return true;
+            return l.name.toLowerCase().includes(payableSearch.toLowerCase());
+          })
+          .map((l) => {
+            const stmt = computeMasterLedgerStatement({
+              ledger: l,
+              groups: masterGroups,
+              entries,
+              vouchers,
+              dayEndReports: reportDayEndReports,
+            });
+            return {
+              ledger: l,
+              opening: stmt.initialBalance,
+              totalDr: stmt.totalDr,
+              totalCr: stmt.totalCr,
+              closing: stmt.closingBalance,
+              balanceType: stmt.balanceType,
+            };
+          });
+        const totalCreatedPayablesMvr = createdPayableLedgerRows.reduce((s, r) => s + r.closing, 0);
 
         return (
           <div className="space-y-6 animate-in fade-in duration-200">
             <div className="bg-card border border-border p-5 rounded-lg shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <h3 className="font-serif font-bold text-lg text-foreground">Accounts Payable Outstanding Statement</h3>
-                <p className="text-xs text-muted-foreground tabular-nums">Supplier-wise credit outstanding amounts and payment progress logs</p>
+                <p className="text-xs text-muted-foreground tabular-nums">Supplier accounts (including USD Costing transfers) &amp; created Payable Accounts (MVR)</p>
               </div>
               <div className="relative w-full md:w-80">
                 <input
                   value={payableSearch}
                   onChange={e => setPayableSearch(e.target.value)}
-                  placeholder="Search by supplier name or GST..."
+                  placeholder="Search by supplier, payable account, or GST..."
                   className="w-full px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-sans"
                 />
               </div>
@@ -4402,11 +4559,18 @@ function ReportsPage({
             <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
               <div className="px-5 py-4 border-b border-border bg-secondary/20 flex justify-between items-center flex-wrap gap-2">
                 <span className="text-xs tabular-nums font-bold text-muted-foreground">
-                  Outstandings List ({supplierList.length} Suppliers)
+                  Supplier Accounts Payable ({supplierList.length} Suppliers)
                 </span>
-                <span className="text-xs tabular-nums font-bold px-3 py-1 bg-red-500/10 text-red-600 border border-red-500/30 rounded-lg">
-                  Total Payable: {fmt(grandTotalPayable)}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {grandTotalPayableUsd > 0 && (
+                    <span className="text-xs tabular-nums font-bold px-3 py-1 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 rounded-lg font-mono">
+                      Supplier USD Payable: ${grandTotalPayableUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                    </span>
+                  )}
+                  <span className="text-xs tabular-nums font-bold px-3 py-1 bg-red-500/10 text-red-600 border border-red-500/30 rounded-lg">
+                    Total Payable: {fmt(grandTotalPayable)}
+                  </span>
+                </div>
               </div>
 
               <div className="overflow-x-auto">
@@ -4416,7 +4580,7 @@ function ReportsPage({
                       <th className="px-4 py-2.5">Supplier Name</th>
                       <th className="px-4 py-2.5">GST Number</th>
                       <th className="px-4 py-2.5">Contact Phone</th>
-                      <th className="px-4 py-2.5 text-right">Total Purchases</th>
+                      <th className="px-4 py-2.5 text-right">Total Purchases / Invoices</th>
                       <th className="px-4 py-2.5 text-right">Total Payments</th>
                       <th className="px-4 py-2.5 text-right">Net Outstanding</th>
                     </tr>
@@ -4434,18 +4598,108 @@ function ReportsPage({
                           <td className="px-4 py-2.5 font-bold text-foreground">{s.name}</td>
                           <td className="px-4 py-2.5 text-muted-foreground">{s.gstNo}</td>
                           <td className="px-4 py-2.5 text-muted-foreground">{s.phone}</td>
-                          <td className="px-4 py-2.5 text-right font-bold text-foreground">{fmt(s.purchases)}</td>
-                          <td className="px-4 py-2.5 text-right text-primary font-bold">{fmt(s.payments)}</td>
-                          <td className="px-4 py-2.5 text-right text-red-500 font-extrabold">{fmt(s.outstanding)}</td>
+                          <td className="px-4 py-2.5 text-right font-bold text-foreground">
+                            {s.purchasesUsd > 0 && (
+                              <div className="text-emerald-700 dark:text-emerald-400">
+                                ${s.purchasesUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                              </div>
+                            )}
+                            <div>{fmt(s.purchases)}</div>
+                          </td>
+                          <td className="px-4 py-2.5 text-right text-primary font-bold">
+                            {s.paymentsUsd > 0 && (
+                              <div className="text-emerald-700 dark:text-emerald-400">
+                                ${s.paymentsUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                              </div>
+                            )}
+                            <div>{fmt(s.payments)}</div>
+                          </td>
+                          <td className="px-4 py-2.5 text-right text-red-500 font-extrabold">
+                            {s.outstandingUsd > 0 && (
+                              <div className="text-emerald-700 dark:text-emerald-400">
+                                ${s.outstandingUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                              </div>
+                            )}
+                            <div>{fmt(s.outstanding)}</div>
+                          </td>
                         </tr>
                       ))
                     )}
                     <tr className="bg-secondary/20 font-bold border-border text-sm">
-                      <td className="px-4 py-3 uppercase text-foreground" colSpan={3}>GRAND TOTAL OUTSTANDING PAYABLE</td>
+                      <td className="px-4 py-3 uppercase text-foreground" colSpan={3}>GRAND TOTAL SUPPLIER PAYABLE</td>
                       <td className="px-4 py-3 text-right text-foreground">{fmt(supplierList.reduce((sum, s) => sum + s.purchases, 0))}</td>
                       <td className="px-4 py-3 text-right text-primary">{fmt(supplierList.reduce((sum, s) => sum + s.payments, 0))}</td>
-                      <td className="px-4 py-3 text-right text-red-600">{fmt(grandTotalPayable)}</td>
+                      <td className="px-4 py-3 text-right text-red-600">
+                        {grandTotalPayableUsd > 0 && (
+                          <div className="text-emerald-700 dark:text-emerald-400 text-xs">
+                            ${grandTotalPayableUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                          </div>
+                        )}
+                        <div>{fmt(grandTotalPayable)}</div>
+                      </td>
                     </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Created Payable Accounts (MVR) — Shipment Expenses & General Payables */}
+            <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+              <div className="px-5 py-4 border-b border-border bg-blue-500/5 flex justify-between items-center flex-wrap gap-2">
+                <div>
+                  <span className="text-xs tabular-nums font-bold text-foreground">
+                    Created Payable Accounts (MVR) ({createdPayableLedgerRows.length} Account{createdPayableLedgerRows.length === 1 ? "" : "s"})
+                  </span>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    Includes Costing Shipment Expenses transferred to created Payable ledgers in MVR
+                  </p>
+                </div>
+                <span className="text-xs tabular-nums font-bold px-3 py-1 bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-500/30 rounded-lg font-mono">
+                  Total Payable Accounts: {fmt(totalCreatedPayablesMvr)}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-secondary/10 border-b border-border text-[10px] tabular-nums text-muted-foreground">
+                      <th className="px-4 py-2.5">Payable Account Ledger</th>
+                      <th className="px-4 py-2.5">Group</th>
+                      <th className="px-4 py-2.5 text-right">Opening (MVR)</th>
+                      <th className="px-4 py-2.5 text-right">Paid / Debited (Dr)</th>
+                      <th className="px-4 py-2.5 text-right">Billed / Credited (Cr)</th>
+                      <th className="px-4 py-2.5 text-right">Net Payable (MVR)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60 font-mono">
+                    {createdPayableLedgerRows.length === 0 ? (
+                      <tr>
+                        <td className="px-4 py-6 text-center text-muted-foreground font-sans text-xs" colSpan={6}>
+                          No created Payable accounts found in Master Data.
+                        </td>
+                      </tr>
+                    ) : (
+                      createdPayableLedgerRows.map((row) => (
+                        <tr
+                          key={row.ledger.id}
+                          onClick={() => {
+                            setSelectedLedger(row.ledger.name);
+                            setPage("reports-ledger");
+                          }}
+                          className="hover:bg-blue-500/10 transition-colors cursor-pointer"
+                          title="Click to inspect running Ledger Statement"
+                        >
+                          <td className="px-4 py-2.5 font-bold text-primary hover:underline">{row.ledger.name}</td>
+                          <td className="px-4 py-2.5 text-muted-foreground font-sans">{row.ledger.group || row.ledger.groupName || "PAYABLE"}</td>
+                          <td className="px-4 py-2.5 text-right text-muted-foreground">{fmt(row.opening)}</td>
+                          <td className="px-4 py-2.5 text-right text-primary font-semibold">{fmt(row.totalDr)}</td>
+                          <td className="px-4 py-2.5 text-right text-blue-600 font-semibold">{fmt(row.totalCr)}</td>
+                          <td className="px-4 py-2.5 text-right font-extrabold text-foreground">
+                            {fmt(row.closing)} ({row.balanceType})
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>

@@ -243,6 +243,8 @@ export interface Voucher {
   currency?: "MVR" | "USD" | string;
   usdAmount?: number;
   exchangeRate?: number;
+  source?: string;
+  costingRef?: string;
   createdAt?: string;
   seqOrder?: number;
 }

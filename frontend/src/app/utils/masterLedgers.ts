@@ -501,6 +501,12 @@ export interface MasterLedgerTx {
   dr: number;
   cr: number;
   balance: number;
+  currency?: string;
+  usdDr?: number;
+  usdCr?: number;
+  usdBalance?: number;
+  exchangeRate?: number;
+  narration?: string;
 }
 
 /**
@@ -528,10 +534,25 @@ export function computeMasterLedgerStatement(params: {
   totalDr: number;
   totalCr: number;
   closingBalance: number;
+  hasUsdTransactions: boolean;
+  totalUsdDr: number;
+  totalUsdCr: number;
+  closingUsdBalance: number;
 } {
   const { ledger, groups = [], entries = [], vouchers = [], dayEndReports = [] } = params;
   if (!ledger || !ledger.name) {
-    return { initialBalance: 0, balanceType: "Dr", finalTxs: [], totalDr: 0, totalCr: 0, closingBalance: 0 };
+    return {
+      initialBalance: 0,
+      balanceType: "Dr",
+      finalTxs: [],
+      totalDr: 0,
+      totalCr: 0,
+      closingBalance: 0,
+      hasUsdTransactions: false,
+      totalUsdDr: 0,
+      totalUsdCr: 0,
+      closingUsdBalance: 0,
+    };
   }
 
   const initialBalance = Number(ledger.openingBalance || 0) || 0;
@@ -566,6 +587,15 @@ export function computeMasterLedgerStatement(params: {
     if (!amt) continue;
     const ref = v.voucherNo || v.id;
     const vType = String(v.type || "").toLowerCase();
+    const isUsdVoucher =
+      v.type === "usd_contra" ||
+      String(v.currency || "").trim().toUpperCase() === "USD" ||
+      Number(v.usdAmount) > 0;
+    const exRate = Number(v.exchangeRate) > 0 ? Number(v.exchangeRate) : 15.42;
+    const usdAmt = isUsdVoucher
+      ? roundMoney2(Number(v.usdAmount) > 0 ? Number(v.usdAmount) : amt / exRate)
+      : 0;
+    const vSource = String((v as any).source || "").trim();
 
     if (matchesVoucherAccount(v.debitAccount, "dr", vType)) {
       const label =
@@ -577,8 +607,21 @@ export function computeMasterLedgerStatement(params: {
           ? `Receipt — ${v.creditAccount}`
           : v.type === "payment"
           ? `Payment — ${v.creditAccount}`
+          : vSource === "costing_expense_mvr"
+          ? `Costing Expense (MVR) — ${v.creditAccount}`
+          : vSource === "costing_invoice_usd"
+          ? `Costing Invoice (USD) — ${v.creditAccount}`
           : `Journal (Dr) — ${v.creditAccount}`;
-      txs.push({ date: v.date || "", ref, type: label, dr: amt, cr: 0, balance: 0 });
+      txs.push({
+        date: v.date || "",
+        ref,
+        type: label,
+        dr: amt,
+        cr: 0,
+        balance: 0,
+        ...(isUsdVoucher ? { currency: "USD", usdDr: usdAmt, exchangeRate: exRate } : {}),
+        ...(v.narration ? { narration: v.narration } : {}),
+      });
     }
     if (matchesVoucherAccount(v.creditAccount, "cr", vType)) {
       const label =
@@ -590,8 +633,21 @@ export function computeMasterLedgerStatement(params: {
           ? `Receipt — ${v.debitAccount}`
           : v.type === "payment"
           ? `Payment — ${v.debitAccount}`
+          : vSource === "costing_invoice_usd"
+          ? `Costing Invoice (USD) — ${v.debitAccount}`
+          : vSource === "costing_expense_mvr"
+          ? `Costing Expense Payable (MVR) — ${v.debitAccount}`
           : `Journal (Cr) — ${v.debitAccount}`;
-      txs.push({ date: v.date || "", ref, type: label, dr: 0, cr: amt, balance: 0 });
+      txs.push({
+        date: v.date || "",
+        ref,
+        type: label,
+        dr: 0,
+        cr: amt,
+        balance: 0,
+        ...(isUsdVoucher ? { currency: "USD", usdCr: usdAmt, exchangeRate: exRate } : {}),
+        ...(v.narration ? { narration: v.narration } : {}),
+      });
     }
   }
 
@@ -959,13 +1015,24 @@ export function computeMasterLedgerStatement(params: {
   txs.sort((a, b) => a.date.localeCompare(b.date));
 
   let running = initialBalance;
+  let runningUsd = 0;
+  let hasUsdTransactions = false;
   const finalTxs = txs.map((t) => {
     running = roundMoney2(balanceType === "Dr" ? running + t.dr - t.cr : running + t.cr - t.dr);
+    const uDr = Number(t.usdDr || 0);
+    const uCr = Number(t.usdCr || 0);
+    if (uDr > 0 || uCr > 0) {
+      hasUsdTransactions = true;
+      runningUsd = roundMoney2(balanceType === "Dr" ? runningUsd + uDr - uCr : runningUsd + uCr - uDr);
+      return { ...t, balance: running, usdBalance: runningUsd };
+    }
     return { ...t, balance: running };
   });
 
   const totalDr = roundMoney2(finalTxs.reduce((s, t) => s + t.dr, 0));
   const totalCr = roundMoney2(finalTxs.reduce((s, t) => s + t.cr, 0));
+  const totalUsdDr = roundMoney2(finalTxs.reduce((s, t) => s + (Number(t.usdDr) || 0), 0));
+  const totalUsdCr = roundMoney2(finalTxs.reduce((s, t) => s + (Number(t.usdCr) || 0), 0));
 
   return {
     initialBalance,
@@ -974,6 +1041,10 @@ export function computeMasterLedgerStatement(params: {
     totalDr,
     totalCr,
     closingBalance: running,
+    hasUsdTransactions,
+    totalUsdDr,
+    totalUsdCr,
+    closingUsdBalance: runningUsd,
   };
 }
 

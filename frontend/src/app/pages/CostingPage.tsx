@@ -1,16 +1,22 @@
 import React, { useEffect, useState, useMemo } from "react";
-import { Package, Warehouse, ArrowDownToLine, ArrowUpFromLine, SlidersHorizontal, Search, Plus, Menu, RefreshCw, X, PlusCircle, Building, Trash2, Calculator, Eye, FileText, Download, Filter, CircleCheck, Upload, Truck } from "lucide-react";
+import { Package, Warehouse, ArrowDownToLine, ArrowUpFromLine, SlidersHorizontal, Search, Plus, Menu, RefreshCw, X, PlusCircle, Building, Trash2, Calculator, Eye, FileText, Download, Filter, CircleCheck, Upload, Truck, ArrowRightLeft, DollarSign } from "lucide-react";
 import { toast } from "sonner";
-import type { Category, Product, Supplier, StockEntry } from "../types";
+import type { Category, Product, Supplier, StockEntry, Voucher } from "../types";
 import {
   setupPdfWorker, PRECONFIGURED_COMPANIES, fmtAmount, getBaseProductName, formatDDMMYYYY
 } from "../utils/appUtils";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import {
   allocateInwardCostToItems,
+  buildCostingAccountTransferVouchers,
   computeInwardCostingSummary,
+  computeInvoiceValueInUsd,
+  getPayableLedgers,
   getShipmentExpenseLedgers,
+  getSupplierAccountOptions,
   matchPdfItemToCreatedProduct,
+  matchSupplierNameToAccount,
+  resolveCostingPurchaseDebitAccount,
   type CostingLineItem,
 } from "../utils/costingUtils";
 import { useMasterLedgers } from "../utils/masterLedgers";
@@ -22,24 +28,29 @@ interface InwardFeeItem {
   id: string;
   name: string;
   amountMvr: number;
+  payableAccount?: string;
 }
 
 function CostingPage({
   products = [],
   entries = [],
   suppliers = [],
+  vouchers = [],
   activeCompanyId,
   currentPage,
   setPage,
   onRefresh,
+  onVouchersCreated,
 }: {
   products?: Product[];
   entries?: StockEntry[];
   suppliers?: Supplier[];
+  vouchers?: Voucher[];
   activeCompanyId?: string;
   currentPage?: string;
   setPage: (p: string) => void;
   onRefresh?: () => void;
+  onVouchersCreated?: (created: Voucher[]) => void;
 }) {
   // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
   const __draftScope = "costing";
@@ -75,9 +86,64 @@ function CostingPage({
     [masterLedgers, masterGroups]
   );
 
+  // Created Payable Account ledgers in Master Data (e.g., under PAYABLE / Current Liabilities group)
+  const payableLedgers = useMemo(
+    () => getPayableLedgers(masterLedgers, masterGroups),
+    [masterLedgers, masterGroups]
+  );
+
+  // Created Supplier Accounts (SUNDRY CREDITORS ledgers & Suppliers master)
+  const supplierAccountOptions = useMemo(
+    () => getSupplierAccountOptions(suppliers, masterLedgers, masterGroups),
+    [suppliers, masterLedgers, masterGroups]
+  );
+
+  const supplierSelectOptions = useMemo<SelectOptionItem[]>(
+    () =>
+      supplierAccountOptions.map((opt) => ({
+        value: opt.ledgerName,
+        label: opt.supplierName,
+        group: `${opt.currency || "USD"} · ${opt.groupName}`,
+        keywords: `${opt.ledgerName} ${opt.supplierName} ${opt.currency || ""}`.trim(),
+      })),
+    [supplierAccountOptions]
+  );
+
+  const payableSelectOptions = useMemo<SelectOptionItem[]>(
+    () =>
+      payableLedgers.map((l) => ({
+        value: l.name,
+        label: l.name,
+        group: l.group || l.groupName || "PAYABLE",
+        keywords: `${l.name} ${l.group || l.groupName || ""}`.trim(),
+      })),
+    [payableLedgers]
+  );
+
+  const purchaseDebitAccount = useMemo(
+    () => resolveCostingPurchaseDebitAccount(masterLedgers, masterGroups),
+    [masterLedgers, masterGroups]
+  );
+
   // Fee input state — strictly driven by created ledgers under "Shipment Expenses"
   const [selectedFeeName, setSelectedFeeName] = useDraftState<string>(`${__draftScope}.selectedFeeName`, "");
   const [inputFeeAmountMvr, setInputFeeAmountMvr] = useDraftState<string>(`${__draftScope}.inputFeeAmountMvr`, "");
+  const [selectedPayableAccount, setSelectedPayableAccount] = useDraftState<string>(`${__draftScope}.selectedPayableAccount`, "");
+
+  // Account Transfer options & posting guard
+  const [transferInvoiceToSupplier, setTransferInvoiceToSupplier] = useDraftState<boolean>(`${__draftScope}.transferInvoiceToSupplier`, true);
+  const [transferExpensesToPayable, setTransferExpensesToPayable] = useDraftState<boolean>(`${__draftScope}.transferExpensesToPayable`, true);
+  const [includeFreightInSupplierUsd, setIncludeFreightInSupplierUsd] = useDraftState<boolean>(`${__draftScope}.includeFreightInSupplierUsd`, false);
+  const [pdfRawSupplierName, setPdfRawSupplierName] = useState<string>("");
+  const [isTransferringAccounts, setIsTransferringAccounts] = useState<boolean>(false);
+  const [lastTransferredRecord, setLastTransferredRecord] = useState<{
+    signature: string;
+    costingRef: string;
+    voucherNos: string[];
+    supplierAccount: string;
+    supplierUsd: number;
+    expensesMvr: number;
+  } | null>(null);
 
   // Inward Landed Fee Rows
   const [feeRows, setFeeRows] = useDraftState<InwardFeeItem[]>(`${__draftScope}.feeRows`, []);
@@ -95,6 +161,39 @@ function CostingPage({
       setSelectedFeeName(shipmentExpenseLedgers[0].name);
     }
   }, [shipmentExpenseLedgers, selectedFeeName, setSelectedFeeName]);
+
+  // Keep selectedPayableAccount aligned strictly to created Payable ledgers
+  useEffect(() => {
+    if (payableLedgers.length === 0) {
+      if (selectedPayableAccount !== "") setSelectedPayableAccount("");
+      return;
+    }
+    const stillValid = payableLedgers.some(
+      (l) => l.name.toLowerCase() === String(selectedPayableAccount || "").trim().toLowerCase()
+    );
+    if (!stillValid) {
+      setSelectedPayableAccount(payableLedgers[0].name);
+    }
+  }, [payableLedgers, selectedPayableAccount, setSelectedPayableAccount]);
+
+  // Normalize any existing supplierName text (e.g. from legacy draft) to its exact created Supplier Account ledger name
+  useEffect(() => {
+    const raw = String(supplierName || "").trim();
+    if (!raw || supplierAccountOptions.length === 0) return;
+    const exactLedger = supplierAccountOptions.find(
+      (o) => o.ledgerName.toLowerCase() === raw.toLowerCase()
+    );
+    if (exactLedger) {
+      if (exactLedger.ledgerName !== raw) setSupplierName(exactLedger.ledgerName);
+      return;
+    }
+    const byParty = supplierAccountOptions.find(
+      (o) => o.supplierName.toLowerCase() === raw.toLowerCase()
+    );
+    if (byParty) {
+      setSupplierName(byParty.ledgerName);
+    }
+  }, [supplierName, supplierAccountOptions, setSupplierName]);
 
   // Attached PDF & AI Document Inspection State
   const [isAiParsing, setIsAiParsing] = useState<boolean>(false);
@@ -133,6 +232,95 @@ function CostingPage({
   const landedOverheadPercent = inwardSummary.feesMarkupPercent;
   const totalLandedMarkupPercent = inwardSummary.totalLandedMarkupPercent;
 
+  // Live preview of Account Transfers (Invoice Value -> Supplier in USD, Expenses -> Created Payable Account in MVR)
+  const invoiceUsdTransferPreview = useMemo(
+    () =>
+      computeInvoiceValueInUsd({
+        selectedCurrency,
+        baseForeignValue: inwardSummary.baseForeignValue,
+        basePurchaseMvr,
+        usdToMvrRate,
+        includeFreightUsd: includeFreightInSupplierUsd,
+        freightChargesUsd: freightChargesUsdNum,
+      }),
+    [
+      selectedCurrency,
+      inwardSummary.baseForeignValue,
+      basePurchaseMvr,
+      usdToMvrRate,
+      includeFreightInSupplierUsd,
+      freightChargesUsdNum,
+    ]
+  );
+
+  const accountTransferPreview = useMemo(
+    () =>
+      buildCostingAccountTransferVouchers({
+        date: new Date().toISOString().split("T")[0],
+        costingRef: "PREVIEW",
+        billNotes,
+        supplierAccount: supplierName,
+        selectedCurrency,
+        baseForeignValue: inwardSummary.baseForeignValue,
+        basePurchaseMvr,
+        usdToMvrRate,
+        includeFreightUsd: includeFreightInSupplierUsd,
+        freightChargesUsd: freightChargesUsdNum,
+        transferInvoiceToSupplier,
+        transferExpensesToPayable,
+        feeRows,
+        defaultPayableAccount: selectedPayableAccount,
+        purchaseDebitAccount,
+      }),
+    [
+      billNotes,
+      supplierName,
+      selectedCurrency,
+      inwardSummary.baseForeignValue,
+      basePurchaseMvr,
+      usdToMvrRate,
+      includeFreightInSupplierUsd,
+      freightChargesUsdNum,
+      transferInvoiceToSupplier,
+      transferExpensesToPayable,
+      feeRows,
+      selectedPayableAccount,
+      purchaseDebitAccount,
+    ]
+  );
+
+  const currentTransferSignature = useMemo(() => {
+    const feeSig = feeRows
+      .map((f) => `${f.name}:${Number(f.amountMvr || 0).toFixed(2)}:${f.payableAccount || selectedPayableAccount}`)
+      .join("|");
+    return [
+      supplierName.trim().toLowerCase(),
+      billNotes.trim().toLowerCase(),
+      selectedCurrency,
+      inwardSummary.baseForeignValue.toFixed(2),
+      usdToMvrRate.toFixed(4),
+      includeFreightInSupplierUsd ? freightChargesUsdNum.toFixed(2) : "0",
+      transferInvoiceToSupplier ? "1" : "0",
+      transferExpensesToPayable ? "1" : "0",
+      feeSig,
+    ].join("::");
+  }, [
+    supplierName,
+    billNotes,
+    selectedCurrency,
+    inwardSummary.baseForeignValue,
+    usdToMvrRate,
+    includeFreightInSupplierUsd,
+    freightChargesUsdNum,
+    transferInvoiceToSupplier,
+    transferExpensesToPayable,
+    feeRows,
+    selectedPayableAccount,
+  ]);
+
+  const isCurrentTransferPosted =
+    Boolean(lastTransferredRecord) && lastTransferredRecord?.signature === currentTransferSignature;
+
   // Filter Purchase Bills
   const purchaseBills = useMemo(() => {
     return (entries || []).filter(e => e.type === "in");
@@ -148,7 +336,13 @@ function CostingPage({
     const totalValInr = bill.grandTotal || (bill.subTotal ? bill.subTotal * 1.12 : 0);
     const estimatedForeign = (totalValInr / (activeRate || 15.42)).toFixed(2);
     setPurchaseBillUsd(estimatedForeign);
-    setSupplierName(bill.partner || "International Supplier");
+    const matchedSupp = matchSupplierNameToAccount(bill.partner || "", supplierAccountOptions);
+    if (matchedSupp) {
+      setSupplierName(matchedSupp.ledgerName);
+      setPdfRawSupplierName("");
+    } else {
+      setSupplierName(bill.partner || "");
+    }
     setBillNotes(`Bill #${bill.invoiceNo || bill.id.slice(0, 6)}`);
     toast.success(`Loaded Purchase Bill #${bill.invoiceNo || bill.id.slice(0, 6)}!`);
   };
@@ -370,12 +564,16 @@ function CostingPage({
     }
 
     const newId = `fee-${Date.now()}`;
-    setFeeRows((prev) => [...prev, { id: newId, name: matchedLedger.name, amountMvr: amt }]);
+    const defaultPayable = selectedPayableAccount || payableLedgers[0]?.name || "";
+    setFeeRows((prev) => [
+      ...prev,
+      { id: newId, name: matchedLedger.name, amountMvr: amt, payableAccount: defaultPayable },
+    ]);
     toast.success(`Added "${matchedLedger.name}" (MVR ${amt.toLocaleString("en-US")}) to Costing Ledger!`);
     setInputFeeAmountMvr("");
   };
 
-  const handleUpdateFeeRow = (id: string, field: "name" | "amountMvr", value: any) => {
+  const handleUpdateFeeRow = (id: string, field: "name" | "amountMvr" | "payableAccount", value: any) => {
     setFeeRows(prev => prev.map(f => f.id === id ? { ...f, [field]: field === "amountMvr" ? parseFloat(value) || 0 : value } : f));
   };
 
@@ -436,7 +634,7 @@ function CostingPage({
       doc.setTextColor(30, 41, 59);
       doc.setFont("helvetica", "normal");
       doc.setFontSize(10);
-      doc.text(`Supplier / Vendor: ${supplierName || "N/A"}`, 14, 34);
+      doc.text(`Supplier Account (USD): ${supplierName || "N/A"}`, 14, 34);
       doc.text(`Bill Ref / Note: ${billNotes || "Manual Entry"}`, 14, 40);
       doc.text(`Exchange Rate: 1 ${selectedCurrency} = ${activeRate} MVR`, 130, 34);
       doc.text(`Date: ${formatDDMMYYYY(new Date())}`, 130, 40);
@@ -446,13 +644,13 @@ function CostingPage({
       doc.rect(14, y, 182, 8, "F");
       doc.setFont("helvetica", "bold");
       doc.text("COST COMPONENT", 18, y + 5.5);
-      doc.text(`AMOUNT (${selectedCurrency})`, 110, y + 5.5);
+      doc.text(`AMOUNT (USD)`, 110, y + 5.5);
       doc.text("AMOUNT (MVR)", 190, y + 5.5, { align: "right" });
 
       y += 8;
       doc.setFont("helvetica", "normal");
-      doc.text("Base Purchase Invoice Amount", 18, y + 5);
-      doc.text(`${selectedCurrency === "EUR" ? "€" : selectedCurrency === "INR" ? "₹" : "$"}${fmtAmount(inwardSummary.baseForeignValue)}`, 110, y + 5);
+      doc.text("Base Purchase Invoice (To Supplier A/C)", 18, y + 5);
+      doc.text(`$${fmtAmount(invoiceUsdTransferPreview.invoiceUsd)} USD`, 110, y + 5);
       doc.text(`MVR ${fmtAmount(basePurchaseMvr)}`, 190, y + 5, { align: "right" });
 
       y += 7;
@@ -464,7 +662,7 @@ function CostingPage({
 
       y += 12;
       doc.setFont("helvetica", "bold");
-      doc.text("IMPORT FEES & LANDED COST ALLOCATION (MVR)", 14, y);
+      doc.text("SHIPMENT EXPENSES -> PAYABLE ACCOUNT (MVR)", 14, y);
       y += 4;
 
       feeRows.forEach((f, idx) => {
@@ -474,7 +672,8 @@ function CostingPage({
           doc.rect(14, y - 1, 182, 6, "F");
         }
         doc.setFont("helvetica", "normal");
-        doc.text(f.name, 18, y + 3.5);
+        const payableTarget = f.payableAccount || selectedPayableAccount;
+        doc.text(payableTarget ? `${f.name} -> ${payableTarget}` : f.name, 18, y + 3.5);
         doc.text(`MVR ${(Number(f.amountMvr) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 190, y + 3.5, { align: "right" });
       });
 
@@ -569,7 +768,15 @@ function CostingPage({
 
         if (res.ok) {
           const aiResult = await res.json();
-          if (aiResult.supplierName) setSupplierName(aiResult.supplierName);
+          if (aiResult.supplierName) {
+            const matchedSupp = matchSupplierNameToAccount(aiResult.supplierName, supplierAccountOptions);
+            if (matchedSupp) {
+              setSupplierName(matchedSupp.ledgerName);
+              setPdfRawSupplierName("");
+            } else {
+              setPdfRawSupplierName(String(aiResult.supplierName).trim());
+            }
+          }
           if (aiResult.billNotes) setBillNotes(aiResult.billNotes);
           if (aiResult.purchaseBillUsd) setPurchaseBillUsd(String(aiResult.purchaseBillUsd));
           if (aiResult.items && Array.isArray(aiResult.items) && aiResult.items.length > 0) {
@@ -838,17 +1045,22 @@ function CostingPage({
               }).catch(() => {});
             }
           }
+          const costingRef = `COST-${Date.now().toString().slice(-6)}`;
           await fetch("/api/features/costing", {
             method: "POST",
             headers: apiHeaders,
             body: JSON.stringify({
-              referenceNo: `COST-${Date.now().toString().slice(-6)}`,
+              referenceNo: costingRef,
               supplierName,
               currency: selectedCurrency,
               exchangeRate: activeRate,
+              usdExchangeRate: usdToMvrRate,
+              invoiceValueUsd: invoiceUsdTransferPreview.totalSupplierUsd,
+              payableAccount: selectedPayableAccount,
               totalFreight: freightChargesMvr,
               freightChargesUsd: freightChargesUsdNum,
               totalOtherCosts: totalFeesMvr,
+              feeRows,
               notes: billNotes,
               items: itemCosts.map(({ item, roundedUnitCost }) => ({
                 name: item.name,
@@ -877,12 +1089,176 @@ function CostingPage({
     }
   };
 
+  /**
+   * Transfers Inward Costing accounting amounts to PostgreSQL Vouchers:
+   * 1) Invoice Value -> Selected Supplier Account in USD (currency: "USD", usdAmount, exchangeRate)
+   * 2) Shipment Expenses -> Selected Created Payable Account(s) in MVR (currency: "MVR")
+   */
+  const postCostingAccountTransfers = async (options?: { silentIfAlreadyPosted?: boolean; saveCostingRecordIfNoItems?: boolean }) => {
+    const activeComp = activeCompanyId || (typeof localStorage !== "undefined" ? localStorage.getItem("active_company_id") : null) || "city_sales";
+    if (activeComp === "all") {
+      toast.error("Read-Only Mode: Switch to a specific company branch before transferring costing entries to accounts.");
+      return { posted: false, voucherNos: [] as string[] };
+    }
+
+    if (isCurrentTransferPosted) {
+      if (!options?.silentIfAlreadyPosted) {
+        toast.info(
+          `Already transferred to accounts (${lastTransferredRecord?.voucherNos.join(", ")}). Modify amounts or accounts to post a new transfer.`
+        );
+      }
+      return { posted: true, voucherNos: lastTransferredRecord?.voucherNos || [] };
+    }
+
+    const costingRef = `COST-${Date.now().toString().slice(-6)}`;
+    const todayIso = new Date().toISOString().split("T")[0];
+    const plan = buildCostingAccountTransferVouchers({
+      date: todayIso,
+      costingRef,
+      billNotes,
+      supplierAccount: supplierName,
+      selectedCurrency,
+      baseForeignValue: inwardSummary.baseForeignValue,
+      basePurchaseMvr,
+      usdToMvrRate,
+      includeFreightUsd: includeFreightInSupplierUsd,
+      freightChargesUsd: freightChargesUsdNum,
+      transferInvoiceToSupplier,
+      transferExpensesToPayable,
+      feeRows,
+      defaultPayableAccount: selectedPayableAccount,
+      purchaseDebitAccount,
+    });
+
+    if (plan.missingSupplier) {
+      toast.error("Please select a created Supplier Account to transfer the Invoice Value in USD.");
+      return { posted: false, voucherNos: [] as string[] };
+    }
+
+    if (plan.missingPayableExpenses.length > 0) {
+      toast.error(
+        `Please select a created Payable Account (MVR) for shipment expense(s): ${plan.missingPayableExpenses.join(", ")}.`
+      );
+      return { posted: false, voucherNos: [] as string[] };
+    }
+
+    if (plan.vouchers.length === 0) {
+      if (!options?.silentIfAlreadyPosted) {
+        toast.error("Enter an Invoice Value (USD) and/or Shipment Expenses (MVR) to transfer to accounts.");
+      }
+      return { posted: false, voucherNos: [] as string[] };
+    }
+
+    const apiHeaders = { "Content-Type": "application/json", "X-Company-Id": activeComp };
+    setIsTransferringAccounts(true);
+    try {
+      const createdVouchers: Voucher[] = [];
+      for (const payload of plan.vouchers) {
+        const res = await fetch("/api/vouchers", {
+          method: "POST",
+          headers: apiHeaders,
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || `Failed to post voucher for ${payload.creditAccount}`);
+        }
+        const saved: Voucher = await res.json();
+        createdVouchers.push(saved);
+      }
+
+      const voucherNos = createdVouchers.map((v) => v.voucherNo || v.id);
+
+      if (options?.saveCostingRecordIfNoItems && parsedItems.length === 0) {
+        await fetch("/api/features/costing", {
+          method: "POST",
+          headers: apiHeaders,
+          body: JSON.stringify({
+            referenceNo: costingRef,
+            supplierName,
+            currency: selectedCurrency,
+            exchangeRate: activeRate,
+            usdExchangeRate: usdToMvrRate,
+            invoiceValueUsd: plan.supplierUsdTotal,
+            payableAccount: selectedPayableAccount,
+            totalFreight: freightChargesMvr,
+            freightChargesUsd: freightChargesUsdNum,
+            totalOtherCosts: totalFeesMvr,
+            feeRows,
+            transferredVoucherNos: voucherNos,
+            notes: billNotes,
+            items: [],
+          }),
+        }).catch(() => {});
+      }
+
+      setLastTransferredRecord({
+        signature: currentTransferSignature,
+        costingRef,
+        voucherNos,
+        supplierAccount: supplierName,
+        supplierUsd: plan.supplierUsdTotal,
+        expensesMvr: plan.expensesMvrTotal,
+      });
+
+      if (onVouchersCreated) onVouchersCreated(createdVouchers);
+      if (onRefresh) onRefresh();
+
+      const parts: string[] = [];
+      if (plan.supplierUsdTotal > 0) {
+        parts.push(`Supplier "${supplierName}" credited $${fmtAmount(plan.supplierUsdTotal)} USD (MVR ${fmtAmount(plan.supplierMvrTotal)})`);
+      }
+      if (plan.expensesMvrTotal > 0) {
+        parts.push(`Payable Account credited MVR ${fmtAmount(plan.expensesMvrTotal)} (${plan.vouchers.filter((v) => v.source === "costing_expense_mvr").length} expense voucher(s))`);
+      }
+      toast.success(`Transferred to Accounts (${voucherNos.join(", ")}): ${parts.join(" • ")}`, { duration: 6500 });
+      return { posted: true, voucherNos };
+    } catch (err: any) {
+      toast.error(`Account transfer failed: ${err?.message || "Unknown error"}`);
+      return { posted: false, voucherNos: [] as string[] };
+    } finally {
+      setIsTransferringAccounts(false);
+    }
+  };
+
+  const handleTransferToAccountsOnly = async () => {
+    await postCostingAccountTransfers({ saveCostingRecordIfNoItems: true });
+  };
+
   const handlePushToMasterCatalog = () => {
     syncInwardCostingToMasterCatalog();
   };
 
-  const handleSaveCostingLedger = () => {
-    syncInwardCostingToMasterCatalog();
+  const handleSaveCostingLedger = async () => {
+    const hasItems = parsedItems.length > 0;
+    const hasTransferToPost =
+      !isCurrentTransferPosted &&
+      ((transferInvoiceToSupplier && invoiceUsdTransferPreview.totalSupplierUsd > 0) ||
+        (transferExpensesToPayable && feeRows.some((f) => Number(f.amountMvr) > 0)));
+
+    if (hasItems) {
+      const unmappedRows = parsedItems.filter((i) => !i.name || !i.name.trim());
+      if (unmappedRows.length > 0) {
+        toast.error(
+          `Please select a created product for all ${unmappedRows.length} unmapped row(s) before saving.`
+        );
+        return;
+      }
+    }
+
+    if (hasTransferToPost) {
+      const result = await postCostingAccountTransfers({
+        silentIfAlreadyPosted: true,
+        saveCostingRecordIfNoItems: !hasItems,
+      });
+      if (!result.posted) return;
+    }
+
+    if (hasItems) {
+      syncInwardCostingToMasterCatalog();
+    } else if (!hasTransferToPost) {
+      toast.error("Add product items or enter Invoice Value / Shipment Expenses to save and transfer.");
+    }
   };
 
   return (
@@ -1072,19 +1448,43 @@ function CostingPage({
                 </Select>
               </div>
 
-              {/* Supplier & Notes */}
-              <div className="grid grid-cols-2 gap-3">
+              {/* Supplier Account (USD Transfer) & Invoice Ref */}
+              <div className="space-y-3">
                 <div>
-                  <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 font-bold">
-                    Supplier Name
-                  </label>
-                  <input
-                    type="text"
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[10px] tabular-nums text-muted-foreground font-bold">
+                      Supplier Account (Receives Invoice Value in USD)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setPage("master-suppliers")}
+                      className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                    >
+                      + New Supplier
+                    </button>
+                  </div>
+                  <SearchableSelect
                     value={supplierName}
-                    onChange={e => setSupplierName(e.target.value)}
-                    placeholder="e.g. Dubai Spice Trading"
-                    className="w-full px-3 py-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums"
+                    onChange={(val) => {
+                      setSupplierName(val);
+                      if (val) setPdfRawSupplierName("");
+                    }}
+                    options={supplierSelectOptions}
+                    placeholder={
+                      supplierSelectOptions.length === 0
+                        ? "No suppliers created in Master Data"
+                        : "Select created Supplier Account..."
+                    }
+                    emptyText="No matching supplier account"
+                    ariaLabel="Select Supplier Account for USD Invoice Transfer"
+                    allowCustom={false}
+                    inputClassName="py-2 text-xs font-bold"
                   />
+                  {pdfRawSupplierName && !supplierName && (
+                    <p className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold mt-1">
+                      PDF Supplier: "{pdfRawSupplierName}" — pick the matching created supplier above.
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -1129,8 +1529,15 @@ function CostingPage({
                 </div>
 
                 <div className="flex justify-between items-center pt-1 font-mono">
+                  <span className="text-xs text-muted-foreground">Supplier Account Value (USD):</span>
+                  <span className="text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
+                    ${invoiceUsdTransferPreview.invoiceUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                  </span>
+                </div>
+
+                <div className="flex justify-between items-center font-mono">
                   <span className="text-xs text-muted-foreground">Converted MVR Base:</span>
-                  <span className="text-sm font-extrabold text-primary">
+                  <span className="text-xs font-bold text-primary">
                     MVR {basePurchaseMvr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
@@ -1506,20 +1913,71 @@ function CostingPage({
 
             {/* INWARD LANDED FEES ENTRY & LEDGER CARD */}
             <div className="bg-card border border-border p-5 rounded-lg shadow-sm space-y-4">
-              <div className="border-b border-border pb-3 flex items-center justify-between">
+              <div className="border-b border-border pb-3 flex items-center justify-between flex-wrap gap-2">
                 <div>
                   <h3 className="font-bold text-foreground text-sm flex items-center gap-2 font-mono">
                     <Building size={16} className="text-blue-600" />
                     <span>Shipment Expenses Overheads Ledger</span>
                   </h3>
                   <p className="text-[11px] text-muted-foreground tabular-nums mt-0.5">
-                    Add expenses created under your Master Accounts "Shipment Expenses" group (in MVR).
+                    Add expenses under your Master Accounts "Shipment Expenses" group and transfer to a created Payable Account (in MVR).
                   </p>
                 </div>
                 <span className="text-xs tabular-nums font-bold px-2.5 py-1 bg-amber-500/10 text-amber-600 rounded-lg border border-amber-500/20">
                   {feeRows.length} Active Expenses
                 </span>
               </div>
+
+              {/* Created Payable Account (MVR) Selector for Expenses Transfer */}
+              {payableLedgers.length === 0 ? (
+                <div className="p-3.5 bg-amber-500/10 border border-amber-500/25 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-foreground">
+                      No Created Payable Account Found in Master Data
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      Create a ledger under your <strong>PAYABLE</strong> group in Master Data so shipment expenses can transfer to it in MVR.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPage("master-accounts-ledger")}
+                    className="px-3.5 py-2 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs font-bold shrink-0 cursor-pointer transition-colors"
+                  >
+                    + Create Payable Account
+                  </button>
+                </div>
+              ) : (
+                <div className="p-3.5 bg-blue-500/5 border border-blue-500/25 rounded-lg flex flex-col md:flex-row md:items-end justify-between gap-3">
+                  <div className="flex-1 min-w-[220px]">
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[10px] tabular-nums text-blue-700 dark:text-blue-300 uppercase font-bold">
+                        Created Payable Account for Expenses (MVR)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setPage("master-accounts-ledger")}
+                        className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                      >
+                        + Create Payable Ledger
+                      </button>
+                    </div>
+                    <SearchableSelect
+                      value={selectedPayableAccount}
+                      onChange={setSelectedPayableAccount}
+                      options={payableSelectOptions}
+                      placeholder="Select created Payable Account (MVR)..."
+                      emptyText="No payable ledgers match"
+                      ariaLabel="Select Created Payable Account for MVR Expenses"
+                      allowCustom={false}
+                      inputClassName="py-2 text-xs font-bold bg-card"
+                    />
+                  </div>
+                  <div className="text-[11px] text-muted-foreground md:max-w-xs leading-snug">
+                    Each MVR expense below debits its <strong>Shipment Expense</strong> ledger and credits this created <strong>Payable Account</strong> in MVR.
+                  </div>
+                </div>
+              )}
 
               {/* Single Master Control Input Row (strictly Shipment Expenses ledgers) */}
               {shipmentExpenseLedgers.length === 0 ? (
@@ -1610,20 +2068,22 @@ function CostingPage({
                     <p className="font-semibold text-foreground">No Import Fees Added Yet</p>
                   </div>
                 ) : (
-                  <div className="border border-border rounded-lg overflow-hidden shadow-sm">
+                  <div className="border border-border rounded-lg overflow-x-auto shadow-sm">
                     <table className="w-full text-left text-xs tabular-nums">
                       <thead className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
                         <tr>
                           <th className="p-2.5 w-10 text-center">#</th>
-                          <th className="p-2.5">Fee Type / Description</th>
-                          <th className="p-2.5 text-right w-40">Fee Amount (MVR)</th>
-                          <th className="p-2.5 text-right w-28">% Base Cost</th>
+                          <th className="p-2.5 min-w-[160px]">Expense Ledger</th>
+                          <th className="p-2.5 min-w-[180px]">Payable Account (MVR)</th>
+                          <th className="p-2.5 text-right w-36">Amount (MVR)</th>
+                          <th className="p-2.5 text-right w-24">% Base</th>
                           <th className="p-2.5 w-12 text-center">Del</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border bg-card">
                         {feeRows.map((fee, idx) => {
                           const feePct = basePurchaseMvr > 0 ? (fee.amountMvr / basePurchaseMvr) * 100 : 0;
+                          const rowPayable = fee.payableAccount || selectedPayableAccount || "";
                           return (
                             <tr key={fee.id} className="hover:bg-secondary/20 transition-colors">
                               <td className="p-2.5 text-center text-muted-foreground font-bold">{idx + 1}</td>
@@ -1635,6 +2095,24 @@ function CostingPage({
                                   className="w-full bg-input-background border border-border focus:border-primary focus:bg-card px-2 py-1 rounded-lg font-semibold text-xs text-foreground focus:outline-none"
                                 />
                               </td>
+                              <td className="p-2.5">
+                                {payableLedgers.length > 0 ? (
+                                  <Select
+                                    value={rowPayable}
+                                    onChange={(e) => handleUpdateFeeRow(fee.id, "payableAccount", e.target.value)}
+                                    className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-primary"
+                                  >
+                                    <option value="">-- Select Payable Account --</option>
+                                    {payableLedgers.map((pl) => (
+                                      <option key={pl.id} value={pl.name}>
+                                        {pl.name}
+                                      </option>
+                                    ))}
+                                  </Select>
+                                ) : (
+                                  <span className="text-[11px] text-amber-600 font-semibold">Create Payable Ledger</span>
+                                )}
+                              </td>
                               <td className="p-2.5 text-right">
                                 <input
                                   type="number"
@@ -1642,7 +2120,7 @@ function CostingPage({
                                   min="0"
                                   value={fee.amountMvr}
                                   onChange={e => handleUpdateFeeRow(fee.id, "amountMvr", e.target.value)}
-                                  className="w-32 bg-input-background border border-border focus:border-primary focus:bg-card px-2 py-1 rounded-lg text-right font-extrabold text-xs text-primary focus:outline-none"
+                                  className="w-28 bg-input-background border border-border focus:border-primary focus:bg-card px-2 py-1 rounded-lg text-right font-extrabold text-xs text-primary focus:outline-none"
                                 />
                               </td>
                               <td className="p-2.5 text-right font-semibold text-muted-foreground">
@@ -1667,22 +2145,181 @@ function CostingPage({
                 )}
               </div>
 
+              {/* Account Transfers Preview Panel (Supplier Account in USD + Created Payable Account in MVR) */}
+              <div className="p-4 rounded-lg border border-emerald-500/30 bg-emerald-500/5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 pb-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                    <ArrowRightLeft size={15} className="text-emerald-600 dark:text-emerald-400" />
+                    <span>Account Transfers on Save (Supplier USD &amp; Payable MVR)</span>
+                  </div>
+                  {isCurrentTransferPosted && lastTransferredRecord && (
+                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-600 text-white">
+                      ✓ Transferred ({lastTransferredRecord.voucherNos.join(", ")})
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs tabular-nums">
+                  {/* Transfer 1: Invoice Value -> Supplier Account in USD */}
+                  <div className="p-3 rounded-lg bg-card border border-border space-y-2">
+                    <label className="flex items-center justify-between gap-2 cursor-pointer">
+                      <span className="flex items-center gap-2 font-bold text-foreground">
+                        <input
+                          type="checkbox"
+                          checked={transferInvoiceToSupplier}
+                          onChange={(e) => setTransferInvoiceToSupplier(e.target.checked)}
+                          className="rounded border-border text-primary focus:ring-primary"
+                        />
+                        <DollarSign size={14} className="text-emerald-600 dark:text-emerald-400" />
+                        <span>Invoice Value → Supplier (USD)</span>
+                      </span>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
+                        USD
+                      </span>
+                    </label>
+                    <div className="pl-6 space-y-1">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-muted-foreground">Supplier Account:</span>
+                        <span className={`font-bold truncate ${supplierName ? "text-foreground" : "text-amber-600"}`}>
+                          {supplierName || "Select Supplier"}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2 font-mono">
+                        <span className="text-muted-foreground">Transfer Amount:</span>
+                        <span className="font-extrabold text-emerald-700 dark:text-emerald-400">
+                          ${fmtAmount(invoiceUsdTransferPreview.totalSupplierUsd)} USD
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2 text-[11px] font-mono text-muted-foreground">
+                        <span>MVR Equivalent (@ {usdToMvrRate}):</span>
+                        <span>MVR {fmtAmount(invoiceUsdTransferPreview.mvrEquivalent)}</span>
+                      </div>
+                      {freightChargesUsdNum > 0 && (
+                        <label className="flex items-center gap-1.5 pt-1 text-[11px] text-muted-foreground cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={includeFreightInSupplierUsd}
+                            onChange={(e) => setIncludeFreightInSupplierUsd(e.target.checked)}
+                            className="rounded border-border text-primary focus:ring-primary"
+                          />
+                          <span>Include Freight (${fmtAmount(freightChargesUsdNum)} USD)</span>
+                        </label>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Transfer 2: Shipment Expenses -> Created Payable Account in MVR */}
+                  <div className="p-3 rounded-lg bg-card border border-border space-y-2">
+                    <label className="flex items-center justify-between gap-2 cursor-pointer">
+                      <span className="flex items-center gap-2 font-bold text-foreground">
+                        <input
+                          type="checkbox"
+                          checked={transferExpensesToPayable}
+                          onChange={(e) => setTransferExpensesToPayable(e.target.checked)}
+                          className="rounded border-border text-primary focus:ring-primary"
+                        />
+                        <Building size={14} className="text-blue-600 dark:text-blue-400" />
+                        <span>Expenses → Payable Account (MVR)</span>
+                      </span>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/30">
+                        MVR
+                      </span>
+                    </label>
+                    <div className="pl-6 space-y-1">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-muted-foreground">Payable Account:</span>
+                        <span className={`font-bold truncate ${selectedPayableAccount ? "text-foreground" : "text-amber-600"}`}>
+                          {(() => {
+                            const uniqueTargets = Array.from(
+                              new Set(
+                                feeRows
+                                  .filter((f) => Number(f.amountMvr) > 0)
+                                  .map((f) => (f.payableAccount || selectedPayableAccount || "").trim())
+                                  .filter(Boolean)
+                              )
+                            );
+                            if (uniqueTargets.length > 1) return `${uniqueTargets.length} Payable Accounts`;
+                            return uniqueTargets[0] || selectedPayableAccount || "Select Payable Account";
+                          })()}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2 font-mono">
+                        <span className="text-muted-foreground">Total Expenses:</span>
+                        <span className="font-extrabold text-blue-700 dark:text-blue-400">
+                          MVR {fmtAmount(totalFeesMvr)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2 text-[11px] text-muted-foreground">
+                        <span>Expense Vouchers:</span>
+                        <span>{feeRows.filter((f) => Number(f.amountMvr) > 0).length} Shipment Expense(s)</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {isCurrentTransferPosted && lastTransferredRecord && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-emerald-700 dark:text-emerald-300">
+                    <span>
+                      Posted vouchers: <strong>{lastTransferredRecord.voucherNos.join(", ")}</strong>
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setPage("vouchers-journal")}
+                        className="font-bold underline hover:opacity-80 cursor-pointer"
+                      >
+                        View in Journal Vouchers
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPage("reports-ledger")}
+                        className="font-bold underline hover:opacity-80 cursor-pointer"
+                      >
+                        Open Ledger Statement
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPage("reports-payable")}
+                        className="font-bold underline hover:opacity-80 cursor-pointer"
+                      >
+                        Open Accounts Payable
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Action Buttons Footer */}
               <div className="flex flex-col sm:flex-row items-center justify-end gap-3 pt-3 border-t border-border">
                 <button
                   type="button"
-                  onClick={handleSaveCostingLedger}
-                  className="w-full sm:w-auto px-5 py-2.5 bg-primary text-primary-foreground hover:bg-primary/90 tabular-nums text-xs font-bold rounded-lg flex items-center justify-center gap-2 shadow-md transition-all"
+                  disabled={isTransferringAccounts || accountTransferPreview.vouchers.length === 0 && !accountTransferPreview.missingSupplier && accountTransferPreview.missingPayableExpenses.length === 0}
+                  onClick={handleTransferToAccountsOnly}
+                  className="w-full sm:w-auto px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white tabular-nums text-xs font-bold rounded-lg flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
                 >
-                  <CircleCheck size={16} /> Save Costing Ledger (MVR)
+                  <ArrowRightLeft size={15} />
+                  {isTransferringAccounts
+                    ? "Transferring..."
+                    : isCurrentTransferPosted
+                    ? "✓ Transferred to Accounts"
+                    : "Transfer to Accounts (USD & MVR)"}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isTransferringAccounts}
+                  onClick={handleSaveCostingLedger}
+                  className="w-full sm:w-auto px-5 py-2.5 bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 tabular-nums text-xs font-bold rounded-lg flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
+                >
+                  <CircleCheck size={16} /> Save Costing &amp; Transfer Accounts
                 </button>
 
                 <button
                   type="button"
                   onClick={handleExportCostSheetPdf}
-                  className="w-full sm:w-auto px-5 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-lg tabular-nums text-xs font-bold flex items-center justify-center gap-2 shadow-md transition-all"
+                  className="w-full sm:w-auto px-5 py-2.5 bg-secondary hover:bg-secondary/80 text-foreground border border-border rounded-lg tabular-nums text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
                 >
-                  <Download size={15} /> Export Landed Cost Sheet (PDF)
+                  <Download size={15} /> Export Cost Sheet (PDF)
                 </button>
               </div>
             </div>

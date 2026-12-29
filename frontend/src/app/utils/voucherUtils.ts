@@ -40,6 +40,15 @@ export function computeUsdContraAmounts(params: {
   return { usdAmount, exchangeRate, mvrAmount };
 }
 
+export function isUsdCurrencyVoucher(v: Partial<Voucher> | null | undefined): boolean {
+  if (!v) return false;
+  return (
+    v.type === "usd_contra" ||
+    String(v.currency || "").trim().toUpperCase() === "USD" ||
+    Number(v.usdAmount) > 0
+  );
+}
+
 export function getVoucherUsdDisplayInfo(v: Partial<Voucher> | null | undefined): {
   isUsdContra: boolean;
   usdAmount: number;
@@ -47,12 +56,13 @@ export function getVoucherUsdDisplayInfo(v: Partial<Voucher> | null | undefined)
   mvrAmount: number;
 } {
   const isUsdContra = v?.type === "usd_contra";
+  const isUsd = isUsdCurrencyVoucher(v);
   const mvrAmount = Number(v?.amount) || 0;
   const exchangeRate = Number(v?.exchangeRate) > 0 ? Number(v?.exchangeRate) : DEFAULT_USD_CONTRA_RATE;
   const usdAmount =
     Number(v?.usdAmount) > 0
       ? Number(v?.usdAmount)
-      : isUsdContra && exchangeRate > 0
+      : isUsd && exchangeRate > 0
       ? parseFloat((mvrAmount / exchangeRate).toFixed(2))
       : 0;
   return { isUsdContra, usdAmount, exchangeRate, mvrAmount };

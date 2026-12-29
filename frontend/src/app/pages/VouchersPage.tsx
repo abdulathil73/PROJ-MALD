@@ -13,6 +13,7 @@ import {
   DEFAULT_USD_CONTRA_RATE,
   formatVoucherTypeLabel,
   getVoucherUsdDisplayInfo,
+  isUsdCurrencyVoucher,
 } from "../utils/voucherUtils";
 import { classifyMasterLedgers, findConnectedLedger, useMasterLedgers } from "../utils/masterLedgers";
 import { Select } from "../components/SearchableSelect";
@@ -982,7 +983,7 @@ function VouchersPage({
                       <td className="px-3.5 py-2 font-medium">{v.debitAccount}</td>
                       <td className="px-3.5 py-2 font-medium">{v.creditAccount}</td>
                       <td className="px-3.5 py-2 text-right font-mono font-bold text-foreground whitespace-nowrap">
-                        {usdInfo.isUsdContra ? (
+                        {isUsdCurrencyVoucher(v) ? (
                           <div>
                             <div className="text-emerald-700 dark:text-emerald-400">
                               ${usdInfo.usdAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD

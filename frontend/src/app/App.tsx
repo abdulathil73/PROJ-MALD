@@ -4205,7 +4205,30 @@ export default function App() {
         case "costing":
         case "costing-inward":
         case "costing-outward":
-          return <CostingPage products={products} entries={entries} suppliers={suppliers} activeCompanyId={activeCompanyId} currentPage={page} setPage={setPage} onRefresh={loadData} />;
+          return (
+            <CostingPage
+              products={products}
+              entries={entries}
+              suppliers={suppliers}
+              vouchers={vouchers}
+              activeCompanyId={activeCompanyId}
+              currentPage={page}
+              setPage={setPage}
+              onRefresh={loadData}
+              onVouchersCreated={(created) => {
+                if (Array.isArray(created) && created.length > 0) {
+                  setVouchers((prev) => {
+                    const existingIds = new Set(prev.map((v) => v.id));
+                    const next = [...prev];
+                    for (const v of created) {
+                      if (v && !existingIds.has(v.id)) next.push(v);
+                    }
+                    return next;
+                  });
+                }
+              }}
+            />
+          );
         case "currency":
         case "currency-convert":
           return <CurrencyConvertPage products={products} entries={entries} />;
