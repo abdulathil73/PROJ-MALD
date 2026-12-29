@@ -14,8 +14,8 @@ const DEFAULT_ADMIN_USER = {
 };
 
 function LoginPage({ onLogin, embedded = false }: { onLogin: (user: any) => void; embedded?: boolean }) {
-  const [username, setUsername] = useState("admin");
-  const [password, setPassword] = useState("admin");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   
   const usernameRef = useRef<HTMLInputElement>(null);
@@ -46,7 +46,7 @@ function LoginPage({ onLogin, embedded = false }: { onLogin: (user: any) => void
       return;
     }
     
-    if (username.toLowerCase() === "admin" && password === "admin") {
+    if (username.trim().toLowerCase() === "admin" && password === "admin") {
       setLoading(true);
       setTimeout(() => {
         setLoading(false);
@@ -109,7 +109,7 @@ function LoginPage({ onLogin, embedded = false }: { onLogin: (user: any) => void
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4 w-full">
+      <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4 w-full">
         <div className="space-y-1.5">
           <label htmlFor="login-username" className="block text-[11px] font-mono text-emerald-900 uppercase font-semibold">Merchant ID</label>
           <div className="relative">
@@ -118,7 +118,7 @@ function LoginPage({ onLogin, embedded = false }: { onLogin: (user: any) => void
               id="login-username"
               name="username"
               type="text"
-              autoComplete="username"
+              autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
               value={username}
@@ -141,11 +141,11 @@ function LoginPage({ onLogin, embedded = false }: { onLogin: (user: any) => void
               id="login-password"
               name="password"
               type="password"
-              autoComplete="current-password"
+              autoComplete="new-password"
               value={password}
               onChange={e => setPassword(e.target.value)}
               onKeyDown={e => handleKeyDown(e)}
-              placeholder="••••••••"
+              placeholder="Enter Passkey"
               className="w-full min-h-[44px] pl-10 pr-3 py-2 bg-white/80 border border-emerald-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30 rounded-xl text-gray-800 text-base sm:text-sm placeholder-emerald-900/40 font-mono"
             />
             <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-700/70 pointer-events-none" aria-hidden="true">

@@ -326,3 +326,15 @@ test("5. 1-click Viber opens direct customer chat URL cleanly without OS share-s
     (globalThis as any).window = prevWin;
   }
 });
+
+test("6. LoginPage starts with completely blank Merchant ID and Clerk Passkey fields (no prefilled admin/admin)", async () => {
+  const loginSrc = fs.readFileSync(path.resolve("frontend/src/app/pages/LoginPage.tsx"), "utf8");
+  assert.doesNotMatch(loginSrc, /useState\(\s*["']admin["']\s*\)/, "LoginPage must never prefill admin credentials");
+
+  const { default: LoginPage } = await import("../../frontend/src/app/pages/LoginPage.tsx");
+  const html = renderToStaticMarkup(React.createElement(LoginPage, { onLogin: () => {} }));
+  assert.ok(!html.toLowerCase().includes('value="admin"'), "Rendered LoginPage must not contain prefilled admin value");
+  assert.match(html, /id="login-username"[^>]*value=""/, "Username input must render blank");
+  assert.match(html, /id="login-password"[^>]*value=""/, "Password input must render blank");
+  assert.match(html, /autoComplete="off"/i, "Login form/username should disable autoComplete");
+});
