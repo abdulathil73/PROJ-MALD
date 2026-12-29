@@ -9,15 +9,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const KB_FILE = path.join(__dirname, "..", "..", "data", "kb.json");
 
-export type AccessRole = "MD" | "CEO";
+export type AccessRole = string;
 
-const ROLE_CLEARANCE: Record<AccessRole, number> = {
-  MD: 1,
-  CEO: 2,
-};
-
-function normalizeDocAccessRole(rawRole?: string): AccessRole {
-  return String(rawRole || "").trim().toUpperCase() === "CEO" ? "CEO" : "MD";
+function normalizeDocAccessRole(_rawRole?: string): AccessRole {
+  return "EMPLOYEE";
 }
 
 export interface CompanyDocumentInput {
@@ -59,11 +54,6 @@ async function hasPgVectorColumn(): Promise<boolean> {
     pgVectorAvailable = false;
   }
   return pgVectorAvailable;
-}
-
-function allowedRolesFor(callerRole: AccessRole): AccessRole[] {
-  const level = ROLE_CLEARANCE[callerRole] ?? 1;
-  return (Object.keys(ROLE_CLEARANCE) as AccessRole[]).filter((r) => ROLE_CLEARANCE[r] <= level);
 }
 
 /**
@@ -364,8 +354,6 @@ export async function hybridSearchKnowledge(
 ): Promise<{ chunks: RetrievedKnowledgeChunk[]; embedTelemetry: CohereEmbedTelemetry }> {
   await ensureKnowledgeBaseSynced(false);
 
-  const callerRole = options?.callerRole || "CEO";
-  const allowedRoles = allowedRolesFor(callerRole);
   const topK = Math.max(1, Math.min(10, options?.topK ?? 4));
   const minDenseScore = options?.minDenseScore ?? Number(process.env.AI_MIN_VECTOR_SCORE ?? 0.22);
 
@@ -373,8 +361,8 @@ export async function hybridSearchKnowledge(
   const embedTelemetry = cohereEmbeddings.getLastTelemetry();
   const useVecCol = await hasPgVectorColumn();
 
-  const filters: string[] = [`access_role = ANY($1::text[])`];
-  const params: any[] = [allowedRoles];
+  const filters: string[] = [];
+  const params: any[] = [];
 
   if (options?.docType) {
     params.push(options.docType);
@@ -400,6 +388,7 @@ export async function hybridSearchKnowledge(
     const vecParamIdx = params.length + 1;
     const queryTextIdx = params.length + 2;
     params.push(`[${queryVec.join(",")}]`, query);
+    const whereClause = filters.length > 0 ? `${filters.join(" AND ")} AND embedding_vec IS NOT NULL` : `embedding_vec IS NOT NULL`;
 
     const sql = `
       SELECT
@@ -415,7 +404,7 @@ export async function hybridSearchKnowledge(
           websearch_to_tsquery('english', $${queryTextIdx})
         ) AS fts_score
       FROM company_documents
-      WHERE ${filters.join(" AND ")} AND embedding_vec IS NOT NULL
+      WHERE ${whereClause}
       ORDER BY embedding_vec <=> $${vecParamIdx}::vector ASC
       LIMIT 25
     `;
@@ -433,6 +422,7 @@ export async function hybridSearchKnowledge(
   } else {
     const queryTextIdx = params.length + 1;
     params.push(query);
+    const whereClause = filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : "";
     const sql = `
       SELECT
         id,
@@ -447,7 +437,7 @@ export async function hybridSearchKnowledge(
           websearch_to_tsquery('english', $${queryTextIdx})
         ) AS fts_score
       FROM company_documents
-      WHERE ${filters.join(" AND ")}
+      ${whereClause}
       LIMIT 100
     `;
     const { rows } = await pool.query(sql, params);

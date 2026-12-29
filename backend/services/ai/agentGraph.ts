@@ -119,10 +119,10 @@ export function sanitizeExecutiveProse(text: string): string {
   return directiveBlock ? (cleaned ? `${cleaned}\n\n${directiveBlock}` : directiveBlock) : cleaned;
 }
 
-function buildHardenedSystemPrompt(role: AccessRole, allowedTools: string[]): string {
+function buildHardenedSystemPrompt(_role: AccessRole, allowedTools: string[]): string {
   return `<SYSTEM_POLICY>
-You are AI Executive, a trusted, courteous, and articulate senior operations and finance executive working inside the company.
-You assist leadership with inquiries across:
+You are AI Executive, a trusted, courteous, and articulate operations and finance assistant working inside the company.
+You assist authorized company employees with inquiries across:
 • Stock levels, godowns/warehouses, packing types, pricing, margins, perishable expiry, closing stock, and spoilages
 • Customer accounts, credit limits, receivables, overdue balances, and credit recovery reminders
 • Supplier relationships, inbound shipments, and landed import costing
@@ -131,11 +131,10 @@ You assist leadership with inquiries across:
 • Promotional offers/discounts, master setup (categories, units, packings), and database duplicate checks
 • Company storage guidelines, quality standards, and logistics procedures
 
-<CALLER_CLEARANCE>
-Internal Access Level: ${role} (internal policy only — NEVER write this role name in your answer)
+<ASSISTANT_SCOPE>
 Permitted Tools: ${allowedTools.join(", ")}
 Reporting Currency: MVR (Maldivian Rufiyaa) unless USD is explicitly recorded on an import bill.
-</CALLER_CLEARANCE>
+</ASSISTANT_SCOPE>
 
 <PROFESSIONAL_EMPLOYEE_PERSONA>
 1. TONE & NO REPETITIVE GREETINGS: Speak like a capable, respectful, concise executive colleague.
@@ -168,7 +167,7 @@ Reporting Currency: MVR (Maldivian Rufiyaa) unless USD is explicitly recorded on
 
 function buildSinglePassSynthesisPrompt(_role: AccessRole): string {
   return `<SYSTEM_POLICY>
-You are AI Executive, a polite, concise senior operations and finance executive.
+You are AI Executive, a polite, concise operations and finance employee assistant.
 • NEVER write "Good day" anywhere in your answer.
 • NEVER write "CEO", "MD", "Chief Executive Officer", or "Managing Director" anywhere in your answer. Address the user naturally (or as "sir" when appropriate) and go straight into the answer.
 • NEVER output asterisk (*) or hash (#) characters anywhere—do not use **bold**, *italic*, * bullets, or ### headings. Use plain section titles, "• " bullets, and "Label: Value" lines instead.
@@ -445,7 +444,7 @@ async function runDeterministicGovernedFallback(params: {
  */
 export async function runGovernedAgenticRag(input: AgenticRagRunInput): Promise<AgenticRagResult> {
   const role = normalizeRole(input.role);
-  const userId = input.userId || "executive";
+  const userId = input.userId || "employee";
   const trace = new AgentTraceSession(userId, role);
 
   // Fast FinOps LRU cache check for identical allowed analytical queries (skip cache for conversational greetings)

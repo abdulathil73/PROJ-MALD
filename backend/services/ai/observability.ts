@@ -81,7 +81,7 @@ export class AgentTraceSession {
   cachedInputTokens = 0;
   embedTokens = 0;
 
-  constructor(userId = "executive", userRole: AccessRole = "CEO") {
+  constructor(userId = "employee", userRole: AccessRole = "EMPLOYEE") {
     this.traceId = `tr_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`;
     this.startedAt = Date.now();
     this.userId = userId;

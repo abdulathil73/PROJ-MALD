@@ -25,27 +25,16 @@ export interface GovernancePolicy {
     sqlTimeoutMs: number;
   };
   finopsPricingUsdPer1M: Record<string, { input: number; cachedInput?: number; output?: number }>;
-  roles: Record<
-    AccessRole,
-    {
-      allowedTools: string[];
-      maskedFields: string[];
-    }
-  >;
+  allowedTools: string[];
+  maskedFields: string[];
 }
 
 export const governancePolicy: GovernancePolicy = JSON.parse(
   fs.readFileSync(POLICY_PATH, "utf-8")
 );
 
-export function normalizeRole(rawRole?: string): AccessRole {
-  const upper = String(rawRole || process.env.AI_DEFAULT_ROLE || "CEO")
-    .trim()
-    .toUpperCase();
-  if (upper === "CEO" || upper === "MD") {
-    return upper;
-  }
-  return "CEO";
+export function normalizeRole(_rawRole?: string): AccessRole {
+  return "EMPLOYEE";
 }
 
 export interface InputGuardResult {
@@ -191,11 +180,11 @@ export function validateReadOnlySql(rawSql: string): { valid: boolean; sanitized
 }
 
 /**
- * Zero-trust RBAC field masking (`agent-governance` most-restrictive-wins).
- * Removes restricted columns BEFORE tool outputs enter the LLM context window.
+ * Sensitive field masking applied uniformly before tool outputs enter the LLM context window
+ * (e.g., always strips `password` and `password_hash`).
  */
-export function maskDataForRole<T>(data: T, role: AccessRole): T {
-  const maskedList = governancePolicy.roles[role]?.maskedFields || [];
+export function maskDataForRole<T>(data: T, _role?: AccessRole): T {
+  const maskedList = governancePolicy.maskedFields || [];
   if (maskedList.length === 0 || data === null || data === undefined) {
     return data;
   }

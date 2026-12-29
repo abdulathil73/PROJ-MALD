@@ -13,15 +13,15 @@ import {
 
 const router = Router();
 
-// AI History (Role-isolated CEO & MD conversation cache memory)
+// AI History (Scoped per logged-in employee userId — no hardcoded CEO/MD role gating)
 router.get("/history", async (req, res) => {
   try {
-    const role =
-      (typeof req.query.role === "string" ? req.query.role : undefined) ||
-      req.header("x-ai-role") ||
+    const userId =
+      (typeof req.query.userId === "string" ? req.query.userId : undefined) ||
+      req.header("x-user-id") ||
       undefined;
     const limit = req.query.limit ? Number(req.query.limit) : undefined;
-    res.json(await getAIChatHistory(role, limit));
+    res.json(await getAIChatHistory(userId, limit));
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -29,12 +29,12 @@ router.get("/history", async (req, res) => {
 
 router.delete("/history", async (req, res) => {
   try {
-    const role =
-      (typeof req.query.role === "string" ? req.query.role : undefined) ||
-      (typeof req.body?.role === "string" ? req.body.role : undefined) ||
-      req.header("x-ai-role") ||
+    const userId =
+      (typeof req.query.userId === "string" ? req.query.userId : undefined) ||
+      (typeof req.body?.userId === "string" ? req.body.userId : undefined) ||
+      req.header("x-user-id") ||
       undefined;
-    res.json(await resetAIChatHistory(role));
+    res.json(await resetAIChatHistory(userId));
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -42,15 +42,13 @@ router.delete("/history", async (req, res) => {
 
 router.post("/query", async (req, res) => {
   try {
-    const { question, role, userId, history } = req.body || {};
+    const { question, userId, history } = req.body || {};
     if (!question) {
       return res.status(400).json({ error: "Question parameter is required" });
     }
-    const headerRole = req.header("x-ai-role") || undefined;
     const headerUser = req.header("x-user-id") || undefined;
 
     const aiResponse = await queryAI(question, {
-      role: role || headerRole,
       userId: userId || headerUser,
       history,
     });
@@ -62,11 +60,10 @@ router.post("/query", async (req, res) => {
 
 router.post("/query/stream", async (req, res) => {
   try {
-    const { question, role, userId, history } = req.body || {};
+    const { question, userId, history } = req.body || {};
     if (!question) {
       return res.status(400).json({ error: "Question parameter is required" });
     }
-    const headerRole = req.header("x-ai-role") || undefined;
     const headerUser = req.header("x-user-id") || undefined;
 
     res.writeHead(200, {
@@ -88,7 +85,6 @@ router.post("/query/stream", async (req, res) => {
         res.write(`data: ${JSON.stringify({ type: "telemetry", data: telemetry })}\n\n`);
       },
       {
-        role: role || headerRole,
         userId: userId || headerUser,
         history,
       }

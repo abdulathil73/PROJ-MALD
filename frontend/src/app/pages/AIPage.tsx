@@ -14,14 +14,11 @@ import {
 import { toast } from "sonner";
 import type { Product, StockEntry } from "../types";
 
-// ─── AI Executive Workspace (Role-Isolated CEO & MD Threads + Star-Free Executive Formatting) ───
-
-type ExecutiveRole = "CEO" | "MD";
+// ─── AI Executive Employee Assistant Workspace (Star-Free Structured Formatting) ───
 
 interface ChatMessage {
   id: string;
   role: "user" | "ai";
-  callerRole: ExecutiveRole;
   text: string;
   timestamp: string;
 }
@@ -29,6 +26,7 @@ interface ChatMessage {
 interface AIHistoryItem {
   id: string;
   role: string;
+  userId?: string | null;
   question: string;
   answer: string;
   processingTimeMs: number;
@@ -37,42 +35,33 @@ interface AIHistoryItem {
   createdAt: string;
 }
 
-const ROLE_LABELS: Record<ExecutiveRole, { title: string; badge: string }> = {
-  CEO: { title: "Chief Executive Officer", badge: "CEO Desk" },
-  MD: { title: "Managing Director", badge: "MD Desk" },
-};
-
-const QUICK_PROMPTS_BY_ROLE: Record<ExecutiveRole, string[]> = {
-  CEO: [
-    "Summarize stock & valuation across all godowns",
-    "Financial P&L, vouchers & BRS summary",
-    "Customer details & overdue credit balances",
-    "Employees, attendance & payroll summary",
-    "Check duplicate records in database",
-    "Expiring perishables & storage guidelines",
-  ],
-  MD: [
-    "Summarize stock & valuation across all godowns",
-    "Expiring perishables & storage guidelines",
-    "Customer details & overdue credit balances",
-    "Supplier shipments & import costing",
-    "Employees, attendance & payroll summary",
-    "Check duplicate records in database",
-  ],
-};
+const QUICK_PROMPTS: string[] = [
+  "Summarize stock & valuation across all godowns",
+  "Financial P&L, vouchers & BRS summary",
+  "Customer details & overdue credit balances",
+  "Employees, attendance & payroll summary",
+  "Check duplicate records in database",
+  "Expiring perishables & storage guidelines",
+];
 
 function formatNowTime(): string {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-function buildRoleGreeting(role: ExecutiveRole): ChatMessage {
+function buildOpeningGreeting(): ChatMessage {
   return {
-    id: `greeting-${role}-${Date.now()}`,
+    id: `greeting-${Date.now()}`,
     role: "ai",
-    callerRole: role,
     text: "Hello sir, I'm your AI Executive. How may I assist you?",
     timestamp: formatNowTime(),
   };
+}
+
+function getEmployeeInitials(name?: string): string {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
 /**
@@ -526,43 +515,29 @@ function formatHistoryTime(iso: string) {
 }
 
 function AIHistoryPanel({
-  activeRole,
   history,
   loading,
   resetting,
-  onResetRoleHistory,
+  onResetHistory,
   onSelectPrompt,
 }: {
-  activeRole: ExecutiveRole;
   history: AIHistoryItem[];
   loading: boolean;
   resetting: boolean;
-  onResetRoleHistory: (role: ExecutiveRole) => void;
+  onResetHistory: () => void;
   onSelectPrompt: (question: string) => void;
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
 
-  const otherRole: ExecutiveRole = activeRole === "CEO" ? "MD" : "CEO";
-  const safeHistory = Array.isArray(history)
-    ? history.filter((h) => String(h.role || "").toUpperCase() === activeRole)
-    : [];
-
-  useEffect(() => {
-    setConfirmingReset(false);
-    setExpandedId(null);
-  }, [activeRole]);
+  const safeHistory = Array.isArray(history) ? history : [];
 
   return (
     <div className="space-y-3 font-sans text-xs">
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/60">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span
-            className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold ${
-              activeRole === "MD" ? "bg-sky-500/15 text-sky-700" : "bg-primary/15 text-primary"
-            }`}
-          >
-            {activeRole} History
+          <span className="px-2 py-0.5 rounded text-[10px] tabular-nums font-bold bg-primary/15 text-primary">
+            History
           </span>
           <span className="text-[10px] tabular-nums text-muted-foreground">
             ({safeHistory.length})
@@ -574,11 +549,11 @@ function AIHistoryPanel({
             type="button"
             onClick={() => setConfirmingReset(true)}
             disabled={resetting || safeHistory.length === 0}
-            title={`Clear only ${activeRole} AI history (${otherRole} history is preserved)`}
+            title="Clear your saved AI history"
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-rose-200 text-rose-600 text-[10px] tabular-nums font-bold hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
             <RotateCcw size={10} className={resetting ? "animate-spin" : ""} />
-            Reset {activeRole}
+            Reset
           </button>
         ) : (
           <div className="flex items-center gap-1">
@@ -587,11 +562,11 @@ function AIHistoryPanel({
               disabled={resetting}
               onClick={() => {
                 setConfirmingReset(false);
-                onResetRoleHistory(activeRole);
+                onResetHistory();
               }}
               className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold hover:bg-rose-700 disabled:opacity-50 transition-colors cursor-pointer"
             >
-              Clear {activeRole} Only
+              Confirm Clear
             </button>
             <button
               type="button"
@@ -607,19 +582,18 @@ function AIHistoryPanel({
 
       {confirmingReset && (
         <div className="p-2.5 rounded-lg bg-rose-50/80 border border-rose-200 text-[11px] text-rose-800 leading-snug">
-          This clears saved <span className="font-bold">{activeRole}</span> history only.{" "}
-          <span className="font-semibold">{otherRole}</span> AI history will remain untouched.
+          This clears your saved AI chat history. This action cannot be undone.
         </div>
       )}
 
       {loading && safeHistory.length === 0 ? (
-        <div className="p-3 text-muted-foreground italic">Loading {activeRole} history...</div>
+        <div className="p-3 text-muted-foreground italic">Loading history...</div>
       ) : safeHistory.length === 0 ? (
         <div className="flex flex-col justify-center items-center text-center text-muted-foreground py-12 px-3">
           <History size={22} className="mb-2 opacity-50" />
-          <p className="text-xs font-medium text-foreground/80">No saved {activeRole} briefings yet</p>
+          <p className="text-xs font-medium text-foreground/80">No saved conversations yet</p>
           <p className="text-[11px] mt-1">
-            Questions asked while in {activeRole} mode are stored separately from {otherRole} history.
+            Questions you ask will be saved here for quick reference.
           </p>
         </div>
       ) : (
@@ -638,12 +612,8 @@ function AIHistoryPanel({
                   className="w-full text-left cursor-pointer"
                 >
                   <div className="flex items-center justify-between mb-1">
-                    <span
-                      className={`text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded ${
-                        activeRole === "MD" ? "bg-sky-500/10 text-sky-700" : "bg-primary/10 text-primary"
-                      }`}
-                    >
-                      {activeRole}
+                    <span className="text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary">
+                      AI Assistant
                     </span>
                     <span className="text-[9px] tabular-nums text-muted-foreground">
                       {formatHistoryTime(h.createdAt)}
@@ -665,7 +635,7 @@ function AIHistoryPanel({
                       onClick={() => onSelectPrompt(h.question)}
                       className="text-[10px] font-semibold text-primary hover:underline cursor-pointer"
                     >
-                      Ask again in {activeRole} chat →
+                      Ask again in chat →
                     </button>
                   </div>
                 )}
@@ -682,33 +652,26 @@ function AIPage({
   onRefresh,
   setPage,
   activeCompanyId,
+  currentUser,
 }: {
   products: Product[];
   entries: StockEntry[];
   onRefresh: () => void;
   setPage?: (page: string) => void;
   activeCompanyId?: string;
+  currentUser?: { id?: string; employeeId?: string; employeeName?: string; username?: string; role?: string } | null;
 }) {
-  const [callerRole, setCallerRole] = useState<ExecutiveRole>("CEO");
-  const [messagesByRole, setMessagesByRole] = useState<Record<ExecutiveRole, ChatMessage[]>>(() => ({
-    CEO: [buildRoleGreeting("CEO")],
-    MD: [buildRoleGreeting("MD")],
-  }));
-  const [inputByRole, setInputByRole] = useState<Record<ExecutiveRole, string>>({
-    CEO: "",
-    MD: "",
-  });
-  const [telemetryByRole, setTelemetryByRole] = useState<Record<ExecutiveRole, any>>({
-    CEO: null,
-    MD: null,
-  });
-  const [historyByRole, setHistoryByRole] = useState<Record<ExecutiveRole, AIHistoryItem[]>>({
-    CEO: [],
-    MD: [],
-  });
+  const employeeUserId = String(currentUser?.id || currentUser?.employeeId || currentUser?.username || "employee");
+  const employeeDisplayName = String(currentUser?.employeeName || currentUser?.username || "Employee").trim();
+  const employeeInitials = getEmployeeInitials(employeeDisplayName);
 
-  const [loadingRole, setLoadingRole] = useState<ExecutiveRole | null>(null);
-  const [streamingStartedRole, setStreamingStartedRole] = useState<ExecutiveRole | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [buildOpeningGreeting()]);
+  const [input, setInput] = useState("");
+  const [telemetry, setTelemetry] = useState<any>(null);
+  const [history, setHistory] = useState<AIHistoryItem[]>([]);
+
+  const [loading, setLoading] = useState(false);
+  const [streamingStarted, setStreamingStarted] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"history" | "telemetry">("history");
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyResetting, setHistoryResetting] = useState(false);
@@ -716,104 +679,88 @@ function AIPage({
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
-  const prevCompanyRef = useRef<string | undefined>(activeCompanyId);
+  const prevContextKeyRef = useRef<string>(`${activeCompanyId || ""}:${employeeUserId}`);
 
-  const messages = messagesByRole[callerRole];
-  const input = inputByRole[callerRole];
-  const telemetry = telemetryByRole[callerRole];
-  const activeHistory = historyByRole[callerRole];
-  const isCurrentRoleLoading = loadingRole === callerRole;
-  const isAnyLoading = loadingRole !== null;
-
-  const buildCompanyHeaders = useCallback(
-    (role: ExecutiveRole): Record<string, string> => ({
-      "X-AI-Role": role,
+  const buildRequestHeaders = useCallback(
+    (): Record<string, string> => ({
+      "X-User-Id": employeeUserId,
       ...(activeCompanyId ? { "X-Company-Id": activeCompanyId } : {}),
     }),
-    [activeCompanyId]
+    [activeCompanyId, employeeUserId]
   );
 
-  const loadHistoryForRole = useCallback(
-    async (role: ExecutiveRole) => {
-      setHistoryLoading(true);
-      try {
-        const res = await fetch(`/api/ai/history?role=${encodeURIComponent(role)}&limit=100`, {
-          headers: buildCompanyHeaders(role),
-        });
-        if (res.ok) {
-          const data = await res.json().catch(() => []);
-          const list: AIHistoryItem[] = Array.isArray(data)
-            ? data
-            : Array.isArray(data?.items)
-            ? data.items
-            : Array.isArray(data?.history)
-            ? data.history
-            : [];
-          const roleScoped = list.filter((item) => String(item.role || "").toUpperCase() === role);
-          setHistoryByRole((prev) => ({ ...prev, [role]: roleScoped }));
-        }
-      } catch (e) {
-        console.error(`Failed to load ${role} AI history:`, e);
-      } finally {
-        setHistoryLoading(false);
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const res = await fetch(
+        `/api/ai/history?userId=${encodeURIComponent(employeeUserId)}&limit=100`,
+        { headers: buildRequestHeaders() }
+      );
+      if (res.ok) {
+        const data = await res.json().catch(() => []);
+        const list: AIHistoryItem[] = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.items)
+          ? data.items
+          : Array.isArray(data?.history)
+          ? data.history
+          : [];
+        setHistory(list);
       }
-    },
-    [buildCompanyHeaders]
-  );
+    } catch (e) {
+      console.error("Failed to load AI history:", e);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [buildRequestHeaders, employeeUserId]);
 
   useEffect(() => {
-    if (prevCompanyRef.current !== activeCompanyId) {
-      prevCompanyRef.current = activeCompanyId;
-      setMessagesByRole({
-        CEO: [buildRoleGreeting("CEO")],
-        MD: [buildRoleGreeting("MD")],
-      });
-      setTelemetryByRole({ CEO: null, MD: null });
-      setHistoryByRole({ CEO: [], MD: [] });
+    const contextKey = `${activeCompanyId || ""}:${employeeUserId}`;
+    if (prevContextKeyRef.current !== contextKey) {
+      prevContextKeyRef.current = contextKey;
+      setMessages([buildOpeningGreeting()]);
+      setTelemetry(null);
+      setHistory([]);
     }
-    loadHistoryForRole(callerRole);
-  }, [callerRole, activeCompanyId, loadHistoryForRole]);
+    loadHistory();
+  }, [activeCompanyId, employeeUserId, loadHistory]);
 
   useEffect(() => {
     if (chatScrollRef.current) {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
-  }, [messages, isCurrentRoleLoading]);
+  }, [messages, loading]);
 
-  async function resetRoleHistory(targetRole: ExecutiveRole) {
-    const otherRole: ExecutiveRole = targetRole === "CEO" ? "MD" : "CEO";
+  async function resetHistory() {
     setHistoryResetting(true);
     try {
-      const res = await fetch(`/api/ai/history?role=${encodeURIComponent(targetRole)}`, {
+      const res = await fetch(`/api/ai/history?userId=${encodeURIComponent(employeeUserId)}`, {
         method: "DELETE",
         headers: {
           "Content-Type": "application/json",
-          ...buildCompanyHeaders(targetRole),
+          ...buildRequestHeaders(),
         },
-        body: JSON.stringify({ role: targetRole }),
+        body: JSON.stringify({ userId: employeeUserId }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err?.error || "Server error");
       }
-      setHistoryByRole((prev) => ({ ...prev, [targetRole]: [] }));
-      setMessagesByRole((prev) => ({ ...prev, [targetRole]: [buildRoleGreeting(targetRole)] }));
-      setTelemetryByRole((prev) => ({ ...prev, [targetRole]: null }));
-      toast.success(`${targetRole} AI history cleared (${otherRole} history preserved).`);
+      setHistory([]);
+      setMessages([buildOpeningGreeting()]);
+      setTelemetry(null);
+      toast.success("AI chat history cleared.");
     } catch (e: any) {
-      toast.error(`Could not clear ${targetRole} AI history: ${e.message}`);
+      toast.error(`Could not clear AI history: ${e.message}`);
     } finally {
       setHistoryResetting(false);
     }
   }
 
-  function startFreshSessionForCurrentRole() {
-    setMessagesByRole((prev) => ({
-      ...prev,
-      [callerRole]: [buildRoleGreeting(callerRole)],
-    }));
-    setTelemetryByRole((prev) => ({ ...prev, [callerRole]: null }));
-    toast.success(`Started a fresh ${callerRole} conversation desk.`);
+  function startFreshSession() {
+    setMessages([buildOpeningGreeting()]);
+    setTelemetry(null);
+    toast.success("Started a fresh conversation.");
   }
 
   async function copyAnswer(msgId: string, rawText: string) {
@@ -829,47 +776,41 @@ function AIPage({
   }
 
   async function send(q?: string) {
-    const requestRole = callerRole;
-    const text = (q ?? inputByRole[requestRole]).trim();
+    const text = (q ?? input).trim();
     if (!text) {
       inputRef.current?.focus();
       return;
     }
-    if (isAnyLoading) return;
+    if (loading) return;
 
-    setInputByRole((prev) => ({ ...prev, [requestRole]: "" }));
-    setLoadingRole(requestRole);
-    setStreamingStartedRole(null);
+    setInput("");
+    setLoading(true);
+    setStreamingStarted(false);
 
-    const roleMessages = messagesByRole[requestRole];
-    const priorHistory = roleMessages
+    const priorHistory = messages
       .filter((m, idx) => !(idx === 0 && m.role === "ai"))
       .slice(-6)
       .map((m) => ({ role: m.role, text: m.text }));
 
     const userMsg: ChatMessage = {
-      id: `user-${requestRole}-${Date.now()}`,
+      id: `user-${Date.now()}`,
       role: "user",
-      callerRole: requestRole,
       text,
       timestamp: formatNowTime(),
     };
 
-    setMessagesByRole((prev) => ({
-      ...prev,
-      [requestRole]: [...prev[requestRole], userMsg],
-    }));
+    setMessages((prev) => [...prev, userMsg]);
 
-    const aiMsgId = `ai-${requestRole}-${Date.now() + 1}`;
+    const aiMsgId = `ai-${Date.now() + 1}`;
 
     try {
       const response = await fetch("/api/ai/query/stream", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...buildCompanyHeaders(requestRole),
+          ...buildRequestHeaders(),
         },
-        body: JSON.stringify({ question: text, role: requestRole, history: priorHistory }),
+        body: JSON.stringify({ question: text, userId: employeeUserId, history: priorHistory }),
       });
 
       if (!response.ok) {
@@ -906,32 +847,28 @@ function AIPage({
             try {
               const payload = JSON.parse(jsonStr);
               if (payload.type === "telemetry") {
-                setTelemetryByRole((prev) => ({ ...prev, [requestRole]: payload.data }));
+                setTelemetry(payload.data);
               } else if (payload.type === "chunk" && payload.data) {
                 if (!aiBubbleCreated) {
                   aiBubbleCreated = true;
-                  setStreamingStartedRole(requestRole);
-                  setMessagesByRole((prev) => ({
+                  setStreamingStarted(true);
+                  setMessages((prev) => [
                     ...prev,
-                    [requestRole]: [
-                      ...prev[requestRole],
-                      {
-                        id: aiMsgId,
-                        role: "ai",
-                        callerRole: requestRole,
-                        text: payload.data,
-                        timestamp: formatNowTime(),
-                      },
-                    ],
-                  }));
+                    {
+                      id: aiMsgId,
+                      role: "ai",
+                      text: payload.data,
+                      timestamp: formatNowTime(),
+                    },
+                  ]);
                 } else {
-                  setMessagesByRole((prev) => {
-                    const list = [...prev[requestRole]];
+                  setMessages((prev) => {
+                    const list = [...prev];
                     const last = list[list.length - 1];
                     if (last && last.id === aiMsgId) {
                       list[list.length - 1] = { ...last, text: last.text + payload.data };
                     }
-                    return { ...prev, [requestRole]: list };
+                    return list;
                   });
                 }
               } else if (payload.type === "error") {
@@ -944,23 +881,19 @@ function AIPage({
         }
       }
     } catch (e: any) {
-      setMessagesByRole((prev) => ({
+      setMessages((prev) => [
         ...prev,
-        [requestRole]: [
-          ...prev[requestRole],
-          {
-            id: aiMsgId,
-            role: "ai",
-            callerRole: requestRole,
-            text: `My apologies—I could not complete that request right now (${e.message}). Please try again in a moment.`,
-            timestamp: formatNowTime(),
-          },
-        ],
-      }));
+        {
+          id: aiMsgId,
+          role: "ai",
+          text: `My apologies—I could not complete that request right now (${e.message}). Please try again in a moment.`,
+          timestamp: formatNowTime(),
+        },
+      ]);
     } finally {
-      setLoadingRole(null);
-      setStreamingStartedRole(null);
-      loadHistoryForRole(requestRole);
+      setLoading(false);
+      setStreamingStarted(false);
+      loadHistory();
     }
   }
 
@@ -974,18 +907,12 @@ function AIPage({
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-3xl font-semibold text-foreground font-serif">AI Executive</h1>
-              <span
-                className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
-                  callerRole === "MD"
-                    ? "bg-sky-500/10 text-sky-700 border-sky-500/25"
-                    : "bg-primary/10 text-primary border-primary/25"
-                }`}
-              >
-                {ROLE_LABELS[callerRole].badge}
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border bg-primary/10 text-primary border-primary/25">
+                Employee Assistant
               </span>
             </div>
             <p className="text-muted-foreground text-sm mt-0.5">
-              Dedicated executive briefing desk for {ROLE_LABELS[callerRole].title} — stocks, godowns, accounts &amp; financials
+              AI assistant for stocks, godowns, customer accounts, financials, and company operations
             </p>
           </div>
         </div>
@@ -993,43 +920,23 @@ function AIPage({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={startFreshSessionForCurrentRole}
-            disabled={isAnyLoading || messages.length <= 1}
-            title={`Start a fresh live chat view for ${callerRole} (keeps archived history)`}
+            onClick={startFreshSession}
+            disabled={loading || messages.length <= 1}
+            title="Start a fresh live chat view (keeps archived history)"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-sm cursor-pointer"
           >
             <MessageSquarePlus size={14} />
-            <span>New {callerRole} Chat</span>
+            <span>New Chat</span>
           </button>
-
-          <div className="flex items-center gap-1.5 bg-card border border-border rounded-lg px-2.5 py-1.5 shadow-sm">
-            <span className="text-[10px] tabular-nums uppercase text-muted-foreground font-bold pr-1">
-              Role:
-            </span>
-            {(["CEO", "MD"] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setCallerRole(r)}
-                className={`px-2.5 py-1 rounded text-[11px] tabular-nums font-bold transition-colors cursor-pointer ${
-                  callerRole === r
-                    ? "bg-primary text-primary-foreground shadow-xs"
-                    : "text-muted-foreground hover:bg-secondary"
-                }`}
-              >
-                {r}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {QUICK_PROMPTS_BY_ROLE[callerRole].map((p) => (
+        {QUICK_PROMPTS.map((p) => (
           <button
             key={p}
             type="button"
-            disabled={isAnyLoading}
+            disabled={loading}
             onClick={() => send(p)}
             className="px-3 py-1.5 rounded-full text-xs tabular-nums bg-card text-muted-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary disabled:opacity-50 transition-all border border-border shadow-sm cursor-pointer"
           >
@@ -1047,8 +954,8 @@ function AIPage({
             <div className="flex items-center gap-2 text-muted-foreground">
               <ShieldCheck size={14} className="text-primary" />
               <span>
-                Active Workspace:{" "}
-                <strong className="text-foreground">{ROLE_LABELS[callerRole].title}</strong> ({callerRole} thread isolated)
+                Employee Assistant:{" "}
+                <strong className="text-foreground">{employeeDisplayName}</strong>
               </span>
             </div>
             <span className="text-[10px] tabular-nums text-muted-foreground">
@@ -1084,12 +991,12 @@ function AIPage({
                           ? "bg-primary text-primary-foreground"
                           : "bg-accent text-accent-foreground border border-border"
                       }`}
-                      title={m.role === "ai" ? "AI Executive" : `${m.callerRole} Inquiry`}
+                      title={m.role === "ai" ? "AI Executive" : employeeDisplayName}
                     >
                       {m.role === "ai" ? (
                         <Bot size={16} />
                       ) : (
-                        <span className="text-[10px] tabular-nums font-bold">{m.callerRole}</span>
+                        <span className="text-[10px] tabular-nums font-bold">{employeeInitials}</span>
                       )}
                     </div>
 
@@ -1111,7 +1018,7 @@ function AIPage({
                               <button
                                 type="button"
                                 onClick={() => copyAnswer(m.id, m.text)}
-                                title="Copy briefing"
+                                title="Copy response"
                                 className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                               >
                                 {isCopied ? (
@@ -1168,7 +1075,7 @@ function AIPage({
               );
             })}
 
-            {isCurrentRoleLoading && streamingStartedRole !== callerRole && (
+            {loading && !streamingStarted && (
               <div className="flex gap-3 items-start">
                 <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center animate-pulse shrink-0">
                   <Bot size={16} />
@@ -1185,30 +1092,25 @@ function AIPage({
             <input
               ref={inputRef}
               value={input}
-              onChange={(e) =>
-                setInputByRole((prev) => ({
-                  ...prev,
-                  [callerRole]: e.target.value,
-                }))
-              }
+              onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   send();
                 }
               }}
-              placeholder={`Ask AI Executive as ${callerRole} about stocks, godowns, accounts, financials, or staff...`}
+              placeholder="Ask AI Executive about stocks, godowns, accounts, financials, or staff..."
               enterKeyHint="send"
               className="flex-1 min-w-0 px-3 sm:px-4 py-2.5 rounded-lg border border-border bg-input-background text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <button
               type="button"
               onClick={() => send()}
-              disabled={isAnyLoading}
+              disabled={loading}
               title="Submit inquiry (Enter)"
               className="px-3.5 sm:px-4 py-2.5 min-h-[42px] rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 disabled:opacity-60 transition-opacity flex items-center gap-1.5 sm:gap-2 shadow-sm cursor-pointer shrink-0 whitespace-nowrap"
             >
-              {isCurrentRoleLoading ? (
+              {loading ? (
                 <>
                   <RefreshCw size={14} className="animate-spin" />
                   <span>Asking...</span>
@@ -1237,7 +1139,7 @@ function AIPage({
                   : "border-transparent text-muted-foreground hover:bg-secondary/20"
               }`}
             >
-              {callerRole} AI History
+              AI History
             </button>
             <button
               type="button"
@@ -1255,11 +1157,10 @@ function AIPage({
           <div className="flex-1 p-4 overflow-y-auto space-y-4 max-h-[470px]">
             {sidebarTab === "history" ? (
               <AIHistoryPanel
-                activeRole={callerRole}
-                history={activeHistory}
+                history={history}
                 loading={historyLoading}
                 resetting={historyResetting}
-                onResetRoleHistory={resetRoleHistory}
+                onResetHistory={resetHistory}
                 onSelectPrompt={(q) => send(q)}
               />
             ) : telemetry ? (
@@ -1273,10 +1174,10 @@ function AIPage({
                   </div>
                   <div>
                     <span className="text-muted-foreground block text-[10px] uppercase tabular-nums">
-                      Access Clearance
+                      Employee
                     </span>
-                    <span className="font-semibold text-primary uppercase">
-                      {telemetry.role || callerRole}
+                    <span className="font-semibold text-primary truncate block">
+                      {employeeDisplayName}
                     </span>
                   </div>
                 </div>
@@ -1304,7 +1205,7 @@ function AIPage({
               <div className="h-full flex flex-col justify-center items-center text-center text-muted-foreground py-12">
                 <DbIcon size={24} className="mb-2 opacity-50" />
                 <p className="text-xs">
-                  Ask AI Executive a question as {callerRole} to view live verification details.
+                  Ask AI Executive a question to view live verification details.
                 </p>
               </div>
             )}

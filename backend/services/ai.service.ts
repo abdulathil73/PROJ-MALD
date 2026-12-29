@@ -49,15 +49,15 @@ async function persistChatHistory(question: string, result: AIResponseTelemetry,
   }
 }
 
-export async function getAIChatHistory(role?: string, limit?: number) {
-  return listChatHistory({ role, limit });
+export async function getAIChatHistory(userId?: string, limit?: number) {
+  return listChatHistory({ userId, limit });
 }
 
-/** Wipes AI history scoped to the specified role ('CEO' or 'MD') and its response cache. */
-export async function resetAIChatHistory(role?: string) {
-  const { deleted, role: clearedRole } = await clearChatHistory(role);
-  invalidateAIResponseCache(clearedRole === "ALL" ? undefined : clearedRole);
-  return { deleted, role: clearedRole };
+/** Wipes AI history scoped to the logged-in employee (`userId`) and clears the response cache. */
+export async function resetAIChatHistory(userId?: string) {
+  const { deleted, userId: clearedUserId } = await clearChatHistory(userId);
+  invalidateAIResponseCache();
+  return { deleted, userId: clearedUserId };
 }
 
 /**

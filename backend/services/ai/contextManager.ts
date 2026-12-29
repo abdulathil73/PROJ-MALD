@@ -78,7 +78,6 @@ export function windowChatHistory(history?: ChatTurn[], maxTurns = 6, maxChars =
 interface CachedAgentResult<T> {
   value: T;
   expiresAt: number;
-  role: AccessRole;
 }
 
 const responseCache = new Map<string, CachedAgentResult<any>>();
@@ -86,12 +85,12 @@ const RESPONSE_CACHE_MAX = 100;
 let cacheHits = 0;
 let cacheMisses = 0;
 
-export function makeResponseCacheKey(question: string, role: AccessRole, companyId = getActiveCompanyId()): string {
+export function makeResponseCacheKey(question: string, _role?: AccessRole, companyId = getActiveCompanyId()): string {
   const norm = question.trim().toLowerCase().replace(/\s+/g, " ");
-  return crypto.createHash("sha256").update(`${companyId}:${role}:${norm}`).digest("hex");
+  return crypto.createHash("sha256").update(`${companyId}:${norm}`).digest("hex");
 }
 
-export function getCachedAgentResponse<T>(question: string, role: AccessRole): T | null {
+export function getCachedAgentResponse<T>(question: string, role?: AccessRole): T | null {
   const ttl = Number(process.env.AI_CACHE_TTL_MS ?? 120_000);
   if (ttl <= 0) return null;
   const key = makeResponseCacheKey(question, role);
@@ -105,7 +104,7 @@ export function getCachedAgentResponse<T>(question: string, role: AccessRole): T
   return null;
 }
 
-export function setCachedAgentResponse<T>(question: string, role: AccessRole, value: T): void {
+export function setCachedAgentResponse<T>(question: string, role: AccessRole | undefined, value: T): void {
   const ttl = Number(process.env.AI_CACHE_TTL_MS ?? 120_000);
   if (ttl <= 0) return;
   if (responseCache.size >= RESPONSE_CACHE_MAX) {
@@ -113,20 +112,11 @@ export function setCachedAgentResponse<T>(question: string, role: AccessRole, va
     if (firstKey) responseCache.delete(firstKey);
   }
   const key = makeResponseCacheKey(question, role);
-  responseCache.set(key, { value, expiresAt: Date.now() + ttl, role });
+  responseCache.set(key, { value, expiresAt: Date.now() + ttl });
 }
 
-export function invalidateAIResponseCache(role?: string): void {
-  if (!role) {
-    responseCache.clear();
-    return;
-  }
-  const upper = role.trim().toUpperCase();
-  for (const [key, entry] of responseCache.entries()) {
-    if (entry.role === upper) {
-      responseCache.delete(key);
-    }
-  }
+export function invalidateAIResponseCache(_scope?: string): void {
+  responseCache.clear();
 }
 
 export function getCacheMetrics() {

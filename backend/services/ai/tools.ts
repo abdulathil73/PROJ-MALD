@@ -80,17 +80,18 @@ function addCitation(collector: ToolExecutionCollector, citation: CitationItem) 
  * Builds the RBAC-filtered, deduplicating & schema-adaptive LangChain tools.
  */
 export function buildGovernedErpTools(params: {
-  role: AccessRole;
+  role?: AccessRole;
   schema: LiveSchemaSnapshot;
   trace: AgentTraceSession;
   collector: ToolExecutionCollector;
   includeDuplicateReport?: boolean;
 }): DynamicStructuredTool[] {
-  const { role, schema, trace, collector } = params;
+  const { schema, trace, collector } = params;
+  const role: AccessRole = params.role || "EMPLOYEE";
   const includeDuplicateReport = Boolean(params.includeDuplicateReport);
   const maybeDuplicateAudit = (groups: DuplicateGroupInfo[]) =>
     includeDuplicateReport ? buildDuplicateAuditPayload(groups) : undefined;
-  const allowedSet = new Set(governancePolicy.roles[role]?.allowedTools || []);
+  const allowedSet = new Set(governancePolicy.allowedTools || []);
 
   const wrapTool = <S extends z.ZodObject<any>>(config: {
     name: string;
@@ -945,7 +946,6 @@ export function buildGovernedErpTools(params: {
       }),
       execute: async (input) => {
         const { chunks, embedTelemetry } = await hybridSearchKnowledge(input.query, {
-          callerRole: role,
           topK: Math.min(6, Math.max(1, input.topK ?? 3)),
         });
         trace.addEmbedTokens(embedTelemetry.billedTokens);
