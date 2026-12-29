@@ -665,8 +665,8 @@ function InvoiceModal({
                   const expiry = formatDDMMYYYY(item.expiryDate || invoice.expiryDate) || "N/A";
                   return (
                     <tr key={idx} className="hover:bg-slate-50">
-                      <td className="py-1 px-1.5 text-center font-semibold text-slate-600 whitespace-nowrap">{idx + 1}</td>
-                      <td className="py-1 px-2 font-semibold text-slate-900">{name}</td>
+                      <td className="py-1 px-1.5 text-center font-semibold text-slate-600 whitespace-nowrap align-top">{idx + 1}</td>
+                      <td className="py-1 px-2 font-semibold text-slate-900 whitespace-normal break-words leading-snug align-top">{name}</td>
                       <td className="py-1 px-1.5 text-center text-slate-800 font-semibold whitespace-nowrap">
                         {itemGodown}
                       </td>
@@ -691,8 +691,8 @@ function InvoiceModal({
                   const itemGodown = formatItemGodown(invoice.godown) || "—";
                   return (
                     <tr>
-                      <td className="py-1 px-1.5 text-center font-semibold text-slate-600 whitespace-nowrap">1</td>
-                      <td className="py-1 px-2 font-semibold text-slate-900">
+                      <td className="py-1 px-1.5 text-center font-semibold text-slate-600 whitespace-nowrap align-top">1</td>
+                      <td className="py-1 px-2 font-semibold text-slate-900 whitespace-normal break-words leading-snug align-top">
                         {products.find(p => p && p.id === invoice.productId)?.name || invoice.productName || "Product Line Item"}
                       </td>
                       <td className="py-1 px-1.5 text-center text-slate-800 font-semibold whitespace-nowrap">

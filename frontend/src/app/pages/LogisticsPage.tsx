@@ -2120,6 +2120,7 @@ function LogisticsPage({
         entries={entries}
         activeCompanyId={activeCompanyId}
         mode="purchase"
+        transactionType="logistics"
         onApplyToCart={({
           supplierId,
           partyName,

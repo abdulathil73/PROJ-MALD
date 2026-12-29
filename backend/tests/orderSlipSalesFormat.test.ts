@@ -286,3 +286,62 @@ test("AIOrderSlipScannerModal renders Sales Invoice format header & totals, and 
   assert.ok(handlerBody.includes("gstPercent: gstPct"), "handleConfirmOrderSlipScan must preserve computed gstPercent");
   assert.ok(salesSrc.includes("entries={entries}\n        activeCompanyId={activeCompanyId}\n        onConfirmAndLoadCart={handleConfirmOrderSlipScan}"));
 });
+
+test("AIPdfInvoiceModal renders exact Invoice Pattern for both Sales (Tax Invoice/Quotation) and Purchase modes with zero null placeholders", async () => {
+  const AIPdfInvoiceModal = (
+    await import("../../frontend/src/app/components/AIPdfInvoiceModal")
+  ).default;
+
+  const salesPdfHtml = renderToStaticMarkup(
+    React.createElement(AIPdfInvoiceModal, {
+      isOpen: true,
+      onClose: () => {},
+      products: [],
+      customers: [{ id: "c1", name: "BANDAHAGE", phone: "+9609950058", gstNo: "1138867GST501", address: "Male" } as any],
+      suppliers: [{ id: "s1", name: "AKJ PLUS GENERAL TRADING LLC", phone: "", gstNo: "", address: "" } as any],
+      entries: [],
+      activeCompanyId: "city_sales",
+      mode: "sales",
+      transactionType: "billing",
+      onApplyToCart: () => {},
+    })
+  );
+
+  assert.ok(salesPdfHtml.includes("PDF Invoice Reader (Tax Invoice Pattern)"));
+  assert.ok(salesPdfHtml.includes("CUSTOMER DETAILS"), "Sales mode PDF reader must show CUSTOMER DETAILS");
+  assert.ok(salesPdfHtml.includes("-- Select Customer --"), "Sales mode PDF reader must show Customer selector");
+  assert.ok(!salesPdfHtml.includes("-- Select Supplier --"), "Sales mode PDF reader must not show Supplier selector");
+  assert.ok(salesPdfHtml.includes("PAYMENT MODE"));
+  assert.ok(salesPdfHtml.includes("Total Rate"));
+  assert.ok(salesPdfHtml.includes("Total GST"));
+  assert.ok(salesPdfHtml.includes("Grand Total"));
+  assert.ok(!salesPdfHtml.includes('placeholder="null"'), "PDF reader must never show raw placeholder='null'");
+
+  const purchasePdfHtml = renderToStaticMarkup(
+    React.createElement(AIPdfInvoiceModal, {
+      isOpen: true,
+      onClose: () => {},
+      products: [],
+      customers: [],
+      suppliers: [{ id: "s1", name: "AKJ PLUS GENERAL TRADING LLC", phone: "", gstNo: "", address: "" } as any],
+      entries: [],
+      activeCompanyId: "city_sales",
+      mode: "purchase",
+      transactionType: "billing",
+      onApplyToCart: () => {},
+    })
+  );
+
+  assert.ok(purchasePdfHtml.includes("PDF Invoice Reader (Purchase Invoice Pattern)"));
+  assert.ok(purchasePdfHtml.includes("SUPPLIER DETAILS"), "Purchase mode PDF reader must show SUPPLIER DETAILS");
+  assert.ok(purchasePdfHtml.includes("-- Select Supplier --"), "Purchase mode PDF reader must show Supplier selector");
+  assert.ok(purchasePdfHtml.includes("SUPPLIER INV #"));
+  assert.ok(purchasePdfHtml.includes("CONFIRM &amp; LOAD TO PURCHASE INVOICE"));
+
+  const pdfModalSrc = fs.readFileSync(
+    path.join(process.cwd(), "frontend/src/app/components/AIPdfInvoiceModal.tsx"),
+    "utf8"
+  );
+  assert.ok(pdfModalSrc.includes("customers.map((c)"), "Sales mode PDF reader must populate options from customers");
+  assert.ok(pdfModalSrc.includes("suppliers.map((s)"), "Purchase mode PDF reader must populate options from suppliers");
+});

@@ -3605,6 +3605,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
         entries={entries}
         activeCompanyId={activeCompanyId}
         mode="purchase"
+        transactionType={transactionType}
         onApplyToCart={({
           supplierId,
           partyName,

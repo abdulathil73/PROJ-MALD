@@ -5525,6 +5525,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         entries={entries}
         activeCompanyId={activeCompanyId}
         mode="sales"
+        transactionType={transactionType}
         onApplyToCart={({ customerId, partyName, date: pdfDate, dueDate: pdfDueDate, paymentType: pdfPaymentType, notes, items }) => {
           if (customerId) {
             setSelectedCustomerId(customerId);

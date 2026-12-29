@@ -468,3 +468,75 @@ test("8. Cash Sales Billing defaults Customer Name to CASH while Credit Billing 
     "Sales Quotation must NOT default Customer Name to CASH"
   );
 });
+
+test("9. Full long item names wrap cleanly and stay 100% visible in both A5 and A4 PDFs (zero truncation)", async () => {
+  const longName = "ANCHOR FULL CREAM MILK POWDER 12X900G CARTON NEW ZEALAND";
+  const longProducts: Product[] = [
+    ...PRODUCTS,
+    {
+      id: "p_anchor_long",
+      name: longName,
+      category: "Dairy",
+      unit: "CARTON",
+      packingType: "12X900G-CTN",
+      buyPrice: 1200,
+      sellPrice: 1450,
+      gstPercent: 8,
+      isPerishable: true,
+      expiryDays: 365,
+      stock: 40,
+      godownStocks: { CGD: 40 },
+    },
+  ];
+
+  const longInvoice = makeBaseInvoice({
+    items: [
+      {
+        productId: "p_anchor_long",
+        godown: "CGD",
+        packingType: "12X900G-CTN",
+        quantity: 2,
+        pricePerUnit: 1450,
+        gstPercent: 8,
+        subTotal: 2900,
+        grandTotal: 3132,
+        expiryDate: "2027-12-28",
+      },
+    ],
+    subTotal: 2900,
+    grandTotal: 3132,
+  });
+
+  const requiredTokens = ["ANCHOR", "FULL", "CREAM", "MILK", "POWDER", "12X900G", "CARTON", "NEW", "ZEALAND"];
+
+  for (const paperSize of ["a5", "a4"] as const) {
+    // 1. Tax Invoice PDF
+    const doc = await buildInvoicePdf(longInvoice, longProducts, "city_sales", { paperSize });
+    const rawStream = JSON.stringify((doc.internal as any).pages);
+    for (const token of requiredTokens) {
+      assert.ok(
+        rawStream.includes(token),
+        `${paperSize.toUpperCase()} Tax Invoice PDF must include full item name token "${token}" without truncation`
+      );
+    }
+    assert.ok(
+      !rawStream.includes("ANCHOR FULL CREAM..."),
+      `${paperSize.toUpperCase()} Tax Invoice PDF must never truncate item name with ellipsis`
+    );
+
+    // 2. Delivery Note PDF
+    const dnDoc = await buildInvoicePdf(
+      { ...longInvoice, invoiceNo: "DN-584096", subType: "delivery_note" },
+      longProducts,
+      "city_sales",
+      { paperSize }
+    );
+    const dnStream = JSON.stringify((dnDoc.internal as any).pages);
+    for (const token of requiredTokens) {
+      assert.ok(
+        dnStream.includes(token),
+        `${paperSize.toUpperCase()} Delivery Note PDF must include full item name token "${token}" without truncation`
+      );
+    }
+  }
+});

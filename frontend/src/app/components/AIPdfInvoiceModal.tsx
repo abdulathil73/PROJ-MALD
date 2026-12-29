@@ -1,8 +1,29 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { AlertCircle, AlertTriangle, CircleCheck, FileText, Image as ImageIcon, Loader2, RefreshCw, ShieldCheck, SlidersHorizontal, Upload, X } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCheck,
+  CircleCheck,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  SlidersHorizontal,
+  Trash2,
+  Upload,
+  User,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Product, Customer, Supplier, InvoiceItem, StockEntry } from "../types";
-import { getCompanyGodowns, getGodownDisplayName } from "../utils/appUtils";
+import {
+  PRECONFIGURED_COMPANIES,
+  fmtAmount,
+  getCompanyGodowns,
+  getGodownDisplayName,
+} from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "./SharedWidgets";
 import { preparePdfPageImagesIfScanned } from "../utils/pdfClientHelper";
 import { Select } from "./SearchableSelect";
@@ -71,6 +92,8 @@ interface ValidationIssue {
   lineId?: string;
   message: string;
 }
+
+const GST_RATE_OPTIONS = [0, 5, 8, 12, 16, 18, 28];
 
 const CONTAINERS: [RegExp, string][] = [
   [/\bsacks?\b/i, "SACK"], [/\bbags?\b/i, "BAG"], [/\bcrates?\b/i, "CRATE"], [/\b(boxes|box)\b/i, "BOX"],
@@ -198,6 +221,52 @@ export interface PdfCartApplyPayload {
   };
 }
 
+function resolvePdfReaderDocumentLabel(mode: "purchase" | "sales", transactionType?: string): {
+  title: string;
+  upper: string;
+} {
+  const sub = String(transactionType || "").toLowerCase();
+  if (mode === "sales") {
+    if (sub === "quotation" || sub === "sales-quotation") {
+      return { title: "Sales Quotation", upper: "SALES QUOTATION" };
+    }
+    if (sub === "delivery_note" || sub === "sales-delivery") {
+      return { title: "Delivery Note", upper: "DELIVERY NOTE" };
+    }
+    if (sub === "credit_note" || sub === "sales-credit") {
+      return { title: "Credit Note", upper: "CREDIT NOTE" };
+    }
+    return { title: "Tax Invoice", upper: "TAX INVOICE" };
+  }
+  if (sub === "purchase_order" || sub === "purchase-order") {
+    return { title: "Purchase Order", upper: "PURCHASE ORDER" };
+  }
+  if (sub === "grn" || sub === "purchase-grn" || sub === "purchase_grn") {
+    return { title: "Goods Receipt Note (GRN)", upper: "GOODS RECEIPT NOTE (GRN)" };
+  }
+  if (sub === "debit_note" || sub === "purchase-debit") {
+    return { title: "Debit Note", upper: "DEBIT NOTE" };
+  }
+  if (sub === "logistics") {
+    return { title: "Logistics Shipment", upper: "LOGISTICS SHIPMENT" };
+  }
+  return { title: "Purchase Invoice", upper: "PURCHASE INVOICE" };
+}
+
+function computePdfLineAmounts(it: Pick<MatchedInvoiceItem, "quantity" | "unitPrice" | "discount" | "gstPercent" | "gstAmount">) {
+  const qty = Math.max(0, Number(it.quantity ?? 0));
+  const rate = Math.max(0, Number(it.unitPrice ?? 0));
+  const discount = Math.max(0, Number(it.discount ?? 0));
+  const taxable = Number(Math.max(0, qty * rate - discount).toFixed(2));
+  const gstPct = Math.max(0, Number(it.gstPercent ?? 0));
+  const gstAmt =
+    it.gstAmount !== null && it.gstAmount !== undefined && Number.isFinite(Number(it.gstAmount))
+      ? Number(Number(it.gstAmount).toFixed(2))
+      : Number(((taxable * gstPct) / 100).toFixed(2));
+  const grandTotal = Number((taxable + gstAmt).toFixed(2));
+  return { taxable, gstAmt, grandTotal };
+}
+
 function AIPdfInvoiceModal({
   isOpen,
   onClose,
@@ -207,6 +276,7 @@ function AIPdfInvoiceModal({
   entries = [],
   activeCompanyId = "fb_evening",
   mode = "purchase",
+  transactionType,
   onApplyToCart,
 }: {
   isOpen: boolean;
@@ -217,8 +287,22 @@ function AIPdfInvoiceModal({
   entries?: StockEntry[];
   activeCompanyId?: string;
   mode?: "purchase" | "sales";
+  transactionType?: string;
   onApplyToCart: (data: PdfCartApplyPayload) => void;
 }) {
+  const isSalesMode = mode === "sales";
+  const docLabelInfo = useMemo(
+    () => resolvePdfReaderDocumentLabel(mode, transactionType),
+    [mode, transactionType]
+  );
+
+  const activeCompany = useMemo(
+    () =>
+      PRECONFIGURED_COMPANIES.find((c) => c && c.id === (activeCompanyId && activeCompanyId !== "all" ? activeCompanyId : "city_sales")) ||
+      PRECONFIGURED_COMPANIES[0],
+    [activeCompanyId]
+  );
+
   const [step, setStep] = useState<"upload" | "extracting" | "review" | "error">("upload");
   const [extractStage, setExtractStage] = useState<number>(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -228,14 +312,14 @@ function AIPdfInvoiceModal({
   const [sourceMeta, setSourceMeta] = useState<ExtractionSourceMeta | null>(null);
   const [header, setHeader] = useState<ExtractedInvoiceHeader>({
     invoiceNumber: null,
-    invoiceDate: null,
+    invoiceDate: new Date().toISOString().split("T")[0],
     supplierName: null,
     supplierGstin: null,
     customerName: null,
     customerGstin: null,
     billingAddress: null,
     shippingAddress: null,
-    currency: null,
+    currency: "MVR",
     subtotal: null,
     cgst: null,
     sgst: null,
@@ -251,8 +335,10 @@ function AIPdfInvoiceModal({
     confidence: 0,
     matchMethod: "unmatched",
   });
-  const [selectedSupplierId, setSelectedSupplierId] = useState<string>("");
-  const [paymentType, setPaymentType] = useState<"cash" | "card" | "transfer" | "credit">("credit");
+  const [selectedPartyId, setSelectedPartyId] = useState<string>("");
+  const [paymentType, setPaymentType] = useState<"cash" | "card" | "transfer" | "credit">(
+    isSalesMode ? "cash" : "credit"
+  );
   const [dueDate, setDueDate] = useState<string>(() => {
     const d = new Date();
     d.setDate(d.getDate() + 30);
@@ -281,6 +367,7 @@ function AIPdfInvoiceModal({
     },
     [products]
   );
+
   /** Options for the dropdown: catalogue types plus the current value if it came from the invoice wording. */
   const packingOptionsFor = useCallback(
     (productId: string | null, current?: string | null) => {
@@ -289,6 +376,7 @@ function AIPdfInvoiceModal({
     },
     [catalogueOptionsFor]
   );
+
   /** Default packing for a line: what the invoice says, else the matched product's default type. */
   const defaultPackingFor = useCallback(
     (productId: string | null, it?: { productName?: string | null; unit?: string | null }) => {
@@ -307,12 +395,37 @@ function AIPdfInvoiceModal({
     setExtractStage(0);
     setErrorMsg("");
     setSourceMeta(null);
+    setHeader({
+      invoiceNumber: null,
+      invoiceDate: new Date().toISOString().split("T")[0],
+      supplierName: null,
+      supplierGstin: null,
+      customerName: null,
+      customerGstin: null,
+      billingAddress: null,
+      shippingAddress: null,
+      currency: "MVR",
+      subtotal: null,
+      cgst: null,
+      sgst: null,
+      igst: null,
+      discount: null,
+      additionalCharges: null,
+      grandTotal: null,
+    });
+    setMatchedSupplier({
+      matchedSupplierId: null,
+      matchedSupplierName: null,
+      confidence: 0,
+      matchMethod: "unmatched",
+    });
     setItems([]);
     setBulkGodown("");
     setBulkExpiryDate("");
     setValidation(null);
-    setSelectedSupplierId("");
-  }, []);
+    setSelectedPartyId("");
+    setPaymentType(isSalesMode ? "cash" : "credit");
+  }, [isSalesMode]);
 
   useEffect(() => {
     if (!isOpen) resetModal();
@@ -335,8 +448,9 @@ function AIPdfInvoiceModal({
     async (
       nextHeader: ExtractedInvoiceHeader,
       nextItems: MatchedInvoiceItem[],
-      nextSupplierId: string
+      nextPartyId: string
     ) => {
+      if (!sourceMeta && nextItems.length === 0) return;
       setIsValidating(true);
       try {
         const res = await fetch("/api/ai/invoices/validate", {
@@ -345,7 +459,7 @@ function AIPdfInvoiceModal({
           body: JSON.stringify({
             header: nextHeader,
             matchedItems: nextItems,
-            supplierId: nextSupplierId || undefined,
+            supplierId: !isSalesMode ? nextPartyId || undefined : undefined,
             defaultGodown: companyGodowns[0] || "CGD",
             sourceFileName: sourceMeta?.fileName,
             suppliersContext: suppliers.map((s) => ({
@@ -377,7 +491,7 @@ function AIPdfInvoiceModal({
         setIsValidating(false);
       }
     },
-    [companyGodowns, sourceMeta?.fileName, suppliers, entries]
+    [companyGodowns, sourceMeta, suppliers, entries, isSalesMode]
   );
 
   const handleFileProcess = async (file: File) => {
@@ -496,9 +610,31 @@ function AIPdfInvoiceModal({
 
       setExtractStage(4);
       setSourceMeta(data.source);
-      setHeader(data.extracted.header);
+      const extractedHeader: ExtractedInvoiceHeader = data.extracted.header;
+      setHeader(extractedHeader);
       setMatchedSupplier(data.matchedSupplier);
-      setSelectedSupplierId(data.matchedSupplier?.matchedSupplierId || "");
+
+      if (isSalesMode) {
+        const extractedCustLower = String(extractedHeader.customerName || "").trim().toLowerCase();
+        const extractedGstLower = String(extractedHeader.customerGstin || "").trim().toLowerCase();
+        const matchedCustomer =
+          customers.find(
+            (c) =>
+              (extractedGstLower && String(c.gstNo || "").trim().toLowerCase() === extractedGstLower) ||
+              (extractedCustLower && String(c.name || "").trim().toLowerCase() === extractedCustLower)
+          ) ||
+          customers.find(
+            (c) =>
+              extractedCustLower &&
+              extractedCustLower.length >= 3 &&
+              (String(c.name || "").toLowerCase().includes(extractedCustLower) ||
+                extractedCustLower.includes(String(c.name || "").toLowerCase()))
+          );
+        setSelectedPartyId(matchedCustomer?.id || "");
+      } else {
+        setSelectedPartyId(data.matchedSupplier?.matchedSupplierId || "");
+      }
+
       const defaultGdn = companyGodowns[0] || "CGD";
       setBulkGodown(defaultGdn);
       setBulkExpiryDate("");
@@ -512,10 +648,10 @@ function AIPdfInvoiceModal({
       );
       setValidation(data.validation || null);
       setStep("review");
-      toast.success(`Extracted ${data.matchedItems?.length || 0} item(s) from ${file.name}`);
+      toast.success(`Extracted ${data.matchedItems?.length || 0} item(s) into ${docLabelInfo.title} format.`);
     } catch (err: any) {
       setStep("error");
-      setErrorMsg(err?.message || "Failed to read and extract supplier invoice.");
+      setErrorMsg(err?.message || "Failed to read and extract invoice.");
     }
   };
 
@@ -525,13 +661,13 @@ function AIPdfInvoiceModal({
   ) => {
     const next = { ...header, [key]: value };
     setHeader(next);
-    void revalidateOnServer(next, items, selectedSupplierId);
+    void revalidateOnServer(next, items, selectedPartyId);
   };
 
   const updateLineItem = (idx: number, patch: Partial<MatchedInvoiceItem>) => {
     const nextItems = items.map((it, i) => {
       if (i !== idx) return it;
-      const updated = { ...it, ...patch };
+      const updated: MatchedInvoiceItem = { ...it, ...patch };
       if (patch.matchedProductId !== undefined) {
         const prod = products.find((p) => p.id === patch.matchedProductId);
         updated.matchedProductName = prod ? prod.name : null;
@@ -539,18 +675,75 @@ function AIPdfInvoiceModal({
         updated.matchMethod = prod ? "exact_name" : "unmatched";
         updated.confidence = prod ? 100 : 0;
         if (prod && !updated.unit) updated.unit = prod.unit;
+        if (prod && (updated.gstPercent === null || updated.gstPercent === undefined) && prod.gstPercent !== undefined) {
+          updated.gstPercent = Number(prod.gstPercent);
+        }
+        if (prod && (updated.unitPrice === null || updated.unitPrice === undefined)) {
+          updated.unitPrice = isSalesMode ? Number(prod.sellPrice || 0) : Number(prod.buyPrice || 0);
+        }
         updated.packingType = defaultPackingFor(prod ? prod.id : null, updated);
+      }
+
+      if (
+        patch.quantity !== undefined ||
+        patch.unitPrice !== undefined ||
+        patch.discount !== undefined ||
+        patch.gstPercent !== undefined ||
+        patch.matchedProductId !== undefined
+      ) {
+        const qty = Math.max(0, Number(updated.quantity ?? 0));
+        const rate = Math.max(0, Number(updated.unitPrice ?? 0));
+        const disc = Math.max(0, Number(updated.discount ?? 0));
+        const taxable = Math.max(0, qty * rate - disc);
+        const gstPct = Math.max(0, Number(updated.gstPercent ?? 0));
+        const gstAmt = Number(((taxable * gstPct) / 100).toFixed(2));
+        updated.gstAmount = gstAmt;
+        updated.lineTotal = Number((taxable + gstAmt).toFixed(2));
       }
       return updated;
     });
     setItems(nextItems);
-    void revalidateOnServer(header, nextItems, selectedSupplierId);
+    void revalidateOnServer(header, nextItems, selectedPartyId);
+  };
+
+  const addBlankLineItem = () => {
+    const firstProd = products[0] || null;
+    const defaultGdn = bulkGodown || companyGodowns[0] || "CGD";
+    const rate = firstProd ? (isSalesMode ? Number(firstProd.sellPrice || 0) : Number(firstProd.buyPrice || 0)) : 0;
+    const gstPct = firstProd?.gstPercent !== undefined ? Number(firstProd.gstPercent) : 0;
+    const gstAmt = Number(((rate * gstPct) / 100).toFixed(2));
+    const newItem: MatchedInvoiceItem = {
+      lineId: `pdf_manual_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      productName: firstProd?.name || null,
+      sku: null,
+      hsnCode: null,
+      quantity: 1,
+      unit: firstProd?.unit || "kg",
+      unitPrice: rate,
+      discount: 0,
+      gstPercent: gstPct,
+      gstAmount: gstAmt,
+      lineTotal: Number((rate + gstAmt).toFixed(2)),
+      matchedProductId: firstProd?.id || null,
+      matchedProductName: firstProd?.name || null,
+      confidence: firstProd ? 100 : 0,
+      matchMethod: firstProd ? "exact_name" : "unmatched",
+      isMatched: Boolean(firstProd),
+      candidateMatches: [],
+      godown: defaultGdn,
+      packingType: defaultPackingFor(firstProd?.id || null),
+      expiryDate: bulkExpiryDate || null,
+    };
+    const nextItems = [...items, newItem];
+    setItems(nextItems);
+    if (step === "upload") setStep("review");
+    void revalidateOnServer(header, nextItems, selectedPartyId);
   };
 
   const removeLineItem = (idx: number) => {
     const nextItems = items.filter((_, i) => i !== idx);
     setItems(nextItems);
-    void revalidateOnServer(header, nextItems, selectedSupplierId);
+    void revalidateOnServer(header, nextItems, selectedPartyId);
   };
 
   const applyGodownToAllLines = (nextGodown: string) => {
@@ -579,9 +772,37 @@ function AIPdfInvoiceModal({
     [items]
   );
 
-  const handleAutoFillPurchaseCart = () => {
+  const liveTotals = useMemo(() => {
+    let totalRate = 0;
+    let totalGst = 0;
+    let grandTotal = 0;
+    for (const it of items) {
+      const calc = computePdfLineAmounts(it);
+      totalRate += calc.taxable;
+      totalGst += calc.gstAmt;
+      grandTotal += calc.grandTotal;
+    }
+    return {
+      totalRate: Number(totalRate.toFixed(2)),
+      totalGst: Number(totalGst.toFixed(2)),
+      grandTotal: Number(grandTotal.toFixed(2)),
+    };
+  }, [items]);
+
+  const hasAnyLineDiscount = useMemo(() => items.some((it) => Number(it.discount || 0) > 0), [items]);
+  const activeCurrency = String(header.currency || "MVR").trim().toUpperCase() || "MVR";
+  const currencyPrefix = activeCurrency === "USD" ? "$" : activeCurrency === "EUR" ? "€" : activeCurrency === "INR" ? "₹" : `${activeCurrency} `;
+
+  const selectedPartyObj = useMemo(() => {
+    if (isSalesMode) {
+      return customers.find((c) => c && c.id === selectedPartyId) || null;
+    }
+    return suppliers.find((s) => s && s.id === selectedPartyId) || null;
+  }, [isSalesMode, customers, suppliers, selectedPartyId]);
+
+  const handleAutoFillCart = () => {
     if (items.length === 0) {
-      toast.error("No invoice line items available to add to Purchase Cart.");
+      toast.error(`No invoice line items available to load into ${docLabelInfo.title}.`);
       return;
     }
     if (unmatchedCount > 0) {
@@ -591,7 +812,7 @@ function AIPdfInvoiceModal({
       return;
     }
     if (invalidQtyOrPriceCount > 0) {
-      toast.error("Fix invalid quantities or unit prices before filling the Purchase Cart.");
+      toast.error("Fix invalid quantities or unit prices before loading into the invoice.");
       return;
     }
     if (validation?.hasDuplicates) {
@@ -634,129 +855,93 @@ function AIPdfInvoiceModal({
       };
     });
 
-    const chosenSupplier = mode === "purchase" ? suppliers.find((s) => s.id === selectedSupplierId) : undefined;
-    const chosenCustomer =
-      mode === "sales"
-        ? customers.find((c) => c.id === selectedSupplierId) ||
-          customers.find(
-            (c) => header.customerName && c.name.toLowerCase() === header.customerName.toLowerCase()
-          )
-        : undefined;
-    const partyName =
-      mode === "sales"
-        ? chosenCustomer?.name || header.customerName || ""
-        : chosenSupplier?.name || header.supplierName || "";
+    const chosenSupplier = !isSalesMode ? suppliers.find((s) => s.id === selectedPartyId) : undefined;
+    const chosenCustomer = isSalesMode
+      ? customers.find((c) => c.id === selectedPartyId) ||
+        customers.find(
+          (c) => header.customerName && c.name.toLowerCase() === header.customerName.toLowerCase()
+        )
+      : undefined;
+
+    const partyName = isSalesMode
+      ? chosenCustomer?.name || header.customerName || ""
+      : chosenSupplier?.name || header.supplierName || "";
+
     const noteParts = [
-      header.invoiceNumber ? `Supplier Inv #${header.invoiceNumber}` : "",
-      header.supplierGstin ? `GSTIN: ${header.supplierGstin}` : "",
+      header.invoiceNumber ? `${isSalesMode ? "Ref Inv" : "Supplier Inv"} #${header.invoiceNumber}` : "",
+      header.supplierGstin && !isSalesMode ? `GSTIN: ${header.supplierGstin}` : "",
       sourceMeta?.fileName ? `PDF: ${sourceMeta.fileName}` : "",
     ].filter(Boolean);
 
     onApplyToCart({
-      customerId: mode === "sales" ? chosenCustomer?.id : undefined,
-      supplierId: mode === "purchase" ? selectedSupplierId || undefined : undefined,
+      customerId: isSalesMode ? chosenCustomer?.id : undefined,
+      supplierId: !isSalesMode ? selectedPartyId || undefined : undefined,
       partyName,
       supplierGstin: header.supplierGstin,
       supplierInvoiceNo: header.invoiceNumber,
       date: header.invoiceDate || new Date().toISOString().split("T")[0],
       dueDate: paymentType === "credit" ? dueDate : undefined,
       paymentType,
-      currency: header.currency || "MVR",
+      currency: activeCurrency,
       notes: noteParts.join(" | "),
       transactionType: mode,
       items: mappedItems,
       extractedTotals: {
-        subtotal: header.subtotal,
+        subtotal: header.subtotal ?? liveTotals.totalRate,
         cgst: header.cgst,
         sgst: header.sgst,
         igst: header.igst,
         discount: header.discount,
         additionalCharges: header.additionalCharges,
-        grandTotal: header.grandTotal,
+        grandTotal: header.grandTotal ?? liveTotals.grandTotal,
       },
     });
   };
 
   if (!isOpen) return null;
 
-  const fmtNum = (val: number | null | undefined) =>
-    val === null || val === undefined ? "—" : val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const hasIndianTaxBreakdown =
+    Number(header.cgst || 0) > 0 ||
+    Number(header.sgst || 0) > 0 ||
+    Number(header.igst || 0) > 0 ||
+    Number(header.additionalCharges || 0) > 0;
 
   return (
-    <div className="fixed inset-0 z-[120] bg-[#0d1410]/75 flex items-center justify-center p-2.5 sm:p-6 overflow-y-auto overscroll-contain">
-      <div className="bg-card text-foreground border border-border rounded-lg w-full max-w-6xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`PDF Invoice Reader — ${docLabelInfo.title}`}
+      className="fixed inset-0 z-[120] bg-[#0d1410]/75 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto overscroll-contain"
+    >
+      <div className="bg-card text-foreground border border-border rounded-lg w-full max-w-[1360px] h-[93dvh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 font-sans">
         {/* Top Modal Header */}
-        <div className="px-5 py-3.5 border-b border-border bg-secondary/30 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-primary/15 border border-border flex items-center justify-center text-primary">
-              <SlidersHorizontal size={18} />
+        <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-border bg-secondary/30 flex flex-wrap items-center justify-between gap-2.5 flex-shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-primary/15 border border-primary/25 flex items-center justify-center text-primary shrink-0">
+              <FileText size={16} />
             </div>
-            <div>
-              <h2 className="text-sm sm:text-base font-bold font-mono flex items-center gap-2">
-                <span>AI PDF Invoice Reader & Auto-Cart Filler</span>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold flex items-center gap-2 flex-wrap">
+                <span>PDF Invoice Reader ({docLabelInfo.title} Pattern)</span>
+                <span className="text-[10px] px-2 py-0.5 rounded bg-primary/15 text-primary border border-primary/25 uppercase font-bold">
+                  {docLabelInfo.upper}
+                </span>
                 {sourceMeta && (
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/25 uppercase">
-                    {sourceMeta.extractionMethod.replace("_", " ")} · {sourceMeta.pageCount} pg
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground border border-border uppercase font-mono">
+                    {sourceMeta.fileName} · {sourceMeta.pageCount} pg
                   </span>
                 )}
               </h2>
-              <p className="text-[11px] text-muted-foreground tabular-nums">
-                Upload a supplier invoice PDF or image to populate line items
+              <p className="text-[11px] text-muted-foreground tabular-nums truncate">
+                Upload a PDF or image invoice — extracted directly into the exact {docLabelInfo.title} layout for review &amp; cart loading
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
-            title="Close (Esc)"
-          >
-            <X size={18} />
-          </button>
-        </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {/* STEP 1: UPLOAD */}
-          {step === "upload" && (
-            <div className="space-y-4">
-              <label
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragging(true);
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setIsDragging(false);
-                  const f = e.dataTransfer.files?.[0];
-                  if (f) void handleFileProcess(f);
-                }}
-                className={`border-2 border-dashed rounded-lg p-10 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-3 ${
-                  isDragging
-                    ? "border-border bg-primary/10"
-                    : "border-border hover:border-border bg-secondary/20 hover:bg-secondary/35"
-                }`}
-              >
-                <div className="w-14 h-14 rounded-lg bg-primary/15 border border-border flex items-center justify-center text-primary">
-                  <Upload size={26} />
-                </div>
-                <div className="space-y-1">
-                  <div className="text-sm font-bold text-foreground">
-                    Drop Supplier Invoice PDF or Image here, or click to browse
-                  </div>
-                  <div className="text-xs text-muted-foreground tabular-nums">
-                    Supports Digital Multi-page PDFs, Scanned PDFs (OCR fallback), JPG, JPEG, PNG (max 15 MB)
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 text-[11px] tabular-nums text-muted-foreground pt-1">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-background border border-border">
-                    <FileText size={12} /> PDF (Digital & Scanned)
-                  </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-background border border-border">
-                    <ImageIcon size={12} /> JPG / JPEG / PNG
-                  </span>
-                </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {sourceMeta && (
+              <label className="px-2.5 py-1.5 rounded-lg bg-card hover:bg-secondary border border-border text-xs font-bold text-foreground flex items-center gap-1.5 cursor-pointer transition-colors">
+                <Upload size={13} className="text-primary" /> Replace PDF / Image
                 <input
                   type="file"
                   accept=".pdf,application/pdf,image/jpeg,image/png"
@@ -768,20 +953,88 @@ function AIPdfInvoiceModal({
                   }}
                 />
               </label>
-            </div>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              title="Close (Esc)"
+              aria-label="Close PDF Invoice Reader"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Main Workspace Body */}
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-4 gap-2.5 bg-background">
+          {/* Top Upload / Status Strip */}
+          {step === "upload" && (
+            <label
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDragging(false);
+                const f = e.dataTransfer.files?.[0];
+                if (f) void handleFileProcess(f);
+              }}
+              className={`border-2 border-dashed rounded-lg px-5 py-4 cursor-pointer transition-all flex flex-col sm:flex-row items-center justify-between gap-3 flex-shrink-0 ${
+                isDragging
+                  ? "border-primary bg-primary/10"
+                  : "border-primary/35 hover:border-primary bg-secondary/20 hover:bg-secondary/35"
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-lg bg-primary/15 border border-primary/25 flex items-center justify-center text-primary shrink-0">
+                  <Upload size={20} />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-bold text-foreground">
+                    Drop {isSalesMode ? "Customer" : "Supplier"} Invoice PDF or Image here, or click to upload
+                  </div>
+                  <div className="text-[11px] text-muted-foreground tabular-nums">
+                    Supports Digital Multi-page PDFs, Scanned PDFs (OCR), JPG, JPEG, PNG (max 15 MB)
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-card border border-border text-[11px] font-semibold text-muted-foreground">
+                  <FileText size={12} /> PDF
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-card border border-border text-[11px] font-semibold text-muted-foreground">
+                  <ImageIcon size={12} /> JPG / PNG
+                </span>
+                <span className="px-3.5 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold shadow-sm">
+                  Browse File
+                </span>
+              </div>
+              <input
+                type="file"
+                accept=".pdf,application/pdf,image/jpeg,image/png"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleFileProcess(f);
+                  e.target.value = "";
+                }}
+              />
+            </label>
           )}
 
-          {/* STEP 2: PROCESSING */}
           {step === "extracting" && (
-            <div className="max-w-xl mx-auto my-8 bg-secondary/20 border border-border rounded-lg p-6 space-y-4 tabular-nums text-xs">
+            <div className="max-w-xl mx-auto my-8 bg-card border border-border rounded-lg p-6 space-y-4 tabular-nums text-xs shadow-sm">
               <div className="flex items-center gap-2 text-sm font-bold text-foreground">
                 <Loader2 size={18} className="animate-spin text-primary" />
-                <span>Processing Supplier Invoice...</span>
+                <span>Reading &amp; Extracting into {docLabelInfo.title} Format...</span>
               </div>
               {[
                 { id: 1, label: "Validating file format & PDF pages" },
                 { id: 2, label: "Reading document text and scanned pages" },
-                { id: 3, label: "Extracting invoice items and matching catalogue" },
+                { id: 3, label: "Extracting invoice items & matching catalogue products" },
                 { id: 4, label: "Checking GST, line totals & duplicate invoices" },
               ].map((s) => {
                 const done = extractStage > s.id;
@@ -811,10 +1064,9 @@ function AIPdfInvoiceModal({
             </div>
           )}
 
-          {/* ERROR SCREEN */}
           {step === "error" && (
             <div className="max-w-xl mx-auto my-6 space-y-4">
-              <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/30 text-red-500 text-xs tabular-nums flex items-start gap-2.5">
+              <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs tabular-nums flex items-start gap-2.5">
                 <AlertCircle size={18} className="shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <div className="font-bold">Invoice Extraction Failed</div>
@@ -824,53 +1076,57 @@ function AIPdfInvoiceModal({
               <button
                 type="button"
                 onClick={resetModal}
-                className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs tabular-nums font-bold flex items-center gap-2"
+                className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs tabular-nums font-bold flex items-center gap-2 cursor-pointer"
               >
                 <RefreshCw size={14} /> Upload Another File
               </button>
             </div>
           )}
 
-          {/* STEPS 3–7: REVIEW, MATCH & VALIDATE */}
-          {step === "review" && (
-            <div className="space-y-4">
-              {/* Validation Status Banner */}
-              {validation && (
-                <div className="space-y-2">
+          {/* INVOICE PATTERN WORKSPACE (shown immediately below upload bar AND during review!) */}
+          {(step === "upload" || step === "review") && (
+            <div className="flex flex-col flex-1 min-h-0 overflow-hidden gap-2.5 bg-card border border-border rounded-lg p-3 shadow-xs">
+              {/* Validation Alerts (when reviewed) */}
+              {step === "review" && validation && (
+                <div className="space-y-1.5 flex-shrink-0">
                   {validation.errors.length > 0 && (
-                    <div className="p-3.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs space-y-2.5">
-                      <div className="font-bold flex items-center gap-1.5 text-[13px]">
-                        <AlertCircle size={15} />
-                        <span>Please fix {friendlyErrors.length === 1 ? "this problem" : `these ${friendlyErrors.length} problems`} before adding to the cart</span>
+                    <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs space-y-1.5">
+                      <div className="font-bold flex items-center gap-1.5">
+                        <AlertCircle size={14} />
+                        <span>
+                          Please fix {friendlyErrors.length === 1 ? "this problem" : `these ${friendlyErrors.length} problems`} before loading into {docLabelInfo.title}
+                        </span>
                       </div>
                       {friendlyErrors.map((fe, i) => (
-                        <div key={i} className="pl-6 space-y-0.5">
+                        <div key={i} className="pl-5 space-y-0.5">
                           <div className="font-bold">{fe.title}</div>
                           {fe.items.length > 0 && (
                             <div className="text-foreground/80">
                               {fe.items.slice(0, 6).map((it, k) => (
                                 <span key={k} className="inline-block mr-2">• {it}</span>
                               ))}
-                              {fe.items.length > 6 && <span className="text-muted-foreground">…and {fe.items.length - 6} more</span>}
+                              {fe.items.length > 6 && (
+                                <span className="text-muted-foreground">…and {fe.items.length - 6} more</span>
+                              )}
                             </div>
                           )}
-                          <div className="text-muted-foreground">{fe.help}</div>
+                          <div className="text-muted-foreground text-[11px]">{fe.help}</div>
                         </div>
                       ))}
                     </div>
                   )}
 
                   {currencyIssue && (
-                    <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs flex items-start gap-2">
+                    <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs flex items-start gap-2">
                       <AlertTriangle size={14} className="mt-0.5 shrink-0" />
                       <span>{currencyIssue.message}</span>
                     </div>
                   )}
 
                   {validation.errors.length === 0 && !currencyIssue && (
-                    <div className="p-3 rounded-lg bg-primary/10 border border-primary/25 text-primary text-xs tabular-nums flex items-center justify-between">
+                    <div className="px-3 py-2 rounded-lg bg-primary/10 border border-primary/25 text-primary text-xs tabular-nums flex items-center justify-between">
                       <span className="flex items-center gap-2 font-bold">
-                        <ShieldCheck size={15} /> Totals, GST and duplicate checks passed.
+                        <ShieldCheck size={14} /> Totals, GST, and duplicate invoice checks passed.
                       </span>
                       {isValidating && <Loader2 size={14} className="animate-spin" />}
                     </div>
@@ -878,263 +1134,323 @@ function AIPdfInvoiceModal({
                 </div>
               )}
 
-              {/* Step 3: Extracted Invoice Header */}
-              <div className="bg-secondary/15 border border-border rounded-lg p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] tabular-nums font-bold text-muted-foreground">
-                    Invoice Header & Supplier Details (Editable)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={resetModal}
-                    className="text-xs tabular-nums text-primary hover:underline flex items-center gap-1"
-                  >
-                    <RefreshCw size={12} /> Upload Different File
-                  </button>
+              {/* 1. EXACT INVOICE HEADER SHEET (Company + Customer/Supplier Details + Bill Metadata) */}
+              <div className="bg-secondary/20 border border-border rounded-lg p-3 space-y-2.5 flex-shrink-0">
+                {/* Company Title + Document Heading Ribbon */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2">
+                  <div>
+                    <div className="text-xs sm:text-sm font-bold uppercase tracking-tight text-foreground">
+                      {activeCompany?.name || "City Sales Pvt Ltd"}
+                    </div>
+                    {activeCompany?.address && (
+                      <div className="text-[10px] text-muted-foreground">
+                        {activeCompany.address}
+                        {activeCompany.gstNo ? ` · TIN: ${activeCompany.gstNo}` : ""}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded bg-primary/15 text-primary border border-primary/30 text-[10px] font-extrabold uppercase tracking-wide">
+                      {docLabelInfo.upper}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-card border border-border text-[10px] font-mono font-bold text-foreground">
+                      {activeCurrency}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums text-xs">
-                  <div className="space-y-1 lg:col-span-2">
-                    <label className="text-[10px] uppercase text-muted-foreground font-bold flex items-center justify-between">
-                      <span>Matched Supplier</span>
-                      <span className={matchedSupplier.matchedSupplierId ? "text-emerald-500" : "text-amber-500"}>
-                        {matchedSupplier.matchedSupplierId
-                          ? `${matchedSupplier.confidence}% (${matchedSupplier.matchMethod})`
-                          : "Unmatched supplier"}
+                {/* Party Details (Left) + Invoice Metadata (Right) */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-end tabular-nums text-xs">
+                  {/* Customer / Supplier Details (5 cols) */}
+                  <div className="lg:col-span-5 min-w-0 space-y-1">
+                    <label className="text-[10px] uppercase text-muted-foreground font-bold flex items-center justify-between gap-1">
+                      <span className="flex items-center gap-1">
+                        <User size={11} className="text-primary shrink-0" />
+                        {isSalesMode ? "CUSTOMER DETAILS" : "SUPPLIER DETAILS"}
                       </span>
+                      {!isSalesMode && sourceMeta && (
+                        <span className={matchedSupplier.matchedSupplierId ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600"}>
+                          {matchedSupplier.matchedSupplierId
+                            ? `${matchedSupplier.confidence}% matched`
+                            : "Select created supplier"}
+                        </span>
+                      )}
                     </label>
-                    <Select
-                      value={selectedSupplierId}
-                      onChange={(e) => {
-                        setSelectedSupplierId(e.target.value);
-                        void revalidateOnServer(header, items, e.target.value);
-                      }}
-                      className="w-full p-2 rounded-lg bg-background border border-border text-xs font-semibold"
-                    >
-                      <option value="">-- Extracted: {header.supplierName || "Unknown Supplier"} --</option>
-                      {suppliers.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} {s.gstNo ? `(${s.gstNo})` : ""}
+                    {isSalesMode ? (
+                      <Select
+                        value={selectedPartyId}
+                        onChange={(e) => {
+                          setSelectedPartyId(e.target.value);
+                          const cObj = customers.find((c) => c.id === e.target.value);
+                          if (cObj) {
+                            updateHeaderField("customerName", cObj.name);
+                          }
+                        }}
+                        className="w-full h-8 px-2 rounded-lg bg-input-background border border-border text-xs font-bold"
+                      >
+                        <option value="">
+                          {header.customerName ? `-- Extracted: ${header.customerName} --` : "-- Select Customer --"}
                         </option>
-                      ))}
-                    </Select>
+                        {customers.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} {c.phone ? `(${c.phone})` : ""}
+                          </option>
+                        ))}
+                      </Select>
+                    ) : (
+                      <Select
+                        value={selectedPartyId}
+                        onChange={(e) => {
+                          setSelectedPartyId(e.target.value);
+                          void revalidateOnServer(header, items, e.target.value);
+                        }}
+                        className="w-full h-8 px-2 rounded-lg bg-input-background border border-border text-xs font-bold"
+                      >
+                        <option value="">
+                          {header.supplierName ? `-- Extracted: ${header.supplierName} --` : "-- Select Supplier --"}
+                        </option>
+                        {suppliers.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} {s.gstNo ? `(${s.gstNo})` : ""}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Invoice Number</label>
+                  {/* Invoice / Supplier Bill # (2 cols) */}
+                  <div className="lg:col-span-2 min-w-0 space-y-1">
+                    <label className="block text-[10px] uppercase text-muted-foreground font-bold">
+                      {isSalesMode ? "BILL / REF #" : "SUPPLIER INV #"}
+                    </label>
                     <input
                       type="text"
                       value={header.invoiceNumber || ""}
-                      placeholder="null"
+                      placeholder="Bill / Inv #..."
                       onChange={(e) => updateHeaderField("invoiceNumber", e.target.value || null)}
-                      className="w-full p-2 rounded-lg bg-background border border-border text-xs font-bold"
+                      className="w-full h-8 px-2 rounded-lg bg-input-background border border-border text-xs font-bold"
                     />
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Invoice Date</label>
+                  {/* Date (2 cols) */}
+                  <div className="lg:col-span-2 min-w-0 space-y-1">
+                    <label className="block text-[10px] uppercase text-muted-foreground font-bold">
+                      INVOICE DATE
+                    </label>
                     <DDMMYYYYDateInput
                       allowClear
                       value={header.invoiceDate || ""}
                       onChange={(val) => updateHeaderField("invoiceDate", val || null)}
                       ariaLabel="Invoice Date"
-                      className="w-full p-2 rounded-lg bg-background border border-border text-xs font-bold"
+                      className="w-full h-8 px-2 rounded-lg bg-input-background border border-border text-xs font-bold"
                     />
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Supplier GSTIN</label>
-                    <input
-                      type="text"
-                      value={header.supplierGstin || ""}
-                      placeholder="null"
-                      onChange={(e) => updateHeaderField("supplierGstin", e.target.value || null)}
-                      className="w-full p-2 rounded-lg bg-background border border-border text-xs"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Customer Name</label>
-                    <input
-                      type="text"
-                      value={header.customerName || ""}
-                      placeholder="null"
-                      onChange={(e) => updateHeaderField("customerName", e.target.value || null)}
-                      className="w-full p-2 rounded-lg bg-background border border-border text-xs"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Customer GSTIN</label>
-                    <input
-                      type="text"
-                      value={header.customerGstin || ""}
-                      placeholder="null"
-                      onChange={(e) => updateHeaderField("customerGstin", e.target.value || null)}
-                      className="w-full p-2 rounded-lg bg-background border border-border text-xs"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Payment Mode</label>
+                  {/* Payment Mode (2 cols) */}
+                  <div className="lg:col-span-2 min-w-0 space-y-1">
+                    <label className="block text-[10px] uppercase text-muted-foreground font-bold">
+                      PAYMENT MODE
+                    </label>
                     <Select
                       value={paymentType}
                       onChange={(e) => setPaymentType(e.target.value as any)}
-                      className="w-full p-2 rounded-lg bg-background border border-border text-xs font-bold"
+                      className="w-full h-8 px-2 rounded-lg bg-input-background border border-border text-xs font-bold"
                     >
-                      <option value="credit">Credit</option>
-                      <option value="cash">Cash</option>
-                      <option value="transfer">Transfer</option>
-                      <option value="card">Card</option>
+                      <option value="cash">CASH</option>
+                      <option value="credit">CREDIT</option>
+                      <option value="transfer">TRANSFER</option>
+                      <option value="card">CARD</option>
                     </Select>
                   </div>
 
-                  <div className="space-y-1 lg:col-span-2">
-                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Billing Address</label>
+                  {/* Currency (1 col) */}
+                  <div className="lg:col-span-1 min-w-0 space-y-1">
+                    <label className="block text-[10px] uppercase text-muted-foreground font-bold">
+                      CURR
+                    </label>
+                    <Select
+                      value={activeCurrency}
+                      onChange={(e) => updateHeaderField("currency", e.target.value || "MVR")}
+                      className="w-full h-8 px-1.5 rounded-lg bg-input-background border border-border text-xs font-bold"
+                    >
+                      <option value="MVR">MVR</option>
+                      <option value="USD">USD</option>
+                      <option value="EUR">EUR</option>
+                      <option value="INR">INR</option>
+                      {!["MVR", "USD", "EUR", "INR"].includes(activeCurrency) && (
+                        <option value={activeCurrency}>{activeCurrency}</option>
+                      )}
+                    </Select>
+                  </div>
+                </div>
+
+                {/* Partner Secondary Strip (Address, GSTIN, Phone, Credit Due Date) */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1.5 border-t border-border/50 text-[11px] tabular-nums items-center">
+                  <div className="sm:col-span-4 flex items-center gap-1.5 min-w-0">
+                    <span className="text-[10px] uppercase font-bold text-muted-foreground shrink-0">GSTIN:</span>
                     <input
                       type="text"
-                      value={header.billingAddress || ""}
-                      placeholder="null"
+                      value={
+                        isSalesMode
+                          ? header.customerGstin || selectedPartyObj?.gstNo || ""
+                          : header.supplierGstin || selectedPartyObj?.gstNo || ""
+                      }
+                      placeholder="GSTIN / TIN (optional)"
+                      onChange={(e) =>
+                        updateHeaderField(
+                          isSalesMode ? "customerGstin" : "supplierGstin",
+                          e.target.value || null
+                        )
+                      }
+                      className="flex-1 min-w-0 h-7 px-2 rounded bg-input-background/70 border border-border/70 text-xs font-medium"
+                    />
+                  </div>
+                  <div className="sm:col-span-5 flex items-center gap-1.5 min-w-0">
+                    <span className="text-[10px] uppercase font-bold text-muted-foreground shrink-0">Address:</span>
+                    <input
+                      type="text"
+                      value={header.billingAddress || selectedPartyObj?.address || ""}
+                      placeholder="Billing address (optional)"
                       onChange={(e) => updateHeaderField("billingAddress", e.target.value || null)}
-                      className="w-full p-2 rounded-lg bg-background border border-border text-xs"
+                      className="flex-1 min-w-0 h-7 px-2 rounded bg-input-background/70 border border-border/70 text-xs font-medium"
                     />
                   </div>
-
-                  <div className="space-y-1 lg:col-span-2">
-                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Shipping Address</label>
-                    <input
-                      type="text"
-                      value={header.shippingAddress || ""}
-                      placeholder="null"
-                      onChange={(e) => updateHeaderField("shippingAddress", e.target.value || null)}
-                      className="w-full p-2 rounded-lg bg-background border border-border text-xs"
-                    />
-                  </div>
-
-                  {paymentType === "credit" && (
-                    <div className="space-y-1">
-                      <label className="text-[10px] uppercase text-muted-foreground font-bold">Credit Due Date</label>
+                  {paymentType === "credit" ? (
+                    <div className="sm:col-span-3 flex items-center gap-1.5 min-w-0">
+                      <span className="text-[10px] uppercase font-bold text-muted-foreground shrink-0">Due:</span>
                       <DDMMYYYYDateInput
                         allowClear
                         value={dueDate}
                         onChange={setDueDate}
                         ariaLabel="Credit Due Date"
-                        className="w-full p-2 rounded-lg bg-background border border-border text-xs"
+                        className="w-full h-7 px-2 rounded bg-input-background/70 border border-border/70 text-xs font-semibold"
                       />
                     </div>
+                  ) : (
+                    <div className="sm:col-span-3 text-right text-[10px] text-muted-foreground truncate">
+                      {selectedPartyObj?.phone ? `Phone: ${selectedPartyObj.phone}` : `${docLabelInfo.title} Sheet`}
+                    </div>
                   )}
-
-                  <div className="space-y-1">
-                    <label className="text-[10px] uppercase text-muted-foreground font-bold">Currency</label>
-                    <input
-                      type="text"
-                      value={header.currency || ""}
-                      placeholder="MVR / USD / EUR"
-                      onChange={(e) => updateHeaderField("currency", e.target.value.toUpperCase() || null)}
-                      className="w-full p-2 rounded-lg bg-background border border-border text-xs font-bold"
-                    />
-                  </div>
                 </div>
               </div>
 
-              {/* Steps 4 & 5: Extracted Items & Catalogue Matching */}
-              <div className="bg-secondary/15 border border-border rounded-lg p-4 space-y-3">
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <span className="text-[11px] tabular-nums font-bold text-muted-foreground">
-                    Extracted Line Items ({items.length}) ·{" "}
-                    <span className={unmatchedCount > 0 ? "text-amber-500" : "text-emerald-500"}>
-                      {items.length - unmatchedCount} matched, {unmatchedCount} unmatched
+              {/* 2. LINE ITEMS TOOLBAR (Bulk Godown, Bulk Expiry, Add Line) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 flex-shrink-0">
+                <div className="text-xs tabular-nums font-bold text-foreground flex items-center gap-2">
+                  <CircleCheck size={14} className="text-primary" />
+                  <span className="uppercase">{docLabelInfo.upper} LINE ITEMS ({items.length})</span>
+                  {items.length > 0 && (
+                    <span className={`text-[11px] font-semibold ${unmatchedCount > 0 ? "text-amber-600" : "text-emerald-600 dark:text-emerald-400"}`}>
+                      · {items.length - unmatchedCount} matched{unmatchedCount > 0 ? `, ${unmatchedCount} select product` : ""}
                     </span>
-                  </span>
-
-                  {/* Bulk Godown & Expiry Date assignment for all extracted rows */}
-                  <div className="flex flex-wrap items-end gap-2.5 bg-background/80 border border-border rounded-lg px-3 py-2">
-                    <div className="space-y-0.5">
-                      <label className="block text-[9.5px] uppercase font-bold text-muted-foreground">
-                        Set Godown (All Items)
-                      </label>
-                      <Select
-                        value={bulkGodown || companyGodowns[0] || ""}
-                        onChange={(e) => applyGodownToAllLines(e.target.value)}
-                        className="p-1.5 rounded border border-border bg-background text-xs font-bold min-w-[135px]"
-                      >
-                        {companyGodowns.map((g) => (
-                          <option key={g} value={g}>
-                            {getGodownDisplayName(activeCompanyId, g)}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-                    <div className="space-y-0.5">
-                      <label className="block text-[9.5px] uppercase font-bold text-muted-foreground">
-                        Set Expiry Date (All Items)
-                      </label>
-                      <DDMMYYYYDateInput
-                        allowClear
-                        wrapperClassName="w-36"
-                        value={bulkExpiryDate}
-                        onChange={(val) => applyExpiryToAllLines(val)}
-                        ariaLabel="Set Expiry Date for all extracted items"
-                        className="w-full p-1.5 rounded border border-border bg-background text-xs tabular-nums font-bold"
-                      />
-                    </div>
-                  </div>
+                  )}
                 </div>
 
-                <div className="border border-border rounded-lg overflow-x-auto bg-background">
-                  <table className="w-full text-left tabular-nums text-xs border-collapse">
-                    <thead>
-                      <tr className="bg-secondary/40 text-muted-foreground uppercase text-[10px] border-b border-border">
-                        <th className="p-2.5">Extracted Product / SKU / HSN</th>
-                        <th className="p-2.5">Catalogue Match</th>
-                        <th className="p-2.5">Godown</th>
-                        <th className="p-2.5">Expiry Date</th>
-                        <th className="p-2.5">Packing Type</th>
-                        <th className="p-2.5 text-right">Qty</th>
-                        <th className="p-2.5">Unit</th>
-                        <th className="p-2.5 text-right">Rate</th>
-                        <th className="p-2.5 text-right">Disc</th>
-                        <th className="p-2.5 text-right">GST %</th>
-                        <th className="p-2.5 text-right">GST Amt</th>
-                        <th className="p-2.5 text-right">Line Total</th>
-                        <th className="p-2.5 text-center">Del</th>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">
+                      Godown:
+                    </span>
+                    <Select
+                      value={bulkGodown || companyGodowns[0] || ""}
+                      onChange={(e) => applyGodownToAllLines(e.target.value)}
+                      className="px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold min-w-[115px]"
+                    >
+                      {companyGodowns.map((g) => (
+                        <option key={g} value={g}>
+                          {getGodownDisplayName(activeCompanyId, g)}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">
+                      Expiry:
+                    </span>
+                    <DDMMYYYYDateInput
+                      allowClear
+                      wrapperClassName="w-28"
+                      value={bulkExpiryDate}
+                      onChange={(val) => applyExpiryToAllLines(val)}
+                      ariaLabel="Set Expiry Date for all extracted items"
+                      className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] tabular-nums font-bold"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={addBlankLineItem}
+                    className="px-2.5 py-1 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 rounded-lg text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
+                  >
+                    <Plus size={14} /> Add Line
+                  </button>
+                </div>
+              </div>
+
+              {/* 3. INVOICE LINE ITEMS TABLE (EXACT INVOICE COLUMN PATTERN — FULL ITEM NAME VISIBLE) */}
+              <div className="flex-1 min-h-0 overflow-auto border border-border rounded-lg bg-background shadow-inner">
+                {items.length === 0 ? (
+                  <div className="h-full min-h-[150px] flex flex-col items-center justify-center p-6 text-center text-muted-foreground space-y-1.5">
+                    <SlidersHorizontal size={26} className="text-muted-foreground/50" />
+                    <p className="text-xs font-semibold text-foreground">
+                      Upload a PDF / Image invoice above or click &ldquo;+ Add Line&rdquo;
+                    </p>
+                    <p className="text-[11px] max-w-lg">
+                      Matches exact {docLabelInfo.title} columns: Sr.No, Product, Godown, Packing Type, Quantity, Rate, GST Amt, Expiry Date &amp; Total Rate.
+                    </p>
+                  </div>
+                ) : (
+                  <table className="w-full text-left tabular-nums text-xs border-collapse font-sans">
+                    <thead className="bg-secondary/70 sticky top-0 z-10 text-[10px] uppercase text-muted-foreground border-b border-border">
+                      <tr>
+                        <th className="p-2 pl-2.5 w-16">Sr.No</th>
+                        <th className="p-2 min-w-[260px]">Product</th>
+                        <th className="p-2 min-w-[110px]">Godown</th>
+                        <th className="p-2 min-w-[115px]">Packing Type</th>
+                        <th className="p-2 w-20 text-center">Quantity</th>
+                        <th className="p-2 w-24 text-right">Rate</th>
+                        {hasAnyLineDiscount && <th className="p-2 w-20 text-right">Disc</th>}
+                        <th className="p-2 min-w-[125px] text-right">GST Amt</th>
+                        <th className="p-2 min-w-[115px]">Expiry Date</th>
+                        <th className="p-2 w-24 text-right">Total Rate</th>
+                        <th className="p-2 w-9 text-center"></th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/60">
                       {items.map((it, idx) => {
                         const rowUnmatched = !it.matchedProductId;
+                        const calc = computePdfLineAmounts(it);
                         return (
                           <tr
                             key={it.lineId}
-                            className={rowUnmatched ? "bg-amber-500/10" : "hover:bg-secondary/15"}
+                            className={rowUnmatched ? "bg-amber-500/10" : "hover:bg-secondary/20 transition-colors"}
                           >
-                            <td className="p-2 min-w-[200px]">
-                              <div className="font-bold text-foreground">{it.productName || "Unnamed Item"}</div>
-                              <div className="flex flex-wrap gap-1.5 text-[10px] text-muted-foreground mt-0.5">
-                                {it.sku && <span className="px-1.5 py-0.2 rounded bg-secondary">SKU: {it.sku}</span>}
-                                {it.hsnCode && <span className="px-1.5 py-0.2 rounded bg-secondary">HSN: {it.hsnCode}</span>}
-                                <span
-                                  className={`px-1.5 py-0.2 rounded font-bold ${
-                                    rowUnmatched
-                                      ? "bg-amber-500/20 text-amber-500"
-                                      : "bg-primary/15 text-primary"
-                                  }`}
-                                >
-                                  {rowUnmatched
-                                    ? `Unmatched (${it.confidence}%)`
-                                    : `${it.confidence}% (${it.matchMethod})`}
-                                </span>
+                            {/* Sr.No + Match Status */}
+                            <td className="p-2 pl-2.5 align-top whitespace-nowrap">
+                              <div className="flex flex-col gap-0.5">
+                                <span className="font-mono font-bold text-foreground">{idx + 1}</span>
+                                {rowUnmatched ? (
+                                  <span className="text-[9px] font-bold bg-amber-500/20 text-amber-600 dark:text-amber-300 px-1.5 py-0.2 rounded w-fit">
+                                    Select
+                                  </span>
+                                ) : (
+                                  <span className="text-[9px] font-bold bg-primary/15 text-primary px-1.5 py-0.2 rounded inline-flex items-center gap-0.5 w-fit">
+                                    <CheckCheck size={9} /> {it.confidence}%
+                                  </span>
+                                )}
                               </div>
                             </td>
 
-                            <td className="p-2 min-w-[220px]">
+                            {/* Product (Catalogue Select + full unwrapped PDF description underneath) */}
+                            <td className="p-2 min-w-[260px] align-top">
                               <Select
                                 value={it.matchedProductId || ""}
                                 onChange={(e) =>
                                   updateLineItem(idx, { matchedProductId: e.target.value || null })
                                 }
-                                className={`w-full p-1.5 rounded border text-xs bg-background font-semibold ${
-                                  rowUnmatched ? "border-amber-500 text-amber-500" : "border-border"
+                                className={`w-full px-2 py-1 rounded-lg border text-xs bg-input-background font-bold ${
+                                  rowUnmatched ? "border-amber-500 text-amber-600 dark:text-amber-300" : "border-border text-foreground"
                                 }`}
                               >
                                 <option value="">-- Select Catalogue Product --</option>
@@ -1155,13 +1471,21 @@ function AIPdfInvoiceModal({
                                   ))}
                                 </optgroup>
                               </Select>
+                              {it.productName && (
+                                <div className="text-[10.5px] text-muted-foreground mt-1 whitespace-normal break-words leading-snug">
+                                  PDF: <span className="font-semibold text-foreground/85">{it.productName}</span>
+                                  {it.sku && <span className="ml-1.5 px-1 py-0.2 rounded bg-secondary text-[9.5px]">SKU: {it.sku}</span>}
+                                  {it.hsnCode && <span className="ml-1 px-1 py-0.2 rounded bg-secondary text-[9.5px]">HSN: {it.hsnCode}</span>}
+                                </div>
+                              )}
                             </td>
 
-                            <td className="p-2 min-w-[130px]">
+                            {/* Godown */}
+                            <td className="p-2 min-w-[110px] align-top">
                               <Select
                                 value={it.godown || companyGodowns[0]}
                                 onChange={(e) => updateLineItem(idx, { godown: e.target.value })}
-                                className="w-full p-1.5 rounded border border-border bg-background text-xs font-bold min-w-[120px]"
+                                className="w-full px-1.5 py-1 rounded-lg border border-border bg-input-background text-xs font-bold"
                               >
                                 {companyGodowns.map((g) => (
                                   <option key={g} value={g}>
@@ -1171,22 +1495,12 @@ function AIPdfInvoiceModal({
                               </Select>
                             </td>
 
-                            <td className="p-2 min-w-[135px]">
-                              <DDMMYYYYDateInput
-                                allowClear
-                                wrapperClassName="w-32"
-                                value={it.expiryDate || ""}
-                                onChange={(val) => updateLineItem(idx, { expiryDate: val || null })}
-                                ariaLabel={`Expiry Date for ${it.productName || `line ${idx + 1}`}`}
-                                className="w-full p-1.5 rounded border border-border bg-background text-xs tabular-nums font-semibold"
-                              />
-                            </td>
-
-                            <td className="p-2">
+                            {/* Packing Type */}
+                            <td className="p-2 min-w-[115px] align-top">
                               <Select
                                 value={it.packingType || ""}
                                 onChange={(e) => updateLineItem(idx, { packingType: e.target.value })}
-                                className="p-1.5 rounded border border-border bg-background text-xs font-bold min-w-[110px]"
+                                className="w-full px-1.5 py-1 rounded-lg border border-border bg-input-background text-xs font-bold"
                               >
                                 <option value="">-- Packing --</option>
                                 {packingOptionsFor(it.matchedProductId, it.packingType).map((pt) => (
@@ -1197,7 +1511,8 @@ function AIPdfInvoiceModal({
                               </Select>
                             </td>
 
-                            <td className="p-2 text-right">
+                            {/* Quantity */}
+                            <td className="p-2 align-top">
                               <input
                                 type="number"
                                 step="any"
@@ -1207,21 +1522,17 @@ function AIPdfInvoiceModal({
                                     quantity: e.target.value === "" ? null : Number(e.target.value),
                                   })
                                 }
-                                className="w-16 p-1 rounded border border-border bg-background text-right text-xs font-bold"
+                                className="w-16 px-1.5 py-1 rounded-lg border border-border bg-input-background text-center text-xs font-bold"
                               />
+                              {it.unit && (
+                                <div className="text-[9.5px] text-center text-muted-foreground mt-0.5 uppercase">
+                                  {it.unit}
+                                </div>
+                              )}
                             </td>
 
-                            <td className="p-2">
-                              <input
-                                type="text"
-                                value={it.unit || ""}
-                                placeholder="unit"
-                                onChange={(e) => updateLineItem(idx, { unit: e.target.value || null })}
-                                className="w-16 p-1 rounded border border-border bg-background text-xs"
-                              />
-                            </td>
-
-                            <td className="p-2 text-right">
+                            {/* Rate */}
+                            <td className="p-2 text-right align-top">
                               <input
                                 type="number"
                                 step="0.01"
@@ -1231,77 +1542,82 @@ function AIPdfInvoiceModal({
                                     unitPrice: e.target.value === "" ? null : Number(e.target.value),
                                   })
                                 }
-                                className="w-20 p-1 rounded border border-border bg-background text-right text-xs font-bold"
+                                className="w-20 px-1.5 py-1 rounded-lg border border-border bg-input-background text-right text-xs font-bold"
                               />
                             </td>
 
-                            <td className="p-2 text-right">
-                              <input
-                                type="number"
-                                step="0.01"
-                                value={it.discount ?? ""}
-                                placeholder="0"
-                                onChange={(e) =>
-                                  updateLineItem(idx, {
-                                    discount: e.target.value === "" ? null : Number(e.target.value),
-                                  })
-                                }
-                                className="w-16 p-1 rounded border border-border bg-background text-right text-xs"
+                            {/* Optional Discount column when present on extracted invoice */}
+                            {hasAnyLineDiscount && (
+                              <td className="p-2 text-right align-top">
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={it.discount ?? ""}
+                                  placeholder="0"
+                                  onChange={(e) =>
+                                    updateLineItem(idx, {
+                                      discount: e.target.value === "" ? null : Number(e.target.value),
+                                    })
+                                  }
+                                  className="w-16 px-1.5 py-1 rounded-lg border border-border bg-input-background text-right text-xs"
+                                />
+                              </td>
+                            )}
+
+                            {/* GST % + GST Amt */}
+                            <td className="p-2 text-right align-top">
+                              <div className="flex items-center justify-end gap-1">
+                                <Select
+                                  aria-label={`GST % for ${it.productName || `line ${idx + 1}`}`}
+                                  value={String(Number(it.gstPercent ?? 0))}
+                                  onChange={(e) =>
+                                    updateLineItem(idx, { gstPercent: Number(e.target.value) || 0 })
+                                  }
+                                  className="w-16 px-1 py-0.5 rounded border border-border bg-input-background text-[10px] font-bold"
+                                >
+                                  {Array.from(new Set([...GST_RATE_OPTIONS, Number(it.gstPercent ?? 0)]))
+                                    .sort((a, b) => a - b)
+                                    .map((r) => (
+                                      <option key={r} value={String(r)}>
+                                        {r}%
+                                      </option>
+                                    ))}
+                                </Select>
+                                <span className="font-mono font-semibold text-[11px] min-w-[44px] text-right">
+                                  {fmtAmount(calc.gstAmt)}
+                                </span>
+                              </div>
+                            </td>
+
+                            {/* Expiry Date */}
+                            <td className="p-2 min-w-[115px] align-top">
+                              <DDMMYYYYDateInput
+                                allowClear
+                                wrapperClassName="w-28"
+                                value={it.expiryDate || ""}
+                                onChange={(val) => updateLineItem(idx, { expiryDate: val || null })}
+                                ariaLabel={`Expiry Date for ${it.productName || `line ${idx + 1}`}`}
+                                className="w-full px-1.5 py-1 rounded-lg border border-border bg-input-background text-xs tabular-nums font-semibold"
                               />
                             </td>
 
-                            <td className="p-2 text-right">
-                              <input
-                                type="number"
-                                step="0.01"
-                                value={it.gstPercent ?? ""}
-                                placeholder="0"
-                                onChange={(e) =>
-                                  updateLineItem(idx, {
-                                    gstPercent: e.target.value === "" ? null : Number(e.target.value),
-                                  })
-                                }
-                                className="w-16 p-1 rounded border border-border bg-background text-right text-xs"
-                              />
+                            {/* Total Rate */}
+                            <td
+                              className="p-2 text-right font-mono font-bold text-foreground whitespace-nowrap align-top"
+                              title={`Line Total incl. GST: ${currencyPrefix}${fmtAmount(calc.grandTotal)}`}
+                            >
+                              {fmtAmount(calc.taxable)}
                             </td>
 
-                            <td className="p-2 text-right">
-                              <input
-                                type="number"
-                                step="0.01"
-                                value={it.gstAmount ?? ""}
-                                placeholder="0"
-                                onChange={(e) =>
-                                  updateLineItem(idx, {
-                                    gstAmount: e.target.value === "" ? null : Number(e.target.value),
-                                  })
-                                }
-                                className="w-20 p-1 rounded border border-border bg-background text-right text-xs"
-                              />
-                            </td>
-
-                            <td className="p-2 text-right">
-                              <input
-                                type="number"
-                                step="0.01"
-                                value={it.lineTotal ?? ""}
-                                onChange={(e) =>
-                                  updateLineItem(idx, {
-                                    lineTotal: e.target.value === "" ? null : Number(e.target.value),
-                                  })
-                                }
-                                className="w-24 p-1 rounded border border-border bg-background text-right text-xs font-bold"
-                              />
-                            </td>
-
-                            <td className="p-2 text-center">
+                            {/* Remove Line */}
+                            <td className="p-2 text-center align-top">
                               <button
                                 type="button"
                                 onClick={() => removeLineItem(idx)}
-                                className="p-1 text-red-500 hover:bg-red-500/10 rounded"
+                                className="p-1 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
                                 title="Remove line"
                               >
-                                <X size={14} />
+                                <Trash2 size={14} />
                               </button>
                             </td>
                           </tr>
@@ -1309,77 +1625,82 @@ function AIPdfInvoiceModal({
                       })}
                     </tbody>
                   </table>
-                </div>
+                )}
               </div>
 
-              {/* Extracted Totals vs Computed Summary */}
-              <div className="bg-secondary/20 border border-border rounded-lg p-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 tabular-nums text-xs">
-                <div>
-                  <span className="text-[10px] text-muted-foreground uppercase block">Subtotal</span>
-                  <span className="font-bold">{fmtNum(header.subtotal)}</span>
+              {/* 4. INVOICE TOTALS FOOTER (EXACT INVOICE PATTERN) */}
+              <div className="bg-secondary/20 border border-border rounded-lg p-3 flex flex-wrap items-center justify-between gap-3 flex-shrink-0 tabular-nums">
+                <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+                  <div>
+                    <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+                      Items
+                    </span>
+                    <span className="text-sm font-bold font-mono text-foreground">
+                      {items.length} {items.length === 1 ? "Line" : "Lines"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+                      Total Rate
+                    </span>
+                    <span className="text-sm font-bold font-mono text-foreground">
+                      {currencyPrefix}{fmtAmount(liveTotals.totalRate)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+                      Total GST
+                    </span>
+                    <span className="text-sm font-bold font-mono text-foreground">
+                      {currencyPrefix}{fmtAmount(liveTotals.totalGst)}
+                    </span>
+                  </div>
+                  <div className="border-l border-border pl-4">
+                    <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+                      Grand Total
+                    </span>
+                    <span className="text-base font-bold font-mono text-primary">
+                      {currencyPrefix}{fmtAmount(liveTotals.grandTotal)}
+                    </span>
+                  </div>
+                  {hasIndianTaxBreakdown && (
+                    <div className="text-[10px] text-muted-foreground font-mono flex flex-wrap gap-2 border-l border-border pl-3">
+                      {Number(header.cgst || 0) > 0 && <span>CGST: {fmtAmount(Number(header.cgst))}</span>}
+                      {Number(header.sgst || 0) > 0 && <span>SGST: {fmtAmount(Number(header.sgst))}</span>}
+                      {Number(header.igst || 0) > 0 && <span>IGST: {fmtAmount(Number(header.igst))}</span>}
+                      {Number(header.additionalCharges || 0) > 0 && (
+                        <span>Charges: {fmtAmount(Number(header.additionalCharges))}</span>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <span className="text-[10px] text-muted-foreground uppercase block">CGST</span>
-                  <span className="font-bold">{fmtNum(header.cgst)}</span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-muted-foreground uppercase block">SGST</span>
-                  <span className="font-bold">{fmtNum(header.sgst)}</span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-muted-foreground uppercase block">IGST</span>
-                  <span className="font-bold">{fmtNum(header.igst)}</span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-muted-foreground uppercase block">Discount</span>
-                  <span className="font-bold">{fmtNum(header.discount)}</span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-muted-foreground uppercase block">Add. Charges</span>
-                  <span className="font-bold">{fmtNum(header.additionalCharges)}</span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-muted-foreground uppercase block">Grand Total</span>
-                  <span className="font-extrabold text-primary text-sm">
-                    {header.currency || ""} {fmtNum(header.grandTotal ?? validation?.computed.computedGrandTotal)}
-                  </span>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2 rounded-lg border border-border bg-secondary hover:bg-secondary/80 text-foreground text-xs font-bold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAutoFillCart}
+                    disabled={
+                      items.length === 0 ||
+                      unmatchedCount > 0 ||
+                      invalidQtyOrPriceCount > 0 ||
+                      Boolean(validation?.hasDuplicates)
+                    }
+                    className="px-5 py-2 rounded-lg bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow flex items-center gap-2 cursor-pointer"
+                  >
+                    <CircleCheck size={15} /> CONFIRM &amp; LOAD TO {docLabelInfo.upper}
+                  </button>
                 </div>
               </div>
             </div>
           )}
         </div>
-
-        {/* Footer */}
-        {step === "review" && (
-          <div className="px-5 py-3.5 border-t border-border bg-secondary/25 flex flex-wrap items-center justify-between gap-3 tabular-nums text-xs">
-            <div className="text-muted-foreground">
-              {validation ? (
-                <span>
-                  Computed Lines: {fmtNum(validation.computed.linesTaxableSum)} + Tax{" "}
-                  {fmtNum(validation.computed.headerTaxSum || validation.computed.linesGstSum)} ={" "}
-                  <strong className="text-foreground">{fmtNum(validation.computed.computedGrandTotal)}</strong>
-                </span>
-              ) : null}
-            </div>
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-lg border border-border hover:bg-secondary text-xs font-bold"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleAutoFillPurchaseCart}
-                disabled={unmatchedCount > 0 || invalidQtyOrPriceCount > 0 || Boolean(validation?.hasDuplicates)}
-                className="px-5 py-2 rounded-lg bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow flex items-center gap-2 cursor-pointer"
-              >
-                <CircleCheck size={14} /> Auto-Fill {mode === "sales" ? "Sales" : "Purchase"} Cart (Review & Save)
-              </button>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import type { Customer, Product, StockEntry } from "../types";
 import { formatPackedStock } from "../packingUtils";
 import {
+  PRECONFIGURED_COMPANIES,
   computeProductGodownBatches,
   fmtAmount,
   getBestGodownForProduct,
@@ -124,6 +125,7 @@ export default function AIOrderSlipScannerModal({
   const [orderText, setOrderText] = useState<string>("");
   const [pasteBoxCollapsed, setPasteBoxCollapsed] = useState<boolean>(false);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [showSlipPreview, setShowSlipPreview] = useState<boolean>(true);
   const [uploadedFileName, setUploadedFileName] = useState<string>("");
   const [uploadedIsPdf, setUploadedIsPdf] = useState<boolean>(false);
   const [isScanning, setIsScanning] = useState(false);
@@ -205,6 +207,13 @@ export default function AIOrderSlipScannerModal({
 
   const docLabel = docMode === "quotation" ? "Sales Quotation" : "Tax Invoice";
   const docLabelUpper = docMode === "quotation" ? "SALES QUOTATION" : "TAX INVOICE";
+  const activeCompany = useMemo(
+    () =>
+      PRECONFIGURED_COMPANIES.find(
+        (c) => c && c.id === (activeCompanyId && activeCompanyId !== "all" ? activeCompanyId : "city_sales")
+      ) || PRECONFIGURED_COMPANIES[0],
+    [activeCompanyId]
+  );
 
   useEffect(() => {
     if (cashOnlyCustomer && paymentType === "credit") {
@@ -629,6 +638,8 @@ export default function AIOrderSlipScannerModal({
 
     if (extractedLines.length > 0) {
       const verifiedList = applyExtractedOrderData(extractedLines, meta);
+      // Give 100% full width to the Invoice / Quotation sheet once extracted (user can reopen preview in 1 click)
+      setShowSlipPreview(false);
       toast.success(
         `Extracted ${verifiedList.length} item${verifiedList.length === 1 ? "" : "s"} in ${docLabel} format! Please review & verify.`
       );
@@ -874,6 +885,24 @@ export default function AIOrderSlipScannerModal({
     <div className="flex flex-col flex-1 min-h-0 overflow-hidden gap-2.5 bg-card">
       {/* 1. EXACT INVOICE / QUOTATION HEADER RIBBON */}
       <div className="bg-secondary/20 border border-border rounded-lg p-2.5 space-y-2 flex-shrink-0 shadow-xs">
+        {/* Company Title + Document Pattern Header */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-1.5">
+          <div>
+            <div className="text-xs sm:text-sm font-bold uppercase tracking-tight text-foreground">
+              {activeCompany?.name || "City Sales Pvt Ltd"}
+            </div>
+            {activeCompany?.address && (
+              <div className="text-[10px] text-muted-foreground">
+                {activeCompany.address}
+                {activeCompany.gstNo ? ` · TIN: ${activeCompany.gstNo}` : ""}
+              </div>
+            )}
+          </div>
+          <span className="px-2 py-0.5 rounded bg-primary/15 text-primary border border-primary/30 text-[10px] font-extrabold uppercase tracking-wide">
+            {docLabelUpper}
+          </span>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
           {/* Customer Details (4 cols) */}
           <div className="sm:col-span-4 min-w-0">
@@ -1098,9 +1127,9 @@ export default function AIOrderSlipScannerModal({
           <table className="w-full text-left text-xs border-collapse font-sans">
             <thead className="bg-secondary/70 sticky top-0 z-10 text-[10px] tabular-nums uppercase text-muted-foreground border-b border-border">
               <tr>
-                <th className="p-2 pl-2.5 w-16"># / Status</th>
-                <th className="p-2 min-w-[185px]">Product</th>
-                <th className="p-2 min-w-[105px]">Packing Type</th>
+                <th className="p-2 pl-2.5 w-16">Sr.No</th>
+                <th className="p-2 min-w-[235px]">Product</th>
+                <th className="p-2 min-w-[110px]">Packing Type</th>
                 <th className="p-2 w-16 text-center">Quantity</th>
                 <th className="p-2 w-24 text-right">Rate</th>
                 <th className="p-2 w-24 text-right text-amber-700 dark:text-amber-400">Price ÷1.08</th>
@@ -1147,11 +1176,11 @@ export default function AIOrderSlipScannerModal({
                     </td>
 
                     {/* Product */}
-                    <td className="p-1.5">
+                    <td className="p-1.5 min-w-[235px] align-top">
                       <Select
                         value={it.productId}
                         onChange={(e) => handleProductChange(it.id, e.target.value)}
-                        className={`w-full px-2 py-1 border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary truncate ${
+                        className={`w-full px-2 py-1 border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary ${
                           !it.productId
                             ? "border-rose-500/60 bg-rose-500/5 text-rose-600 dark:text-rose-300 font-bold"
                             : "border-border"
@@ -1165,7 +1194,7 @@ export default function AIOrderSlipScannerModal({
                         ))}
                       </Select>
                       {it.rawName && (
-                        <span className="block text-[9px] tabular-nums text-muted-foreground truncate mt-0.5">
+                        <span className="block text-[10px] tabular-nums text-muted-foreground whitespace-normal break-words leading-snug mt-0.5">
                           Slip: &ldquo;{it.rawName}&rdquo;
                         </span>
                       )}
@@ -1598,147 +1627,131 @@ export default function AIOrderSlipScannerModal({
             {invoiceQuotationWorkspace}
           </div>
         ) : (
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-0 overflow-y-auto lg:overflow-hidden overscroll-contain bg-background">
-            {/* LEFT COLUMN: Image/PDF Preview (4 Cols) */}
-            <div className="lg:col-span-4 border-r border-border bg-secondary/15 flex flex-col overflow-hidden p-4">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-xs tabular-nums font-bold text-muted-foreground uppercase flex items-center gap-1.5">
-                  <ImageIcon size={14} className="text-primary" /> ORDER SLIP / {docLabelUpper} FILE
-                </span>
-                {(imagePreview || uploadedIsPdf) && (
-                  <div className="flex items-center gap-1 bg-card border border-border rounded-lg p-1 text-xs">
-                    {imagePreview && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setZoomLevel((prev) => Math.min(2.5, prev + 0.25))}
-                          className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground cursor-pointer"
-                          title="Zoom In"
-                        >
-                          <ZoomIn size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setZoomLevel((prev) => Math.max(0.5, prev - 0.25))}
-                          className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground cursor-pointer"
-                          title="Zoom Out"
-                        >
-                          <ZoomOut size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setRotation((prev) => (prev + 90) % 360)}
-                          className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground cursor-pointer"
-                          title="Rotate Image"
-                        >
-                          <RotateCw size={14} />
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setImagePreview(null);
-                        setUploadedFileName("");
-                        setUploadedIsPdf(false);
-                        setItems([]);
-                      }}
-                      className="p-1 hover:bg-destructive/20 text-destructive rounded cursor-pointer"
-                      title="Clear Document"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                )}
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-4 gap-2.5 bg-background">
+            {/* Compact Top Upload / Preview Ribbon — keeps the Invoice / Quotation Sheet full-width */}
+            <div
+              className="bg-secondary/20 border border-border rounded-lg p-2.5 flex-shrink-0 space-y-2"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const file = e.dataTransfer.files?.[0];
+                if (file) void processDocumentFile(file);
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ImageIcon size={15} className="text-primary shrink-0" />
+                  <span className="text-[11px] tabular-nums font-bold text-foreground uppercase truncate">
+                    {uploadedFileName
+                      ? `SOURCE FILE: ${uploadedFileName}`
+                      : `UPLOAD ${docLabelUpper} / ORDER SLIP (IMAGE OR PDF · CTRL+V)`}
+                  </span>
+                  {isScanning && (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-primary">
+                      <RefreshCw size={12} className="animate-spin" /> {scanProgressMessage}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3 py-1 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-md shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Upload size={13} /> {uploadedFileName ? "Replace Image / PDF" : "Select Image / PDF"}
+                  </button>
+                  {(imagePreview || uploadedIsPdf) && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setShowSlipPreview((prev) => !prev)}
+                        className="px-2.5 py-1 bg-card hover:bg-secondary border border-border rounded-md text-xs font-semibold text-foreground cursor-pointer"
+                      >
+                        {showSlipPreview ? "Hide Original Slip" : "Show Original Slip"}
+                      </button>
+                      {showSlipPreview && imagePreview && (
+                        <div className="flex items-center gap-0.5 bg-card border border-border rounded-md p-0.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setZoomLevel((prev) => Math.min(2.5, prev + 0.25))}
+                            className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground cursor-pointer"
+                            title="Zoom In"
+                          >
+                            <ZoomIn size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setZoomLevel((prev) => Math.max(0.5, prev - 0.25))}
+                            className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground cursor-pointer"
+                            title="Zoom Out"
+                          >
+                            <ZoomOut size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRotation((prev) => (prev + 90) % 360)}
+                            className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground cursor-pointer"
+                            title="Rotate Image"
+                          >
+                            <RotateCw size={13} />
+                          </button>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setImagePreview(null);
+                          setUploadedFileName("");
+                          setUploadedIsPdf(false);
+                          setShowSlipPreview(true);
+                          setItems([]);
+                        }}
+                        className="p-1.5 hover:bg-destructive/15 text-destructive rounded-md cursor-pointer"
+                        title="Clear Document"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
 
-              {/* Drop / Preview Area */}
-              <div
-                className={`flex-1 border-2 border-dashed rounded-lg overflow-hidden relative flex flex-col items-center justify-center transition-all ${
-                  imagePreview || uploadedIsPdf
-                    ? "border-primary/25 bg-[#0d1410]/40"
-                    : "border-border hover:border-primary/40 bg-card/50"
-                }`}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  const file = e.dataTransfer.files?.[0];
-                  if (file) void processDocumentFile(file);
-                }}
-              >
-                {imagePreview ? (
-                  <div className="w-full h-full overflow-auto flex items-center justify-center p-2 relative">
+              {/* Optional Collapsible Preview Area (or Drop Prompt when no file yet) */}
+              {!imagePreview && !uploadedIsPdf ? (
+                <div className="border border-dashed border-primary/30 rounded-lg px-4 py-2.5 bg-card/70 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>
+                    Drag &amp; drop an image or PDF here, click <strong className="text-foreground">Select Image / PDF</strong>, or press{" "}
+                    <kbd className="bg-secondary border border-border px-1.5 py-0.5 rounded font-mono text-[10px] text-foreground">
+                      Ctrl + V
+                    </kbd>{" "}
+                    to paste directly into the {docLabel} sheet below.
+                  </span>
+                </div>
+              ) : showSlipPreview ? (
+                <div className="h-44 border border-border rounded-lg overflow-auto bg-[#0d1410]/20 flex items-center justify-center p-2 relative">
+                  {imagePreview ? (
                     <img
                       src={imagePreview}
                       alt="Order Slip"
-                      className="max-w-none transition-transform duration-200 object-contain rounded"
+                      className="max-h-full transition-transform duration-200 object-contain rounded"
                       style={{
                         transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
                         transformOrigin: "center center",
                       }}
                     />
-                    {isScanning && (
-                      <div className="absolute inset-0 bg-[#0d1410]/60 flex flex-col items-center justify-center text-white space-y-3 z-20 p-4 text-center">
-                        <RefreshCw size={36} className="animate-spin text-primary" />
-                        <p className="text-sm font-bold tracking-wide">{scanProgressMessage}</p>
-                        <p className="text-xs text-primary tabular-nums">
-                          Matching {docLabel} columns against stock
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                ) : uploadedIsPdf ? (
-                  <div className="text-center p-6 space-y-3 relative w-full h-full flex flex-col items-center justify-center bg-card/70">
-                    <FileText size={40} className="text-primary" />
-                    <p className="text-xs font-bold text-foreground break-all max-w-xs">
-                      {uploadedFileName || `${docLabel} PDF`}
-                    </p>
-                    {isScanning ? (
-                      <div className="flex items-center gap-2 text-xs text-primary font-semibold">
-                        <RefreshCw size={14} className="animate-spin" />
-                        <span>{scanProgressMessage}</span>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="px-3 py-1.5 bg-secondary hover:bg-secondary/80 text-foreground border border-border rounded-lg text-xs font-bold cursor-pointer"
-                      >
-                        Replace File
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <div className="text-center p-6 space-y-4">
-                    <div className="w-16 h-16 rounded-lg bg-primary/10 text-primary flex items-center justify-center mx-auto border border-primary/25 shadow-inner">
-                      <Upload size={30} />
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                      <FileText size={20} className="text-primary" />
+                      <span>{uploadedFileName || `${docLabel} PDF`}</span>
                     </div>
-                    <div>
-                      <p className="text-sm font-bold text-foreground mb-1">
-                        Drag &amp; Drop {docLabel} / Order Slip
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Supports PNG, JPG, PDF — or press{" "}
-                        <kbd className="bg-muted px-1.5 py-0.5 rounded tabular-nums text-[11px] text-foreground">
-                          Ctrl + V
-                        </kbd>{" "}
-                        to paste directly
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="px-4 py-2 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center gap-2 mx-auto cursor-pointer"
-                    >
-                      <FileText size={16} /> Select Image / PDF
-                    </button>
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              ) : null}
             </div>
 
-            {/* RIGHT COLUMN: Invoice / Quotation Workspace (8 Cols) */}
-            <div className="lg:col-span-8 flex flex-col min-h-0 overflow-hidden p-4 bg-card">
+            {/* Full-Width Invoice / Quotation Workspace */}
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden border border-border rounded-lg p-3 bg-card shadow-xs">
               {invoiceQuotationWorkspace}
             </div>
           </div>
