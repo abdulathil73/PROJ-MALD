@@ -3,7 +3,6 @@ import {
   Bot,
   CornerDownLeft,
   RefreshCw,
-  Database as DbIcon,
   History,
   RotateCcw,
   Copy,
@@ -667,12 +666,10 @@ function AIPage({
 
   const [messages, setMessages] = useState<ChatMessage[]>(() => [buildOpeningGreeting()]);
   const [input, setInput] = useState("");
-  const [telemetry, setTelemetry] = useState<any>(null);
   const [history, setHistory] = useState<AIHistoryItem[]>([]);
 
   const [loading, setLoading] = useState(false);
   const [streamingStarted, setStreamingStarted] = useState(false);
-  const [sidebarTab, setSidebarTab] = useState<"history" | "telemetry">("history");
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyResetting, setHistoryResetting] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
@@ -719,7 +716,6 @@ function AIPage({
     if (prevContextKeyRef.current !== contextKey) {
       prevContextKeyRef.current = contextKey;
       setMessages([buildOpeningGreeting()]);
-      setTelemetry(null);
       setHistory([]);
     }
     loadHistory();
@@ -748,7 +744,6 @@ function AIPage({
       }
       setHistory([]);
       setMessages([buildOpeningGreeting()]);
-      setTelemetry(null);
       toast.success("AI chat history cleared.");
     } catch (e: any) {
       toast.error(`Could not clear AI history: ${e.message}`);
@@ -759,7 +754,6 @@ function AIPage({
 
   function startFreshSession() {
     setMessages([buildOpeningGreeting()]);
-    setTelemetry(null);
     toast.success("Started a fresh conversation.");
   }
 
@@ -846,9 +840,7 @@ function AIPage({
             if (!jsonStr) continue;
             try {
               const payload = JSON.parse(jsonStr);
-              if (payload.type === "telemetry") {
-                setTelemetry(payload.data);
-              } else if (payload.type === "chunk" && payload.data) {
+              if (payload.type === "chunk" && payload.data) {
                 if (!aiBubbleCreated) {
                   aiBubbleCreated = true;
                   setStreamingStarted(true);
@@ -1130,85 +1122,19 @@ function AIPage({
           style={{ minHeight: 460 }}
         >
           <div className="bg-secondary/50 border-b border-border flex items-center">
-            <button
-              type="button"
-              onClick={() => setSidebarTab("history")}
-              className={`flex-1 py-3 text-xs tabular-nums font-bold border-b-2 text-center transition-colors cursor-pointer ${
-                sidebarTab === "history"
-                  ? "border-primary text-foreground bg-card"
-                  : "border-transparent text-muted-foreground hover:bg-secondary/20"
-              }`}
-            >
+            <div className="flex-1 py-3 text-xs tabular-nums font-bold border-b-2 border-primary text-foreground bg-card text-center">
               AI History
-            </button>
-            <button
-              type="button"
-              onClick={() => setSidebarTab("telemetry")}
-              className={`flex-1 py-3 text-xs tabular-nums font-bold border-b-2 text-center transition-colors cursor-pointer ${
-                sidebarTab === "telemetry"
-                  ? "border-primary text-foreground bg-card"
-                  : "border-transparent text-muted-foreground hover:bg-secondary/20"
-              }`}
-            >
-              Verification
-            </button>
+            </div>
           </div>
 
           <div className="flex-1 p-4 overflow-y-auto space-y-4 max-h-[470px]">
-            {sidebarTab === "history" ? (
-              <AIHistoryPanel
-                history={history}
-                loading={historyLoading}
-                resetting={historyResetting}
-                onResetHistory={resetHistory}
-                onSelectPrompt={(q) => send(q)}
-              />
-            ) : telemetry ? (
-              <div className="space-y-4 font-sans text-xs">
-                <div className="grid grid-cols-2 gap-3 p-3 bg-secondary/25 border rounded-lg">
-                  <div>
-                    <span className="text-muted-foreground block text-[10px] uppercase tabular-nums">
-                      Assistant
-                    </span>
-                    <span className="font-semibold text-foreground">AI Executive</span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground block text-[10px] uppercase tabular-nums">
-                      Employee
-                    </span>
-                    <span className="font-semibold text-primary truncate block">
-                      {employeeDisplayName}
-                    </span>
-                  </div>
-                </div>
-
-                {telemetry.governance && (
-                  <div className="grid grid-cols-2 gap-2 p-3 bg-primary/10 border border-primary/25 rounded-lg text-xs">
-                    <div>
-                      <span className="text-muted-foreground block text-[9px] uppercase tabular-nums">
-                        Governance
-                      </span>
-                      <span className="font-bold uppercase">
-                        {telemetry.governance.policyDecision === "allowed" ? "Approved" : "Protected"}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground block text-[9px] uppercase tabular-nums">
-                        Response Time
-                      </span>
-                      <span className="font-bold tabular-nums">{telemetry.processingTimeMs} ms</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="h-full flex flex-col justify-center items-center text-center text-muted-foreground py-12">
-                <DbIcon size={24} className="mb-2 opacity-50" />
-                <p className="text-xs">
-                  Ask AI Executive a question to view live verification details.
-                </p>
-              </div>
-            )}
+            <AIHistoryPanel
+              history={history}
+              loading={historyLoading}
+              resetting={historyResetting}
+              onResetHistory={resetHistory}
+              onSelectPrompt={(q) => send(q)}
+            />
           </div>
         </div>
       </div>
