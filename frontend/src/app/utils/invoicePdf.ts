@@ -1,6 +1,6 @@
 import type { Customer, Product, StockEntry, Supplier } from "../types";
 import {
-  PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY, formatDocumentReference, fmtAmount
+  PRECONFIGURED_COMPANIES, getGodownDisplayName, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY, formatDocumentReference, fmtAmount
 } from "./appUtils";
 import { formatStockQty } from "../packingUtils";
 import { getNormalizedEntryPayments } from "./splitPaymentUtils";
@@ -26,7 +26,7 @@ export async function buildInvoicePdf(
   invoice: StockEntry,
   products: Product[],
   activeCompanyId?: string,
-  partners?: { customers?: Customer[]; suppliers?: Supplier[] }
+  partners?: { customers?: Customer[]; suppliers?: Supplier[]; paperSize?: "a5" | "a4" }
 ) {
   const {
     isSale,
@@ -75,18 +75,48 @@ export async function buildInvoicePdf(
 
 
     const { jsPDF } = await import("jspdf");
-    // Default A5 portrait (148mm × 210mm) for all Sale & Purchase print/PDF documents
-    const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a5" });
+    const isA4 = partners?.paperSize === "a4";
+    const pdfFormat = isA4 ? "a4" : "a5";
+    // Default A5 portrait (148mm × 210mm), with native top-aligned A4 portrait (210mm × 297mm) option
+    const doc = new jsPDF({ orientation: "p", unit: "mm", format: pdfFormat });
     const [companyLogo, paidStampDataUrl] = await Promise.all([
       loadCompanyLogoDataUrl(postedCompanyId),
       sealStatus.isPaid ? loadPaidStampDataUrl(postedCompanyId) : Promise.resolve(null),
     ]);
 
-    const pageW = 148;
-    const pageH = 210;
-    const M = 7;
-    const R = pageW - M; // 141mm
-    const W = pageW - M * 2; // 134mm
+    const pageW = isA4 ? 210 : 148;
+    const pageH = isA4 ? 297 : 210;
+    const M = isA4 ? 10 : 5.5;
+    const R = pageW - M;
+    const W = pageW - M * 2;
+
+    const formatItemGodown = (raw?: string | null) => {
+      const cleaned = String(raw || "").trim();
+      if (!cleaned) return "";
+      return getGodownDisplayName(postedCompanyId, cleaned);
+    };
+    const itemsList = (invoice.items && invoice.items.length > 0) ? invoice.items : [{
+      productId: invoice.productId,
+      productName: invoice.productName,
+      godown: invoice.godown,
+      packingType: invoice.packingType,
+      quantity: invoice.quantity || 1,
+      pricePerUnit: invoice.pricePerUnit || 0,
+      gstPercent: invoice.gstPercent || 0,
+      subTotal: invoice.subTotal || ((invoice.quantity || 1) * (invoice.pricePerUnit || 0)),
+      expiryDate: invoice.expiryDate
+    }];
+    const uniqueGodownLabels = Array.from(
+      new Set(
+        itemsList
+          .map((it: any) => formatItemGodown(it?.godown || invoice.godown))
+          .filter(Boolean)
+      )
+    );
+    const godownSummaryText =
+      uniqueGodownLabels.length > 0
+        ? `${uniqueGodownLabels.length > 1 ? "Godowns" : "Godown"}: ${uniqueGodownLabels.join(", ")}`
+        : "";
 
     const compRgb = postedCompany?.rgb || [31, 84, 61];
     doc.setFillColor(compRgb[0], compRgb[1], compRgb[2]);
@@ -165,7 +195,7 @@ export async function buildInvoicePdf(
     }
 
     let y = 28.5;
-    const hasExtraRefLine = Boolean(resolvedReference || (!isSale && resolvedSupplierInvoiceNo));
+    const hasExtraRefLine = Boolean(resolvedReference || (!isSale && resolvedSupplierInvoiceNo) || godownSummaryText);
     const partnerBoxH = 12.5 + (resolvedPartnerAddress ? 4.2 : 0) + (hasExtraRefLine ? 4.4 : 0);
     doc.setFillColor(248, 250, 252);
     doc.rect(M, y, W, partnerBoxH, "F");
@@ -201,10 +231,11 @@ export async function buildInvoicePdf(
       doc.setFont("helvetica", "bold");
       doc.setFontSize(6.3);
       const refParts = [
+        godownSummaryText,
         !isSale && resolvedSupplierInvoiceNo ? `Supplier Inv #: ${resolvedSupplierInvoiceNo}` : "",
         resolvedReference ? `Reference: ${resolvedReference}` : "",
       ].filter(Boolean).join("  |  ");
-      const trimmedRef = refParts.length > 68 ? refParts.slice(0, 68) + "..." : refParts;
+      const trimmedRef = refParts.length > (isA4 ? 95 : 68) ? refParts.slice(0, isA4 ? 95 : 68) + "..." : refParts;
       doc.text(trimmedRef, M + 4, detailY);
     }
 
@@ -225,59 +256,80 @@ export async function buildInvoicePdf(
 
     const drawTableHeader = (headerY: number) => {
       doc.setFillColor(15, 23, 42);
-      doc.rect(M, headerY, W, 6.6, "F");
+      const headerH = isA4 ? 7.6 : 6.6;
+      doc.rect(M, headerY, W, headerH, "F");
       doc.setTextColor(255, 255, 255);
-      doc.setFontSize(6.1);
+      doc.setFontSize(isA4 ? 7.2 : 5.7);
       doc.setFont("helvetica", "bold");
-      doc.text("PRODUCT", M + 2, headerY + 4.4);
+      const textY = headerY + (isA4 ? 5.1 : 4.4);
       if (isDeliveryNoteDoc) {
-        doc.text("PACKING TYPE", 85, headerY + 4.4, { align: "center" });
-        doc.text("QTY", 107, headerY + 4.4, { align: "center" });
-        doc.text("EXPIRY", 130, headerY + 4.4, { align: "center" });
+        if (isA4) {
+          doc.text("SR.NO", M + 5, textY, { align: "center" });
+          doc.text("PRODUCT", M + 12, textY);
+          doc.text("GODOWN", 112, textY, { align: "center" });
+          doc.text("PACKING TYPE", 140, textY, { align: "center" });
+          doc.text("QTY", 163, textY, { align: "center" });
+          doc.text("EXPIRY", 186, textY, { align: "center" });
+        } else {
+          doc.text("SR.NO", M + 4, textY, { align: "center" });
+          doc.text("PRODUCT", M + 10, textY);
+          doc.text("GODOWN", 74, textY, { align: "center" });
+          doc.text("PACKING TYPE", 96, textY, { align: "center" });
+          doc.text("QTY", 114, textY, { align: "center" });
+          doc.text("EXPIRY", 132, textY, { align: "center" });
+        }
       } else {
-        doc.text("PACKING", 58, headerY + 4.4, { align: "center" });
-        doc.text("QTY", 73, headerY + 4.4, { align: "center" });
-        doc.text("RATE", 90, headerY + 4.4, { align: "right" });
-        doc.text("GST AMT", 106, headerY + 4.4, { align: "right" });
-        doc.text("EXPIRY", 119, headerY + 4.4, { align: "center" });
-        doc.text("TOTAL", R - 1.5, headerY + 4.4, { align: "right" });
+        if (isA4) {
+          doc.text("SR.NO", M + 4.5, textY, { align: "center" });
+          doc.text("PRODUCT", M + 11, textY);
+          doc.text("GODOWN", 84, textY, { align: "center" });
+          doc.text("PACKING", 103, textY, { align: "center" });
+          doc.text("QTY", 120, textY, { align: "center" });
+          doc.text("RATE", 139, textY, { align: "right" });
+          doc.text("GST AMT", 157, textY, { align: "right" });
+          doc.text("EXPIRY", 174, textY, { align: "center" });
+          doc.text("TOTAL", R - 1.5, textY, { align: "right" });
+        } else {
+          doc.text("SR.NO", M + 3.6, textY, { align: "center" });
+          doc.text("PRODUCT", M + 8.5, textY);
+          doc.text("GODOWN", 53, textY, { align: "center" });
+          doc.text("PACKING", 68, textY, { align: "center" });
+          doc.text("QTY", 81, textY, { align: "center" });
+          doc.text("RATE", 96, textY, { align: "right" });
+          doc.text("GST AMT", 110, textY, { align: "right" });
+          doc.text("EXPIRY", 122.5, textY, { align: "center" });
+          doc.text("TOTAL", R - 1.2, textY, { align: "right" });
+        }
       }
-      return headerY + 6.6;
+      return headerY + headerH;
     };
 
     const ensurePageSpace = (neededMm: number, repeatTableHeader = false) => {
       if (y + neededMm <= pageH - 8) return;
-      doc.addPage("a5", "p");
-      y = 9;
+      doc.addPage(pdfFormat, "p");
+      y = isA4 ? 10 : 9;
       if (repeatTableHeader) {
         y = drawTableHeader(y);
       }
     };
 
     y = drawTableHeader(y);
+    const rowH = isA4 ? 6.8 : 5.8;
+    const rowFontSize = isA4 ? 8.0 : 6.4;
+    const rowTextOffset = isA4 ? 4.8 : 4.1;
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(6.8);
+    doc.setFontSize(rowFontSize);
     doc.setTextColor(15, 23, 42);
 
-    const itemsList = (invoice.items && invoice.items.length > 0) ? invoice.items : [{
-      productId: invoice.productId,
-      productName: invoice.productName,
-      packingType: invoice.packingType,
-      quantity: invoice.quantity || 1,
-      pricePerUnit: invoice.pricePerUnit || 0,
-      gstPercent: invoice.gstPercent || 0,
-      subTotal: invoice.subTotal || ((invoice.quantity || 1) * (invoice.pricePerUnit || 0)),
-      expiryDate: invoice.expiryDate
-    }];
-
     itemsList.forEach((item: any, idx: number) => {
-      ensurePageSpace(6.2, true);
+      ensurePageSpace(rowH + 0.5, true);
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(6.8);
+      doc.setFontSize(rowFontSize);
       doc.setTextColor(15, 23, 42);
 
       const prod = products.find(p => p && p.id === item.productId);
       const pName = prod?.name || item.productName || "Product Line Item";
+      const gdnStr = formatItemGodown(item.godown || invoice.godown) || "-";
       const packStr = item.packingType || "-";
       // Show ONLY numeric quantity (no base unit label); Packing Type is in its own column
       const qtyStr = formatStockQty(Number(item.quantity || 0), 3);
@@ -291,27 +343,55 @@ export async function buildInvoicePdf(
 
       if (idx % 2 === 1) {
         doc.setFillColor(248, 250, 252);
-        doc.rect(M, y, W, 5.8, "F");
+        doc.rect(M, y, W, rowH, "F");
       }
 
+      const srStr = String(idx + 1);
       if (isDeliveryNoteDoc) {
-        doc.text(pName.length > 36 ? pName.substring(0, 36) + "..." : pName, M + 2, y + 4.1);
-        doc.text(packStr.length > 14 ? packStr.substring(0, 14) : packStr, 85, y + 4.1, { align: "center" });
-        doc.text(qtyStr, 107, y + 4.1, { align: "center" });
-        doc.text(expStr, 130, y + 4.1, { align: "center" });
+        if (isA4) {
+          doc.text(srStr, M + 5, y + rowTextOffset, { align: "center" });
+          doc.text(pName.length > 44 ? pName.substring(0, 44) + "..." : pName, M + 12, y + rowTextOffset);
+          doc.text(gdnStr.length > 14 ? gdnStr.substring(0, 14) : gdnStr, 112, y + rowTextOffset, { align: "center" });
+          doc.text(packStr.length > 16 ? packStr.substring(0, 16) : packStr, 140, y + rowTextOffset, { align: "center" });
+          doc.text(qtyStr, 163, y + rowTextOffset, { align: "center" });
+          doc.text(expStr, 186, y + rowTextOffset, { align: "center" });
+        } else {
+          doc.text(srStr, M + 4, y + rowTextOffset, { align: "center" });
+          doc.text(pName.length > 28 ? pName.substring(0, 28) + "..." : pName, M + 10, y + rowTextOffset);
+          doc.text(gdnStr.length > 10 ? gdnStr.substring(0, 10) : gdnStr, 74, y + rowTextOffset, { align: "center" });
+          doc.text(packStr.length > 13 ? packStr.substring(0, 13) : packStr, 96, y + rowTextOffset, { align: "center" });
+          doc.text(qtyStr, 114, y + rowTextOffset, { align: "center" });
+          doc.text(expStr, 132, y + rowTextOffset, { align: "center" });
+        }
       } else {
-        doc.text(pName.length > 22 ? pName.substring(0, 22) + "..." : pName, M + 2, y + 4.1);
-        doc.text(packStr.length > 11 ? packStr.substring(0, 11) : packStr, 58, y + 4.1, { align: "center" });
-        doc.text(qtyStr, 73, y + 4.1, { align: "center" });
-        doc.text(rateStr, 90, y + 4.1, { align: "right" });
-        doc.text(gstStr, 106, y + 4.1, { align: "right" });
-        doc.text(expStr, 119, y + 4.1, { align: "center" });
-        doc.setFont("helvetica", "bold");
-        doc.text(totStr, R - 1.5, y + 4.1, { align: "right" });
-        doc.setFont("helvetica", "normal");
+        if (isA4) {
+          doc.text(srStr, M + 4.5, y + rowTextOffset, { align: "center" });
+          doc.text(pName.length > 30 ? pName.substring(0, 30) + "..." : pName, M + 11, y + rowTextOffset);
+          doc.text(gdnStr.length > 11 ? gdnStr.substring(0, 11) : gdnStr, 84, y + rowTextOffset, { align: "center" });
+          doc.text(packStr.length > 12 ? packStr.substring(0, 12) : packStr, 103, y + rowTextOffset, { align: "center" });
+          doc.text(qtyStr, 120, y + rowTextOffset, { align: "center" });
+          doc.text(rateStr, 139, y + rowTextOffset, { align: "right" });
+          doc.text(gstStr, 157, y + rowTextOffset, { align: "right" });
+          doc.text(expStr, 174, y + rowTextOffset, { align: "center" });
+          doc.setFont("helvetica", "bold");
+          doc.text(totStr, R - 1.5, y + rowTextOffset, { align: "right" });
+          doc.setFont("helvetica", "normal");
+        } else {
+          doc.text(srStr, M + 3.6, y + rowTextOffset, { align: "center" });
+          doc.text(pName.length > 17 ? pName.substring(0, 17) + "..." : pName, M + 8.5, y + rowTextOffset);
+          doc.text(gdnStr.length > 8 ? gdnStr.substring(0, 8) : gdnStr, 53, y + rowTextOffset, { align: "center" });
+          doc.text(packStr.length > 10 ? packStr.substring(0, 10) : packStr, 68, y + rowTextOffset, { align: "center" });
+          doc.text(qtyStr, 81, y + rowTextOffset, { align: "center" });
+          doc.text(rateStr, 96, y + rowTextOffset, { align: "right" });
+          doc.text(gstStr, 110, y + rowTextOffset, { align: "right" });
+          doc.text(expStr, 122.5, y + rowTextOffset, { align: "center" });
+          doc.setFont("helvetica", "bold");
+          doc.text(totStr, R - 1.2, y + rowTextOffset, { align: "right" });
+          doc.setFont("helvetica", "normal");
+        }
       }
 
-      y += 5.8;
+      y += rowH;
     });
 
     doc.setDrawColor(203, 213, 225);
@@ -321,45 +401,48 @@ export async function buildInvoicePdf(
       ensurePageSpace(24);
       y += 6.2;
       const totalsTopY = y;
-      doc.setFontSize(7.1);
+      const totalsLabelX = isA4 ? 128 : 79;
+      const totalsBoxX = isA4 ? 125 : 76;
+      const bankBoxW = isA4 ? 105 : 66;
+      doc.setFontSize(isA4 ? 8.2 : 7.1);
       doc.setTextColor(71, 85, 105);
-      doc.text("Total Rate:", 79, y);
+      doc.text("Total Rate:", totalsLabelX, y);
       doc.setTextColor(15, 23, 42);
       doc.setFont("helvetica", "bold");
       doc.text(`${invSymbol}${fmtAmount(effectiveSubTotal)}`, R - 1.5, y, { align: "right" });
 
-      y += 4.5;
+      y += isA4 ? 5.2 : 4.5;
       doc.setFont("helvetica", "normal");
       doc.setTextColor(71, 85, 105);
-      doc.text("Total GST Tax:", 79, y);
+      doc.text("Total GST Tax:", totalsLabelX, y);
       doc.setTextColor(15, 23, 42);
       doc.setFont("helvetica", "bold");
       doc.text(`${invSymbol}${fmtAmount(effectiveGst)}`, R - 1.5, y, { align: "right" });
 
-      y += 6.2;
+      y += isA4 ? 7.0 : 6.2;
       doc.setFillColor(15, 23, 42);
-      doc.rect(76, y - 3.6, R - 76, 7.6, "F");
+      doc.rect(totalsBoxX, y - 3.6, R - totalsBoxX, isA4 ? 8.4 : 7.6, "F");
       doc.setTextColor(255, 255, 255);
-      doc.setFontSize(7.6);
+      doc.setFontSize(isA4 ? 8.8 : 7.6);
       doc.setFont("helvetica", "bold");
-      doc.text("GRAND TOTAL:", 78.5, y + 1.4);
-      doc.text(`${invSymbol}${fmtAmount(effectiveGrandTotal)}`, R - 1.5, y + 1.4, { align: "right" });
+      doc.text("GRAND TOTAL:", totalsLabelX, y + (isA4 ? 1.8 : 1.4));
+      doc.text(`${invSymbol}${fmtAmount(effectiveGrandTotal)}`, R - 1.5, y + (isA4 ? 1.8 : 1.4), { align: "right" });
 
       if (isSale && postedCompany?.bankDetails) {
         const bankBoxY = totalsTopY - 2.6;
-        const bankBoxH = y + 4.0 - bankBoxY;
+        const bankBoxH = y + (isA4 ? 4.8 : 4.0) - bankBoxY;
         doc.setFillColor(248, 250, 252);
-        doc.rect(M, bankBoxY, 66, bankBoxH, "F");
+        doc.rect(M, bankBoxY, bankBoxW, bankBoxH, "F");
         doc.setDrawColor(203, 213, 225);
-        doc.rect(M, bankBoxY, 66, bankBoxH, "S");
+        doc.rect(M, bankBoxY, bankBoxW, bankBoxH, "S");
         doc.setTextColor(71, 85, 105);
         doc.setFont("helvetica", "bold");
-        doc.setFontSize(6.3);
-        doc.text("BANK DETAILS", M + 3, bankBoxY + 4.6);
+        doc.setFontSize(isA4 ? 7.2 : 6.3);
+        doc.text("BANK DETAILS", M + 3, bankBoxY + 4.8);
         doc.setTextColor(15, 23, 42);
         doc.setFont("helvetica", "bold");
-        doc.setFontSize(7.1);
-        doc.text(postedCompany.bankDetails, M + 3, bankBoxY + 10.2);
+        doc.setFontSize(isA4 ? 8.0 : 7.1);
+        doc.text(postedCompany.bankDetails, M + 3, bankBoxY + (isA4 ? 11.4 : 10.2));
       }
 
       if (isUsd) {

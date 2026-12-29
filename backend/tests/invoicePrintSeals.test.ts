@@ -274,3 +274,197 @@ test("5. Grand Total and Total Rate show MVR only once in InvoiceModal and build
   assert.ok(pdfText.includes("DELIVERED"));
   assert.ok(pdfText.includes("PAID"));
 });
+
+test("6. A4 mode prints strictly from top of A4 page (no A5 centering) and builds native A4 PDF", async () => {
+  const entry = makeBaseInvoice({
+    items: [
+      {
+        productId: "p_ginger",
+        godown: "CGD",
+        packingType: "10KG-CASE",
+        quantity: 10,
+        pricePerUnit: 450,
+        gstPercent: 0,
+        subTotal: 4500,
+        grandTotal: 4500,
+        expiryDate: "2027-12-28",
+      },
+      {
+        productId: "p_ginger",
+        godown: "CGP",
+        packingType: "10KG-CASE",
+        quantity: 5,
+        pricePerUnit: 450,
+        gstPercent: 0,
+        subTotal: 2250,
+        grandTotal: 2250,
+        expiryDate: "2027-12-28",
+      },
+    ],
+  });
+
+  const a4Html = renderToStaticMarkup(
+    React.createElement(InvoiceModal, {
+      isOpen: true,
+      onClose: () => {},
+      invoice: entry,
+      products: PRODUCTS,
+      activeCompanyId: "city_sales",
+      defaultPaperSize: "a4",
+    })
+  );
+  assert.match(a4Html, /@page\s*\{\s*size:\s*A4 portrait;\s*margin:\s*8mm;/i, "A4 print must set @page size: A4 portrait");
+  assert.ok(a4Html.includes("A4 Portrait"), "A4 badge must display A4 Portrait");
+  assert.ok(a4Html.includes("Print (A4)"), "Print button must show Print (A4)");
+  assert.match(a4Html, /\.print-area\s*\{[\s\S]*top:\s*0\s*!important;[\s\S]*margin:\s*0\s*!important;/i);
+
+  const a4Doc = await buildInvoicePdf(entry, PRODUCTS, "city_sales", { paperSize: "a4" });
+  assert.ok(Math.abs(a4Doc.internal.pageSize.getWidth() - 210) < 1, "A4 PDF width must be 210mm");
+  assert.ok(Math.abs(a4Doc.internal.pageSize.getHeight() - 297) < 1, "A4 PDF height must be 297mm");
+
+  const a5Doc = await buildInvoicePdf(entry, PRODUCTS, "city_sales");
+  assert.ok(Math.abs(a5Doc.internal.pageSize.getWidth() - 148) < 1, "Default PDF width must remain 148mm (A5)");
+  assert.ok(Math.abs(a5Doc.internal.pageSize.getHeight() - 210) < 1, "Default PDF height must remain 210mm (A5)");
+});
+
+test("7. Printed invoice and PDF include Sr.No and Godown details on every line and in header", async () => {
+  const entry = makeBaseInvoice({
+    items: [
+      {
+        productId: "p_ginger",
+        godown: "CGD",
+        packingType: "10KG-CASE",
+        quantity: 10,
+        pricePerUnit: 450,
+        gstPercent: 0,
+        subTotal: 4500,
+        grandTotal: 4500,
+        expiryDate: "2027-12-28",
+      },
+      {
+        productId: "p_ginger",
+        godown: "CGP",
+        packingType: "10KG-CASE",
+        quantity: 4,
+        pricePerUnit: 450,
+        gstPercent: 0,
+        subTotal: 1800,
+        grandTotal: 1800,
+        expiryDate: "2027-12-28",
+      },
+    ],
+  });
+
+  const html = renderInvoiceHtml(entry);
+  assert.ok(html.includes(">Sr.No<"), "Invoice table must include Sr.No header");
+  assert.ok(html.includes(">Godown<"), "Invoice table must include Godown header");
+  assert.ok(html.includes("Godowns:"), "Multi-godown header summary must show Godowns:");
+  assert.ok(html.includes("CGD, CGP"), "Header summary must list both godowns");
+  assert.ok(html.includes(">1<") && html.includes(">2<"), "Rows must show serial numbers 1 and 2");
+  assert.ok(html.includes(">CGD<") && html.includes(">CGP<"), "Rows must show per-item godown codes");
+
+  for (const paperSize of ["a5", "a4"] as const) {
+    const doc = await buildInvoicePdf(entry, PRODUCTS, "city_sales", { paperSize });
+    const pdfText = JSON.stringify((doc.internal as any).pages);
+    assert.ok(pdfText.includes("SR.NO"), `${paperSize.toUpperCase()} PDF must include SR.NO column`);
+    assert.ok(pdfText.includes("GODOWN"), `${paperSize.toUpperCase()} PDF must include GODOWN column`);
+    assert.ok(pdfText.includes("CGD"), `${paperSize.toUpperCase()} PDF must show CGD godown`);
+    assert.ok(pdfText.includes("CGP"), `${paperSize.toUpperCase()} PDF must show CGP godown`);
+  }
+});
+
+test("8. Cash Sales Billing defaults Customer Name to CASH while Credit Billing and Quotation stay empty", async () => {
+  if (typeof (globalThis as any).localStorage === "undefined") {
+    const mem = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
+      setItem: (k: string, v: string) => mem.set(k, String(v)),
+      removeItem: (k: string) => mem.delete(k),
+      clear: () => mem.clear(),
+      get length() {
+        return mem.size;
+      },
+      key: (i: number) => Array.from(mem.keys())[i] ?? null,
+    };
+    (globalThis as any).localStorage = storage;
+    (globalThis as any).sessionStorage = storage;
+  }
+  (globalThis as any).localStorage.clear();
+  (globalThis as any).sessionStorage.clear();
+
+  const SalesPage = (await import("../../frontend/src/app/pages/SalesPage.tsx")).default;
+
+  const cashHtml = renderToStaticMarkup(
+    React.createElement(SalesPage, {
+      products: PRODUCTS,
+      customers: [],
+      suppliers: [],
+      entries: [],
+      users: [],
+      activeCompanyId: "city_sales",
+      onAddEntry: async () => null,
+      onAddCustomer: async () => null,
+      isInvoiceOpen: false,
+      paymentType: "cash",
+      setPaymentType: () => {},
+      transactionType: "billing",
+      viewMode: "new",
+    })
+  );
+  assert.ok(
+    cashHtml.includes('value="CASH"'),
+    "Cash Sales Billing must default Customer Name input to CASH"
+  );
+  assert.ok(
+    !cashHtml.includes('aria-disabled="true" title="Customer'),
+    "Auto-default CASH must keep CREDIT button clickable so users can switch to Credit in 1 click"
+  );
+
+  (globalThis as any).localStorage.clear();
+  (globalThis as any).sessionStorage.clear();
+  const creditHtml = renderToStaticMarkup(
+    React.createElement(SalesPage, {
+      products: PRODUCTS,
+      customers: [],
+      suppliers: [],
+      entries: [],
+      users: [],
+      activeCompanyId: "city_sales",
+      onAddEntry: async () => null,
+      onAddCustomer: async () => null,
+      isInvoiceOpen: false,
+      paymentType: "credit",
+      setPaymentType: () => {},
+      transactionType: "billing",
+      viewMode: "new",
+    })
+  );
+  assert.ok(
+    !creditHtml.includes('value="CASH"'),
+    "Credit Sales Billing must NOT default Customer Name to CASH"
+  );
+
+  (globalThis as any).localStorage.clear();
+  (globalThis as any).sessionStorage.clear();
+  const quotationHtml = renderToStaticMarkup(
+    React.createElement(SalesPage, {
+      products: PRODUCTS,
+      customers: [],
+      suppliers: [],
+      entries: [],
+      users: [],
+      activeCompanyId: "city_sales",
+      onAddEntry: async () => null,
+      onAddCustomer: async () => null,
+      isInvoiceOpen: false,
+      paymentType: "cash",
+      setPaymentType: () => {},
+      transactionType: "quotation",
+      viewMode: "new",
+    })
+  );
+  assert.ok(
+    !quotationHtml.includes('value="CASH"'),
+    "Sales Quotation must NOT default Customer Name to CASH"
+  );
+});

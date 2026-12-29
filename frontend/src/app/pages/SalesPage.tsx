@@ -593,6 +593,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       setPage(targetMode === "quotation" ? "sales-quotation" : "sales-billing");
       return;
     }
+    setIsAutoDefaultCashCustomer(false);
+    userClearedCustomerRef.current = false;
     if (data.customer) {
       setSelectedCustomerId(data.customer.id);
       setCustomerSearch(data.customer.name);
@@ -985,7 +987,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [suggestionIdx, setSuggestionIdx] = useState(0);
 
   // Customer autocomplete search state & direct Viber number (especially for Cash walk-in invoices)
-  const [customerSearch, setCustomerSearch] = useDraftState(`${__draftScope}.customerSearch`, "");
+  // In Cash Sales Billing, default Customer Name to "CASH" for fast counter checkout.
+  const isFreshCashBilling = transactionType === "billing" && paymentType === "cash";
+  const [customerSearch, setCustomerSearch] = useDraftState(
+    `${__draftScope}.customerSearch`,
+    isFreshCashBilling ? "CASH" : ""
+  );
+  const [isAutoDefaultCashCustomer, setIsAutoDefaultCashCustomer] = useState<boolean>(
+    () => isFreshCashBilling && (!customerSearch || customerSearch.trim().toUpperCase() === "CASH")
+  );
+  const userClearedCustomerRef = useRef<boolean>(false);
   const [customerViberNumber, setCustomerViberNumber] = useDraftState(`${__draftScope}.customerViberNumber`, "");
   const [showCustomerSuggestions, setShowCustomerSuggestions] = useState(false);
   const [customerSuggestionIdx, setCustomerSuggestionIdx] = useState(0);
@@ -1149,7 +1160,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setNote("");
     setSalesPerson("");
     setSelectedCustomerId("");
-    setCustomerSearch("");
+    const resetToCashDefault = transactionType === "billing" && paymentType === "cash";
+    setCustomerSearch(resetToCashDefault ? "CASH" : "");
+    setIsAutoDefaultCashCustomer(resetToCashDefault);
+    userClearedCustomerRef.current = false;
     setCustomerViberNumber("");
     setSelectedPullQuotationId("");
     setHoldStock(false);
@@ -1193,6 +1207,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       }]);
     }
 
+    setIsAutoDefaultCashCustomer(false);
+    userClearedCustomerRef.current = false;
     const matchedCust = customers.find(c => c.name.toLowerCase().trim() === (activeEditRecord.partner || "").toLowerCase().trim());
     if (matchedCust) {
       setSelectedCustomerId(matchedCust.id);
@@ -1298,16 +1314,39 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     [editingEntryId, entries]
   );
 
+  // Keep Cash Sales Billing defaulted to "CASH" when customer is empty (new bill),
+  // and auto-clear the auto-default "CASH" if the user switches to Credit billing.
+  useEffect(() => {
+    if (transactionType !== "billing" || editingEntryId || activeEditRecord) return;
+    if (paymentType === "cash") {
+      if (!selectedCustomerId && !customerSearch.trim() && !userClearedCustomerRef.current) {
+        setCustomerSearch("CASH");
+        setIsAutoDefaultCashCustomer(true);
+      }
+    } else if (paymentType === "credit") {
+      if (isAutoDefaultCashCustomer && customerSearch.trim().toUpperCase() === "CASH") {
+        setCustomerSearch("");
+        setSelectedCustomerId("");
+        setIsAutoDefaultCashCustomer(false);
+        userClearedCustomerRef.current = false;
+      }
+    }
+  }, [transactionType, paymentType, editingEntryId, activeEditRecord, selectedCustomerId, customerSearch, isAutoDefaultCashCustomer]);
+
   // Cash-only lock: Customer "CASH" (and walk-in cash customers) can only be billed as Cash,
   // and posted Cash invoices can edit products/qty/rates/splits but can NEVER be switched to Credit.
+  // Note: While "CASH" is only the auto-default on a fresh new bill, allow 1-click switching to Credit
+  // (which automatically clears the auto-default "CASH" so a credit customer can be chosen).
   const cashOnlyLock = useMemo(
     () =>
-      isSalesBillingCashLocked({
-        transactionType,
-        partnerName: billingCustomerFilterName,
-        editingEntry: currentEditingEntryRecord,
-      }),
-    [transactionType, billingCustomerFilterName, currentEditingEntryRecord]
+      isAutoDefaultCashCustomer && !currentEditingEntryRecord
+        ? { locked: false, reason: null, message: "" }
+        : isSalesBillingCashLocked({
+            transactionType,
+            partnerName: billingCustomerFilterName,
+            editingEntry: currentEditingEntryRecord,
+          }),
+    [isAutoDefaultCashCustomer, transactionType, billingCustomerFilterName, currentEditingEntryRecord]
   );
 
   useEffect(() => {
@@ -1582,7 +1621,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const customerSuggestions = useMemo(() => {
     const list = customers || [];
     const q = customerSearch.trim().toLowerCase();
-    if (!q) return list;
+    if (!q || (isAutoDefaultCashCustomer && q === "cash")) {
+      const cashCusts = list.filter((c) => c && c.name.trim().toLowerCase() === "cash");
+      const otherCusts = list.filter((c) => c && c.name.trim().toLowerCase() !== "cash");
+      return [...cashCusts, ...otherCusts];
+    }
     return list.filter(
       c =>
         c &&
@@ -1590,7 +1633,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           (c.phone && c.phone.toLowerCase().includes(q)) ||
           (c.address && c.address.toLowerCase().includes(q)))
     );
-  }, [customerSearch, customers]);
+  }, [customerSearch, customers, isAutoDefaultCashCustomer]);
 
   const handleCustomerSearchKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
@@ -1640,6 +1683,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   };
 
   const handleSelectCustomer = (cust: Customer) => {
+    setIsAutoDefaultCashCustomer(false);
+    userClearedCustomerRef.current = false;
     setSelectedCustomerId(cust.id);
     setCustomerSearch(cust.name);
     setCustomerViberNumber(cust.viberNumber || cust.phone || "");
@@ -2777,13 +2822,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       return;
     }
 
-    if (!activeCustomer && !customerSearch.trim()) {
+    const fallbackCashPartner =
+      transactionType === "billing" && paymentType === "cash" ? "CASH" : "";
+    if (!activeCustomer && !customerSearch.trim() && !fallbackCashPartner) {
       toast.error("Please select or enter a Customer.");
       partnerInputRef.current?.focus();
       return;
     }
 
-    const submitPartnerName = activeCustomer ? activeCustomer.name : customerSearch.trim();
+    const submitPartnerName = activeCustomer ? activeCustomer.name : (customerSearch.trim() || fallbackCashPartner);
     const submitCashLock = isSalesBillingCashLocked({
       transactionType,
       partnerName: submitPartnerName,
@@ -2859,7 +2906,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       type: (transactionType === "credit_note" ? "in" : "out") as const,
       date,
       dueDate: creditAmount > 0 ? (dueDate || undefined) : undefined,
-      partner: activeCustomer ? activeCustomer.name : customerSearch.trim(),
+      partner: submitPartnerName,
       ...(activeCompanyId && activeCompanyId !== "all" ? { companyId: activeCompanyId } : {}),
       salesPerson: salesPerson.trim() || undefined,
       note: note || (transactionType === "quotation" ? (holdStock ? "Sales Quotation (Stock Held)" : "Sales Quotation") : transactionType === "delivery_note" ? "Delivery Note" : transactionType === "credit_note" ? "Credit Note Return" : "Multi-product Sale"),
@@ -3117,6 +3164,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                           grandTotal: e.grandTotal || subVal * 1.12,
                         }]);
                       }
+                      setIsAutoDefaultCashCustomer(false);
+                      userClearedCustomerRef.current = false;
                       const matchedCust = customers.find(c => c.name.toLowerCase().trim() === (e.partner || "").toLowerCase().trim());
                       if (matchedCust) {
                         setSelectedCustomerId(matchedCust.id);
@@ -4103,11 +4152,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                       enterKeyHint="search"
                       onChange={e => {
                         const val = e.target.value;
+                        setIsAutoDefaultCashCustomer(false);
+                        userClearedCustomerRef.current = val.trim() === "";
                         setCustomerSearch(val);
                         setSelectedCustomerId("");
                         setShowCustomerSuggestions(true);
                       }}
-                      onFocus={() => {
+                      onFocus={e => {
+                        if (isAutoDefaultCashCustomer) {
+                          e.currentTarget.select();
+                        }
                         if (!suppressPartnerOpenOnFocusRef.current) {
                           setShowCustomerSuggestions(true);
                         }
@@ -4363,7 +4417,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 <div className="h-9 grid grid-cols-2 gap-1 bg-background border border-border p-1 rounded-lg items-center">
                   <button
                     type="button"
-                    onClick={() => setPaymentType("cash")}
+                    onClick={() => {
+                      userClearedCustomerRef.current = false;
+                      setPaymentType("cash");
+                    }}
                     className={`h-full rounded-md text-[11px] tabular-nums font-bold uppercase transition-all flex items-center justify-center gap-1 border ${
                       paymentType === "cash" 
                         ? "bg-primary text-white border-primary/25 font-bold shadow" 
@@ -4383,6 +4440,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         return;
                       }
                       setPaymentType("credit");
+                      if (isAutoDefaultCashCustomer && customerSearch.trim().toUpperCase() === "CASH") {
+                        setCustomerSearch("");
+                        setSelectedCustomerId("");
+                        setIsAutoDefaultCashCustomer(false);
+                        userClearedCustomerRef.current = false;
+                      }
                       const creditDays = Number(activeCustomer?.creditLimitDays) || 0;
                       if (creditDays > 0) {
                         const calculated = addDaysToDate(date, creditDays);

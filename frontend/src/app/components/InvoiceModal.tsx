@@ -6,7 +6,7 @@ import {
 import { toast } from "sonner";
 import type { Customer, Product, StockEntry, Supplier } from "../types";
 import {
-  PRECONFIGURED_COMPANIES, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY, formatDocumentReference, fmtAmount
+  PRECONFIGURED_COMPANIES, getGodownDisplayName, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY, formatDocumentReference, fmtAmount
 } from "../utils/appUtils";
 import { formatStockQty } from "../packingUtils";
 import { buildInvoicePdf, invoicePdfFileName } from "../utils/invoicePdf";
@@ -39,6 +39,7 @@ function InvoiceModal({
   suppliers = [],
   entries = [],
   activeCompanyId,
+  defaultPaperSize,
   onConvertQuotationToBill,
   onConvertDeliveryNoteToBill,
   onConvertGrnToPurchaseBill,
@@ -54,6 +55,7 @@ function InvoiceModal({
   suppliers?: Supplier[];
   entries?: StockEntry[];
   activeCompanyId?: string;
+  defaultPaperSize?: "a5" | "a4";
   onConvertQuotationToBill?: (invoice: StockEntry) => void;
   onConvertDeliveryNoteToBill?: (invoice: StockEntry) => void;
   onConvertGrnToPurchaseBill?: (invoice: StockEntry) => void;
@@ -66,6 +68,23 @@ function InvoiceModal({
   const [viberOpen, setViberOpen] = useState(false);
   const [viberLaunching, setViberLaunching] = useState(false);
   const [photoViewerIndex, setPhotoViewerIndex] = useState<number | null>(null);
+  const [paperSize, setPaperSize] = useState<"a5" | "a4">(() => {
+    if (defaultPaperSize === "a4" || defaultPaperSize === "a5") return defaultPaperSize;
+    try {
+      const saved = typeof localStorage !== "undefined" ? localStorage.getItem("invoice_print_paper_size") : null;
+      if (saved === "a4" || saved === "a5") return saved;
+    } catch {}
+    return "a5";
+  });
+  const handleSelectPaperSize = (next: "a5" | "a4") => {
+    setPaperSize(next);
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem("invoice_print_paper_size", next);
+      }
+    } catch {}
+  };
+  const isA4Paper = paperSize === "a4";
   useEffect(() => {
     if (!isOpen) {
       setViberOpen(false);
@@ -157,6 +176,20 @@ function InvoiceModal({
   const resolvedSupplierInvoiceNo = cleanInfo((invoice as any).supplierInvoiceNo);
   const resolvedReference = formatDocumentReference(invoice.note);
 
+  const formatItemGodown = (raw?: string | null) => {
+    const cleaned = String(raw || "").trim();
+    if (!cleaned) return "";
+    return getGodownDisplayName(postedCompanyId, cleaned);
+  };
+  const uniqueGodownLabels = Array.from(
+    new Set(
+      (invoice.items && invoice.items.length > 0
+        ? invoice.items.map((it) => formatItemGodown(it.godown || invoice.godown))
+        : [formatItemGodown(invoice.godown)]
+      ).filter(Boolean)
+    )
+  );
+
   const handleSendViaViber = async () => {
     if (viberLaunching) return;
     setViberLaunching(true);
@@ -207,10 +240,14 @@ function InvoiceModal({
 
   const handleDownloadPdf = async () => {
     try {
-      const doc = await buildInvoicePdf(invoice, products, activeCompanyId, { customers, suppliers });
+      const doc = await buildInvoicePdf(invoice, products, activeCompanyId, {
+        customers,
+        suppliers,
+        paperSize,
+      });
       const saveName = invoicePdfFileName(invoice);
       doc.save(saveName);
-      toast.success(`Downloaded PDF invoice "${saveName}".`);
+      toast.success(`Downloaded ${paperSize.toUpperCase()} PDF invoice "${saveName}".`);
     } catch (err: any) {
       toast.error(`PDF generation failed: ${err.message}`);
     }
@@ -223,10 +260,11 @@ function InvoiceModal({
           __html: `
         @media print {
           @page {
-            size: A5 portrait;
-            margin: 5mm;
+            size: ${isA4Paper ? "A4 portrait" : "A5 portrait"};
+            margin: ${isA4Paper ? "8mm" : "5mm"};
           }
           html, body {
+            width: 100% !important;
             height: auto !important;
             min-height: 0 !important;
             margin: 0 !important;
@@ -241,6 +279,8 @@ function InvoiceModal({
           .invoice-print-modal {
             position: static !important;
             inset: auto !important;
+            top: 0 !important;
+            left: 0 !important;
             display: block !important;
             align-items: flex-start !important;
             justify-content: flex-start !important;
@@ -268,7 +308,7 @@ function InvoiceModal({
           .print-area {
             position: static !important;
             left: auto !important;
-            top: auto !important;
+            top: 0 !important;
             display: block !important;
             width: 100% !important;
             max-width: none !important;
@@ -277,35 +317,35 @@ function InvoiceModal({
             color: #000000 !important;
             box-shadow: none !important;
             border: none !important;
-            padding: 1mm 1.5mm !important;
-            font-size: 9px !important;
-            line-height: 1.3 !important;
+            padding: ${isA4Paper ? "2mm 2.5mm" : "1mm 1.5mm"} !important;
+            font-size: ${isA4Paper ? "11px" : "8.5px"} !important;
+            line-height: ${isA4Paper ? "1.4" : "1.3"} !important;
             box-sizing: border-box !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
           }
           .print-area h1 {
-            font-size: 13px !important;
+            font-size: ${isA4Paper ? "16px" : "13px"} !important;
           }
           .print-area img.company-print-logo {
-            max-height: 36px !important;
+            max-height: ${isA4Paper ? "48px" : "36px"} !important;
           }
           .print-area .invoice-seal-paid {
-            width: 58px !important;
-            height: 58px !important;
-            max-height: 58px !important;
+            width: ${isA4Paper ? "72px" : "58px"} !important;
+            height: ${isA4Paper ? "72px" : "58px"} !important;
+            max-height: ${isA4Paper ? "72px" : "58px"} !important;
           }
           .print-area .invoice-seal-delivered {
-            width: 112px !important;
-            height: 50px !important;
-            max-height: 50px !important;
+            width: ${isA4Paper ? "132px" : "112px"} !important;
+            height: ${isA4Paper ? "58px" : "50px"} !important;
+            max-height: ${isA4Paper ? "58px" : "50px"} !important;
           }
           .print-area table {
-            font-size: 8.5px !important;
+            font-size: ${isA4Paper ? "10px" : "8px"} !important;
           }
           .print-area th,
           .print-area td {
-            padding: 2.5px 4px !important;
+            padding: ${isA4Paper ? "4px 6px" : "2px 3.5px"} !important;
           }
           .no-print {
             display: none !important;
@@ -321,7 +361,7 @@ function InvoiceModal({
             <Printer size={16} className="text-primary" />
             <h3 className="font-semibold text-sm text-foreground">{documentHeading} Preview</h3>
             <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/25 text-[10px] font-semibold">
-              A5 Default
+              {isA4Paper ? "A4 Portrait" : "A5 Default"}
             </span>
           </div>
 
@@ -431,6 +471,38 @@ function InvoiceModal({
                 {viberLaunching ? "Opening Viber…" : "Send via Viber"}
               </button>
             )}
+            <div
+              className="inline-flex items-center rounded-md border border-border bg-card p-0.5"
+              role="group"
+              aria-label="Paper size"
+            >
+              <button
+                type="button"
+                aria-pressed={!isA4Paper}
+                onClick={() => handleSelectPaperSize("a5")}
+                className={`px-2 py-1 rounded text-[11px] font-bold transition-colors cursor-pointer ${
+                  !isA4Paper
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                title="Print and download in A5 portrait (top-aligned)"
+              >
+                A5
+              </button>
+              <button
+                type="button"
+                aria-pressed={isA4Paper}
+                onClick={() => handleSelectPaperSize("a4")}
+                className={`px-2 py-1 rounded text-[11px] font-bold transition-colors cursor-pointer ${
+                  isA4Paper
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                title="Print and download in A4 portrait (top-aligned from top of page)"
+              >
+                A4
+              </button>
+            </div>
             <button
               type="button"
               onClick={handleDownloadPdf}
@@ -445,9 +517,9 @@ function InvoiceModal({
                 window.print();
               }}
               className="px-2.5 py-1.5 bg-card border border-border hover:bg-secondary text-foreground rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Print in A5 portrait format (default for all Sales & Purchase prints)"
+              title={`Print in ${isA4Paper ? "A4" : "A5"} portrait format starting from the top of the page`}
             >
-              <Printer size={13} /> Print (A5)
+              <Printer size={13} /> Print ({isA4Paper ? "A4" : "A5"})
             </button>
             <button
               ref={nextButtonRef}
@@ -543,6 +615,14 @@ function InvoiceModal({
                   </span>
                 </div>
               )}
+              {uniqueGodownLabels.length > 0 && (
+                <div className="text-slate-700">
+                  {uniqueGodownLabels.length > 1 ? "Godowns:" : "Godown:"}{" "}
+                  <span className="font-bold text-slate-950">
+                    {uniqueGodownLabels.join(", ")}
+                  </span>
+                </div>
+              )}
               {resolvedReference && (
                 <div className="text-slate-700 max-w-[260px] ml-auto break-words">
                   Reference: <span className="font-semibold text-slate-900">{resolvedReference}</span>
@@ -560,13 +640,15 @@ function InvoiceModal({
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b-2 border-slate-300 bg-slate-100 text-[10px] text-slate-700">
+                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Sr.No</th>
                 <th className="py-1 px-2 font-semibold">Product</th>
-                <th className="py-1 px-2 font-semibold text-center">Packing Type</th>
-                <th className="py-1 px-2 font-semibold text-center">Quantity</th>
-                {!isDeliveryNoteDoc && <th className="py-1 px-2 font-semibold text-right">Rate</th>}
-                {!isDeliveryNoteDoc && <th className="py-1 px-2 font-semibold text-right">GST Amt</th>}
-                <th className="py-1 px-2 font-semibold text-center">Expiry Date</th>
-                {!isDeliveryNoteDoc && <th className="py-1 px-2 font-semibold text-right">Total Rate</th>}
+                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Godown</th>
+                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Packing Type</th>
+                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Quantity</th>
+                {!isDeliveryNoteDoc && <th className="py-1 px-1.5 font-semibold text-right whitespace-nowrap">Rate</th>}
+                {!isDeliveryNoteDoc && <th className="py-1 px-1.5 font-semibold text-right whitespace-nowrap">GST Amt</th>}
+                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Expiry Date</th>
+                {!isDeliveryNoteDoc && <th className="py-1 px-1.5 font-semibold text-right whitespace-nowrap">Total Rate</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200 text-[11px] tabular-nums">
@@ -574,6 +656,7 @@ function InvoiceModal({
                 invoice.items.map((item, idx) => {
                   const prod = products.find(p => p && p.id === item.productId);
                   const name = prod?.name || (item as any).productName || "Product Line Item";
+                  const itemGodown = formatItemGodown(item.godown || invoice.godown) || "—";
                   const qty = item.quantity;
                   const rate = item.pricePerUnit;
                   const totalRate = item.subTotal || (qty * rate);
@@ -582,17 +665,21 @@ function InvoiceModal({
                   const expiry = formatDDMMYYYY(item.expiryDate || invoice.expiryDate) || "N/A";
                   return (
                     <tr key={idx} className="hover:bg-slate-50">
+                      <td className="py-1 px-1.5 text-center font-semibold text-slate-600 whitespace-nowrap">{idx + 1}</td>
                       <td className="py-1 px-2 font-semibold text-slate-900">{name}</td>
-                      <td className="py-1 px-2 text-center text-slate-700 font-medium whitespace-nowrap">
+                      <td className="py-1 px-1.5 text-center text-slate-800 font-semibold whitespace-nowrap">
+                        {itemGodown}
+                      </td>
+                      <td className="py-1 px-1.5 text-center text-slate-700 font-medium whitespace-nowrap">
                         {item.packingType || "—"}
                       </td>
-                      <td className="py-1 px-2 text-center font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="py-1 px-1.5 text-center font-semibold text-slate-900 whitespace-nowrap">
                         {formatStockQty(qty, 3)}
                       </td>
-                      {!isDeliveryNoteDoc && <td className="py-1 px-2 text-right text-slate-800">{fmtAmount(rate)}</td>}
-                      {!isDeliveryNoteDoc && <td className="py-1 px-2 text-right text-slate-800">{fmtAmount(gstAmt)}</td>}
-                      <td className="py-1 px-2 text-center text-slate-700 whitespace-nowrap">{expiry}</td>
-                      {!isDeliveryNoteDoc && <td className="py-1 px-2 text-right font-bold text-slate-900">{fmtAmount(totalRate)}</td>}
+                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right text-slate-800">{fmtAmount(rate)}</td>}
+                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right text-slate-800">{fmtAmount(gstAmt)}</td>}
+                      <td className="py-1 px-1.5 text-center text-slate-700 whitespace-nowrap">{expiry}</td>
+                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right font-bold text-slate-900">{fmtAmount(totalRate)}</td>}
                     </tr>
                   );
                 })
@@ -601,22 +688,27 @@ function InvoiceModal({
                   const totalRate = invoice.subTotal || (invoice.quantity * (invoice.pricePerUnit || 0));
                   const gstPct = invoice.gstPercent ?? products.find(p => p && p.id === invoice.productId)?.gstPercent ?? 0;
                   const gstAmt = (totalRate * gstPct) / 100;
+                  const itemGodown = formatItemGodown(invoice.godown) || "—";
                   return (
                     <tr>
+                      <td className="py-1 px-1.5 text-center font-semibold text-slate-600 whitespace-nowrap">1</td>
                       <td className="py-1 px-2 font-semibold text-slate-900">
                         {products.find(p => p && p.id === invoice.productId)?.name || invoice.productName || "Product Line Item"}
                       </td>
-                      <td className="py-1 px-2 text-center text-slate-700 font-medium whitespace-nowrap">
+                      <td className="py-1 px-1.5 text-center text-slate-800 font-semibold whitespace-nowrap">
+                        {itemGodown}
+                      </td>
+                      <td className="py-1 px-1.5 text-center text-slate-700 font-medium whitespace-nowrap">
                         {invoice.packingType || "—"}
                       </td>
-                      <td className="py-1 px-2 text-center font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="py-1 px-1.5 text-center font-semibold text-slate-900 whitespace-nowrap">
                         {formatStockQty(invoice.quantity, 3)}
                       </td>
-                      {!isDeliveryNoteDoc && <td className="py-1 px-2 text-right text-slate-800">{fmtAmount(invoice.pricePerUnit || 0)}</td>}
-                      {!isDeliveryNoteDoc && <td className="py-1 px-2 text-right text-slate-800">{fmtAmount(gstAmt)}</td>}
-                      <td className="py-1 px-2 text-center text-slate-700 whitespace-nowrap">{formatDDMMYYYY(invoice.expiryDate) || "N/A"}</td>
+                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right text-slate-800">{fmtAmount(invoice.pricePerUnit || 0)}</td>}
+                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right text-slate-800">{fmtAmount(gstAmt)}</td>}
+                      <td className="py-1 px-1.5 text-center text-slate-700 whitespace-nowrap">{formatDDMMYYYY(invoice.expiryDate) || "N/A"}</td>
                       {!isDeliveryNoteDoc && (
-                        <td className="py-1 px-2 text-right font-bold text-slate-900">
+                        <td className="py-1 px-1.5 text-right font-bold text-slate-900">
                           {fmtAmount(totalRate)}
                         </td>
                       )}
