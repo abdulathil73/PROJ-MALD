@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { SlidersHorizontal, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, Trash2, Keyboard, Lock, User, CircleCheck, History, Activity, CalendarClock, Clock, AlertTriangle, FileCheck, Edit } from "lucide-react";
+import { Camera, SlidersHorizontal, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, Trash2, Keyboard, Lock, User, CircleCheck, History, Activity, CalendarClock, Clock, AlertTriangle, FileCheck, Edit } from "lucide-react";
 import { toast } from "sonner";
 import type { Product, Customer, Supplier, InvoiceItem, StockEntry } from "../types";
 import {
@@ -10,6 +10,8 @@ import {
 } from "../components/SharedWidgets";
 import AddPartnerModal from "../components/AddPartnerModal";
 import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
+import DeliveryPhotoViewerModal from "../components/DeliveryPhotoViewerModal";
+import { getEntryDeliveryPhotos, type EntryPhotoAttachment } from "../utils/deliveryPhotoUtils";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { LOGISTICS_STAGES, getLogisticsStage, getStageInfo, stageDeliveryStatus, type LogisticsStage } from "../utils/logisticsStages";
 import { Select } from "../components/SearchableSelect";
@@ -87,6 +89,7 @@ function LogisticsPage({
 
   // View Mode: controlled from App or fallback to internal state
   const [internalViewMode, setInternalViewMode] = useState<"history" | "new">("new");
+  const [photoViewerState, setPhotoViewerState] = useState<{ photos: EntryPhotoAttachment[]; title?: string } | null>(null);
   useEffect(() => {
     if (controlledViewMode !== undefined) {
       setInternalViewMode(controlledViewMode);
@@ -1377,6 +1380,28 @@ function LogisticsPage({
                                 <Edit size={14} />
                               </button>
                             )}
+                            {(() => {
+                              const entryPhotos = getEntryDeliveryPhotos(e, entries, products);
+                              if (entryPhotos.length === 0) return null;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={ev => {
+                                    ev.stopPropagation();
+                                    setPhotoViewerState({
+                                      photos: entryPhotos,
+                                      title: `Logistics #${e.invoiceNo || e.id.slice(0, 6)}`,
+                                    });
+                                  }}
+                                  className="h-7 px-1.5 inline-flex items-center justify-center gap-1 rounded-md shadow-sm cursor-pointer transition-colors bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold"
+                                  title={`View ${entryPhotos.length} attached photo${entryPhotos.length === 1 ? "" : "s"}`}
+                                  aria-label={`View attached photos for ${e.invoiceNo || e.id.slice(0, 6)}`}
+                                >
+                                  <Camera size={13} />
+                                  <span>{entryPhotos.length}</span>
+                                </button>
+                              );
+                            })()}
                             <button
                               type="button"
                               onClick={ev => {
@@ -1438,6 +1463,13 @@ function LogisticsPage({
               </span>
             </button>
           </div>
+        )}
+        {photoViewerState && (
+          <DeliveryPhotoViewerModal
+            photos={photoViewerState.photos}
+            title={photoViewerState.title}
+            onClose={() => setPhotoViewerState(null)}
+          />
         )}
       </div>
     );

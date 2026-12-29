@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from "recharts";
-import { Package, TrendingUp, TrendingDown, Warehouse, ArrowDownToLine, ChevronRight, ChevronDown, Search, BarChart2, AlertTriangle, Printer, CreditCard, Building, Trash2, User, Coins, Edit, FileText, Download, Filter, CircleCheck, ShoppingCart, Receipt, History, ShieldCheck, Building2 } from "lucide-react";
+import { Camera, Package, TrendingUp, TrendingDown, Warehouse, ArrowDownToLine, ChevronRight, ChevronDown, Search, BarChart2, AlertTriangle, Printer, CreditCard, Building, Trash2, User, Coins, Edit, FileText, Download, Filter, CircleCheck, ShoppingCart, Receipt, History, ShieldCheck, Building2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, StockEntry, Voucher, SpoilageRecord, Analytics } from "../types";
 import { getPackingMultiplier } from "../packingUtils";
@@ -37,6 +37,8 @@ import {
   computeTradingProfitAndLoss,
 } from "../utils/financialStatementsUtils";
 import DayEndReportView from "../components/DayEndReportView";
+import DeliveryPhotoViewerModal from "../components/DeliveryPhotoViewerModal";
+import { getEntryDeliveryPhotos, type EntryPhotoAttachment } from "../utils/deliveryPhotoUtils";
 import { loadCompanyLogoDataUrl } from "../utils/companyLogos";
 import { sortHistoryNewestFirst, THREE_MONTHS_HISTORY_DAYS } from "../utils/historySortUtils";
 
@@ -288,6 +290,7 @@ function ReportsPage({
   onClearHistory?: () => void;
   activeCompanyId?: string;
 }) {
+  const [photoViewerState, setPhotoViewerState] = useState<{ photos: EntryPhotoAttachment[]; title?: string } | null>(null);
   const [activeReportTab, setActiveReportTab] = useState<"sales-purchase" | "pl" | "bs" | "tb" | "ledger" | "group" | "payable" | "receivable" | "outstanding" | "closing-stock" | "day-book" | "day-end" | "spoilage" | "sales-person" | "purchase-person" | "under-cost" | "gst-submission">(() => {
     if (currentPage === "reports-pl") return "pl";
     if (currentPage === "reports-bs") return "bs";
@@ -4628,13 +4631,35 @@ function ReportsPage({
                             {fmt(grandTotal)}
                           </td>
                           <td className="px-4 py-3 text-center no-print">
-                            <button
-                              type="button"
-                              onClick={(ev) => { ev.stopPropagation(); onEditEntryFromHistory && onEditEntryFromHistory(e); }}
-                              className="px-2.5 py-1 bg-primary text-primary-foreground hover:bg-primary/90 border border-border rounded text-[10px] tabular-nums font-bold transition-colors flex items-center justify-center gap-1 mx-auto shadow-sm"
-                            >
-                              Edit & Re-Save
-                            </button>
+                            <div className="flex items-center justify-center gap-1.5">
+                              {(() => {
+                                const entryPhotos = getEntryDeliveryPhotos(e, entries, products);
+                                if (entryPhotos.length === 0) return null;
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={(ev) => {
+                                      ev.stopPropagation();
+                                      setPhotoViewerState({
+                                        photos: entryPhotos,
+                                        title: `#${e.invoiceNo || e.id.slice(0, 6)} — ${e.partner || ""}`,
+                                      });
+                                    }}
+                                    className="px-2 py-1 bg-sky-600 hover:bg-sky-700 text-white rounded text-[10px] tabular-nums font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer"
+                                    title={`View ${entryPhotos.length} attached delivery / receipt photo${entryPhotos.length === 1 ? "" : "s"}`}
+                                  >
+                                    <Camera size={12} /> {entryPhotos.length}
+                                  </button>
+                                );
+                              })()}
+                              <button
+                                type="button"
+                                onClick={(ev) => { ev.stopPropagation(); onEditEntryFromHistory && onEditEntryFromHistory(e); }}
+                                className="px-2.5 py-1 bg-primary text-primary-foreground hover:bg-primary/90 border border-border rounded text-[10px] tabular-nums font-bold transition-colors flex items-center justify-center gap-1 shadow-sm cursor-pointer"
+                              >
+                                Edit & Re-Save
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -5788,6 +5813,13 @@ function ReportsPage({
           </div>
         );
       })()}
+      {photoViewerState && (
+        <DeliveryPhotoViewerModal
+          photos={photoViewerState.photos}
+          title={photoViewerState.title}
+          onClose={() => setPhotoViewerState(null)}
+        />
+      )}
     </div>
   );
 }

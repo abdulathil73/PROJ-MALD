@@ -22,6 +22,7 @@ import {
   normalizeCreditPartnerKey,
 } from "./utils/creditLimitUtils";
 import { getNormalizedEntryPayments } from "./utils/splitPaymentUtils";
+import { areEntriesLinkedForDelivery } from "./utils/deliveryPhotoUtils";
 import {
   getStockTransferLegStatus,
   type StockTransferDestinationStatus,
@@ -3397,10 +3398,8 @@ export default function App() {
 
     const changed: StockEntry[] = [];
     const updatedEntries = entries.map(e => {
-      const isTarget = e.id === id ||
-        (baseInv && e.invoiceNo && (e.invoiceNo === baseInv || e.invoiceNo === `DN-${baseInv}` || e.invoiceNo === `GRN-${baseInv}`)) ||
-        (targetEntry.billedInvoiceNo && (e.invoiceNo === targetEntry.billedInvoiceNo || e.id === targetEntry.billedInvoiceNo)) ||
-        (e.billedInvoiceNo && (e.billedInvoiceNo === targetEntry.invoiceNo || e.billedInvoiceNo === targetEntry.id));
+      const isTarget = areEntriesLinkedForDelivery(targetEntry, e) ||
+        (baseInv && e.invoiceNo && (e.invoiceNo === baseInv || e.invoiceNo === `DN-${baseInv}` || e.invoiceNo === `GRN-${baseInv}`));
       if (!isTarget) return e;
       const list = itemsOf(e);
       if (!list[itemIndex]) return e;
@@ -3582,12 +3581,16 @@ export default function App() {
         (targetEntry.invoiceNo && e.deliveryNoteNo && e.deliveryNoteNo === targetEntry.invoiceNo) ||
         (targetEntry.deliveryNoteNo && e.invoiceNo && e.invoiceNo === targetEntry.deliveryNoteNo);
       if (isTarget) {
+        const mergedItems = nextItems.map((it, idx) => {
+          const prevPhoto = (e.items?.[idx] as any)?.deliveryPhoto || (it as any)?.deliveryPhoto;
+          return prevPhoto ? ({ ...it, deliveryPhoto: prevPhoto } as InvoiceItem) : it;
+        });
         const updatedTarget = {
           ...e,
           deliveryStatus: nextOverallStatus,
           godownDeliveryStatus: nextGodownStatuses,
           productDeliveryStatus: nextProductStatuses,
-          items: nextItems,
+          items: mergedItems,
         };
         matchedTargetEntries.push(updatedTarget);
         return updatedTarget;
@@ -4189,13 +4192,13 @@ export default function App() {
         
         case "purchase":
         case "purchase-billing":
-          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="billing" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
+          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="billing" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
         case "purchase-order":
-          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="purchase_order" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
+          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="purchase_order" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
         case "purchase-grn":
-          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="grn" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
+          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="grn" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
         case "purchase-debit":
-          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="debit_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
+          return <PurchasePage key={page} products={products} suppliers={suppliers} customers={customers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onAddSupplier={handleAddSupplier} isInvoiceOpen={isInvoiceOpen} paymentType={purchasePaymentType} setPaymentType={setPurchasePaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="debit_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={purchaseViewMode} setViewMode={setPurchaseViewMode} />;
         case "purchase-spoilage":
           return <PurchaseSpoilagePage key={page} products={products} spoilages={spoilages} onAddSpoilage={handleAddSpoilage} onRefresh={loadData} activeCompanyId={activeCompanyId} viewMode={spoilageViewMode} setViewMode={setSpoilageViewMode} />;
         
@@ -4473,6 +4476,7 @@ export default function App() {
             products={products}
             customers={customers}
             suppliers={suppliers}
+            entries={entries}
             activeCompanyId={activeCompanyId}
             onConvertQuotationToBill={(qtn) => {
               setActiveEditRecord(qtn);

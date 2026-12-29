@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import PaymentStamp from "../components/PaymentStamp";
 import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItemsTable";
-import { Package, Warehouse, SlidersHorizontal, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, Unlock, Ban, User, Edit, Filter, CircleCheck, ShoppingCart, History, ArrowLeft, Activity, CreditCard, Send, FileCheck, Loader2, AlertTriangle } from "lucide-react";
+import DeliveryPhotoViewerModal from "../components/DeliveryPhotoViewerModal";
+import { getEntryDeliveryPhotos, type EntryPhotoAttachment } from "../utils/deliveryPhotoUtils";
+import { AlignLeft, Camera, Package, Warehouse, SlidersHorizontal, Search, Plus, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, Unlock, Ban, User, Edit, Filter, CircleCheck, ShoppingCart, History, ArrowLeft, Activity, CreditCard, Send, FileCheck, Loader2, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Analytics, ProductSuggestionItem } from "../types";
 import { getPackingMultiplier, formatPackedStock, formatStockQty } from "../packingUtils";
@@ -490,11 +492,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // AI Order Slip & Text Order Importer State
   const [isOrderSlipScannerOpen, setIsOrderSlipScannerOpen] = useState<boolean>(false);
   const [orderSlipInitialTab, setOrderSlipInitialTab] = useState<"image" | "text">("image");
+  const [photoViewerState, setPhotoViewerState] = useState<{ photos: EntryPhotoAttachment[]; title?: string } | null>(null);
   // Strict Credit Limit Exceeded popup modal state
   const [creditLimitPopup, setCreditLimitPopup] = useState<CustomerCreditLimitEvaluation | null>(null);
   const lastAutoCreditPopupKeyRef = useRef<string>("");
 
   const handleConfirmOrderSlipScan = (data: {
+    targetTransactionType?: "billing" | "quotation";
     customer?: Customer;
     customerSearchName?: string;
     customerPhone?: string;
@@ -521,6 +525,74 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }>;
   }) => {
     const resolvedPartnerName = data.customer?.name || data.customerSearchName || "";
+    const targetMode = data.targetTransactionType;
+    const shouldSwitchPage =
+      Boolean(targetMode) &&
+      ((targetMode === "quotation" && transactionType !== "quotation") ||
+        (targetMode === "billing" && transactionType === "quotation"));
+
+    if (shouldSwitchPage && setActiveEditRecord && setPage) {
+      const handoffItems: InvoiceItem[] = data.items.map((it) => {
+        const p = products.find((prod) => prod && prod.id === it.productId);
+        const chosenGodown =
+          it.godown && it.godown !== "1"
+            ? (it.godown as Godown)
+            : godown && godown !== "1"
+            ? godown
+            : companyGodownsList[0] || "A";
+        const qtyVal = Math.max(0.001, Number(it.quantity) || 1);
+        const rateVal = Math.max(0, Number(it.pricePerUnit) || (p ? Number(p.sellPrice || 0) : 0));
+        const gstPct =
+          it.gstPercent !== undefined && it.gstPercent !== null && !Number.isNaN(Number(it.gstPercent))
+            ? Math.max(0, Number(it.gstPercent))
+            : p && p.gstPercent !== undefined && p.gstPercent !== null
+            ? Math.max(0, Number(p.gstPercent))
+            : 0;
+        const subVal =
+          it.subTotal !== undefined && it.subTotal !== null && Number(it.subTotal) > 0
+            ? Number(it.subTotal)
+            : Math.round(qtyVal * rateVal * 100) / 100;
+        const taxVal = Math.round(((subVal * gstPct) / 100) * 100) / 100;
+        const grandVal =
+          it.grandTotal !== undefined && it.grandTotal !== null && Number(it.grandTotal) > 0
+            ? Number(it.grandTotal)
+            : Math.round((subVal + taxVal) * 100) / 100;
+        return {
+          productId: it.productId,
+          godown: chosenGodown,
+          quantity: qtyVal,
+          pricePerUnit: rateVal,
+          packingType: it.packingType || (p ? p.unit : "Unit"),
+          unit: it.unit || p?.unit || "kg",
+          expiryDate: it.expiryDate || undefined,
+          gstPercent: gstPct,
+          subTotal: subVal,
+          grandTotal: grandVal,
+          buyPrice: Number(it.buyPrice ?? p?.buyPrice ?? 0),
+        };
+      });
+      const slipRef = (data.reference || data.poNumber || "").trim();
+      const handoffTotal = handoffItems.reduce((s, it) => s + Number(it.grandTotal || 0), 0);
+      const normSwitchPay = data.paymentType === "online" ? "transfer" : data.paymentType;
+      setActiveEditRecord({
+        id: "",
+        type: "out",
+        subType: targetMode,
+        date: data.date || date,
+        partner: resolvedPartnerName,
+        partnerPhone: data.customer?.phone || data.customerPhone || "",
+        partnerViberNumber: data.customer?.viberNumber || data.customer?.phone || data.customerPhone || "",
+        salesPerson: data.salesPerson || "",
+        paymentType: normSwitchPay === "credit" ? "credit" : normSwitchPay === "card" ? "card" : normSwitchPay === "transfer" ? "transfer" : "cash",
+        ...(targetMode === "billing" && (normSwitchPay === "card" || normSwitchPay === "transfer") && handoffTotal > 0
+          ? { payments: [{ method: normSwitchPay, amount: Number(handoffTotal.toFixed(2)) }] }
+          : {}),
+        note: slipRef || (data.invoiceNo ? `Order Slip #${data.invoiceNo}` : ""),
+        items: handoffItems,
+      });
+      setPage(targetMode === "quotation" ? "sales-quotation" : "sales-billing");
+      return;
+    }
     if (data.customer) {
       setSelectedCustomerId(data.customer.id);
       setCustomerSearch(data.customer.name);
@@ -3625,6 +3697,28 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                 <Edit size={14} />
                               </button>
                             )}
+                            {(() => {
+                              const entryPhotos = getEntryDeliveryPhotos(e, entries, products);
+                              if (entryPhotos.length === 0) return null;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={(ev) => {
+                                    ev.stopPropagation();
+                                    setPhotoViewerState({
+                                      photos: entryPhotos,
+                                      title: `${pageTitle} #${transactionType === "delivery_note" ? dnFormattedNo : (e.invoiceNo || e.id.slice(0, 6))}`,
+                                    });
+                                  }}
+                                  className="h-7 px-1.5 inline-flex items-center justify-center gap-1 rounded-md shadow-sm cursor-pointer transition-colors bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold"
+                                  title={`View ${entryPhotos.length} attached delivery photo${entryPhotos.length === 1 ? "" : "s"}`}
+                                  aria-label={`View attached delivery photos for ${e.invoiceNo || e.id.slice(0, 6)}`}
+                                >
+                                  <Camera size={13} />
+                                  <span>{entryPhotos.length}</span>
+                                </button>
+                              );
+                            })()}
                             <button
                               type="button"
                               onClick={(ev) => { ev.stopPropagation(); onViewInvoice && onViewInvoice(e); }}
@@ -3704,6 +3798,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                   entry={e}
                                   items={eItems}
                                   products={products}
+                                  allEntries={entries}
                                   readOnly={isReadOnlyAll}
                                   verb="Delivered"
                                   onUpdateStatus={onUpdateDeliveryStatus}
@@ -3744,6 +3839,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             onClose={() => setViberShareInvoice(null)}
           />
         )}
+        {photoViewerState && (
+          <DeliveryPhotoViewerModal
+            photos={photoViewerState.photos}
+            title={photoViewerState.title}
+            onClose={() => setPhotoViewerState(null)}
+          />
+        )}
       </div>
     );
   }
@@ -3766,22 +3868,54 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           <span className="text-[11px] tabular-nums text-muted-foreground font-semibold hidden md:inline">
             Active POS Console ({pageTitle})
           </span>
-          {editingEntryId && (
-            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
-              <span>Editing #{editingInvoiceNo || editingEntryId.slice(0, 8)}</span>
-              <button
-                type="button"
-                onClick={() => { clearSalesForm(); toast.info("Exited edit mode — ready for a new invoice."); }}
-                className="ml-1 px-1.5 py-0.2 rounded bg-card hover:bg-secondary text-foreground border border-border text-[10px] font-semibold cursor-pointer"
-              >
-                Cancel Edit
-              </button>
-            </div>
-          )}
+          {editingEntryId && (() => {
+            const editingEntry = entries.find((x) => x && x.id === editingEntryId);
+            const editPhotos = getEntryDeliveryPhotos(editingEntry, entries, products);
+            return (
+              <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
+                <span>Editing #{editingInvoiceNo || editingEntryId.slice(0, 8)}</span>
+                {editPhotos.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPhotoViewerState({
+                        photos: editPhotos,
+                        title: `${pageTitle} #${editingInvoiceNo || editingEntryId.slice(0, 8)}`,
+                      })
+                    }
+                    className="px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    title="View attached delivery photos"
+                  >
+                    <Camera size={11} /> Photos ({editPhotos.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { clearSalesForm(); toast.info("Exited edit mode — ready for a new invoice."); }}
+                  className="ml-1 px-1.5 py-0.2 rounded bg-card hover:bg-secondary text-foreground border border-border text-[10px] font-semibold cursor-pointer"
+                >
+                  Cancel Edit
+                </button>
+              </div>
+            );
+          })()}
         </div>
 
 
-        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
+        <div className="grid grid-cols-1 min-[380px]:grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={() => {
+              setOrderSlipInitialTab("text");
+              setIsOrderSlipScannerOpen(true);
+            }}
+            className="w-full sm:w-auto justify-center px-2.5 py-1 min-h-[30px] bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs tabular-nums font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+            title="Paste order slip, Tax Invoice, Sales Quotation, or WhatsApp/Viber order text"
+          >
+            <AlignLeft size={13} className="shrink-0" />
+            <span className="truncate">Paste Order Text</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -4435,23 +4569,36 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 </div>
               )}
 
-              {transactionType === "billing" && (
-                /* AI Order Slip Scanner Button */
+              {(transactionType === "billing" || transactionType === "quotation") && (
+                /* Order Slip Text Paste & Photo Scanner Buttons (Invoice & Quotation Pattern) */
                 <div>
                   <span className="block text-[10px] tabular-nums text-primary font-bold mb-0.5 flex items-center gap-1">
-                    <SlidersHorizontal size={11} /> AI SLIP SCANNER
+                    <SlidersHorizontal size={11} /> ORDER SLIP ({transactionType === "quotation" ? "QUOTATION" : "INVOICE"})
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOrderSlipInitialTab("image");
-                      setIsOrderSlipScannerOpen(true);
-                    }}
-                    className="px-3 py-1 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center gap-1.5 cursor-pointer"
-                    title="Scan order screenshot or slip photo [Alt + S]"
-                  >
-                    <SlidersHorizontal size={14} className="animate-pulse" /> SCAN ORDER SLIP <span className="text-[9px] tabular-nums bg-[#0d1410]/20 px-1 py-0.5 rounded text-white">[ALT + S]</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrderSlipInitialTab("text");
+                        setIsOrderSlipScannerOpen(true);
+                      }}
+                      className="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center gap-1.5 cursor-pointer"
+                      title="Paste Order Slip text in Tax Invoice / Sales Quotation format"
+                    >
+                      <AlignLeft size={14} /> PASTE ORDER TEXT
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrderSlipInitialTab("image");
+                        setIsOrderSlipScannerOpen(true);
+                      }}
+                      className="px-3 py-1 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center gap-1.5 cursor-pointer"
+                      title="Scan order screenshot or slip photo [Alt + S]"
+                    >
+                      <SlidersHorizontal size={14} className="animate-pulse" /> SCAN ORDER SLIP <span className="text-[9px] tabular-nums bg-[#0d1410]/20 px-1 py-0.5 rounded text-white">[ALT + S]</span>
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -5358,6 +5505,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         isOpen={isOrderSlipScannerOpen}
         onClose={() => setIsOrderSlipScannerOpen(false)}
         initialTab={orderSlipInitialTab}
+        transactionType={transactionType}
+        users={users}
         products={products}
         customers={customers}
         entries={entries}
@@ -5422,6 +5571,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           customers={customers}
           activeCompanyId={activeCompanyId}
           onClose={() => setViberShareInvoice(null)}
+        />
+      )}
+      {photoViewerState && (
+        <DeliveryPhotoViewerModal
+          photos={photoViewerState.photos}
+          title={photoViewerState.title}
+          onClose={() => setPhotoViewerState(null)}
         />
       )}
 

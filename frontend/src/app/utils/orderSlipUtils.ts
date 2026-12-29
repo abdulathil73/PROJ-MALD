@@ -21,6 +21,8 @@ export interface SalesOrderSlipExtractedItem {
 }
 
 export interface SalesOrderSlipExtractedData {
+  documentKind?: "invoice" | "quotation" | "delivery_note" | null;
+  hasStructuredInvoiceRows?: boolean;
   customerName?: string | null;
   customerAddress?: string | null;
   customerPhone?: string | null;
@@ -127,13 +129,67 @@ export function normalizeSlipPaymentType(
 
 /** Own company / invoice chrome lines that must never be parsed as customer names or product line items. */
 const OWN_COMPANY_OR_CHROME_RE =
-  /^(?:city\s*sales(?:\s*pvt\s*ltd)?|f\s*&\s*b\s*(?:evening|fihara)(?:\s*store)?(?:\s*pvt\s*ltd)?|annlee(?:\s*pvt\s*ltd)?|rj\s*group(?:\s*of\s*companies)?|chaandhanee\s*magu|bank\s*details|ac\s*no\.?\s*[\d\-]+|sales\s*invoice|tax\s*invoice|delivery\s*note|sales\s*quotation|purchase\s*invoice|payment\s*breakdown|payment\s*mode|authorized\s*signatory|thank\s*you(?:\s*for\s*your\s*business)?)\b/i;
+  /^(?:city\s*sales(?:\s*pvt\s*ltd)?|f\s*&\s*b\s*(?:evening|fihara)(?:\s*store)?(?:\s*pvt\.?\s*ltd\.?)?|annlee(?:\s*pvt\s*ltd)?|rj\s*group(?:\s*of\s*companies)?|chaandhanee\s*magu|m\.?\s*moosum\s*bahaaru|ground\s*floor,?\s*male|h\.?\s*coral\s*reef|boduthakurufaanu\s*magu|ameenee\s*magu|hithigas\s*magu|hulhumale|bank\s*details|ac\s*no\.?\s*[\d\-]+|sales\s*invoice|tax\s*invoice|delivery\s*note|sales\s*quotation|quotation|purchase\s*invoice|payment\s*breakdown|payment\s*mode|authorized\s*signatory|thank\s*you(?:\s*for\s*your\s*business)?|paid|not\s*paid|delivered|not\s*delivered)\b/i;
+
+/** URLs, Viber section headers, and ellipsis summaries that do not end on a word boundary. */
+const NON_ITEM_URL_OR_HEADER_RE =
+  /^(?:https?:\/\/|www\.|items\s*\(\d+\)\s*:?|invoice\s*pdf\b|\.{2,3}\s*and\s+\d+\s+more\s+item)/i;
 
 const TABLE_HEADER_RE =
   /^(?:sl\.?\s*no\.?|s\/n|#|product(?:\s*description)?|item(?:\s*description)?|description)\b.*(?:qty|quantity|rate|packing|amount|total)/i;
 
 const SUMMARY_LINE_RE =
   /^(?:total\s*rate|sub\s*total|subtotal|total\s*gst(?:\s*tax)?|gst\s*total|tax\s*total|grand\s*total|net\s*total|balance\s*due|exchange\s*rate|1\s*usd\s*=)\b/i;
+
+const stripMarkdownFormatting = (s: string): string =>
+  String(s || "")
+    .replace(/^\*+/, "")
+    .replace(/\*+$/, "")
+    .replace(/^_+/, "")
+    .replace(/_+$/, "")
+    .trim();
+
+/** Parse our own Viber share invoice/quotation/delivery-note bullet lines:
+ *  e.g. "• 10 (10KG-CASE) x GINGER-10X1-CHINA — MVR 4,500.00"
+ *  e.g. "• 2 x ONION-25X1-BAG — MVR 1,000.00"
+ *  e.g. "• 5 (12X200G) x NESCAFE-12X200G PKT"
+ */
+function parseViberInvoiceBulletRow(line: string): SalesOrderSlipExtractedItem | null {
+  const m = line.match(
+    /^[•\-*]\s*(\d+(?:\.\d+)?)\s*(?:\(([^)]+)\)\s*)?[x×]\s+(.+?)(?:\s*[—–\-]\s*(?:(?:mvr|rf|usd|\$)\s*)?(\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?|\d+(?:\.\d{1,4})?))?\s*$/i
+  );
+  if (!m) return null;
+  const quantity = Number(m[1]) || 0;
+  const packingType = (m[2] || "").trim();
+  const rawName = (m[3] || "").trim();
+  const totalRate = m[4] ? parseSlipAmount(m[4]) : 0;
+  if (quantity <= 0 || rawName.length < 2) return null;
+  const rate = totalRate > 0 ? round2(totalRate / quantity) : 0;
+  return {
+    rawName,
+    packingType: packingType || undefined,
+    quantity,
+    rate,
+    totalRate: totalRate > 0 ? totalRate : undefined,
+  };
+}
+
+/** Build a sample Invoice or Quotation text block matching our exact print/Viber pattern. */
+export function getOrderSlipSamplePlaceholder(kind: "invoice" | "quotation" = "invoice"): string {
+  const title = kind === "quotation" ? "SALES QUOTATION" : "TAX INVOICE";
+  const docNo = kind === "quotation" ? "QTN-584096" : "INV-779221";
+  return [
+    "Paste Tax Invoice, Sales Quotation, Viber message, or WhatsApp order list, e.g.:",
+    `${title}`,
+    "Customer Details:",
+    "BANDAHAGE",
+    `Bill #: ${docNo}`,
+    "Date: 28/12/2026",
+    "Payment: CASH",
+    "Product | Packing Type | Quantity | Rate | GST Amt | Expiry Date | Total Rate",
+    "GINGER-10X1-CHINA | 10KG-CASE | 10 | 450.00 | 0.00 | 28/12/2027 | 4,500.00",
+  ].join("\n");
+}
 
 const DATE_OR_NA_TOKEN_RE = /^(?:\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4}|\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|n\/?a|-+|—)$/i;
 const NUM_TOKEN_RE = /^(?:(?:mvr|rf|usd|\$)\s*)?\d{1,3}(?:,\d{3})*(?:\.\d+)?$|^(?:(?:mvr|rf|usd|\$)\s*)?\d+(?:\.\d+)?$/i;
@@ -299,6 +355,8 @@ export function parseSalesOrderSlipText(rawText: string): SalesOrderSlipExtracte
     .filter((l) => l.length >= 1);
 
   const items: SalesOrderSlipExtractedItem[] = [];
+  let documentKind: "invoice" | "quotation" | "delivery_note" | null = null;
+  let hasStructuredInvoiceRows = false;
   let customerName: string | null = null;
   let customerAddress: string | null = null;
   let customerPhone: string | null = null;
@@ -318,9 +376,21 @@ export function parseSalesOrderSlipText(rawText: string): SalesOrderSlipExtracte
   let expectBankDetailsOnNextLine = false;
 
   for (let i = 0; i < rawLines.length; i++) {
-    const line = rawLines[i];
+    const line = stripMarkdownFormatting(rawLines[i]);
+    if (!line) continue;
 
-    // Multi-line label handoffs from Sales Invoice print/PDF format
+    // Detect document heading pattern (TAX INVOICE vs SALES QUOTATION vs DELIVERY NOTE)
+    if (!documentKind) {
+      if (/\bsales\s*quotation\b|\bquotation\s*#/i.test(line)) {
+        documentKind = "quotation";
+      } else if (/\bdelivery\s*note\b/i.test(line)) {
+        documentKind = "delivery_note";
+      } else if (/\b(?:tax\s*invoice|sales\s*invoice)\b/i.test(line)) {
+        documentKind = "invoice";
+      }
+    }
+
+    // Multi-line label handoffs from Sales Invoice / Quotation print/PDF format
     if (expectBankDetailsOnNextLine) {
       expectBankDetailsOnNextLine = false;
       if (/^(?:ac\s*no|account|bml|mib|\d{8,})/i.test(line)) continue;
@@ -330,9 +400,9 @@ export function parseSalesOrderSlipText(rawText: string): SalesOrderSlipExtracte
       if (
         !OWN_COMPANY_OR_CHROME_RE.test(line) &&
         !TABLE_HEADER_RE.test(line) &&
-        !/^(?:address|phone|tel|gstin|tin|bill\s*#|date|reference|payment)\s*[:#]/i.test(line)
+        !/^(?:address|phone|tel|gstin|tin|bill\s*#|quotation\s*#|date|reference|payment)\s*[:#]/i.test(line)
       ) {
-        customerName = line.replace(/\s*\(?\s*bill\s*#.*$/i, "").trim();
+        customerName = line.replace(/\s*\(?\s*(?:bill|quotation)\s*#.*$/i, "").trim();
         continue;
       }
     }
@@ -359,10 +429,20 @@ export function parseSalesOrderSlipText(rawText: string): SalesOrderSlipExtracte
       continue;
     }
 
-    // Inline Bill # / Invoice #
-    const billMatch = line.match(/\b(?:bill|invoice|inv|qtn|dn)\s*#\s*[:\-]?\s*([A-Za-z0-9\-\/]+)/i);
-    if (billMatch && /^(?:bill|invoice|sales\s*invoice|tax\s*invoice|delivery\s*note|quotation)/i.test(line)) {
+    // Inline Bill # / Invoice # / Quotation # (including Viber heading "*SALES QUOTATION #QTN-584096*" or "*TAX INVOICE #INV-123*")
+    const billMatch = line.match(
+      /\b(?:bill|invoice|inv|qtn|dn|sales\s*quotation|quotation|tax\s*invoice|sales\s*invoice|delivery\s*note)\s*#\s*[:\-]?\s*([A-Za-z0-9\-\/]+)/i
+    );
+    if (
+      billMatch &&
+      /^(?:bill|invoice|sales\s*invoice|tax\s*invoice|delivery\s*note|sales\s*quotation|quotation)/i.test(line)
+    ) {
       invoiceNo = billMatch[1].trim();
+      if (!documentKind) {
+        if (/^qtn/i.test(invoiceNo) || /quotation/i.test(line)) documentKind = "quotation";
+        else if (/^(?:dn|dln)/i.test(invoiceNo) || /delivery\s*note/i.test(line)) documentKind = "delivery_note";
+        else documentKind = "invoice";
+      }
       const inlineDate = line.match(/\bdate\s*[:\-]\s*(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4}|\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2})/i);
       if (inlineDate) {
         const iso = normalizeSlipDateToIso(inlineDate[1]);
@@ -457,8 +537,13 @@ export function parseSalesOrderSlipText(rawText: string): SalesOrderSlipExtracte
       continue;
     }
 
-    // Skip company chrome, table headers, bank lines, and greeting noise
-    if (OWN_COMPANY_OR_CHROME_RE.test(line) || TABLE_HEADER_RE.test(line) || SUMMARY_LINE_RE.test(line)) {
+    // Skip company chrome, URLs, table headers, bank lines, and greeting noise
+    if (
+      OWN_COMPANY_OR_CHROME_RE.test(line) ||
+      NON_ITEM_URL_OR_HEADER_RE.test(line) ||
+      TABLE_HEADER_RE.test(line) ||
+      SUMMARY_LINE_RE.test(line)
+    ) {
       continue;
     }
     if (
@@ -469,10 +554,19 @@ export function parseSalesOrderSlipText(rawText: string): SalesOrderSlipExtracte
       continue;
     }
 
-    // 1. Try structured Sales Invoice row first
+    // 1. Try structured Sales Invoice / Quotation table row first
     const tableItem = parseSalesInvoiceTableRow(line);
     if (tableItem) {
+      hasStructuredInvoiceRows = true;
       items.push(tableItem);
+      continue;
+    }
+
+    // 1b. Try our Viber Invoice / Quotation / Delivery Note bullet format
+    const viberBulletItem = parseViberInvoiceBulletRow(line);
+    if (viberBulletItem) {
+      hasStructuredInvoiceRows = true;
+      items.push(viberBulletItem);
       continue;
     }
 
@@ -546,6 +640,8 @@ export function parseSalesOrderSlipText(rawText: string): SalesOrderSlipExtracte
   }
 
   return {
+    documentKind,
+    hasStructuredInvoiceRows,
     customerName,
     customerAddress,
     customerPhone,

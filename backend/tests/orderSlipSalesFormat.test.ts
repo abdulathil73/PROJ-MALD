@@ -247,10 +247,31 @@ test("AIOrderSlipScannerModal renders Sales Invoice format header & totals, and 
   assert.ok(html.includes("CUSTOMER DETAILS"), "Modal header must show CUSTOMER DETAILS");
   assert.ok(html.includes("PAYMENT MODE"), "Modal header must show PAYMENT MODE");
   assert.ok(html.includes("REFERENCE / BILL #"), "Modal header must show REFERENCE / BILL #");
-  assert.ok(html.includes("Total Rate (MVR)"), "Modal footer must show Total Rate (MVR)");
+  assert.ok(html.includes("Total Rate"), "Modal footer must show Total Rate");
   assert.ok(html.includes("Total GST"), "Modal footer must show Total GST");
-  assert.ok(html.includes("Grand Total (MVR)"), "Modal footer must show Grand Total (MVR)");
+  assert.ok(html.includes("Grand Total"), "Modal footer must show Grand Total");
   assert.ok(html.includes('accept="image/*,application/pdf,.pdf"'), "Modal must accept both images and PDFs");
+
+  // Quotation mode renders Sales Quotation pattern
+  const qtnHtml = renderToStaticMarkup(
+    React.createElement(AIOrderSlipScannerModal, {
+      isOpen: true,
+      onClose: () => {},
+      initialTab: "text",
+      transactionType: "quotation",
+      users: [{ id: "u1", employeeName: "Ali Staff", username: "ali", role: "Sales" }],
+      products: [],
+      customers: [{ id: "c1", name: "BANDAHAGE", phone: "+9609950058", gstNo: "1138867GST501" } as any],
+      entries: [],
+      activeCompanyId: "city_sales",
+      onConfirmAndLoadCart: () => {},
+    })
+  );
+  assert.ok(qtnHtml.includes("Order Slip Text Paste (Sales Quotation Pattern)"), "Text paste in Quotation mode must match Sales Quotation pattern");
+  assert.ok(qtnHtml.includes("QUOTATION DATE"), "Quotation mode must label date as QUOTATION DATE");
+  assert.ok(qtnHtml.includes("SALES QUOTATION LINE ITEMS"), "Quotation mode must label line items as SALES QUOTATION LINE ITEMS");
+  assert.ok(qtnHtml.includes("CONFIRM &amp; LOAD TO SALES QUOTATION"), "Quotation mode CTA must confirm into Sales Quotation");
+  assert.ok(qtnHtml.includes("-- Select Staff --"), "Created users must populate searchable Sales Staff picker");
 
   // Verify SalesPage handleConfirmOrderSlipScan no longer hardcodes gstPercent: 0
   const salesSrc = fs.readFileSync(

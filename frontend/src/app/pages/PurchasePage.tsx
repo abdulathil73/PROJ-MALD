@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import PaymentStamp from "../components/PaymentStamp";
 import DeliveryItemsTable, { deliveryRowTint } from "../components/DeliveryItemsTable";
-import { Package, SlidersHorizontal, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CircleCheck, Receipt, History, PackageCheck, Activity, CreditCard, FileCheck } from "lucide-react";
+import DeliveryPhotoViewerModal from "../components/DeliveryPhotoViewerModal";
+import { getEntryDeliveryPhotos, type EntryPhotoAttachment } from "../utils/deliveryPhotoUtils";
+import { Camera, Package, SlidersHorizontal, Search, Plus, CheckCheck, Truck, RefreshCw, Printer, X, Trash2, Keyboard, Lock, User, Edit, Filter, CircleCheck, Receipt, History, PackageCheck, Activity, CreditCard, FileCheck } from "lucide-react";
 import { toast } from "sonner";
 import type { Godown, Category, Product, Customer, Supplier, InvoiceItem, StockEntry, Voucher, Analytics, ProductSuggestionItem } from "../types";
 import { getPackingMultiplier, getProductRecordedBuyPrice, formatPackedStock, formatStockQty } from "../packingUtils";
@@ -33,12 +35,13 @@ import {
 
 // ─── Purchase Billing Dashboard (Split Screen & Popup Details Flow) ────────────
 
-function PurchasePage({ products = [], suppliers = [], customers = [], entries = [], users, activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onAddSupplier, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", activeEditRecord, setActiveEditRecord, onViewInvoice, onUpdateDeliveryStatus, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
+function PurchasePage({ products = [], suppliers = [], customers = [], entries = [], users, activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onAddSupplier, isInvoiceOpen, paymentType, setPaymentType, setPage, darkMode, setDarkMode, transactionType = "billing", activeEditRecord, setActiveEditRecord, onViewInvoice, onUpdateDeliveryStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
   users?: { id: string; employeeName?: string; username: string; role: string }[];
   onUpdateEntry?: (id: string, updates: Partial<StockEntry> & Record<string, any>) => Promise<StockEntry | null>;
   onDeleteEntry?: (id: string) => Promise<boolean>;
   onUpdateDeliveryStatus?: (id: string, status: "delivered" | "not_delivered" | "", targetGodown?: string, targetProductId?: string, targetItemIndex?: number) => void;
+  onUpdateDeliveryPhoto?: (id: string, itemIndex: number, url: string) => void;
   onViewInvoice?: (invoice: StockEntry) => void;
   products?: Product[];
   suppliers?: Supplier[];
@@ -336,6 +339,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const [note, setNote] = useDraftState(`${__draftScope}.note`, "");
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useDraftState(`${__draftScope}.supplierInvoiceNo`, "");
   const [deliveryStatus, setDeliveryStatus] = useDraftState<"delivered" | "not_delivered">(`${__draftScope}.deliveryStatus`, "not_delivered");
+  const [photoViewerState, setPhotoViewerState] = useState<{ photos: EntryPhotoAttachment[]; title?: string } | null>(null);
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
   
   // Cart Items State
@@ -2309,6 +2313,28 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                 <Edit size={14} />
                               </button>
                             )}
+                            {(() => {
+                              const entryPhotos = getEntryDeliveryPhotos(e, entries, products);
+                              if (entryPhotos.length === 0) return null;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={(ev) => {
+                                    ev.stopPropagation();
+                                    setPhotoViewerState({
+                                      photos: entryPhotos,
+                                      title: `${pageTitle} #${e.invoiceNo || e.id.slice(0, 6)}`,
+                                    });
+                                  }}
+                                  className="h-7 px-1.5 inline-flex items-center justify-center gap-1 rounded-md shadow-sm cursor-pointer transition-colors bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold"
+                                  title={`View ${entryPhotos.length} attached photo${entryPhotos.length === 1 ? "" : "s"}`}
+                                  aria-label={`View attached photos for ${e.invoiceNo || e.id.slice(0, 6)}`}
+                                >
+                                  <Camera size={13} />
+                                  <span>{entryPhotos.length}</span>
+                                </button>
+                              );
+                            })()}
                             <button
                               type="button"
                               onClick={(ev) => { ev.stopPropagation(); onViewInvoice && onViewInvoice(e); }}
@@ -2381,10 +2407,12 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                                   entry={e}
                                   items={eItems}
                                   products={products}
+                                  allEntries={entries}
                                   readOnly={isReadOnlyAll}
                                   verb="Received"
-                                  allowPhoto={false}
+                                  allowPhoto={true}
                                   onUpdateStatus={onUpdateDeliveryStatus}
+                                  onUpdatePhoto={onUpdateDeliveryPhoto}
                                 />
                               </div>
                             </td>
@@ -2412,6 +2440,13 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             </button>
           </div>
         )}
+        {photoViewerState && (
+          <DeliveryPhotoViewerModal
+            photos={photoViewerState.photos}
+            title={photoViewerState.title}
+            onClose={() => setPhotoViewerState(null)}
+          />
+        )}
       </div>
     );
   }
@@ -2424,18 +2459,37 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           <span className="text-xs tabular-nums text-foreground font-bold sm:pl-1 truncate max-w-full">
             Purchase POS Console ({pageTitle})
           </span>
-          {editingEntryId && (
-            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
-              <span>Editing #{editingInvoiceNo || editingEntryId.slice(0, 8)}</span>
-              <button
-                type="button"
-                onClick={() => { clearPurchaseForm(); toast.info("Exited edit mode — ready for a new bill."); }}
-                className="ml-1 px-1.5 py-0.2 rounded bg-card hover:bg-secondary text-foreground border border-border text-[10px] font-semibold cursor-pointer"
-              >
-                Cancel Edit
-              </button>
-            </div>
-          )}
+          {editingEntryId && (() => {
+            const editingEntry = entries.find((x) => x && x.id === editingEntryId);
+            const editPhotos = getEntryDeliveryPhotos(editingEntry, entries, products);
+            return (
+              <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
+                <span>Editing #{editingInvoiceNo || editingEntryId.slice(0, 8)}</span>
+                {editPhotos.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPhotoViewerState({
+                        photos: editPhotos,
+                        title: `${pageTitle} #${editingInvoiceNo || editingEntryId.slice(0, 8)}`,
+                      })
+                    }
+                    className="px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    title="View attached photos"
+                  >
+                    <Camera size={11} /> Photos ({editPhotos.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { clearPurchaseForm(); toast.info("Exited edit mode — ready for a new bill."); }}
+                  className="ml-1 px-1.5 py-0.2 rounded bg-card hover:bg-secondary text-foreground border border-border text-[10px] font-semibold cursor-pointer"
+                >
+                  Cancel Edit
+                </button>
+              </div>
+            );
+          })()}
           <button
             type="button"
             onClick={() => {
@@ -3633,6 +3687,13 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           toast.success(`Added ${items.length} voice item(s) to ${pageTitle} cart!`);
         }}
       />
+      {photoViewerState && (
+        <DeliveryPhotoViewerModal
+          photos={photoViewerState.photos}
+          title={photoViewerState.title}
+          onClose={() => setPhotoViewerState(null)}
+        />
+      )}
     </div>
   );
 }

@@ -1,7 +1,9 @@
 import { useState, useEffect, useMemo } from "react";
-import { Search, RefreshCw, Keyboard, Download, Filter, ShieldAlert, MessageSquare, Send, Copy, Activity, Mail } from "lucide-react";
+import { Camera, Search, RefreshCw, Keyboard, Download, Filter, ShieldAlert, MessageSquare, Send, Copy, Activity, Mail } from "lucide-react";
 import { toast } from "sonner";
 import CreditAutoRemindersPanel from "../components/CreditAutoRemindersPanel";
+import DeliveryPhotoViewerModal from "../components/DeliveryPhotoViewerModal";
+import { getEntryDeliveryPhotos, type EntryPhotoAttachment } from "../utils/deliveryPhotoUtils";
 import type { Customer, StockEntry } from "../types";
 import {
   PRECONFIGURED_COMPANIES, fmt, formatDDMMYYYY
@@ -86,6 +88,7 @@ function CreditRecoveryPage({
   const [settings, setSettings] = useState<RecoverySettings | null>(null);
   const [broadcasting, setBroadcasting] = useState(false);
   const [recordingId, setRecordingId] = useState<string | null>(null);
+  const [photoViewerState, setPhotoViewerState] = useState<{ photos: EntryPhotoAttachment[]; title?: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -852,13 +855,34 @@ function CreditRecoveryPage({
                           </div>
                         </td>
                         <td className="px-3 py-2 text-center">
-                          <button
-                            type="button"
-                            onClick={() => onViewInvoice?.(e)}
-                            className="px-2 py-1 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded text-[10px] font-semibold"
-                          >
-                            View
-                          </button>
+                          <div className="inline-flex items-center justify-center gap-1">
+                            {(() => {
+                              const entryPhotos = getEntryDeliveryPhotos(e, entries);
+                              if (entryPhotos.length === 0) return null;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPhotoViewerState({
+                                      photos: entryPhotos,
+                                      title: `Invoice #${e.invoiceNo || e.id.slice(0, 6)}`,
+                                    })
+                                  }
+                                  className="px-1.5 py-1 bg-sky-600 hover:bg-sky-700 text-white rounded text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                  title={`View ${entryPhotos.length} attached delivery photo${entryPhotos.length === 1 ? "" : "s"}`}
+                                >
+                                  <Camera size={11} /> {entryPhotos.length}
+                                </button>
+                              );
+                            })()}
+                            <button
+                              type="button"
+                              onClick={() => onViewInvoice?.(e)}
+                              className="px-2 py-1 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded text-[10px] font-semibold cursor-pointer"
+                            >
+                              View
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -869,6 +893,13 @@ function CreditRecoveryPage({
           ))
         )}
       </div>
+      {photoViewerState && (
+        <DeliveryPhotoViewerModal
+          photos={photoViewerState.photos}
+          title={photoViewerState.title}
+          onClose={() => setPhotoViewerState(null)}
+        />
+      )}
     </div>
   );
 }

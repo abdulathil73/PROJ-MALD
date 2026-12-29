@@ -375,24 +375,24 @@ export async function scanOrderSlipAI(
         totalRate?: number | null;
       }>;
     }>({
-      prompt: `Extract wholesale trading Sales Order Slip / Sales Invoice data from the provided ${
+      prompt: `Extract wholesale trading Sales Order Slip / Tax Invoice / Sales Quotation data from the provided ${
         imageBase64 ? (isPdf ? "PDF document" : "image") : "text"
-      } following our exact Sales Invoice pattern:
+      } following our exact Tax Invoice & Sales Quotation pattern:
 
-SALES INVOICE FORMAT RULES:
-1. Seller Header (TOP): Our own company names (e.g. "CITY SALES PVT LTD", "F&B EVENING STORE PVT LTD", "F&B FIHARA PVT LTD", "ANNLEE") and "BANK DETAILS" ("AC NO. ...") are NOT the customer and NOT product items.
+TAX INVOICE & SALES QUOTATION FORMAT RULES:
+1. Seller Header (TOP): Our own company names & addresses (e.g. "CITY SALES PVT LTD", "M.MOOSUM BAHAARU, GROUND FLOOR, MALE", "F&B EVENING STORE PVT LTD", "H. Coral Reef", "F&B FIHARA PVT LTD", "Ameenee Magu", "ANNLEE", "Hithigas Magu") and "BANK DETAILS" ("AC NO. ...") are NOT the customer and NOT product items.
 2. Customer Details: Extract customerName (from "Customer Details" / "Customer Name" / "Customer"), customerAddress, customerPhone, and customerGstin.
-3. Document Metadata: Extract invoiceNo ("Bill #" / "Invoice #"), date (convert DD/MM/YYYY to ISO YYYY-MM-DD), reference / poNumber ("Reference:" / "LPO" / "PO #"), salesPerson, and paymentType ("cash", "credit", "transfer", or "card" from "Payment Mode" / "Payment Breakdown").
-4. Line Items Table (matching our Sales Invoice columns: Product | Packing Type | Quantity | Rate | GST Amt | Expiry Date | Total Rate):
+3. Document Metadata: Extract invoiceNo ("Bill #" / "Invoice #" / "Quotation #"), date (convert DD/MM/YYYY to ISO YYYY-MM-DD), reference / poNumber ("Reference:" / "LPO" / "PO #"), salesPerson, and paymentType ("cash", "credit", "transfer", or "card" from "Payment:" / "Payment Mode" / "Payment Breakdown").
+4. Line Items Table (matching our Tax Invoice & Sales Quotation columns: Product | Packing Type | Quantity | Rate | GST Amt | Expiry Date | Total Rate):
    - rawName: Product name / description only (do not include qty or prices in rawName).
-   - packingType: Packing Type column value (e.g. "25KG-BAG", "12X200G", "1KG", "1PKT", "1CTN") or pack unit if written inline.
+   - packingType: Packing Type column value (e.g. "25KG-BAG", "10KG-CASE", "12X200G", "1KG", "1PKT", "1CTN") or pack unit if written inline.
    - quantity: Numeric quantity ONLY.
    - rate: Unit Rate (excluding GST) as a plain number (strip commas and currency symbols).
    - gstAmount: Line GST Amt as a plain number (0 if 0.00 or tax-free).
    - gstPercent: GST percentage if shown or derivable from gstAmount / totalRate * 100 (e.g. 0, 8, 12).
    - expiryDate: Convert DD/MM/YYYY to ISO YYYY-MM-DD (null if N/A or absent).
    - totalRate: Line Total Rate (Qty * Rate, excluding GST) as a plain number.
-5. Footer Totals: Extract subTotal ("Total Rate (MVR)"), totalGst ("Total GST"), and grandTotal ("Grand Total (MVR)") as plain numbers.
+5. Footer Totals: Extract subTotal ("Total Rate"), totalGst ("Total GST"), and grandTotal ("Grand Total") as plain numbers.
 Also handle informal handwritten or WhatsApp/Viber order lists cleanly into the same fields.${
         combinedText ? `\n\nEXTRACTED / PASTED TEXT:\n"""\n${combinedText.slice(0, 8000)}\n"""` : ""
       }`,

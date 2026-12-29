@@ -17,6 +17,8 @@ import {
   HelpCircle,
   ClipboardPaste,
   AlignLeft,
+  Lock,
+  User,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Customer, Product, StockEntry } from "../types";
@@ -33,6 +35,7 @@ import {
 } from "../utils/appUtils";
 import {
   computeSalesOrderSlipTotals,
+  getOrderSlipSamplePlaceholder,
   matchCustomerInSalesDirectory,
   normalizeSlipDateToIso,
   normalizeSlipPaymentType,
@@ -43,6 +46,10 @@ import {
   type SalesOrderSlipExtractedData,
   type SalesOrderSlipExtractedItem,
 } from "../utils/orderSlipUtils";
+import {
+  divideSalesPriceBy108,
+  formatDividedSalesPrice,
+} from "../utils/salesPriceUtils";
 import { isCashOnlyCustomerName } from "../utils/splitPaymentUtils";
 import { preparePdfPageImagesIfScanned } from "../utils/pdfClientHelper";
 import { DDMMYYYYDateInput } from "./SharedWidgets";
@@ -51,7 +58,10 @@ import { Select } from "./SearchableSelect";
 export type { Product, Customer };
 export type VerifiedItem = ResolvedOrderSlipItem;
 
+export type OrderSlipDocumentMode = "billing" | "quotation";
+
 export interface OrderSlipConfirmPayload {
+  targetTransactionType?: OrderSlipDocumentMode;
   customer?: Customer;
   customerSearchName?: string;
   customerPhone?: string;
@@ -82,6 +92,8 @@ interface AIOrderSlipScannerModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialTab?: "image" | "text";
+  transactionType?: "billing" | "quotation" | "delivery_note" | "credit_note" | "stock_transfer";
+  users?: { id: string; employeeName?: string; username: string; role: string }[];
   products: Product[];
   customers: Customer[];
   entries?: StockEntry[];
@@ -95,27 +107,35 @@ export default function AIOrderSlipScannerModal({
   isOpen,
   onClose,
   initialTab = "image",
+  transactionType = "billing",
+  users = [],
   products = [],
   customers = [],
   entries = [],
   activeCompanyId,
   onConfirmAndLoadCart,
 }: AIOrderSlipScannerModalProps) {
+  const defaultDocMode: OrderSlipDocumentMode =
+    transactionType === "quotation" ? "quotation" : "billing";
+
   const [activeTab, setActiveTab] = useState<"image" | "text">(initialTab);
+  const [docMode, setDocMode] = useState<OrderSlipDocumentMode>(defaultDocMode);
+  const [docModePinnedByUser, setDocModePinnedByUser] = useState(false);
   const [orderText, setOrderText] = useState<string>("");
+  const [pasteBoxCollapsed, setPasteBoxCollapsed] = useState<boolean>(false);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [uploadedFileName, setUploadedFileName] = useState<string>("");
   const [uploadedIsPdf, setUploadedIsPdf] = useState<boolean>(false);
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgressMessage, setScanProgressMessage] = useState(
-    "Reading order slip in Sales Invoice format..."
+    "Reading order slip in Invoice / Quotation format..."
   );
 
-  // Zoom & Pan state
+  // Zoom & Rotation state (Photo / PDF tab)
   const [zoomLevel, setZoomLevel] = useState(1);
   const [rotation, setRotation] = useState(0);
 
-  // Extracted Header Info (Sales Invoice Format)
+  // Extracted Header Info (Exact Sales Invoice / Sales Quotation Pattern)
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
   const [guestCustomerName, setGuestCustomerName] = useState<string>("");
   const [extractedCustomerAddress, setExtractedCustomerAddress] = useState<string>("");
@@ -127,14 +147,33 @@ export default function AIOrderSlipScannerModal({
   const [invoiceNo, setInvoiceNo] = useState<string>("");
   const [orderDate, setOrderDate] = useState<string>(new Date().toISOString().split("T")[0]);
 
-  // Verified Items Array (Sales Invoice columns: Product | Packing Type | Quantity | Rate | GST Amt | Expiry Date | Total Rate + Godown)
+  // Verified Items Array (Sales Invoice / Quotation columns)
   const [items, setItems] = useState<ResolvedOrderSlipItem[]>([]);
+  // Optional GST-inclusive Price (÷1.08) inputs keyed by row id — identical to Sales Billing & Quotation
+  const [inclusivePriceInputs, setInclusivePriceInputs] = useState<Record<string, string>>({});
+
   const companyGodowns = useMemo(() => {
     const list = getCompanyGodowns(activeCompanyId);
     return list.length > 0 ? list : ["CGD"];
   }, [activeCompanyId]);
   const [bulkGodown, setBulkGodown] = useState<string>("");
   const [bulkExpiryDate, setBulkExpiryDate] = useState<string>("");
+
+  const staffOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{ name: string; role?: string }> = [];
+    for (const u of users || []) {
+      const n = String(u?.employeeName || u?.username || "").trim();
+      if (!n || seen.has(n.toLowerCase())) continue;
+      seen.add(n.toLowerCase());
+      list.push({ name: n, role: u?.role });
+    }
+    const currentSp = salesPerson.trim();
+    if (currentSp && !seen.has(currentSp.toLowerCase())) {
+      list.unshift({ name: currentSp });
+    }
+    return list;
+  }, [users, salesPerson]);
 
   const applyGodownToAll = (g: string) => {
     setBulkGodown(g);
@@ -164,23 +203,29 @@ export default function AIOrderSlipScannerModal({
   const resolvedPartnerGstin = selectedCustomerObj?.gstNo || extractedCustomerGstin;
   const cashOnlyCustomer = isCashOnlyCustomerName(resolvedPartnerName);
 
+  const docLabel = docMode === "quotation" ? "Sales Quotation" : "Tax Invoice";
+  const docLabelUpper = docMode === "quotation" ? "SALES QUOTATION" : "TAX INVOICE";
+
   useEffect(() => {
     if (cashOnlyCustomer && paymentType === "credit") {
       setPaymentType("cash");
     }
   }, [cashOnlyCustomer, paymentType]);
 
-  // Sync active tab whenever modal opens
+  // Sync active tab & document mode whenever modal opens
   useEffect(() => {
     if (!isOpen) return;
     setActiveTab(initialTab);
+    setDocMode(transactionType === "quotation" ? "quotation" : "billing");
+    setDocModePinnedByUser(false);
+    setPasteBoxCollapsed(false);
     if (initialTab === "text") {
       const t = setTimeout(() => textAreaRef.current?.focus(), 60);
       return () => clearTimeout(t);
     }
-  }, [isOpen, initialTab]);
+  }, [isOpen, initialTab, transactionType]);
 
-  // Focus and Paste Listener for Ctrl+V (supports images, PDFs, and plain text Sales Invoice / Order Slip)
+  // Focus and Paste Listener for Ctrl+V (supports images, PDFs, and plain text Invoice / Quotation / Order Slip)
   useEffect(() => {
     if (!isOpen) return;
 
@@ -251,6 +296,7 @@ export default function AIOrderSlipScannerModal({
     reference,
     invoiceNo,
     orderDate,
+    docMode,
   ]);
 
   if (!isOpen) return null;
@@ -259,6 +305,11 @@ export default function AIOrderSlipScannerModal({
     extractedLines: SalesOrderSlipExtractedItem[],
     meta: Omit<SalesOrderSlipExtractedData, "items">
   ) => {
+    if (!docModePinnedByUser && meta.documentKind) {
+      if (meta.documentKind === "quotation") setDocMode("quotation");
+      else if (meta.documentKind === "invoice") setDocMode("billing");
+    }
+
     const matchedCust = matchCustomerInSalesDirectory(
       {
         customerName: meta.customerName,
@@ -291,7 +342,9 @@ export default function AIOrderSlipScannerModal({
     const normalizedPay = normalizeSlipPaymentType(meta.paymentType);
     if (normalizedPay) {
       const targetName = matchedCust?.name || meta.customerName || "";
-      setPaymentType(normalizedPay === "credit" && isCashOnlyCustomerName(targetName) ? "cash" : normalizedPay);
+      setPaymentType(
+        normalizedPay === "credit" && isCashOnlyCustomerName(targetName) ? "cash" : normalizedPay
+      );
     }
 
     const verifiedList = extractedLines.map((it, idx) =>
@@ -306,6 +359,7 @@ export default function AIOrderSlipScannerModal({
     );
 
     setItems(verifiedList);
+    setInclusivePriceInputs({});
     return verifiedList;
   };
 
@@ -329,16 +383,18 @@ export default function AIOrderSlipScannerModal({
   const triggerTextScan = async (rawText: string) => {
     const trimmed = rawText.trim();
     if (!trimmed) {
-      toast.error("Please paste or type an order slip / Sales Invoice text first.");
+      toast.error(`Please paste or type an order slip / ${docLabel} text first.`);
       return;
     }
 
     setIsScanning(true);
-    setScanProgressMessage("Extracting Sales Invoice fields from order text...");
+    setScanProgressMessage(`Extracting ${docLabel} fields from pasted text...`);
 
     const localParsed = parseSalesOrderSlipText(trimmed);
     let extractedLines: SalesOrderSlipExtractedItem[] = [];
     const meta: Omit<SalesOrderSlipExtractedData, "items"> = {
+      documentKind: localParsed.documentKind,
+      hasStructuredInvoiceRows: localParsed.hasStructuredInvoiceRows,
       customerName: localParsed.customerName,
       customerAddress: localParsed.customerAddress,
       customerPhone: localParsed.customerPhone,
@@ -354,46 +410,59 @@ export default function AIOrderSlipScannerModal({
       grandTotal: localParsed.grandTotal,
     };
 
-    try {
-      const res = await fetch("/api/ai/scan-order-slip", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: trimmed }),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        if (data.customerName) meta.customerName = data.customerName;
-        if (data.customerAddress) meta.customerAddress = data.customerAddress;
-        if (data.customerPhone) meta.customerPhone = data.customerPhone;
-        if (data.customerGstin) meta.customerGstin = data.customerGstin;
-        if (data.invoiceNo) meta.invoiceNo = data.invoiceNo;
-        if (data.date) meta.date = data.date;
-        if (data.salesPerson) meta.salesPerson = data.salesPerson;
-        if (data.reference) meta.reference = data.reference;
-        if (data.poNumber) meta.poNumber = data.poNumber;
-        const pMode = normalizeSlipPaymentType(data.paymentType);
-        if (pMode) meta.paymentType = pMode;
-        if (data.items && Array.isArray(data.items) && data.items.length > 0) {
-          extractedLines = data.items;
-        }
-      }
-    } catch (err) {
-      console.warn("Backend text order extraction fallback:", err);
-    }
-
-    if (extractedLines.length === 0) {
+    // Fast path: if the pasted text already matches our structured Tax Invoice / Sales Quotation / Viber format,
+    // use deterministic extraction immediately with zero latency or AI distortion.
+    if (localParsed.hasStructuredInvoiceRows && localParsed.items.length > 0) {
       extractedLines = localParsed.items;
+    } else {
+      try {
+        const res = await fetch("/api/ai/scan-order-slip", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: trimmed }),
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          if (data.customerName) meta.customerName = data.customerName;
+          if (data.customerAddress) meta.customerAddress = data.customerAddress;
+          if (data.customerPhone) meta.customerPhone = data.customerPhone;
+          if (data.customerGstin) meta.customerGstin = data.customerGstin;
+          if (data.invoiceNo) meta.invoiceNo = data.invoiceNo;
+          if (data.date) meta.date = data.date;
+          if (data.salesPerson) meta.salesPerson = data.salesPerson;
+          if (data.reference) meta.reference = data.reference;
+          if (data.poNumber) meta.poNumber = data.poNumber;
+          const pMode = normalizeSlipPaymentType(data.paymentType);
+          if (pMode) meta.paymentType = pMode;
+          if (data.items && Array.isArray(data.items) && data.items.length > 0) {
+            extractedLines = data.items;
+          }
+        }
+      } catch (err) {
+        console.warn("Backend text order extraction fallback:", err);
+      }
+
+      if (extractedLines.length === 0) {
+        extractedLines = localParsed.items;
+      }
     }
 
     if (extractedLines.length > 0) {
       const verifiedList = applyExtractedOrderData(extractedLines, meta);
+      setPasteBoxCollapsed(true);
+      const effectiveKind =
+        !docModePinnedByUser && meta.documentKind === "quotation"
+          ? "Sales Quotation"
+          : !docModePinnedByUser && meta.documentKind === "invoice"
+          ? "Tax Invoice"
+          : docLabel;
       toast.success(
-        `Extracted ${verifiedList.length} item${verifiedList.length === 1 ? "" : "s"} in Sales Invoice format.`
+        `Extracted ${verifiedList.length} item${verifiedList.length === 1 ? "" : "s"} in ${effectiveKind} format.`
       );
     } else {
       toast.error(
-        "Could not find product lines in the text. Paste a Sales Invoice or format each item on its own line."
+        "Could not find product lines in the text. Paste a Tax Invoice, Sales Quotation, or format each item on its own line."
       );
       setItems([]);
     }
@@ -410,7 +479,7 @@ export default function AIOrderSlipScannerModal({
       }
       const clipText = (await navigator.clipboard.readText())?.trim();
       if (!clipText) {
-        toast.info("Clipboard is empty. Copy an order slip or Sales Invoice text first.");
+        toast.info("Clipboard is empty. Copy a Tax Invoice, Sales Quotation, or order text first.");
         return;
       }
       setOrderText(clipText);
@@ -465,7 +534,7 @@ export default function AIOrderSlipScannerModal({
     pdfFallbackImage?: string | null
   ) => {
     setIsScanning(true);
-    setScanProgressMessage("Extracting Order Slip in Sales Invoice format...");
+    setScanProgressMessage(`Extracting Order Slip in ${docLabel} format...`);
 
     let extractedLines: SalesOrderSlipExtractedItem[] = [];
     let meta: Omit<SalesOrderSlipExtractedData, "items"> = {};
@@ -511,11 +580,12 @@ export default function AIOrderSlipScannerModal({
       console.warn("Backend AI scan endpoint error, running deterministic/OCR fallback:", err);
     }
 
-    // 2. If server returned digital PDF text without AI items, parse deterministically in Sales Invoice format
+    // 2. If server returned digital PDF text without AI items, parse deterministically in Invoice / Quotation format
     if (extractedLines.length === 0 && serverRawText) {
       const parsedFromPdfText = parseSalesOrderSlipText(serverRawText);
       extractedLines = parsedFromPdfText.items;
       meta = {
+        documentKind: parsedFromPdfText.documentKind,
         customerName: meta.customerName || parsedFromPdfText.customerName,
         customerAddress: meta.customerAddress || parsedFromPdfText.customerAddress,
         customerPhone: meta.customerPhone || parsedFromPdfText.customerPhone,
@@ -539,6 +609,7 @@ export default function AIOrderSlipScannerModal({
       if (ocrParsed) {
         extractedLines = ocrParsed.items;
         meta = {
+          documentKind: meta.documentKind || ocrParsed.documentKind,
           customerName: meta.customerName || ocrParsed.customerName,
           customerAddress: meta.customerAddress || ocrParsed.customerAddress,
           customerPhone: meta.customerPhone || ocrParsed.customerPhone,
@@ -559,7 +630,7 @@ export default function AIOrderSlipScannerModal({
     if (extractedLines.length > 0) {
       const verifiedList = applyExtractedOrderData(extractedLines, meta);
       toast.success(
-        `Extracted ${verifiedList.length} item${verifiedList.length === 1 ? "" : "s"} in Sales Invoice format! Please review & verify.`
+        `Extracted ${verifiedList.length} item${verifiedList.length === 1 ? "" : "s"} in ${docLabel} format! Please review & verify.`
       );
     } else {
       toast.error("Could not read items from document. Ensure it is clear or add items manually.");
@@ -598,7 +669,7 @@ export default function AIOrderSlipScannerModal({
         const nextGst =
           p.gstPercent !== undefined && p.gstPercent !== null ? Number(p.gstPercent) : it.gstPercent;
 
-        // Auto-select earliest FEFO batch godown & expiry matching Sales Billing
+        // Auto-select earliest FEFO batch godown & expiry matching Sales Billing / Quotation
         const batches = computeProductGodownBatches(
           p,
           entries,
@@ -633,6 +704,12 @@ export default function AIOrderSlipScannerModal({
         });
       })
     );
+    setInclusivePriceInputs((prev) => {
+      if (!(itemId in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[itemId];
+      return copy;
+    });
   };
 
   const handlePackingChange = (itemId: string, newPacking: string) => {
@@ -667,8 +744,24 @@ export default function AIOrderSlipScannerModal({
     );
   };
 
+  const commitInclusivePriceDiv108 = (itemId: string, rawVal: string) => {
+    const trimmed = String(rawVal || "").trim();
+    if (!trimmed) return;
+    const divided = divideSalesPriceBy108(trimmed);
+    if (divided === null) return;
+    const formatted = formatDividedSalesPrice(divided);
+    setInclusivePriceInputs((prev) => ({ ...prev, [itemId]: formatted }));
+    handleItemUpdate(itemId, "pricePerUnit", Number(formatted) || 0);
+  };
+
   const handleRemoveItem = (itemId: string) => {
     setItems((prev) => prev.filter((it) => it.id !== itemId));
+    setInclusivePriceInputs((prev) => {
+      if (!(itemId in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[itemId];
+      return copy;
+    });
   };
 
   const handleAddNewItem = () => {
@@ -714,7 +807,7 @@ export default function AIOrderSlipScannerModal({
 
   const handleConfirm = () => {
     if (items.length === 0) {
-      toast.error("Please scan an order slip or add at least one item!");
+      toast.error("Please paste order text, scan an order slip, or add at least one item!");
       return;
     }
 
@@ -755,6 +848,7 @@ export default function AIOrderSlipScannerModal({
     });
 
     onConfirmAndLoadCart({
+      targetTransactionType: docMode,
       customer: matchedCustomer,
       customerSearchName: matchedCustomer ? matchedCustomer.name : guestCustomerName.trim(),
       customerPhone: resolvedPartnerPhone || undefined,
@@ -768,750 +862,887 @@ export default function AIOrderSlipScannerModal({
     });
 
     toast.success(
-      `Loaded ${formattedCartItems.length} item${formattedCartItems.length === 1 ? "" : "s"} into Sales Billing in Sales Invoice format.`
+      `Loaded ${formattedCartItems.length} item${formattedCartItems.length === 1 ? "" : "s"} into ${docLabel}.`
     );
     onClose();
   };
 
   const totals = computeSalesOrderSlipTotals(items);
 
+  /** Shared Invoice / Quotation Form Sheet (Header + Line Items Table + Totals Footer) */
+  const invoiceQuotationWorkspace = (
+    <div className="flex flex-col flex-1 min-h-0 overflow-hidden gap-2.5 bg-card">
+      {/* 1. EXACT INVOICE / QUOTATION HEADER RIBBON */}
+      <div className="bg-secondary/20 border border-border rounded-lg p-2.5 space-y-2 flex-shrink-0 shadow-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+          {/* Customer Details (4 cols) */}
+          <div className="sm:col-span-4 min-w-0">
+            <div className="flex items-center justify-between mb-0.5 gap-1">
+              <label className="text-[10px] tabular-nums font-bold text-muted-foreground uppercase flex items-center gap-1">
+                <User size={11} className="text-primary shrink-0" /> CUSTOMER DETAILS
+              </label>
+              {cashOnlyCustomer && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-primary/15 text-primary border border-primary/30 text-[9px] font-bold uppercase">
+                  <Lock size={9} /> Cash Only
+                </span>
+              )}
+            </div>
+            <div className="flex gap-1.5">
+              <Select
+                value={selectedCustomerId}
+                onChange={(e) => {
+                  setSelectedCustomerId(e.target.value);
+                  if (e.target.value) setGuestCustomerName("");
+                }}
+                className="flex-1 min-w-0 h-8 px-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+              >
+                <option value="">-- Walk-in / Cash Customer --</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} {c.phone ? `(${c.phone})` : ""}
+                  </option>
+                ))}
+              </Select>
+              {!selectedCustomerId && (
+                <input
+                  type="text"
+                  value={guestCustomerName}
+                  onChange={(e) => setGuestCustomerName(e.target.value)}
+                  placeholder="Write customer name..."
+                  className="w-36 h-8 px-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+                />
+              )}
+            </div>
+          </div>
+
+          {/* Billing / Quotation Date (2 cols) */}
+          <div className="sm:col-span-2 min-w-0">
+            <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
+              {docMode === "quotation" ? "QUOTATION DATE" : "BILLING DATE"}
+            </label>
+            <DDMMYYYYDateInput
+              value={orderDate}
+              onChange={setOrderDate}
+              ariaLabel={docMode === "quotation" ? "Quotation Date" : "Billing Date"}
+              className="w-full h-8 px-2 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
+            />
+          </div>
+
+          {/* Sales Staff / Agent (2 cols — real created users) */}
+          <div className="sm:col-span-2 min-w-0">
+            <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
+              SALES STAFF / AGENT
+            </label>
+            {staffOptions.length > 0 ? (
+              <Select
+                value={salesPerson}
+                onChange={(e) => setSalesPerson(e.target.value)}
+                className="w-full h-8 px-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+              >
+                <option value="">-- Select Staff --</option>
+                {staffOptions.map((u) => (
+                  <option key={u.name} value={u.name}>
+                    {u.name}{u.role ? ` (${u.role})` : ""}
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <input
+                type="text"
+                value={salesPerson}
+                onChange={(e) => setSalesPerson(e.target.value)}
+                placeholder="Sales staff..."
+                className="w-full h-8 px-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+              />
+            )}
+          </div>
+
+          {/* Payment Mode (2 cols — CASH / CREDIT / TRANSFER / CARD) */}
+          <div className="sm:col-span-2 min-w-0">
+            <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
+              PAYMENT MODE
+            </label>
+            <Select
+              value={paymentType}
+              onChange={(e) => {
+                const next = e.target.value as "cash" | "credit" | "transfer" | "card";
+                if (next === "credit" && cashOnlyCustomer) {
+                  toast.warning("Customer CASH can only be billed as Cash.");
+                  setPaymentType("cash");
+                  return;
+                }
+                setPaymentType(next);
+              }}
+              className="w-full h-8 px-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+            >
+              <option value="cash">CASH</option>
+              {!cashOnlyCustomer && <option value="credit">CREDIT</option>}
+              <option value="transfer">TRANSFER</option>
+              <option value="card">CARD</option>
+            </Select>
+          </div>
+
+          {/* Reference / Bill # (2 cols) */}
+          <div className="sm:col-span-2 min-w-0">
+            <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
+              REFERENCE / BILL #
+            </label>
+            <input
+              type="text"
+              value={reference || invoiceNo}
+              onChange={(e) => {
+                setReference(e.target.value);
+                if (!e.target.value) setInvoiceNo("");
+              }}
+              placeholder="Ref / LPO #..."
+              className="w-full h-8 px-2 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+            />
+          </div>
+        </div>
+
+        {/* Customer Info Strip (mirrors SalesPage activeCustomer summary bar) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-border/50 text-[10px] tabular-nums text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+            <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/25 font-bold uppercase tracking-wide text-[9.5px]">
+              {docLabelUpper}
+            </span>
+            {resolvedPartnerAddress && (
+              <span>
+                Address: <strong className="text-foreground">{resolvedPartnerAddress}</strong>
+              </span>
+            )}
+            {resolvedPartnerPhone && (
+              <span>
+                Phone: <strong className="text-foreground">{resolvedPartnerPhone}</strong>
+              </span>
+            )}
+            {resolvedPartnerGstin && (
+              <span>
+                GSTIN: <strong className="text-primary font-bold">{resolvedPartnerGstin}</strong>
+              </span>
+            )}
+            {invoiceNo && reference && reference !== invoiceNo && (
+              <span>
+                Slip #: <strong className="text-foreground">{invoiceNo}</strong>
+              </span>
+            )}
+            {!resolvedPartnerAddress && !resolvedPartnerPhone && !resolvedPartnerGstin && (
+              <span>
+                Matches {docLabel} format — review customer, packing, qty, rate, ÷1.08 price, GST &amp; expiry below.
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 2. LINE ITEMS TOOLBAR + BULK GODOWN & EXPIRY CONTROLS */}
+      <div className="flex flex-wrap items-end justify-between gap-2 px-0.5 flex-shrink-0">
+        <span className="text-xs tabular-nums font-bold text-foreground flex items-center gap-1.5 uppercase">
+          <CircleCheck size={14} className="text-primary" /> {docLabelUpper} LINE ITEMS ({items.length})
+        </span>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">
+              Godown:
+            </span>
+            <Select
+              value={bulkGodown || companyGodowns[0] || ""}
+              onChange={(e) => applyGodownToAll(e.target.value)}
+              className="px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold min-w-[110px]"
+            >
+              {companyGodowns.map((g) => (
+                <option key={g} value={g}>
+                  {getGodownDisplayName(activeCompanyId, g)}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">
+              Expiry:
+            </span>
+            <DDMMYYYYDateInput
+              allowClear
+              wrapperClassName="w-28"
+              value={bulkExpiryDate}
+              onChange={(val) => applyExpiryToAll(val)}
+              ariaLabel="Default Expiry Date for all items"
+              className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] tabular-nums font-bold"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={handleAddNewItem}
+            className="px-2.5 py-1 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 rounded-lg text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
+          >
+            <Plus size={14} /> Add Line
+          </button>
+        </div>
+      </div>
+
+      {/* 3. LINE ITEMS SHEET (EXACT INVOICE / QUOTATION COLUMN PATTERN) */}
+      <div className="flex-1 min-h-0 overflow-auto border border-border rounded-lg bg-background shadow-inner">
+        {items.length === 0 ? (
+          <div className="h-full min-h-[160px] flex flex-col items-center justify-center p-6 text-center text-muted-foreground space-y-1.5">
+            <HelpCircle size={28} className="text-muted-foreground/50" />
+            <p className="text-xs font-semibold text-foreground">
+              {activeTab === "text"
+                ? `Awaiting pasted ${docLabel} or order slip text`
+                : `Awaiting ${docLabel} / order slip file`}
+            </p>
+            <p className="text-[11px] max-w-lg">
+              Exact {docLabel} sheet columns: Product, Packing Type, Quantity, Rate, Price (÷1.08), GST Amt, Expiry Date, Total Rate &amp; Godown.
+            </p>
+          </div>
+        ) : (
+          <table className="w-full text-left text-xs border-collapse font-sans">
+            <thead className="bg-secondary/70 sticky top-0 z-10 text-[10px] tabular-nums uppercase text-muted-foreground border-b border-border">
+              <tr>
+                <th className="p-2 pl-2.5 w-16"># / Status</th>
+                <th className="p-2 min-w-[185px]">Product</th>
+                <th className="p-2 min-w-[105px]">Packing Type</th>
+                <th className="p-2 w-16 text-center">Quantity</th>
+                <th className="p-2 w-24 text-right">Rate</th>
+                <th className="p-2 w-24 text-right text-amber-700 dark:text-amber-400">Price ÷1.08</th>
+                <th className="p-2 min-w-[118px] text-right">GST Amt</th>
+                <th className="p-2 min-w-[115px]">Expiry Date</th>
+                <th className="p-2 w-24 text-right">Total Rate</th>
+                <th className="p-2 min-w-[115px]">Godown</th>
+                <th className="p-2 w-9 text-center"></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {items.map((it, rowIdx) => {
+                const isHighConf = it.productId && it.confidence >= 80;
+                const isMedConf = it.productId && it.confidence >= 40 && it.confidence < 80;
+                const matchedProd = products.find((p) => p && p.id === it.productId) || null;
+                const packOptions = matchedProd ? getProductAllPackingTypes(matchedProd) : [];
+                const allPackOptions =
+                  it.packingType && !packOptions.includes(it.packingType)
+                    ? [it.packingType, ...packOptions]
+                    : packOptions;
+
+                return (
+                  <tr key={it.id} className="hover:bg-secondary/30 transition-colors">
+                    {/* # + Status */}
+                    <td className="p-1.5 pl-2.5 whitespace-nowrap">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[10px] font-mono font-bold text-muted-foreground">
+                          #{rowIdx + 1}
+                        </span>
+                        {isHighConf ? (
+                          <span className="text-[9px] tabular-nums font-bold bg-primary/20 text-primary px-1.5 py-0.2 rounded flex items-center gap-0.5 w-fit">
+                            <CheckCheck size={9} /> Matched
+                          </span>
+                        ) : isMedConf ? (
+                          <span className="text-[9px] tabular-nums font-bold bg-amber-500/20 text-amber-600 dark:text-amber-300 px-1.5 py-0.2 rounded flex items-center gap-0.5 w-fit">
+                            <AlertCircle size={9} /> Verify
+                          </span>
+                        ) : (
+                          <span className="text-[9px] tabular-nums font-bold bg-rose-500/20 text-rose-600 dark:text-rose-300 px-1.5 py-0.2 rounded w-fit">
+                            Select
+                          </span>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* Product */}
+                    <td className="p-1.5">
+                      <Select
+                        value={it.productId}
+                        onChange={(e) => handleProductChange(it.id, e.target.value)}
+                        className={`w-full px-2 py-1 border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary truncate ${
+                          !it.productId
+                            ? "border-rose-500/60 bg-rose-500/5 text-rose-600 dark:text-rose-300 font-bold"
+                            : "border-border"
+                        }`}
+                      >
+                        <option value="">-- Select Product --</option>
+                        {products.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({formatPackedStock(p.stock, (p as any).packingType, p.unit)})
+                          </option>
+                        ))}
+                      </Select>
+                      {it.rawName && (
+                        <span className="block text-[9px] tabular-nums text-muted-foreground truncate mt-0.5">
+                          Slip: &ldquo;{it.rawName}&rdquo;
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Packing Type */}
+                    <td className="p-1.5">
+                      {allPackOptions.length > 0 ? (
+                        <Select
+                          value={it.packingType}
+                          onChange={(e) => handlePackingChange(it.id, e.target.value)}
+                          className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+                        >
+                          {allPackOptions.map((pt) => (
+                            <option key={pt} value={pt}>
+                              {pt}
+                            </option>
+                          ))}
+                        </Select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={it.packingType}
+                          onChange={(e) => handlePackingChange(it.id, e.target.value)}
+                          className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+                        />
+                      )}
+                    </td>
+
+                    {/* Quantity */}
+                    <td className="p-1.5">
+                      <input
+                        type="number"
+                        min="0.001"
+                        step="any"
+                        value={it.quantity}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) =>
+                          handleItemUpdate(
+                            it.id,
+                            "quantity",
+                            Math.max(0.001, Number(e.target.value) || 0)
+                          )
+                        }
+                        className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold text-center focus:outline-none focus:border-primary tabular-nums"
+                      />
+                    </td>
+
+                    {/* Rate (excl. GST) */}
+                    <td className="p-1.5">
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={it.pricePerUnit}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) =>
+                          handleItemUpdate(
+                            it.id,
+                            "pricePerUnit",
+                            Math.max(0, Number(e.target.value) || 0)
+                          )
+                        }
+                        className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold text-right focus:outline-none focus:border-primary tabular-nums"
+                      />
+                    </td>
+
+                    {/* Optional Price (÷1.08), matching Sales Invoice / Quotation */}
+                    <td className="p-1.5">
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={inclusivePriceInputs[it.id] ?? ""}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) =>
+                          setInclusivePriceInputs((prev) => ({
+                            ...prev,
+                            [it.id]: e.target.value,
+                          }))
+                        }
+                        onBlur={(e) => commitInclusivePriceDiv108(it.id, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            commitInclusivePriceDiv108(it.id, (e.target as HTMLInputElement).value);
+                          }
+                        }}
+                        placeholder="÷1.08"
+                        title="Optional: enter GST-inclusive price and press Enter/Tab to divide by 1.08 into Rate"
+                        className="w-full px-1.5 py-1 border border-amber-500/40 focus:border-amber-500 rounded-lg bg-input-background text-foreground text-xs font-bold text-right focus:outline-none tabular-nums"
+                      />
+                    </td>
+
+                    {/* GST % (searchable Select) + GST Amt */}
+                    <td className="p-1.5 text-right tabular-nums">
+                      <div className="flex items-center justify-end gap-1">
+                        <Select
+                          aria-label={`GST % for ${it.productName || "item"}`}
+                          value={String(it.gstPercent)}
+                          onChange={(e) =>
+                            handleItemUpdate(it.id, "gstPercent", Number(e.target.value) || 0)
+                          }
+                          className="w-16 px-1 py-0.5 border border-border rounded bg-input-background text-foreground text-[10px] font-bold"
+                        >
+                          {Array.from(new Set([...GST_RATE_OPTIONS, it.gstPercent]))
+                            .sort((a, b) => a - b)
+                            .map((rateOpt) => (
+                              <option key={rateOpt} value={String(rateOpt)}>
+                                {rateOpt}%
+                              </option>
+                            ))}
+                        </Select>
+                        <span className="font-mono font-semibold text-foreground text-[11px] min-w-[44px] text-right">
+                          {fmtAmount(it.gstAmount)}
+                        </span>
+                      </div>
+                    </td>
+
+                    {/* Expiry Date */}
+                    <td className="p-1.5 min-w-[112px]">
+                      <DDMMYYYYDateInput
+                        allowClear
+                        wrapperClassName="w-28"
+                        value={it.expiryDate || ""}
+                        onChange={(val) => handleItemUpdate(it.id, "expiryDate", val)}
+                        ariaLabel={`Expiry Date for ${it.productName || "item"}`}
+                        className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-semibold"
+                      />
+                    </td>
+
+                    {/* Total Rate (Qty × Rate) */}
+                    <td
+                      className="p-1.5 text-right font-mono font-bold text-foreground tabular-nums whitespace-nowrap"
+                      title={`Line Grand Total incl. GST: MVR ${fmtAmount(it.grandTotal)}`}
+                    >
+                      {fmtAmount(it.subTotal)}
+                    </td>
+
+                    {/* Godown */}
+                    <td className="p-1.5 min-w-[100px]">
+                      <Select
+                        value={it.godown || companyGodowns[0] || "CGD"}
+                        onChange={(e) => handleItemUpdate(it.id, "godown", e.target.value)}
+                        className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold focus:outline-none focus:border-primary"
+                      >
+                        {companyGodowns.map((g) => (
+                          <option key={g} value={g}>
+                            {getGodownDisplayName(activeCompanyId, g)}
+                          </option>
+                        ))}
+                      </Select>
+                    </td>
+
+                    {/* Delete */}
+                    <td className="p-1.5 text-center">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItem(it.id)}
+                        className="p-1 text-muted-foreground hover:text-destructive rounded transition-colors cursor-pointer"
+                        title="Remove item"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* 4. FOOTER TOTALS & CONFIRM DOCK (EXACT INVOICE / QUOTATION PATTERN — SINGLE MVR) */}
+      <div className="bg-secondary/20 border border-border rounded-lg p-3 flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
+        <div className="flex flex-wrap items-center gap-4 sm:gap-6 tabular-nums">
+          <div>
+            <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+              Items
+            </span>
+            <span className="text-sm font-bold font-mono text-foreground">
+              {items.length} {items.length === 1 ? "Line" : "Lines"}
+            </span>
+          </div>
+          <div>
+            <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+              Total Rate
+            </span>
+            <span className="text-sm font-bold font-mono text-foreground">
+              MVR {fmtAmount(totals.subTotal)}
+            </span>
+          </div>
+          <div>
+            <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+              Total GST
+            </span>
+            <span className="text-sm font-bold font-mono text-foreground">
+              MVR {fmtAmount(totals.totalGst)}
+            </span>
+          </div>
+          <div className="border-l border-border pl-4">
+            <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+              Grand Total
+            </span>
+            <span className="text-base font-bold font-mono text-primary">
+              MVR {fmtAmount(totals.grandTotal)}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 border border-border bg-secondary hover:bg-secondary/80 text-foreground font-bold text-xs rounded-lg transition-all cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirm}
+            disabled={items.length === 0}
+            className="px-5 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white font-bold text-xs rounded-lg shadow-lg transition-all flex items-center gap-2 cursor-pointer"
+          >
+            <CircleCheck size={16} /> CONFIRM &amp; LOAD TO {docLabelUpper}{" "}
+            <span className="text-[9px] tabular-nums bg-[#0d1410]/20 px-1.5 py-0.5 rounded text-white">
+              [CTRL+ENTER]
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Order Slip Scanner and Sales Invoice Importer"
+      aria-label={`Order Slip Importer — ${docLabel}`}
       className="fixed inset-0 z-[110] flex items-center justify-center bg-[#0d1410]/75 p-2.5 sm:p-4 overscroll-contain animate-in fade-in duration-150"
     >
-      <div className="bg-card border border-border rounded-lg shadow-2xl w-full max-w-7xl h-[92dvh] flex flex-col overflow-hidden font-sans text-foreground animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="px-4 sm:px-5 py-3 sm:py-3.5 border-b border-border bg-card flex items-center justify-between gap-2 flex-shrink-0">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <SlidersHorizontal size={18} className="text-primary shrink-0" />
+      <div className="bg-card border border-border rounded-lg shadow-2xl w-full max-w-[1380px] h-[93dvh] flex flex-col overflow-hidden font-sans text-foreground animate-in fade-in zoom-in-95 duration-150">
+        {/* Top Header Bar: Mode Tabs + Document Type Toggle (Tax Invoice / Sales Quotation) */}
+        <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-border bg-card flex flex-wrap items-center justify-between gap-2.5 flex-shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {activeTab === "text" ? (
+              <AlignLeft size={18} className="text-primary shrink-0" />
+            ) : (
+              <SlidersHorizontal size={18} className="text-primary shrink-0" />
+            )}
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-semibold text-foreground truncate">
                 {activeTab === "text"
-                  ? "Order Slip Text Importer (Sales Invoice Format)"
-                  : "Order Slip Scanner (Sales Invoice Format)"}
+                  ? `Order Slip Text Paste (${docLabel} Pattern)`
+                  : `Order Slip Scanner (${docLabel} Pattern)`}
               </h2>
-              <p className="text-xs text-muted-foreground truncate">
-                Upload a Sales Invoice photo/PDF, paste a screenshot (
+              <p className="text-[11px] text-muted-foreground truncate">
+                Paste order text, Tax Invoice, Sales Quotation, or Viber message (
                 <kbd className="font-mono bg-secondary border border-border px-1 rounded text-[10px]">
                   Ctrl+V
                 </kbd>
-                ), or paste order text — maps directly to Product, Packing Type, Qty, Rate, GST Amt, Expiry Date &amp; Total Rate
+                ) — uses the exact {docLabel} layout &amp; cart format
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Order Slip Scanner"
-            className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] text-muted-foreground hover:text-foreground rounded-lg hover:bg-secondary transition-colors shrink-0 cursor-pointer"
-          >
-            <X size={20} />
-          </button>
-        </div>
 
-        {/* Modal Main Content: Split 2 Columns */}
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-0 overflow-y-auto lg:overflow-hidden overscroll-contain bg-background">
-          {/* LEFT COLUMN: Mode Switcher + Image/PDF Viewer OR Text Order Paste (4 Cols) */}
-          <div className="lg:col-span-4 border-r border-border bg-secondary/15 flex flex-col overflow-hidden p-4">
-            {/* Mode Switcher */}
-            <div className="flex items-center gap-1.5 bg-card border border-border rounded-lg p-1 mb-3 flex-shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Document Pattern Toggle: Tax Invoice vs Sales Quotation */}
+            <div
+              className="inline-flex items-center bg-secondary/70 border border-border rounded-lg p-0.5"
+              role="group"
+              aria-label="Document pattern"
+            >
               <button
                 type="button"
-                onClick={() => setActiveTab("image")}
-                className={`flex-1 py-1.5 px-2.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                  activeTab === "image"
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                onClick={() => {
+                  setDocMode("billing");
+                  setDocModePinnedByUser(true);
+                }}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold uppercase transition-colors cursor-pointer ${
+                  docMode === "billing"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <ImageIcon size={13} /> Photo / PDF
+                Tax Invoice
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDocMode("quotation");
+                  setDocModePinnedByUser(true);
+                }}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold uppercase transition-colors cursor-pointer ${
+                  docMode === "quotation"
+                    ? "bg-indigo-600 text-white shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Sales Quotation
+              </button>
+            </div>
+
+            {/* Source Input Mode Toggle: Paste Text vs Photo / PDF */}
+            <div className="inline-flex items-center bg-secondary/70 border border-border rounded-lg p-0.5">
               <button
                 type="button"
                 onClick={() => {
                   setActiveTab("text");
                   setTimeout(() => textAreaRef.current?.focus(), 40);
                 }}
-                className={`flex-1 py-1.5 px-2.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
                   activeTab === "text"
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                    ? "bg-card text-foreground shadow-xs border border-border/70"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <AlignLeft size={13} /> Paste Text
+                <AlignLeft size={12} /> Paste Text
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("image")}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                  activeTab === "image"
+                    ? "bg-card text-foreground shadow-xs border border-border/70"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <ImageIcon size={12} /> Photo / PDF
               </button>
             </div>
 
-            {activeTab === "image" ? (
-              <>
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs tabular-nums font-bold text-muted-foreground uppercase flex items-center gap-1.5">
-                    <ImageIcon size={14} className="text-primary" /> ORDER SLIP / INVOICE FILE
-                  </span>
-                  {(imagePreview || uploadedIsPdf) && (
-                    <div className="flex items-center gap-1 bg-card border border-border rounded-lg p-1 text-xs">
-                      {imagePreview && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setZoomLevel((prev) => Math.min(2.5, prev + 0.25))}
-                            className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
-                            title="Zoom In"
-                          >
-                            <ZoomIn size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setZoomLevel((prev) => Math.max(0.5, prev - 0.25))}
-                            className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
-                            title="Zoom Out"
-                          >
-                            <ZoomOut size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setRotation((prev) => (prev + 90) % 360)}
-                            className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground"
-                            title="Rotate Image"
-                          >
-                            <RotateCw size={14} />
-                          </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setImagePreview(null);
-                          setUploadedFileName("");
-                          setUploadedIsPdf(false);
-                          setItems([]);
-                        }}
-                        className="p-1 hover:bg-destructive/20 text-destructive rounded"
-                        title="Clear Document"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  )}
-                </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Order Slip Scanner"
+              className="inline-flex items-center justify-center min-w-[34px] min-h-[34px] text-muted-foreground hover:text-foreground rounded-lg hover:bg-secondary transition-colors shrink-0 cursor-pointer"
+            >
+              <X size={19} />
+            </button>
+          </div>
+        </div>
 
-                {/* Drop / Preview Area */}
-                <div
-                  className={`flex-1 border-2 border-dashed rounded-lg overflow-hidden relative flex flex-col items-center justify-center transition-all ${
-                    imagePreview || uploadedIsPdf
-                      ? "border-primary/25 bg-[#0d1410]/40"
-                      : "border-border hover:border-primary/40 bg-card/50"
-                  }`}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const file = e.dataTransfer.files?.[0];
-                    if (file) void processDocumentFile(file);
-                  }}
-                >
-                  {imagePreview ? (
-                    <div className="w-full h-full overflow-auto flex items-center justify-center p-2 relative">
-                      <img
-                        src={imagePreview}
-                        alt="Order Slip"
-                        className="max-w-none transition-transform duration-200 object-contain rounded"
-                        style={{
-                          transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
-                          transformOrigin: "center center",
-                        }}
-                      />
-                      {isScanning && (
-                        <div className="absolute inset-0 bg-[#0d1410]/60 flex flex-col items-center justify-center text-white space-y-3 z-20 p-4 text-center">
-                          <RefreshCw size={36} className="animate-spin text-primary" />
-                          <p className="text-sm font-bold tracking-wide">{scanProgressMessage}</p>
-                          <p className="text-xs text-primary tabular-nums">
-                            Matching Sales Invoice columns against stock
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  ) : uploadedIsPdf ? (
-                    <div className="text-center p-6 space-y-3 relative w-full h-full flex flex-col items-center justify-center bg-card/70">
-                      <FileText size={40} className="text-primary" />
-                      <p className="text-xs font-bold text-foreground break-all max-w-xs">
-                        {uploadedFileName || "Sales Invoice PDF"}
-                      </p>
-                      {isScanning ? (
-                        <div className="flex items-center gap-2 text-xs text-primary font-semibold">
-                          <RefreshCw size={14} className="animate-spin" />
-                          <span>{scanProgressMessage}</span>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="px-3 py-1.5 bg-secondary hover:bg-secondary/80 text-foreground border border-border rounded-lg text-xs font-bold cursor-pointer"
-                        >
-                          Replace File
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="text-center p-6 space-y-4">
-                      <div className="w-16 h-16 rounded-lg bg-primary/10 text-primary flex items-center justify-center mx-auto border border-primary/25 shadow-inner">
-                        <Upload size={30} />
-                      </div>
-                      <div>
-                        <p className="text-sm font-bold text-foreground mb-1">
-                          Drag &amp; Drop Sales Invoice / Order Slip
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          Supports PNG, JPG, PDF — or press{" "}
-                          <kbd className="bg-muted px-1.5 py-0.5 rounded tabular-nums text-[11px] text-foreground">
-                            Ctrl + V
-                          </kbd>{" "}
-                          to paste directly
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="px-4 py-2 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center gap-2 mx-auto cursor-pointer"
-                      >
-                        <FileText size={16} /> Select Image / PDF
-                      </button>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/*,application/pdf,.pdf"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) void processDocumentFile(file);
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
-              </>
-            ) : (
-              <div className="flex-1 flex flex-col overflow-hidden gap-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs tabular-nums font-bold text-muted-foreground uppercase flex items-center gap-1.5">
-                    <AlignLeft size={14} className="text-primary" /> SALES INVOICE / ORDER TEXT
-                  </span>
-                  <div className="flex items-center gap-1.5">
+        {/* Hidden file input always present for accept="image/*,application/pdf,.pdf" */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*,application/pdf,.pdf"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void processDocumentFile(file);
+          }}
+        />
+
+        {/* BODY: Full-width Invoice/Quotation layout in Paste Text mode; Side-by-side preview in Photo/PDF mode */}
+        {activeTab === "text" ? (
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-4 gap-2.5 bg-background">
+            {/* Collapsible Top Paste Ribbon (gives 100% full width to the Invoice / Quotation sheet below!) */}
+            <div className="bg-secondary/20 border border-border rounded-lg p-2.5 flex-shrink-0 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] tabular-nums font-bold text-foreground uppercase flex items-center gap-1.5">
+                  <ClipboardPaste size={14} className="text-primary" /> PASTE ORDER / {docLabelUpper} TEXT
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handlePasteFromClipboard}
+                    className="px-2.5 py-1 bg-card hover:bg-secondary border border-border rounded-md text-xs font-semibold text-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <ClipboardPaste size={13} /> Paste Clipboard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void triggerTextScan(orderText)}
+                    disabled={isScanning || !orderText.trim()}
+                    className="px-3 py-1 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white font-bold text-xs rounded-md shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {isScanning ? (
+                      <>
+                        <RefreshCw size={13} className="animate-spin" /> Extracting...
+                      </>
+                    ) : (
+                      <>
+                        <SlidersHorizontal size={13} /> Extract into {docLabel}
+                      </>
+                    )}
+                  </button>
+                  {items.length > 0 && (
                     <button
                       type="button"
-                      onClick={handlePasteFromClipboard}
-                      className="px-2.5 py-1 bg-card hover:bg-secondary border border-border rounded-md text-xs font-semibold text-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
+                      onClick={() => setPasteBoxCollapsed((prev) => !prev)}
+                      className="px-2.5 py-1 bg-secondary hover:bg-secondary/80 border border-border rounded-md text-xs font-semibold text-foreground cursor-pointer"
                     >
-                      <ClipboardPaste size={13} /> Paste Clipboard
+                      {pasteBoxCollapsed ? "Show Pasted Text" : "Hide Paste Box"}
                     </button>
-                    {orderText && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOrderText("");
-                          setItems([]);
-                        }}
-                        className="p-1.5 hover:bg-destructive/15 text-destructive rounded-md transition-colors cursor-pointer"
-                        title="Clear Text"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    )}
-                  </div>
+                  )}
+                  {orderText && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrderText("");
+                        setItems([]);
+                        setPasteBoxCollapsed(false);
+                      }}
+                      className="p-1.5 hover:bg-destructive/15 text-destructive rounded-md transition-colors cursor-pointer"
+                      title="Clear pasted text & rows"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
                 </div>
+              </div>
 
+              {!pasteBoxCollapsed && (
                 <textarea
                   ref={textAreaRef}
+                  rows={items.length > 0 ? 3 : 5}
                   value={orderText}
                   onChange={(e) => setOrderText(e.target.value)}
-                  placeholder={
-                    "Paste Sales Invoice or order slip text, e.g.:\nCustomer Details:\nL L CAFE\nDate: 27/12/2026\nPayment Mode: CASH\nProduct | Packing Type | Quantity | Rate | GST Amt | Expiry Date | Total Rate\nNESCAFE-12X200G PKT | 12X200G | 1 | 3,666.67 | 293.33 | 30/11/2027 | 3,666.67\nONION-25X1-BAG | 25KG-BAG | 2 | 500.00 | 0.00 | 26/12/2027 | 1,000.00"
-                  }
-                  className="flex-1 w-full p-3 border border-border rounded-lg bg-card text-foreground text-xs font-mono leading-relaxed resize-none focus:outline-none focus:ring-2 focus:ring-primary/50"
+                  placeholder={getOrderSlipSamplePlaceholder(
+                    docMode === "quotation" ? "quotation" : "invoice"
+                  )}
+                  className="w-full p-2.5 border border-border rounded-lg bg-card text-foreground text-xs font-mono leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-primary/40"
                 />
-
-                <button
-                  type="button"
-                  onClick={() => void triggerTextScan(orderText)}
-                  disabled={isScanning || !orderText.trim()}
-                  className="w-full py-2.5 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  {isScanning ? (
-                    <>
-                      <RefreshCw size={15} className="animate-spin" /> Extracting Sales Invoice Data...
-                    </>
-                  ) : (
-                    <>
-                      <SlidersHorizontal size={15} /> Extract in Sales Invoice Format
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* RIGHT COLUMN: Sales Invoice Format Header, Table & Totals (8 Cols) */}
-          <div className="lg:col-span-8 flex flex-col overflow-hidden p-4 gap-3 bg-card">
-            {/* Sales Invoice Header Pattern: Customer Details + Bill Date + Reference + Payment Mode + Staff */}
-            <div className="bg-secondary/30 border border-border rounded-lg p-3 space-y-2 flex-shrink-0">
-              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
-                {/* Customer Details */}
-                <div className="col-span-2 sm:col-span-3">
-                  <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
-                    CUSTOMER DETAILS
-                  </label>
-                  <div className="flex gap-1.5">
-                    <Select
-                      value={selectedCustomerId}
-                      onChange={(e) => {
-                        setSelectedCustomerId(e.target.value);
-                        if (e.target.value) setGuestCustomerName("");
-                      }}
-                      className="flex-1 min-w-0 px-2 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
-                    >
-                      <option value="">-- Walk-in / Cash Customer --</option>
-                      {customers.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name} {c.phone ? `(${c.phone})` : ""}
-                        </option>
-                      ))}
-                    </Select>
-                    {!selectedCustomerId && (
-                      <input
-                        type="text"
-                        value={guestCustomerName}
-                        onChange={(e) => setGuestCustomerName(e.target.value)}
-                        placeholder="Customer name..."
-                        className="w-36 px-2 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
-                      />
-                    )}
-                  </div>
-                </div>
-
-                {/* Bill Date (DD/MM/YYYY) */}
-                <div className="col-span-1">
-                  <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
-                    DATE
-                  </label>
-                  <DDMMYYYYDateInput
-                    value={orderDate}
-                    onChange={setOrderDate}
-                    ariaLabel="Sales Invoice Date"
-                    className="w-full px-2 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
-                  />
-                </div>
-
-                {/* Payment Mode */}
-                <div className="col-span-1">
-                  <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
-                    PAYMENT MODE
-                  </label>
-                  <Select
-                    value={paymentType}
-                    onChange={(e) => {
-                      const next = e.target.value as "cash" | "credit" | "transfer" | "card";
-                      if (next === "credit" && cashOnlyCustomer) {
-                        toast.warning("Customer CASH can only be billed as Cash.");
-                        setPaymentType("cash");
-                        return;
-                      }
-                      setPaymentType(next);
-                    }}
-                    className="w-full px-2 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
-                  >
-                    <option value="cash">CASH</option>
-                    {!cashOnlyCustomer && <option value="credit">CREDIT</option>}
-                    <option value="transfer">TRANSFER</option>
-                    <option value="card">CARD</option>
-                  </Select>
-                </div>
-
-                {/* Reference / Bill # */}
-                <div className="col-span-1">
-                  <label className="block text-[10px] tabular-nums font-bold text-muted-foreground uppercase mb-0.5">
-                    REFERENCE / BILL #
-                  </label>
-                  <input
-                    type="text"
-                    value={reference || invoiceNo}
-                    onChange={(e) => {
-                      setReference(e.target.value);
-                      if (!e.target.value) setInvoiceNo("");
-                    }}
-                    placeholder="Ref / LPO #..."
-                    className="w-full px-2 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
-                  />
-                </div>
-              </div>
-
-              {/* Customer Info Strip & Sales Staff (mirrors Sales Invoice header details) */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/50">
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] tabular-nums text-muted-foreground">
-                  {resolvedPartnerAddress && (
-                    <span>
-                      Address: <strong className="text-foreground">{resolvedPartnerAddress}</strong>
-                    </span>
-                  )}
-                  {resolvedPartnerPhone && (
-                    <span>
-                      Phone: <strong className="text-foreground">{resolvedPartnerPhone}</strong>
-                    </span>
-                  )}
-                  {resolvedPartnerGstin && (
-                    <span>
-                      GSTIN: <strong className="text-primary">{resolvedPartnerGstin}</strong>
-                    </span>
-                  )}
-                  {invoiceNo && reference && reference !== invoiceNo && (
-                    <span>
-                      Slip Bill #: <strong className="text-foreground">{invoiceNo}</strong>
-                    </span>
-                  )}
-                  {!resolvedPartnerAddress && !resolvedPartnerPhone && !resolvedPartnerGstin && (
-                    <span>Sales Invoice format ready — verify customer, items, GST &amp; expiry below.</span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">
-                    Staff:
-                  </span>
-                  <input
-                    type="text"
-                    value={salesPerson}
-                    onChange={(e) => setSalesPerson(e.target.value)}
-                    placeholder="Sales staff..."
-                    className="w-36 px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold focus:outline-none focus:border-primary"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Verification Table Title + Bulk Godown & Expiry Controls */}
-            <div className="flex flex-wrap items-end justify-between gap-2 px-1">
-              <span className="text-xs tabular-nums font-bold text-foreground flex items-center gap-1.5 uppercase">
-                <CircleCheck size={14} className="text-primary" /> SALES INVOICE LINE ITEMS ({items.length})
-              </span>
-              <div className="flex flex-wrap items-end gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">
-                    Godown:
-                  </span>
-                  <Select
-                    value={bulkGodown || companyGodowns[0] || ""}
-                    onChange={(e) => applyGodownToAll(e.target.value)}
-                    className="px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold min-w-[110px]"
-                  >
-                    {companyGodowns.map((g) => (
-                      <option key={g} value={g}>
-                        {getGodownDisplayName(activeCompanyId, g)}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">
-                    Expiry:
-                  </span>
-                  <DDMMYYYYDateInput
-                    allowClear
-                    wrapperClassName="w-28"
-                    value={bulkExpiryDate}
-                    onChange={(val) => applyExpiryToAll(val)}
-                    ariaLabel="Default Expiry Date for all items"
-                    className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] tabular-nums font-bold"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleAddNewItem}
-                  className="px-2.5 py-1 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 rounded-lg text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
-                >
-                  <Plus size={14} /> Add Line
-                </button>
-              </div>
-            </div>
-
-            {/* Items Table Container — Exact Sales Invoice Column Order */}
-            <div className="flex-1 overflow-auto border border-border rounded-lg bg-background shadow-inner">
-              {items.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center p-8 text-center text-muted-foreground space-y-1.5">
-                  <HelpCircle size={28} className="text-muted-foreground/50" />
-                  <p className="text-xs font-medium text-foreground">
-                    {activeTab === "text"
-                      ? "Awaiting pasted Sales Invoice or order text"
-                      : "Awaiting Sales Invoice / order slip file"}
-                  </p>
-                  <p className="text-[11px]">
-                    Columns match our Sales Invoice format: Product, Packing Type, Quantity, Rate, GST Amt, Expiry Date, Total Rate
-                  </p>
-                </div>
-              ) : (
-                <table className="w-full text-left text-xs border-collapse font-sans">
-                  <thead className="bg-secondary/60 sticky top-0 z-10 text-[10px] tabular-nums uppercase text-muted-foreground border-b border-border">
-                    <tr>
-                      <th className="p-2 pl-2.5">Status</th>
-                      <th className="p-2 min-w-[175px]">Product</th>
-                      <th className="p-2 min-w-[105px]">Packing Type</th>
-                      <th className="p-2 w-16 text-center">Quantity</th>
-                      <th className="p-2 w-24 text-right">Rate</th>
-                      <th className="p-2 min-w-[100px] text-right">GST Amt</th>
-                      <th className="p-2 min-w-[115px]">Expiry Date</th>
-                      <th className="p-2 w-24 text-right">Total Rate</th>
-                      <th className="p-2 min-w-[115px]">Godown</th>
-                      <th className="p-2 w-9 text-center"></th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {items.map((it) => {
-                      const isHighConf = it.productId && it.confidence >= 80;
-                      const isMedConf = it.productId && it.confidence >= 40 && it.confidence < 80;
-                      const matchedProd = products.find((p) => p && p.id === it.productId) || null;
-                      const packOptions = matchedProd ? getProductAllPackingTypes(matchedProd) : [];
-                      const allPackOptions =
-                        it.packingType && !packOptions.includes(it.packingType)
-                          ? [it.packingType, ...packOptions]
-                          : packOptions;
-
-                      return (
-                        <tr key={it.id} className="hover:bg-secondary/30 transition-colors">
-                          {/* Status */}
-                          <td className="p-1.5 pl-2.5 whitespace-nowrap">
-                            {isHighConf ? (
-                              <span className="text-[9px] tabular-nums font-bold bg-primary/20 text-primary px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">
-                                <CheckCheck size={10} /> Matched
-                              </span>
-                            ) : isMedConf ? (
-                              <span className="text-[9px] tabular-nums font-bold bg-amber-500/20 text-amber-600 dark:text-amber-300 px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">
-                                <AlertCircle size={10} /> Verify
-                              </span>
-                            ) : (
-                              <span className="text-[9px] tabular-nums font-bold bg-rose-500/20 text-rose-600 dark:text-rose-300 px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">
-                                Select
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Product */}
-                          <td className="p-1.5">
-                            <Select
-                              value={it.productId}
-                              onChange={(e) => handleProductChange(it.id, e.target.value)}
-                              className={`w-full px-2 py-1 border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary truncate ${
-                                !it.productId
-                                  ? "border-rose-500/60 bg-rose-500/5 text-rose-600 dark:text-rose-300 font-bold"
-                                  : "border-border"
-                              }`}
-                            >
-                              <option value="">-- Select Product --</option>
-                              {products.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.name} ({formatPackedStock(p.stock, (p as any).packingType, p.unit)})
-                                </option>
-                              ))}
-                            </Select>
-                            {it.rawName && (
-                              <span className="block text-[9px] tabular-nums text-muted-foreground truncate mt-0.5">
-                                Slip: &ldquo;{it.rawName}&rdquo;
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Packing Type */}
-                          <td className="p-1.5">
-                            {allPackOptions.length > 0 ? (
-                              <Select
-                                value={it.packingType}
-                                onChange={(e) => handlePackingChange(it.id, e.target.value)}
-                                className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
-                              >
-                                {allPackOptions.map((pt) => (
-                                  <option key={pt} value={pt}>
-                                    {pt}
-                                  </option>
-                                ))}
-                              </Select>
-                            ) : (
-                              <input
-                                type="text"
-                                value={it.packingType}
-                                onChange={(e) => handlePackingChange(it.id, e.target.value)}
-                                className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
-                              />
-                            )}
-                          </td>
-
-                          {/* Quantity (numeric only) */}
-                          <td className="p-1.5">
-                            <input
-                              type="number"
-                              min="0.001"
-                              step="any"
-                              value={it.quantity}
-                              onFocus={(e) => e.target.select()}
-                              onChange={(e) =>
-                                handleItemUpdate(
-                                  it.id,
-                                  "quantity",
-                                  Math.max(0.001, Number(e.target.value) || 0)
-                                )
-                              }
-                              className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold text-center focus:outline-none focus:border-primary tabular-nums"
-                            />
-                          </td>
-
-                          {/* Rate (excl. GST) */}
-                          <td className="p-1.5">
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={it.pricePerUnit}
-                              onFocus={(e) => e.target.select()}
-                              onChange={(e) =>
-                                handleItemUpdate(
-                                  it.id,
-                                  "pricePerUnit",
-                                  Math.max(0, Number(e.target.value) || 0)
-                                )
-                              }
-                              className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold text-right focus:outline-none focus:border-primary tabular-nums"
-                            />
-                          </td>
-
-                          {/* GST Amt (+ editable GST %) */}
-                          <td className="p-1.5 text-right tabular-nums">
-                            <div className="flex items-center justify-end gap-1">
-                              <select
-                                aria-label={`GST % for ${it.productName || "item"}`}
-                                value={
-                                  GST_RATE_OPTIONS.includes(it.gstPercent)
-                                    ? it.gstPercent
-                                    : it.gstPercent
-                                }
-                                onChange={(e) =>
-                                  handleItemUpdate(it.id, "gstPercent", Number(e.target.value) || 0)
-                                }
-                                className="px-1 py-0.5 border border-border rounded bg-input-background text-foreground text-[10px] font-bold"
-                              >
-                                {Array.from(new Set([...GST_RATE_OPTIONS, it.gstPercent]))
-                                  .sort((a, b) => a - b)
-                                  .map((rateOpt) => (
-                                    <option key={rateOpt} value={rateOpt}>
-                                      {rateOpt}%
-                                    </option>
-                                  ))}
-                              </select>
-                              <span className="font-mono font-semibold text-foreground text-[11px] min-w-[46px] text-right">
-                                {fmtAmount(it.gstAmount)}
-                              </span>
-                            </div>
-                          </td>
-
-                          {/* Expiry Date */}
-                          <td className="p-1.5 min-w-[112px]">
-                            <DDMMYYYYDateInput
-                              allowClear
-                              wrapperClassName="w-28"
-                              value={it.expiryDate || ""}
-                              onChange={(val) => handleItemUpdate(it.id, "expiryDate", val)}
-                              ariaLabel={`Expiry Date for ${it.productName || "item"}`}
-                              className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-semibold"
-                            />
-                          </td>
-
-                          {/* Total Rate (Qty × Rate, matching Sales Invoice) */}
-                          <td className="p-1.5 text-right font-mono font-bold text-foreground tabular-nums whitespace-nowrap">
-                            {fmtAmount(it.subTotal)}
-                          </td>
-
-                          {/* Godown */}
-                          <td className="p-1.5 min-w-[100px]">
-                            <Select
-                              value={it.godown || companyGodowns[0] || "CGD"}
-                              onChange={(e) => handleItemUpdate(it.id, "godown", e.target.value)}
-                              className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold focus:outline-none focus:border-primary"
-                            >
-                              {companyGodowns.map((g) => (
-                                <option key={g} value={g}>
-                                  {getGodownDisplayName(activeCompanyId, g)}
-                                </option>
-                              ))}
-                            </Select>
-                          </td>
-
-                          {/* Delete */}
-                          <td className="p-1.5 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveItem(it.id)}
-                              className="p-1 text-muted-foreground hover:text-destructive rounded transition-colors cursor-pointer"
-                              title="Remove item"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
               )}
             </div>
 
-            {/* Footer Summary (Exact Sales Invoice Totals Pattern: Total Rate, Total GST, Grand Total) & Confirm Button */}
-            <div className="bg-secondary/20 border border-border rounded-lg p-3 flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
-              <div className="flex flex-wrap items-center gap-4 sm:gap-6 tabular-nums">
-                <div>
-                  <span className="block text-[10px] text-muted-foreground uppercase font-bold">
-                    Total Rate (MVR)
-                  </span>
-                  <span className="text-sm font-bold font-mono text-foreground">
-                    MVR {fmtAmount(totals.subTotal)}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[10px] text-muted-foreground uppercase font-bold">
-                    Total GST
-                  </span>
-                  <span className="text-sm font-bold font-mono text-foreground">
-                    MVR {fmtAmount(totals.totalGst)}
-                  </span>
-                </div>
-                <div className="border-l border-border pl-4">
-                  <span className="block text-[10px] text-muted-foreground uppercase font-bold">
-                    Grand Total (MVR)
-                  </span>
-                  <span className="text-base font-bold font-mono text-primary">
-                    MVR {fmtAmount(totals.grandTotal)}
-                  </span>
-                </div>
+            {/* Full-Width Invoice / Quotation Workspace */}
+            {invoiceQuotationWorkspace}
+          </div>
+        ) : (
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-0 overflow-y-auto lg:overflow-hidden overscroll-contain bg-background">
+            {/* LEFT COLUMN: Image/PDF Preview (4 Cols) */}
+            <div className="lg:col-span-4 border-r border-border bg-secondary/15 flex flex-col overflow-hidden p-4">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-xs tabular-nums font-bold text-muted-foreground uppercase flex items-center gap-1.5">
+                  <ImageIcon size={14} className="text-primary" /> ORDER SLIP / {docLabelUpper} FILE
+                </span>
+                {(imagePreview || uploadedIsPdf) && (
+                  <div className="flex items-center gap-1 bg-card border border-border rounded-lg p-1 text-xs">
+                    {imagePreview && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setZoomLevel((prev) => Math.min(2.5, prev + 0.25))}
+                          className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground cursor-pointer"
+                          title="Zoom In"
+                        >
+                          <ZoomIn size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setZoomLevel((prev) => Math.max(0.5, prev - 0.25))}
+                          className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground cursor-pointer"
+                          title="Zoom Out"
+                        >
+                          <ZoomOut size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRotation((prev) => (prev + 90) % 360)}
+                          className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground cursor-pointer"
+                          title="Rotate Image"
+                        >
+                          <RotateCw size={14} />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImagePreview(null);
+                        setUploadedFileName("");
+                        setUploadedIsPdf(false);
+                        setItems([]);
+                      }}
+                      className="p-1 hover:bg-destructive/20 text-destructive rounded cursor-pointer"
+                      title="Clear Document"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                )}
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-4 py-2 border border-border bg-secondary hover:bg-secondary/80 text-foreground font-bold text-xs rounded-lg transition-all cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirm}
-                  disabled={items.length === 0}
-                  className="px-5 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white font-bold text-xs rounded-lg shadow-lg transition-all flex items-center gap-2 cursor-pointer"
-                >
-                  <CircleCheck size={16} /> CONFIRM &amp; LOAD TO BILLING CART{" "}
-                  <span className="text-[9px] tabular-nums bg-[#0d1410]/20 px-1.5 py-0.5 rounded text-white">
-                    [CTRL+ENTER]
-                  </span>
-                </button>
+              {/* Drop / Preview Area */}
+              <div
+                className={`flex-1 border-2 border-dashed rounded-lg overflow-hidden relative flex flex-col items-center justify-center transition-all ${
+                  imagePreview || uploadedIsPdf
+                    ? "border-primary/25 bg-[#0d1410]/40"
+                    : "border-border hover:border-primary/40 bg-card/50"
+                }`}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) void processDocumentFile(file);
+                }}
+              >
+                {imagePreview ? (
+                  <div className="w-full h-full overflow-auto flex items-center justify-center p-2 relative">
+                    <img
+                      src={imagePreview}
+                      alt="Order Slip"
+                      className="max-w-none transition-transform duration-200 object-contain rounded"
+                      style={{
+                        transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
+                        transformOrigin: "center center",
+                      }}
+                    />
+                    {isScanning && (
+                      <div className="absolute inset-0 bg-[#0d1410]/60 flex flex-col items-center justify-center text-white space-y-3 z-20 p-4 text-center">
+                        <RefreshCw size={36} className="animate-spin text-primary" />
+                        <p className="text-sm font-bold tracking-wide">{scanProgressMessage}</p>
+                        <p className="text-xs text-primary tabular-nums">
+                          Matching {docLabel} columns against stock
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                ) : uploadedIsPdf ? (
+                  <div className="text-center p-6 space-y-3 relative w-full h-full flex flex-col items-center justify-center bg-card/70">
+                    <FileText size={40} className="text-primary" />
+                    <p className="text-xs font-bold text-foreground break-all max-w-xs">
+                      {uploadedFileName || `${docLabel} PDF`}
+                    </p>
+                    {isScanning ? (
+                      <div className="flex items-center gap-2 text-xs text-primary font-semibold">
+                        <RefreshCw size={14} className="animate-spin" />
+                        <span>{scanProgressMessage}</span>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="px-3 py-1.5 bg-secondary hover:bg-secondary/80 text-foreground border border-border rounded-lg text-xs font-bold cursor-pointer"
+                      >
+                        Replace File
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-center p-6 space-y-4">
+                    <div className="w-16 h-16 rounded-lg bg-primary/10 text-primary flex items-center justify-center mx-auto border border-primary/25 shadow-inner">
+                      <Upload size={30} />
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-foreground mb-1">
+                        Drag &amp; Drop {docLabel} / Order Slip
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Supports PNG, JPG, PDF — or press{" "}
+                        <kbd className="bg-muted px-1.5 py-0.5 rounded tabular-nums text-[11px] text-foreground">
+                          Ctrl + V
+                        </kbd>{" "}
+                        to paste directly
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-4 py-2 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-lg shadow transition-all flex items-center gap-2 mx-auto cursor-pointer"
+                    >
+                      <FileText size={16} /> Select Image / PDF
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
+
+            {/* RIGHT COLUMN: Invoice / Quotation Workspace (8 Cols) */}
+            <div className="lg:col-span-8 flex flex-col min-h-0 overflow-hidden p-4 bg-card">
+              {invoiceQuotationWorkspace}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

@@ -74,7 +74,10 @@ router.use(
     index: false,
     dotfiles: "deny",
     maxAge: "7d",
-    setHeaders: (res) => res.setHeader("X-Content-Type-Options", "nosniff"),
+    setHeaders: (res) => {
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    },
   })
 );
 

@@ -1,8 +1,14 @@
 import { useRef, useState } from "react";
-import { Camera, CircleCheck, ImagePlus, Loader2, Replace, Trash2, X } from "lucide-react";
+import { Camera, CircleCheck, Eye, ImagePlus, Loader2, Replace, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import type { InvoiceItem, Product, StockEntry } from "../types";
 import { formatStockQty } from "../packingUtils";
+import DeliveryPhotoViewerModal from "./DeliveryPhotoViewerModal";
+import {
+  getEntryDeliveryPhotos,
+  getResolvedItemDeliveryPhoto,
+  type EntryPhotoAttachment,
+} from "../utils/deliveryPhotoUtils";
 
 type Status = "delivered" | "not_delivered" | "";
 
@@ -10,10 +16,12 @@ interface Props {
   entry: StockEntry;
   items: InvoiceItem[];
   products: Product[];
+  /** Optional full entries array so photos saved on linked siblings (Delivery Note <-> Sales Bill, GRN <-> Purchase Bill) are always visible. */
+  allEntries?: StockEntry[];
   readOnly?: boolean;
   /** "Received" for goods receipt notes, "Delivered" for sales delivery notes. */
   verb: "Received" | "Delivered";
-  /** Show the photo column (delivery notes). Goods receipt notes have no photo. */
+  /** Show the photo column (delivery notes, GRNs, invoices). */
   allowPhoto?: boolean;
   onUpdateStatus?: (id: string, status: Status, godown?: string, productId?: string, itemIndex?: number) => void;
   onUpdatePhoto?: (id: string, itemIndex: number, url: string) => void;
@@ -57,9 +65,20 @@ async function compressImage(file: File): Promise<Blob> {
 }
 
 /** One row per product: details, received/delivered approval, and a photo of the delivery in the last column. */
-export default function DeliveryItemsTable({ entry, items, products, readOnly, verb, allowPhoto = true, onUpdateStatus, onUpdatePhoto }: Props) {
+export default function DeliveryItemsTable({
+  entry,
+  items,
+  products,
+  allEntries = [],
+  readOnly,
+  verb,
+  allowPhoto = true,
+  onUpdateStatus,
+  onUpdatePhoto,
+}: Props) {
   const [busyIdx, setBusyIdx] = useState<number | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [viewerState, setViewerState] = useState<{ photos: EntryPhotoAttachment[]; index: number } | null>(null);
+  const [brokenThumbs, setBrokenThumbs] = useState<Record<string, boolean>>({});
   const fileRef = useRef<HTMLInputElement>(null);
   const pendingIdx = useRef<number>(0);
   const notVerb = `Not ${verb.toLowerCase()}`;
@@ -78,6 +97,31 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
     fileRef.current?.click();
   };
 
+  const openPhotoViewer = (photoUrl: string, item: InvoiceItem, idx: number, name: string, godown: string) => {
+    const allEntryPhotos = getEntryDeliveryPhotos(entry, allEntries, products);
+    const matchIdx = allEntryPhotos.findIndex((p) => p.url === photoUrl);
+    if (matchIdx >= 0) {
+      setViewerState({ photos: allEntryPhotos, index: matchIdx });
+      return;
+    }
+    setViewerState({
+      photos: [
+        {
+          url: photoUrl,
+          productName: name,
+          packingType: item.packingType,
+          quantity: item.quantity,
+          godown,
+          itemIndex: idx,
+          sourceEntryId: entry.id,
+          sourceInvoiceNo: entry.invoiceNo,
+          sourceLabel: verb === "Received" ? "GRN" : "Delivery Note",
+        },
+      ],
+      index: 0,
+    });
+  };
+
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
     const idx = pendingIdx.current;
@@ -89,9 +133,9 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
       const res = await fetch("/api/uploads/delivery", { method: "POST", body: form });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.url) throw new Error(data?.error || `Upload failed (HTTP ${res.status})`);
-      const old = (items[idx] as any)?.deliveryPhoto as string | undefined;
+      const old = getResolvedItemDeliveryPhoto(entry, items[idx], idx, allEntries);
       onUpdatePhoto?.(entry.id, idx, data.url);
-      if (old) void fetch(old, { method: "DELETE" }).catch(() => {});
+      if (old && old !== data.url) void fetch(old, { method: "DELETE" }).catch(() => {});
       toast.success("Photo saved.");
     } catch (e: any) {
       toast.error(`Photo not saved: ${e?.message || "unknown error"}`);
@@ -102,24 +146,23 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
   };
 
   const removePhoto = (idx: number) => {
-    const old = (items[idx] as any)?.deliveryPhoto as string | undefined;
+    const old = getResolvedItemDeliveryPhoto(entry, items[idx], idx, allEntries);
     if (!old || !window.confirm("Remove this photo?")) return;
     onUpdatePhoto?.(entry.id, idx, "");
     void fetch(old, { method: "DELETE" }).catch(() => {});
   };
 
   const gridCols = readOnly
-    ? (allowPhoto ? "36px minmax(150px,2fr) 110px 76px 84px 132px minmax(130px,1.3fr)" : "36px minmax(150px,2fr) 110px 76px 84px 132px")
-    : (allowPhoto ? "36px minmax(150px,2fr) 110px 76px 84px 132px 220px minmax(130px,1.3fr)" : "36px minmax(150px,2fr) 110px 76px 84px 132px 220px");
+    ? (allowPhoto ? "36px minmax(150px,2fr) 110px 76px 84px 132px minmax(150px,1.4fr)" : "36px minmax(150px,2fr) 110px 76px 84px 132px")
+    : (allowPhoto ? "36px minmax(150px,2fr) 110px 76px 84px 132px 220px minmax(160px,1.4fr)" : "36px minmax(150px,2fr) 110px 76px 84px 132px 220px");
 
   return (
     <div className="overflow-x-auto" role="table">
-      {allowPhoto && (
+      {allowPhoto && !readOnly && (
         <input
           ref={fileRef}
           type="file"
           accept="image/*"
-          capture="environment"
           className="hidden"
           onChange={(e) => handleFile(e.target.files?.[0])}
         />
@@ -145,7 +188,8 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
           const name = (item as any).productName || prod?.name || "Product";
           const godown = item.godown || entry.godown || "A";
           const done = statusOf(item, idx, godown) === "delivered";
-          const photo = (item as any).deliveryPhoto as string | undefined;
+          const photo = getResolvedItemDeliveryPhoto(entry, item, idx, allEntries);
+          const thumbBroken = Boolean(photo && brokenThumbs[photo]);
           return (
             <div
               key={`${item.productId}_${idx}`}
@@ -211,11 +255,33 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
                       <Loader2 size={14} className="animate-spin" /> Uploading...
                     </span>
                   ) : photo ? (
-                    <div className="flex items-center gap-2">
-                      <button type="button" onClick={(ev) => { ev.stopPropagation(); setPreview(photo); }} title="View photo">
-                        <img src={photo} alt={`${name} ${verb.toLowerCase()} photo`} className="h-9 w-9 rounded object-cover border border-border" />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          openPhotoViewer(photo, item, idx, name, godown);
+                        }}
+                        title="Click to view full photo"
+                        className="group relative inline-flex items-center gap-1.5 pr-2 rounded-md border border-border bg-secondary/40 hover:bg-secondary hover:border-primary/40 transition-colors cursor-pointer overflow-hidden"
+                      >
+                        {thumbBroken ? (
+                          <span className="h-9 w-9 flex items-center justify-center bg-secondary text-primary">
+                            <Camera size={15} />
+                          </span>
+                        ) : (
+                          <img
+                            src={photo}
+                            alt={`${name} ${verb.toLowerCase()} photo`}
+                            onError={() => setBrokenThumbs((prev) => ({ ...prev, [photo]: true }))}
+                            className="h-9 w-9 object-cover bg-secondary shrink-0"
+                          />
+                        )}
+                        <span className="text-[11px] font-semibold text-foreground inline-flex items-center gap-1">
+                          <Eye size={12} className="text-primary" /> View
+                        </span>
                       </button>
-                      {!readOnly && (
+                      {!readOnly && onUpdatePhoto && (
                         <>
                           <button type="button" onClick={(ev) => { ev.stopPropagation(); chooseFile(idx); }} title="Replace photo" className="p-1.5 rounded-md border border-border bg-card hover:bg-secondary cursor-pointer">
                             <Replace size={13} />
@@ -226,7 +292,7 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
                         </>
                       )}
                     </div>
-                  ) : readOnly ? (
+                  ) : readOnly || !onUpdatePhoto ? (
                     <span className="text-xs text-muted-foreground">No photo</span>
                   ) : (
                     <button
@@ -244,13 +310,12 @@ export default function DeliveryItemsTable({ entry, items, products, readOnly, v
         })}
       </div>
 
-      {preview && (
-        <div
-          className="fixed inset-0 z-[100] bg-black/75 flex items-center justify-center p-4"
-          onClick={(ev) => { ev.stopPropagation(); setPreview(null); }}
-        >
-          <img src={preview} alt="Delivery verification" className="max-h-[90vh] max-w-[90vw] rounded-lg border border-border shadow-xl" />
-        </div>
+      {viewerState && (
+        <DeliveryPhotoViewerModal
+          photos={viewerState.photos}
+          initialIndex={viewerState.index}
+          onClose={() => setViewerState(null)}
+        />
       )}
     </div>
   );

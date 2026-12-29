@@ -1202,10 +1202,15 @@ export class Database {
             partnerGST: updated.partnerGST,
             subTotal: updated.subTotal,
             grandTotal: updated.grandTotal,
-            items: updated.items.map((it) => ({
-              ...it,
-              deliveryStatus: it.deliveryStatus || e.deliveryStatus || updated.deliveryStatus,
-            })),
+            items: updated.items.map((it, idx) => {
+              const prevSibling = (e.items || [])[idx] as any;
+              const photo = (it as any)?.deliveryPhoto || prevSibling?.deliveryPhoto;
+              return {
+                ...it,
+                deliveryStatus: it.deliveryStatus || e.deliveryStatus || updated.deliveryStatus,
+                ...(photo ? { deliveryPhoto: photo } : {}),
+              };
+            }),
             ...(updates.deliveryStatus ? { deliveryStatus: updates.deliveryStatus } : {}),
           };
           await persistEntryUpdate(syncedGrn, true, false);
@@ -1247,10 +1252,15 @@ export class Database {
             partnerGST: updated.partnerGST,
             subTotal: updated.subTotal,
             grandTotal: updated.grandTotal,
-            items: updated.items.map((it) => ({
-              ...it,
-              deliveryStatus: it.deliveryStatus || e.deliveryStatus || updated.deliveryStatus,
-            })),
+            items: updated.items.map((it, idx) => {
+              const prevSibling = (e.items || [])[idx] as any;
+              const photo = (it as any)?.deliveryPhoto || prevSibling?.deliveryPhoto;
+              return {
+                ...it,
+                deliveryStatus: it.deliveryStatus || e.deliveryStatus || updated.deliveryStatus,
+                ...(photo ? { deliveryPhoto: photo } : {}),
+              };
+            }),
             ...(updates.deliveryStatus ? { deliveryStatus: updates.deliveryStatus } : {}),
           };
           await persistEntryUpdate(syncedDn, true, false);
@@ -1300,10 +1310,12 @@ export class Database {
             if (!matchesBill) continue;
 
             const syncedItems = (e.items || []).map((it, idx) => {
-              const dnItem = (updated.items || [])[idx];
+              const dnItem = (updated.items || [])[idx] as any;
+              const photo = dnItem?.deliveryPhoto || (it as any)?.deliveryPhoto;
               return {
                 ...it,
                 deliveryStatus: dnItem?.deliveryStatus || updated.deliveryStatus || it.deliveryStatus,
+                ...(photo ? { deliveryPhoto: photo } : {}),
               };
             });
             const syncedBill: StockEntry = {
@@ -1337,10 +1349,12 @@ export class Database {
             if (!matchesDn) continue;
 
             const syncedItems = (e.items || []).map((it, idx) => {
-              const billItem = (updated.items || [])[idx];
+              const billItem = (updated.items || [])[idx] as any;
+              const photo = billItem?.deliveryPhoto || (it as any)?.deliveryPhoto;
               return {
                 ...it,
                 deliveryStatus: billItem?.deliveryStatus || updated.deliveryStatus || it.deliveryStatus,
+                ...(photo ? { deliveryPhoto: photo } : {}),
               };
             });
             const syncedDn: StockEntry = {
@@ -1386,10 +1400,12 @@ export class Database {
             if (!matchesBill) continue;
 
             const syncedItems = (e.items || []).map((it, idx) => {
-              const grnItem = (updated.items || [])[idx];
+              const grnItem = (updated.items || [])[idx] as any;
+              const photo = grnItem?.deliveryPhoto || (it as any)?.deliveryPhoto;
               return {
                 ...it,
                 deliveryStatus: grnItem?.deliveryStatus || updated.deliveryStatus || it.deliveryStatus,
+                ...(photo ? { deliveryPhoto: photo } : {}),
               };
             });
             const syncedBill: StockEntry = {
@@ -1428,10 +1444,12 @@ export class Database {
             if (!matchesGrn) continue;
 
             const syncedItems = (e.items || []).map((it, idx) => {
-              const billItem = (updated.items || [])[idx];
+              const billItem = (updated.items || [])[idx] as any;
+              const photo = billItem?.deliveryPhoto || (it as any)?.deliveryPhoto;
               return {
                 ...it,
                 deliveryStatus: billItem?.deliveryStatus || updated.deliveryStatus || it.deliveryStatus,
+                ...(photo ? { deliveryPhoto: photo } : {}),
               };
             });
             const syncedGrn: StockEntry = {

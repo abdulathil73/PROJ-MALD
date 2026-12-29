@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  FileCheck, Printer, X, Download, Send, Loader2
+  Camera, FileCheck, Printer, X, Download, Send, Loader2, Eye
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Customer, Product, StockEntry, Supplier } from "../types";
@@ -27,6 +27,8 @@ import {
   getInvoiceDocumentTitle,
   getInvoiceSealStatus,
 } from "../utils/invoiceSealUtils";
+import DeliveryPhotoViewerModal from "./DeliveryPhotoViewerModal";
+import { getEntryDeliveryPhotos } from "../utils/deliveryPhotoUtils";
 
 function InvoiceModal({
   isOpen,
@@ -35,6 +37,7 @@ function InvoiceModal({
   products,
   customers = [],
   suppliers = [],
+  entries = [],
   activeCompanyId,
   onConvertQuotationToBill,
   onConvertDeliveryNoteToBill,
@@ -49,6 +52,7 @@ function InvoiceModal({
   products: Product[];
   customers?: Customer[];
   suppliers?: Supplier[];
+  entries?: StockEntry[];
   activeCompanyId?: string;
   onConvertQuotationToBill?: (invoice: StockEntry) => void;
   onConvertDeliveryNoteToBill?: (invoice: StockEntry) => void;
@@ -61,10 +65,12 @@ function InvoiceModal({
   // Fallback "Send via Viber" popup (only shown if this customer has no saved Viber/phone number).
   const [viberOpen, setViberOpen] = useState(false);
   const [viberLaunching, setViberLaunching] = useState(false);
+  const [photoViewerIndex, setPhotoViewerIndex] = useState<number | null>(null);
   useEffect(() => {
     if (!isOpen) {
       setViberOpen(false);
       setViberLaunching(false);
+      setPhotoViewerIndex(null);
       return;
     }
     if (invoice && invoice.type === "out" && invoice.subType !== "logistics") {
@@ -88,7 +94,7 @@ function InvoiceModal({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (viberOpen) return; // keys belong to the Viber popup (typing the number, Esc to close it)
+      if (viberOpen || photoViewerIndex !== null) return; // keys belong to the Viber popup or Photo Lightbox
       if (e.key === "Enter" || e.key === "Escape") {
         e.preventDefault();
         onClose();
@@ -98,7 +104,7 @@ function InvoiceModal({
       window.addEventListener("keydown", handleKeyDown);
     }
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose, viberOpen]);
+  }, [isOpen, onClose, viberOpen, photoViewerIndex]);
 
   if (!isOpen || !invoice) return null;
 
@@ -130,6 +136,7 @@ function InvoiceModal({
   const normalizedPayments = getNormalizedEntryPayments(invoice);
   const isMultiPayment = normalizedPayments.length > 1;
   const sealStatus = getInvoiceSealStatus(invoice);
+  const attachedPhotos = getEntryDeliveryPhotos(invoice, entries, products);
 
   // Resolve Customer / Supplier address, phone & GSTIN cleanly from invoice or master directory
   const cleanInfo = (val?: string | null) => {
@@ -401,6 +408,16 @@ function InvoiceModal({
                   <FileCheck size={13} className="text-primary" /> Convert to purchase bill
                 </button>
               </>
+            )}
+            {attachedPhotos.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPhotoViewerIndex(0)}
+                className="px-2.5 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                title={`View ${attachedPhotos.length} attached delivery / receipt photo${attachedPhotos.length === 1 ? "" : "s"}`}
+              >
+                <Camera size={13} /> Photos ({attachedPhotos.length})
+              </button>
             )}
             {canSendViaViber && (
               <button
@@ -692,7 +709,59 @@ function InvoiceModal({
             </div>
           )}
         </div>
+        {attachedPhotos.length > 0 && (
+          <div
+            className="no-print px-4 py-3 border-t border-border bg-secondary/35 space-y-2"
+            data-testid="invoice-attached-photos"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                <Camera size={14} className="text-primary" />
+                Attached Delivery / Receipt Photos ({attachedPhotos.length})
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                Click any photo to view full screen
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {attachedPhotos.map((photo, idx) => (
+                <button
+                  key={`${photo.url}_${idx}`}
+                  type="button"
+                  onClick={() => setPhotoViewerIndex(idx)}
+                  className="group flex items-center gap-2 p-1.5 pr-2.5 rounded-lg border border-border bg-card hover:border-primary/50 hover:bg-secondary/60 transition-colors cursor-pointer max-w-[230px]"
+                  title={`View ${photo.productName} photo`}
+                >
+                  <img
+                    src={photo.url}
+                    alt={`${photo.productName} photo`}
+                    className="h-11 w-11 rounded object-cover border border-border bg-secondary shrink-0"
+                  />
+                  <div className="min-w-0 text-left">
+                    <div className="text-[11px] font-bold text-foreground truncate">
+                      {photo.productName}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground flex items-center gap-1">
+                      <Eye size={10} className="text-primary shrink-0" />
+                      <span className="truncate">
+                        {photo.sourceLabel}{photo.godown ? ` · ${photo.godown}` : ""}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
+      {photoViewerIndex !== null && attachedPhotos.length > 0 && (
+        <DeliveryPhotoViewerModal
+          photos={attachedPhotos}
+          initialIndex={photoViewerIndex}
+          title={`${documentHeading} #${invoice.invoiceNo || invoice.id.slice(0, 8)}`}
+          onClose={() => setPhotoViewerIndex(null)}
+        />
+      )}
       {viberOpen && (
         <div className="no-print">
           <ViberShareInvoiceModal
