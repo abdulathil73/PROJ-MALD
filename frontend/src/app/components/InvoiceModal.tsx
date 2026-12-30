@@ -9,7 +9,12 @@ import {
   PRECONFIGURED_COMPANIES, getGodownDisplayName, getStockEntrySubTotal, getStockEntryGrandTotal, formatDDMMYYYY, formatDocumentReference, fmtAmount
 } from "../utils/appUtils";
 import { formatStockQty } from "../packingUtils";
-import { buildInvoicePdf, invoicePdfFileName } from "../utils/invoicePdf";
+import {
+  amountToWords,
+  buildInvoicePdf,
+  getExecutivePdfTheme,
+  invoicePdfFileName,
+} from "../utils/invoicePdf";
 import { getCompanyLogoUrl } from "../utils/companyLogos";
 import ViberShareInvoiceModal from "./ViberShareInvoiceModal";
 import {
@@ -174,7 +179,25 @@ function InvoiceModal({
     cleanInfo((matchedPartner as any)?.viberNumber);
   const resolvedPartnerGst = cleanInfo(invoice.partnerGST) || cleanInfo(matchedPartner?.gstNo);
   const resolvedSupplierInvoiceNo = cleanInfo((invoice as any).supplierInvoiceNo);
-  const resolvedReference = formatDocumentReference(invoice.note);
+  const rawReference = formatDocumentReference(invoice.note);
+  const resolvedReference = rawReference.replace(/^ref(?:erence)?\s*[:#-]\s*/i, "").trim();
+
+  const theme = getExecutivePdfTheme(postedCompanyId, postedCompany?.primaryColor);
+  const toRgb = (rgb: [number, number, number]) => `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+  const cObsidian = toRgb(theme.obsidian);
+  const cObsidianSoft = toRgb(theme.obsidianSoft);
+  const cAccent = toRgb(theme.accent);
+  const cAccentTint = toRgb(theme.accentTint);
+  const cAccentBorder = toRgb(theme.accentBorder);
+  const cSurfaceSoft = toRgb(theme.surfaceSoft);
+  const cRule = toRgb(theme.rule);
+  const cInk = toRgb(theme.ink);
+  const cInkSecondary = toRgb(theme.inkSecondary);
+  const cInkMuted = toRgb(theme.inkMuted);
+
+  const lineItemsCount = invoice.items && invoice.items.length > 0 ? invoice.items.length : 1;
+  const wordsText = amountToWords(effectiveGrandTotal, isUsd ? "USD" : "MVR");
+  const companyLogoUrl = getCompanyLogoUrl(postedCompanyId);
 
   const formatItemGodown = (raw?: string | null) => {
     const cleaned = String(raw || "").trim();
@@ -254,10 +277,17 @@ function InvoiceModal({
   };
 
   const modalContent = (
-    <div className="invoice-print-modal fixed inset-0 z-[110] bg-black/55 flex items-center justify-center p-3 overflow-y-auto">
+    <div className="invoice-print-modal fixed inset-0 z-[110] bg-black/55 flex items-start justify-center p-3 overflow-y-auto">
       <style
         dangerouslySetInnerHTML={{
           __html: `
+        .print-area,
+        .print-area * {
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+          color-adjust: exact !important;
+          box-sizing: border-box;
+        }
         @media print {
           @page {
             size: ${isA4Paper ? "A4 portrait" : "A5 portrait"};
@@ -314,38 +344,21 @@ function InvoiceModal({
             max-width: none !important;
             margin: 0 !important;
             background: #ffffff !important;
-            color: #000000 !important;
             box-shadow: none !important;
             border: none !important;
-            padding: ${isA4Paper ? "2mm 2.5mm" : "1mm 1.5mm"} !important;
-            font-size: ${isA4Paper ? "11px" : "8.5px"} !important;
-            line-height: ${isA4Paper ? "1.4" : "1.3"} !important;
-            box-sizing: border-box !important;
+            border-radius: 0 !important;
+            overflow: visible !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
+            color-adjust: exact !important;
           }
-          .print-area h1 {
-            font-size: ${isA4Paper ? "16px" : "13px"} !important;
+          .print-area thead {
+            display: table-header-group;
           }
-          .print-area img.company-print-logo {
-            max-height: ${isA4Paper ? "48px" : "36px"} !important;
-          }
-          .print-area .invoice-seal-paid {
-            width: ${isA4Paper ? "72px" : "58px"} !important;
-            height: ${isA4Paper ? "72px" : "58px"} !important;
-            max-height: ${isA4Paper ? "72px" : "58px"} !important;
-          }
-          .print-area .invoice-seal-delivered {
-            width: ${isA4Paper ? "132px" : "112px"} !important;
-            height: ${isA4Paper ? "58px" : "50px"} !important;
-            max-height: ${isA4Paper ? "58px" : "50px"} !important;
-          }
-          .print-area table {
-            font-size: ${isA4Paper ? "10px" : "8px"} !important;
-          }
-          .print-area th,
-          .print-area td {
-            padding: ${isA4Paper ? "4px 6px" : "2px 3.5px"} !important;
+          .print-area tr,
+          .print-area .invoice-keep-together {
+            break-inside: avoid;
+            page-break-inside: avoid;
           }
           .no-print {
             display: none !important;
@@ -355,7 +368,11 @@ function InvoiceModal({
         }}
       />
 
-      <div className="invoice-print-shell bg-card border border-border rounded-lg shadow-xl w-full max-w-2xl overflow-hidden my-2 font-sans">
+      <div
+        className={`invoice-print-shell bg-card border border-border rounded-lg shadow-xl w-full ${
+          isA4Paper ? "max-w-[794px]" : "max-w-[560px]"
+        } overflow-hidden my-2 font-sans`}
+      >
         <div className="px-4 py-3 border-b border-border bg-secondary/50 text-foreground flex flex-wrap justify-between items-center gap-2 no-print">
           <div className="flex items-center gap-2">
             <Printer size={16} className="text-primary" />
@@ -540,266 +557,718 @@ function InvoiceModal({
           </div>
         </div>
 
-        {/* Printable A5 Default Invoice Canvas */}
-        <div className="p-4 space-y-2.5 print-area bg-white text-slate-900 font-sans text-xs">
-          <div className="text-center pb-2 border-b-2 border-slate-900">
-            {getCompanyLogoUrl(postedCompanyId) && (
-              <img
-                src={getCompanyLogoUrl(postedCompanyId)!}
-                alt={`${companyName} logo`}
-                className="company-print-logo h-14 w-auto mx-auto mb-1 object-contain"
-              />
-            )}
-            <h1 className="text-lg font-bold uppercase text-slate-950">
-              {companyName}
-            </h1>
-            {postedCompany?.address && (
-              <p className="text-[10px] text-slate-700 font-medium mt-0.5">{postedCompany.address}</p>
-            )}
-            {(postedCompany?.phone || postedCompany?.gstNo || postedCompany?.email) && (
-              <p className="text-[9.5px] text-slate-600 mt-0.5 tabular-nums">
-                {[
-                  postedCompany.phone ? `Tel: ${postedCompany.phone}` : "",
-                  postedCompany.email ? postedCompany.email : "",
-                  postedCompany.gstNo ? `TIN: ${postedCompany.gstNo}` : "",
-                ].filter(Boolean).join("  |  ")}
-              </p>
-            )}
-          </div>
-
-          <div className="flex justify-between items-start gap-4 border-b border-gray-200 pb-2 pt-0.5">
-            <div className="min-w-0 flex-1">
-              <div className="text-[10px] font-semibold text-slate-500">
-                {isSale ? "Customer Details:" : "Supplier Details:"}
+        {/* WYSIWYG Executive Document Sheet — 100% Identical Across Preview, Browser Print & Downloaded PDF */}
+        <div
+          className="print-area bg-white font-sans"
+          style={{
+            color: cInk,
+            fontSize: isA4Paper ? "11px" : "9.5px",
+            lineHeight: 1.35,
+          }}
+        >
+          {/* 1. EXECUTIVE OBSIDIAN & BRAND-GOLD MASTHEAD */}
+          <div
+            className="relative overflow-hidden"
+            style={{
+              backgroundColor: cObsidian,
+              borderTop: `${isA4Paper ? "4px" : "3px"} solid ${cAccent}`,
+              borderBottom: `${isA4Paper ? "4px" : "3px"} solid ${cAccent}`,
+            }}
+          >
+            <div className="flex flex-row items-stretch">
+              {/* Left Masthead: Logo Crest + Company Typography */}
+              <div
+                className="flex-1 min-w-0 flex flex-row items-center gap-3"
+                style={{
+                  padding: isA4Paper ? "14px 16px" : "10px 12px",
+                }}
+              >
+                {companyLogoUrl && (
+                  <div
+                    className="shrink-0 bg-white flex items-center justify-center overflow-hidden"
+                    style={{
+                      width: isA4Paper ? "66px" : "54px",
+                      height: isA4Paper ? "62px" : "50px",
+                      padding: "4px",
+                      borderRadius: "6px",
+                      border: `1.5px solid ${cAccent}`,
+                    }}
+                  >
+                    <img
+                      src={companyLogoUrl}
+                      alt={`${companyName} logo`}
+                      className="company-print-logo max-w-full max-h-full object-contain"
+                    />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <h1
+                    className="font-bold uppercase tracking-wide text-white leading-tight"
+                    style={{ fontSize: isA4Paper ? "17px" : "13.5px" }}
+                  >
+                    {companyName}
+                  </h1>
+                  <div
+                    style={{
+                      width: isA4Paper ? "72px" : "54px",
+                      height: "2px",
+                      backgroundColor: cAccent,
+                      marginTop: "4px",
+                      marginBottom: "5px",
+                    }}
+                  />
+                  {postedCompany?.address && (
+                    <p
+                      className="leading-snug"
+                      style={{
+                        color: "#d6dee8",
+                        fontSize: isA4Paper ? "10px" : "8.5px",
+                      }}
+                    >
+                      {postedCompany.address}
+                    </p>
+                  )}
+                  {(postedCompany?.phone || postedCompany?.gstNo) && (
+                    <p
+                      className="tabular-nums leading-snug mt-0.5"
+                      style={{
+                        color: "#d6dee8",
+                        fontSize: isA4Paper ? "9.5px" : "8px",
+                      }}
+                    >
+                      {[
+                        postedCompany.phone ? `Tel: ${postedCompany.phone}` : "",
+                        postedCompany.gstNo ? `TIN: ${postedCompany.gstNo}` : "",
+                      ]
+                        .filter(Boolean)
+                        .join("   |   ")}
+                    </p>
+                  )}
+                  {postedCompany?.email && (
+                    <p
+                      className="leading-snug mt-0.5"
+                      style={{
+                        color: "#bac6d6",
+                        fontSize: isA4Paper ? "9.5px" : "8px",
+                      }}
+                    >
+                      {postedCompany.email}
+                    </p>
+                  )}
+                </div>
               </div>
-              <h2 className="text-xs font-bold text-slate-950">{invoice.partner || "N/A"}</h2>
-              {resolvedPartnerAddress && (
-                <p className="text-[10px] text-slate-700 mt-0.5 leading-snug">
-                  Address: <span className="font-medium text-slate-900">{resolvedPartnerAddress}</span>
-                </p>
-              )}
-              {(resolvedPartnerPhone || resolvedPartnerGst) && (
-                <p className="text-[10px] text-slate-600 mt-0.5 tabular-nums">
-                  {[
-                    resolvedPartnerPhone ? `Phone: ${resolvedPartnerPhone}` : "",
-                    resolvedPartnerGst ? `GSTIN: ${resolvedPartnerGst}` : "",
-                  ].filter(Boolean).join("  |  ")}
-                </p>
-              )}
-            </div>
-            <div className="text-right text-[10px] tabular-nums">
-              <div className="flex items-center justify-end gap-1 mb-0.5">
-                <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-slate-100 text-slate-900 border border-slate-300">
-                  {documentHeading}
-                </span>
-                {isUsd && (
-                  <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-800 border border-slate-300">
-                    USD ($)
+
+              {/* Right Architectural Depth Panel: Document Title Pill + Bill # & Date */}
+              <div
+                className="shrink-0 flex flex-col items-end justify-center text-right tabular-nums"
+                style={{
+                  width: isA4Paper ? "225px" : "178px",
+                  backgroundColor: cObsidianSoft,
+                  padding: isA4Paper ? "14px 16px" : "10px 12px",
+                }}
+              >
+                <div className="flex items-center justify-end gap-1.5 mb-2">
+                  <span
+                    className="inline-block font-bold uppercase tracking-wider text-white"
+                    style={{
+                      backgroundColor: cAccent,
+                      borderRadius: "4px",
+                      padding: isA4Paper ? "4px 11px" : "3px 8px",
+                      fontSize: isA4Paper ? "10.5px" : "9px",
+                    }}
+                  >
+                    {documentHeading}
                   </span>
+                  {isUsd && (
+                    <span
+                      className="inline-block font-bold uppercase text-white"
+                      style={{
+                        border: `1px solid ${cAccentBorder}`,
+                        borderRadius: "4px",
+                        padding: "2px 5px",
+                        fontSize: isA4Paper ? "9px" : "8px",
+                      }}
+                    >
+                      USD ($)
+                    </span>
+                  )}
+                </div>
+                <div
+                  className="font-bold text-white leading-snug"
+                  style={{ fontSize: isA4Paper ? "11.5px" : "9.5px" }}
+                >
+                  Bill #: {invoice.invoiceNo || invoice.id.slice(0, 8)}
+                </div>
+                <div
+                  className="leading-snug mt-0.5"
+                  style={{
+                    color: "#d6dee8",
+                    fontSize: isA4Paper ? "10px" : "8.5px",
+                  }}
+                >
+                  Date: {formatDDMMYYYY(invoice.date)}
+                </div>
+                {!isSale && resolvedSupplierInvoiceNo && (
+                  <div
+                    className="font-bold leading-snug mt-0.5"
+                    style={{
+                      color: cAccentBorder,
+                      fontSize: isA4Paper ? "9.5px" : "8px",
+                    }}
+                  >
+                    Supplier Inv #: {resolvedSupplierInvoiceNo}
+                  </div>
+                )}
+                {expectedEtaStr && (
+                  <div
+                    className="font-bold leading-snug mt-0.5"
+                    style={{
+                      color: cAccentBorder,
+                      fontSize: isA4Paper ? "9.5px" : "8px",
+                    }}
+                  >
+                    ETA: {expectedEtaStr}
+                  </div>
+                )}
+                {isUsd && (
+                  <div
+                    className="font-bold leading-snug mt-0.5"
+                    style={{
+                      color: cAccentBorder,
+                      fontSize: isA4Paper ? "9px" : "7.5px",
+                    }}
+                  >
+                    1 USD = {invRate} MVR
+                  </div>
                 )}
               </div>
-              <div className="text-slate-600">
-                Bill #: <span className="font-bold text-slate-900">{invoice.invoiceNo || invoice.id.slice(0, 8)}</span>
-              </div>
-              {!isSale && resolvedSupplierInvoiceNo && (
-                <div className="text-slate-700">
-                  Supplier Inv #: <span className="font-bold text-slate-950">{resolvedSupplierInvoiceNo}</span>
-                </div>
-              )}
-              <div className="text-slate-600">Date: {formatDDMMYYYY(invoice.date)}</div>
-              {sealStatus.showPaymentOption && (
-                <div className="text-slate-700">
-                  Payment:{" "}
-                  <span className="font-bold uppercase text-slate-950">
-                    {sealStatus.paymentOptionLabel}
-                  </span>
-                </div>
-              )}
-              {uniqueGodownLabels.length > 0 && (
-                <div className="text-slate-700">
-                  {uniqueGodownLabels.length > 1 ? "Godowns:" : "Godown:"}{" "}
-                  <span className="font-bold text-slate-950">
-                    {uniqueGodownLabels.join(", ")}
-                  </span>
-                </div>
-              )}
-              {resolvedReference && (
-                <div className="text-slate-700 max-w-[260px] ml-auto break-words">
-                  Reference: <span className="font-semibold text-slate-900">{resolvedReference}</span>
-                </div>
-              )}
-              {expectedEtaStr && (
-                <div className="text-slate-800 font-semibold">ETA: {expectedEtaStr}</div>
-              )}
-              {isUsd && (
-                <div className="text-[10px] text-slate-700 font-semibold">1 USD = {invRate} MVR</div>
-              )}
             </div>
           </div>
 
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b-2 border-slate-300 bg-slate-100 text-[10px] text-slate-700">
-                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Sr.No</th>
-                <th className="py-1 px-2 font-semibold">Product</th>
-                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Godown</th>
-                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Packing Type</th>
-                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Quantity</th>
-                {!isDeliveryNoteDoc && <th className="py-1 px-1.5 font-semibold text-right whitespace-nowrap">Rate</th>}
-                {!isDeliveryNoteDoc && <th className="py-1 px-1.5 font-semibold text-right whitespace-nowrap">GST Amt</th>}
-                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Expiry Date</th>
-                {!isDeliveryNoteDoc && <th className="py-1 px-1.5 font-semibold text-right whitespace-nowrap">Total Rate</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-200 text-[11px] tabular-nums">
-              {invoice.items && invoice.items.length > 0 ? (
-                invoice.items.map((item, idx) => {
-                  const prod = products.find(p => p && p.id === item.productId);
-                  const name = prod?.name || (item as any).productName || "Product Line Item";
-                  const itemGodown = formatItemGodown(item.godown || invoice.godown) || "—";
-                  const qty = item.quantity;
-                  const rate = item.pricePerUnit;
-                  const totalRate = item.subTotal || (qty * rate);
-                  const gstPct = item.gstPercent ?? prod?.gstPercent ?? invoice.gstPercent ?? 0;
-                  const gstAmt = (totalRate * gstPct) / 100;
-                  const expiry = formatDDMMYYYY(item.expiryDate || invoice.expiryDate) || "N/A";
-                  return (
-                    <tr key={idx} className="hover:bg-slate-50">
-                      <td className="py-1 px-1.5 text-center font-semibold text-slate-600 whitespace-nowrap align-top">{idx + 1}</td>
-                      <td className="py-1 px-2 font-semibold text-slate-900 whitespace-normal break-words leading-snug align-top">{name}</td>
-                      <td className="py-1 px-1.5 text-center text-slate-800 font-semibold whitespace-nowrap">
-                        {itemGodown}
-                      </td>
-                      <td className="py-1 px-1.5 text-center text-slate-700 font-medium whitespace-nowrap">
-                        {item.packingType || "—"}
-                      </td>
-                      <td className="py-1 px-1.5 text-center font-semibold text-slate-900 whitespace-nowrap">
-                        {formatStockQty(qty, 3)}
-                      </td>
-                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right text-slate-800">{fmtAmount(rate)}</td>}
-                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right text-slate-800">{fmtAmount(gstAmt)}</td>}
-                      <td className="py-1 px-1.5 text-center text-slate-700 whitespace-nowrap">{expiry}</td>
-                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right font-bold text-slate-900">{fmtAmount(totalRate)}</td>}
-                    </tr>
-                  );
-                })
-              ) : (
-                (() => {
-                  const totalRate = invoice.subTotal || (invoice.quantity * (invoice.pricePerUnit || 0));
-                  const gstPct = invoice.gstPercent ?? products.find(p => p && p.id === invoice.productId)?.gstPercent ?? 0;
-                  const gstAmt = (totalRate * gstPct) / 100;
-                  const itemGodown = formatItemGodown(invoice.godown) || "—";
-                  return (
-                    <tr>
-                      <td className="py-1 px-1.5 text-center font-semibold text-slate-600 whitespace-nowrap align-top">1</td>
-                      <td className="py-1 px-2 font-semibold text-slate-900 whitespace-normal break-words leading-snug align-top">
-                        {products.find(p => p && p.id === invoice.productId)?.name || invoice.productName || "Product Line Item"}
-                      </td>
-                      <td className="py-1 px-1.5 text-center text-slate-800 font-semibold whitespace-nowrap">
-                        {itemGodown}
-                      </td>
-                      <td className="py-1 px-1.5 text-center text-slate-700 font-medium whitespace-nowrap">
-                        {invoice.packingType || "—"}
-                      </td>
-                      <td className="py-1 px-1.5 text-center font-semibold text-slate-900 whitespace-nowrap">
-                        {formatStockQty(invoice.quantity, 3)}
-                      </td>
-                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right text-slate-800">{fmtAmount(invoice.pricePerUnit || 0)}</td>}
-                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right text-slate-800">{fmtAmount(gstAmt)}</td>}
-                      <td className="py-1 px-1.5 text-center text-slate-700 whitespace-nowrap">{formatDDMMYYYY(invoice.expiryDate) || "N/A"}</td>
-                      {!isDeliveryNoteDoc && (
-                        <td className="py-1 px-1.5 text-right font-bold text-slate-900">
-                          {fmtAmount(totalRate)}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })()
-              )}
-            </tbody>
-          </table>
+          {/* Inner Sheet Content (Exact Same Padding in Preview & Print) */}
+          <div
+            className="space-y-3"
+            style={{
+              padding: isA4Paper ? "14px 16px 12px" : "10px 12px 10px",
+            }}
+          >
+            {/* 2. TWIN-PANEL EXECUTIVE CUSTOMER / SUPPLIER & DOCUMENT SUMMARY CARD */}
+            <div
+              className="invoice-keep-together flex flex-row overflow-hidden"
+              style={{
+                border: `1px solid ${cRule}`,
+                borderLeft: `3.5px solid ${cAccent}`,
+                borderRadius: "6px",
+                backgroundColor: "#ffffff",
+              }}
+            >
+              {/* Left Panel: Customer / Supplier Details */}
+              <div
+                className="min-w-0"
+                style={{
+                  width: "57%",
+                  padding: isA4Paper ? "10px 13px" : "7px 10px",
+                }}
+              >
+                <div
+                  className="font-bold uppercase tracking-wider"
+                  style={{
+                    color: cAccent,
+                    fontSize: isA4Paper ? "9.5px" : "8px",
+                  }}
+                >
+                  {isSale ? "Customer Details:" : "Supplier Details:"}
+                </div>
+                <h2
+                  className="font-bold uppercase leading-snug mt-0.5 break-words"
+                  style={{
+                    color: cInk,
+                    fontSize: isA4Paper ? "13px" : "10.5px",
+                  }}
+                >
+                  {invoice.partner || "N/A"}
+                </h2>
+                {resolvedPartnerAddress && (
+                  <p
+                    className="mt-0.5 leading-snug break-words"
+                    style={{
+                      color: cInkSecondary,
+                      fontSize: isA4Paper ? "10px" : "8.5px",
+                    }}
+                  >
+                    Address: <span style={{ color: cInk, fontWeight: 500 }}>{resolvedPartnerAddress}</span>
+                  </p>
+                )}
+                {(resolvedPartnerPhone || resolvedPartnerGst) && (
+                  <p
+                    className="mt-0.5 tabular-nums leading-snug break-words"
+                    style={{
+                      color: cInkSecondary,
+                      fontSize: isA4Paper ? "10px" : "8.5px",
+                    }}
+                  >
+                    {[
+                      resolvedPartnerPhone ? `Phone: ${resolvedPartnerPhone}` : "",
+                      resolvedPartnerGst ? `GSTIN: ${resolvedPartnerGst}` : "",
+                    ]
+                      .filter(Boolean)
+                      .join("   |   ")}
+                  </p>
+                )}
+              </div>
 
-          <div className="flex flex-col sm:flex-row print:flex-row justify-between items-start gap-3 border-t border-slate-300 pt-2">
-            <div className="w-full sm:w-auto sm:flex-1 print:flex-1 min-w-0 space-y-1.5">
-              {sealStatus.showPaymentOption && isMultiPayment && (
-                <div className="bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 text-[11px] tabular-nums">
-                  <div className="text-[10px] font-bold uppercase text-slate-600 mb-0.5">
-                    Payment Breakdown
-                  </div>
-                  <div className="space-y-0.5">
-                    {normalizedPayments.map((p, idx) => (
-                      <div key={`${p.method}-${idx}`} className="flex justify-between gap-4 text-slate-800">
-                        <span className="font-semibold uppercase">{formatPaymentMethodUpper(p.method)}</span>
-                        <span className="font-mono font-bold text-slate-950">
-                          {invSymbol}{fmtAmount(p.amount)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+              {/* Right Panel: Document Summary */}
+              <div
+                className="min-w-0 tabular-nums"
+                style={{
+                  width: "43%",
+                  borderLeft: `1px solid ${cRule}`,
+                  padding: isA4Paper ? "10px 13px" : "7px 10px",
+                }}
+              >
+                <div
+                  className="font-bold uppercase tracking-wider mb-1"
+                  style={{
+                    color: cAccent,
+                    fontSize: isA4Paper ? "9.5px" : "8px",
+                  }}
+                >
+                  Document Summary
                 </div>
-              )}
-              {isSale && !isDeliveryNoteDoc && postedCompany?.bankDetails && (
-                <div className="bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 text-[11px] tabular-nums">
-                  <div className="text-[10px] font-bold uppercase text-slate-600">
-                    Bank Details
-                  </div>
-                  <div className="font-mono font-bold text-slate-950 text-[11px] mt-0.5">
-                    {postedCompany.bankDetails}
-                  </div>
-                </div>
-              )}
-            </div>
-            {!isDeliveryNoteDoc && (
-              <div className="w-full sm:w-60 print:w-48 shrink-0 space-y-0.5 text-xs print:text-[9px] tabular-nums">
-                <div className="flex justify-between text-slate-600">
-                  <span>Total Rate:</span>
-                  <span className="font-semibold text-slate-900">{invSymbol}{fmtAmount(effectiveSubTotal)}</span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Total GST:</span>
-                  <span className="font-semibold text-slate-900">{invSymbol}{fmtAmount(effectiveGst)}</span>
-                </div>
-                <div className="flex justify-between font-bold text-xs text-slate-950 border-t border-slate-300 pt-1">
-                  <span>Grand Total:</span>
-                  <span className="text-slate-950 font-mono text-[13px] font-bold">{invSymbol}{fmtAmount(effectiveGrandTotal)}</span>
-                </div>
-                {isUsd && (
-                  <div className="text-[10px] text-slate-500 text-right pt-1 border-t border-dashed border-slate-200">
-                    <span>Exchange Rate: 1 USD = {invRate} MVR</span><br />
-                    <span className="font-semibold text-slate-700">
-                      ≈ MVR {fmtAmount(effectiveGrandTotal * invRate)}
+                <div
+                  className="space-y-0.5"
+                  style={{ fontSize: isA4Paper ? "10px" : "8.5px" }}
+                >
+                  {sealStatus.showPaymentOption && (
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span style={{ color: cInkMuted }}>Payment:</span>
+                      <span className="font-bold uppercase text-right" style={{ color: cAccent }}>
+                        {sealStatus.paymentOptionLabel}
+                      </span>
+                    </div>
+                  )}
+                  {uniqueGodownLabels.length > 0 && (
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span style={{ color: cInkMuted }}>
+                        {uniqueGodownLabels.length > 1 ? "Godowns:" : "Godown:"}
+                      </span>
+                      <span className="font-bold text-right" style={{ color: cInk }}>
+                        {uniqueGodownLabels.join(", ")}
+                      </span>
+                    </div>
+                  )}
+                  {resolvedReference && (
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="shrink-0" style={{ color: cInkMuted }}>Reference:</span>
+                      <span className="font-bold text-right break-words" style={{ color: cInk }}>
+                        {resolvedReference}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span style={{ color: cInkMuted }}>Items:</span>
+                    <span className="font-bold text-right" style={{ color: cInk }}>
+                      {lineItemsCount} {lineItemsCount === 1 ? "Line" : "Lines"} ({isUsd ? "USD" : "MVR"})
                     </span>
                   </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 3. EXECUTIVE FRAMED LINE ITEMS TABLE */}
+            <div
+              className="overflow-hidden"
+              style={{ border: `1px solid ${cRule}`, borderRadius: "4px" }}
+            >
+              <table
+                className="w-full border-collapse text-left tabular-nums"
+                style={{ fontSize: isA4Paper ? "10.5px" : "8.75px" }}
+              >
+                <thead>
+                  <tr
+                    className="uppercase text-white"
+                    style={{
+                      backgroundColor: cObsidian,
+                      borderBottom: `2px solid ${cAccent}`,
+                      fontSize: isA4Paper ? "9px" : "7.5px",
+                      letterSpacing: "0.02em",
+                    }}
+                  >
+                    <th className="font-bold text-center whitespace-nowrap" style={{ padding: isA4Paper ? "6px 5px" : "5px 4px", width: "34px" }}>Sr.No</th>
+                    <th className="font-bold" style={{ padding: isA4Paper ? "6px 7px" : "5px 5px" }}>Product</th>
+                    <th className="font-bold text-center whitespace-nowrap" style={{ padding: isA4Paper ? "6px 5px" : "5px 4px" }}>Godown</th>
+                    <th className="font-bold text-center whitespace-nowrap" style={{ padding: isA4Paper ? "6px 5px" : "5px 4px" }}>Packing Type</th>
+                    <th className="font-bold text-center whitespace-nowrap" style={{ padding: isA4Paper ? "6px 5px" : "5px 4px" }}>Quantity</th>
+                    {!isDeliveryNoteDoc && <th className="font-bold text-right whitespace-nowrap" style={{ padding: isA4Paper ? "6px 5px" : "5px 4px" }}>Rate</th>}
+                    {!isDeliveryNoteDoc && <th className="font-bold text-right whitespace-nowrap" style={{ padding: isA4Paper ? "6px 5px" : "5px 4px" }}>GST Amt</th>}
+                    <th className="font-bold text-center whitespace-nowrap" style={{ padding: isA4Paper ? "6px 5px" : "5px 4px" }}>Expiry Date</th>
+                    {!isDeliveryNoteDoc && <th className="font-bold text-right whitespace-nowrap" style={{ padding: isA4Paper ? "6px 7px" : "5px 5px" }}>Total Rate</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {invoice.items && invoice.items.length > 0 ? (
+                    invoice.items.map((item, idx) => {
+                      const prod = products.find(p => p && p.id === item.productId);
+                      const name = prod?.name || (item as any).productName || "Product Line Item";
+                      const itemGodown = formatItemGodown(item.godown || invoice.godown) || "—";
+                      const qty = item.quantity;
+                      const rate = item.pricePerUnit;
+                      const totalRate = item.subTotal || (qty * rate);
+                      const gstPct = item.gstPercent ?? prod?.gstPercent ?? invoice.gstPercent ?? 0;
+                      const gstAmt = (totalRate * gstPct) / 100;
+                      const expiry = formatDDMMYYYY(item.expiryDate || invoice.expiryDate) || "N/A";
+                      const cellPad = isA4Paper ? "5.5px 5px" : "4px 4px";
+                      return (
+                        <tr
+                          key={idx}
+                          style={{
+                            backgroundColor: idx % 2 === 1 ? cSurfaceSoft : "#ffffff",
+                            borderBottom: `1px solid ${cRule}`,
+                          }}
+                        >
+                          <td className="text-center font-semibold whitespace-nowrap align-top" style={{ padding: cellPad, color: cInkMuted }}>{idx + 1}</td>
+                          <td className="font-bold whitespace-normal break-words leading-snug align-top" style={{ padding: isA4Paper ? "5.5px 7px" : "4px 5px", color: cInk }}>{name}</td>
+                          <td className="text-center whitespace-nowrap align-top" style={{ padding: cellPad }}>
+                            {itemGodown !== "—" ? (
+                              <span
+                                className="inline-block font-bold"
+                                style={{
+                                  backgroundColor: cAccentTint,
+                                  border: `1px solid ${cAccentBorder}`,
+                                  borderRadius: "3px",
+                                  color: cInk,
+                                  padding: "1px 5px",
+                                  fontSize: isA4Paper ? "9px" : "7.5px",
+                                }}
+                              >
+                                {itemGodown}
+                              </span>
+                            ) : (
+                              <span style={{ color: cInkMuted }}>—</span>
+                            )}
+                          </td>
+                          <td className="text-center font-medium whitespace-nowrap align-top" style={{ padding: cellPad, color: cInkSecondary }}>
+                            {item.packingType || "—"}
+                          </td>
+                          <td className="text-center font-bold whitespace-nowrap align-top" style={{ padding: cellPad, color: cInk }}>
+                            {formatStockQty(qty, 3)}
+                          </td>
+                          {!isDeliveryNoteDoc && <td className="text-right whitespace-nowrap align-top" style={{ padding: cellPad, color: cInkSecondary }}>{fmtAmount(rate)}</td>}
+                          {!isDeliveryNoteDoc && <td className="text-right whitespace-nowrap align-top" style={{ padding: cellPad, color: cInkSecondary }}>{fmtAmount(gstAmt)}</td>}
+                          <td className="text-center whitespace-nowrap align-top" style={{ padding: cellPad, color: cInkMuted }}>{expiry}</td>
+                          {!isDeliveryNoteDoc && <td className="text-right font-bold whitespace-nowrap align-top" style={{ padding: isA4Paper ? "5.5px 7px" : "4px 5px", color: cInk }}>{fmtAmount(totalRate)}</td>}
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    (() => {
+                      const totalRate = invoice.subTotal || (invoice.quantity * (invoice.pricePerUnit || 0));
+                      const gstPct = invoice.gstPercent ?? products.find(p => p && p.id === invoice.productId)?.gstPercent ?? 0;
+                      const gstAmt = (totalRate * gstPct) / 100;
+                      const itemGodown = formatItemGodown(invoice.godown) || "—";
+                      const cellPad = isA4Paper ? "5.5px 5px" : "4px 4px";
+                      return (
+                        <tr style={{ backgroundColor: "#ffffff" }}>
+                          <td className="text-center font-semibold whitespace-nowrap align-top" style={{ padding: cellPad, color: cInkMuted }}>1</td>
+                          <td className="font-bold whitespace-normal break-words leading-snug align-top" style={{ padding: isA4Paper ? "5.5px 7px" : "4px 5px", color: cInk }}>
+                            {products.find(p => p && p.id === invoice.productId)?.name || invoice.productName || "Product Line Item"}
+                          </td>
+                          <td className="text-center whitespace-nowrap align-top" style={{ padding: cellPad }}>
+                            {itemGodown !== "—" ? (
+                              <span
+                                className="inline-block font-bold"
+                                style={{
+                                  backgroundColor: cAccentTint,
+                                  border: `1px solid ${cAccentBorder}`,
+                                  borderRadius: "3px",
+                                  color: cInk,
+                                  padding: "1px 5px",
+                                  fontSize: isA4Paper ? "9px" : "7.5px",
+                                }}
+                              >
+                                {itemGodown}
+                              </span>
+                            ) : (
+                              <span style={{ color: cInkMuted }}>—</span>
+                            )}
+                          </td>
+                          <td className="text-center font-medium whitespace-nowrap align-top" style={{ padding: cellPad, color: cInkSecondary }}>
+                            {invoice.packingType || "—"}
+                          </td>
+                          <td className="text-center font-bold whitespace-nowrap align-top" style={{ padding: cellPad, color: cInk }}>
+                            {formatStockQty(invoice.quantity, 3)}
+                          </td>
+                          {!isDeliveryNoteDoc && <td className="text-right whitespace-nowrap align-top" style={{ padding: cellPad, color: cInkSecondary }}>{fmtAmount(invoice.pricePerUnit || 0)}</td>}
+                          {!isDeliveryNoteDoc && <td className="text-right whitespace-nowrap align-top" style={{ padding: cellPad, color: cInkSecondary }}>{fmtAmount(gstAmt)}</td>}
+                          <td className="text-center whitespace-nowrap align-top" style={{ padding: cellPad, color: cInkMuted }}>{formatDDMMYYYY(invoice.expiryDate) || "N/A"}</td>
+                          {!isDeliveryNoteDoc && (
+                            <td className="text-right font-bold whitespace-nowrap align-top" style={{ padding: isA4Paper ? "5.5px 7px" : "4px 5px", color: cInk }}>
+                              {fmtAmount(totalRate)}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })()
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* 4. EXECUTIVE BOTTOM SECTION: BANK & PAYMENT (LEFT) + FRAMED TOTALS & GRAND TOTAL HERO (RIGHT) */}
+            <div className="invoice-keep-together flex flex-row justify-between items-start gap-3">
+              {/* Left Column: Champagne Bank Card + Payment Box */}
+              <div className="flex-1 min-w-0 space-y-2">
+                {isSale && !isDeliveryNoteDoc && postedCompany?.bankDetails && (
+                  <div
+                    className="overflow-hidden tabular-nums"
+                    style={{
+                      backgroundColor: cAccentTint,
+                      border: `1px solid ${cAccentBorder}`,
+                      borderLeft: `3.5px solid ${cAccent}`,
+                      borderRadius: "6px",
+                      padding: isA4Paper ? "8px 11px" : "6px 9px",
+                    }}
+                  >
+                    <div
+                      className="font-bold uppercase tracking-wider"
+                      style={{
+                        color: cAccent,
+                        fontSize: isA4Paper ? "9px" : "7.5px",
+                      }}
+                    >
+                      Bank Details
+                    </div>
+                    <div
+                      className="font-bold mt-0.5 break-words"
+                      style={{
+                        color: cInk,
+                        fontSize: isA4Paper ? "11px" : "9.5px",
+                      }}
+                    >
+                      {postedCompany.bankDetails}
+                    </div>
+                  </div>
+                )}
+
+                {sealStatus.showPaymentOption && (
+                  <div
+                    className="tabular-nums"
+                    style={{
+                      backgroundColor: cSurfaceSoft,
+                      border: `1px solid ${cRule}`,
+                      borderRadius: "5px",
+                      padding: isA4Paper ? "7px 11px" : "5.5px 9px",
+                    }}
+                  >
+                    {isMultiPayment ? (
+                      <>
+                        <div
+                          className="font-bold uppercase tracking-wider mb-1"
+                          style={{
+                            color: cInkMuted,
+                            fontSize: isA4Paper ? "9px" : "7.5px",
+                          }}
+                        >
+                          Payment Breakdown
+                        </div>
+                        <div className="space-y-0.5" style={{ fontSize: isA4Paper ? "10px" : "8.5px" }}>
+                          {normalizedPayments.map((p, idx) => (
+                            <div key={`${p.method}-${idx}`} className="flex justify-between gap-4">
+                              <span className="font-bold uppercase" style={{ color: cInkSecondary }}>
+                                {formatPaymentMethodUpper(p.method)}
+                              </span>
+                              <span className="font-mono font-bold" style={{ color: cInk }}>
+                                {invSymbol}{fmtAmount(p.amount)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <div
+                        className="font-bold uppercase"
+                        style={{
+                          color: cInk,
+                          fontSize: isA4Paper ? "10px" : "8.5px",
+                        }}
+                      >
+                        PAYMENT: {sealStatus.paymentOptionLabel}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Right Column: Framed Totals Summary Card with Obsidian & Gold Grand Total Hero */}
+              {!isDeliveryNoteDoc && (
+                <div
+                  className="shrink-0 overflow-hidden tabular-nums"
+                  style={{
+                    width: isA4Paper ? "265px" : "215px",
+                    border: `1px solid ${cRule}`,
+                    borderRadius: "6px",
+                    backgroundColor: "#ffffff",
+                  }}
+                >
+                  <div
+                    className="space-y-1.5"
+                    style={{
+                      padding: isA4Paper ? "8px 12px" : "6px 10px",
+                      fontSize: isA4Paper ? "10.5px" : "9px",
+                    }}
+                  >
+                    <div className="flex justify-between items-baseline gap-2">
+                      <span style={{ color: cInkMuted }}>Total Rate:</span>
+                      <span className="font-bold" style={{ color: cInk }}>
+                        {invSymbol}{fmtAmount(effectiveSubTotal)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-baseline gap-2">
+                      <span style={{ color: cInkMuted }}>Total GST:</span>
+                      <span className="font-bold" style={{ color: cInk }}>
+                        {invSymbol}{fmtAmount(effectiveGst)}
+                      </span>
+                    </div>
+                  </div>
+                  <div
+                    className="flex justify-between items-center gap-2 font-bold"
+                    style={{
+                      backgroundColor: cObsidian,
+                      borderTop: `2.5px solid ${cAccent}`,
+                      padding: isA4Paper ? "8px 12px" : "6.5px 10px",
+                    }}
+                  >
+                    <span
+                      className="uppercase tracking-wide"
+                      style={{
+                        color: cAccentBorder,
+                        fontSize: isA4Paper ? "10.5px" : "9px",
+                      }}
+                    >
+                      Grand Total:
+                    </span>
+                    <span
+                      className="font-mono font-bold text-white whitespace-nowrap"
+                      style={{ fontSize: isA4Paper ? "13.5px" : "11.5px" }}
+                    >
+                      {invSymbol}{fmtAmount(effectiveGrandTotal)}
+                    </span>
+                  </div>
+                  {isUsd && (
+                    <div
+                      className="text-right"
+                      style={{
+                        backgroundColor: cSurfaceSoft,
+                        borderTop: `1px solid ${cRule}`,
+                        padding: "4px 10px",
+                        fontSize: isA4Paper ? "9.5px" : "8px",
+                        color: cInkSecondary,
+                      }}
+                    >
+                      <span>1 USD = {invRate} MVR</span>
+                      {" · "}
+                      <span className="font-bold" style={{ color: cInk }}>
+                        ≈ MVR {fmtAmount(effectiveGrandTotal * invRate)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 5. AMOUNT IN WORDS RIBBON */}
+            {!isDeliveryNoteDoc && (
+              <div
+                className="invoice-keep-together italic"
+                style={{
+                  backgroundColor: cSurfaceSoft,
+                  border: `1px solid ${cRule}`,
+                  borderRadius: "4px",
+                  color: cInkSecondary,
+                  padding: isA4Paper ? "5px 10px" : "4px 8px",
+                  fontSize: isA4Paper ? "9.5px" : "8px",
+                }}
+              >
+                Amount in Words: {wordsText}
+              </div>
+            )}
+
+            {/* 6. OFFICIAL PAID & DELIVERED SEALS */}
+            {(sealStatus.isPaid || sealStatus.isDelivered) && (
+              <div
+                className="invoice-keep-together flex items-center justify-end gap-5 pt-1 invoice-seals-row"
+                data-testid="invoice-seals"
+              >
+                {sealStatus.isPaid && (
+                  <PaymentStamp
+                    paid
+                    companyId={postedCompanyId}
+                    size={isA4Paper ? 72 : 60}
+                    title="Paid"
+                    className="invoice-seal-paid"
+                  />
+                )}
+                {sealStatus.isDelivered && (
+                  <DeliveredStamp
+                    delivered
+                    companyName={companyName}
+                    size={isA4Paper ? 60 : 52}
+                    title="Delivered"
+                    className="invoice-seal-delivered"
+                  />
                 )}
               </div>
             )}
-          </div>
 
-          {(sealStatus.isPaid || sealStatus.isDelivered) && (
+            {/* 7. AUTHORIZED SIGNATORY & CUSTOMER SIGNATURE LINES */}
             <div
-              className="flex items-center justify-end gap-5 pt-2 print:pt-1.5 invoice-seals-row"
-              data-testid="invoice-seals"
+              className="invoice-keep-together flex flex-row justify-between items-end gap-6"
+              style={{ paddingTop: isA4Paper ? "24px" : "16px" }}
             >
-              {sealStatus.isPaid && (
-                <PaymentStamp
-                  paid
-                  companyId={postedCompanyId}
-                  size={64}
-                  title="Paid"
-                  className="invoice-seal-paid"
-                />
-              )}
-              {sealStatus.isDelivered && (
-                <DeliveredStamp
-                  delivered
-                  companyName={companyName}
-                  size={58}
-                  title="Delivered"
-                  className="invoice-seal-delivered"
-                />
-              )}
+              <div className="text-center" style={{ width: isA4Paper ? "185px" : "150px" }}>
+                <div style={{ borderTop: `1px solid ${cRule}`, paddingTop: "4px" }}>
+                  <span
+                    className="font-bold uppercase tracking-wider"
+                    style={{
+                      color: cInkMuted,
+                      fontSize: isA4Paper ? "8.5px" : "7.5px",
+                    }}
+                  >
+                    Authorized Signatory
+                  </span>
+                </div>
+              </div>
+              <div className="text-center" style={{ width: isA4Paper ? "185px" : "150px" }}>
+                <div style={{ borderTop: `1px solid ${cRule}`, paddingTop: "4px" }}>
+                  <span
+                    className="font-bold uppercase tracking-wider"
+                    style={{
+                      color: cInkMuted,
+                      fontSize: isA4Paper ? "8.5px" : "7.5px",
+                    }}
+                  >
+                    Customer Signature
+                  </span>
+                </div>
+              </div>
             </div>
-          )}
+
+            {/* 8. CORPORATE GOLD-RULED FOOTER */}
+            <div
+              className="invoice-keep-together flex flex-row items-center justify-between gap-2"
+              style={{
+                borderTop: `1.5px solid ${cAccent}`,
+                paddingTop: "5px",
+                fontSize: isA4Paper ? "9px" : "7.5px",
+                color: cInkMuted,
+              }}
+            >
+              <span className="truncate">
+                {[companyName, postedCompany?.phone].filter(Boolean).join(" · ")}
+              </span>
+              <span className="italic shrink-0">Thank you for your business!</span>
+            </div>
+          </div>
         </div>
         {attachedPhotos.length > 0 && (
           <div

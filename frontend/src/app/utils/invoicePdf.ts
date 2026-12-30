@@ -24,9 +24,9 @@ export function invoicePdfFileName(invoice: StockEntry): string {
   return `${(invoice.invoiceNo || "Invoice").replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
 }
 
-type RgbTuple = [number, number, number];
+export type RgbTuple = [number, number, number];
 
-interface PdfThemePalette {
+export interface PdfThemePalette {
   /** Deep executive charcoal-obsidian for masthead, table header & grand total */
   obsidian: RgbTuple;
   /** Slightly lighter obsidian for subtle geometric depth band */
@@ -49,7 +49,7 @@ interface PdfThemePalette {
   inkMuted: RgbTuple;
 }
 
-function getExecutivePdfTheme(companyId: string, fallbackRgb?: RgbTuple): PdfThemePalette {
+export function getExecutivePdfTheme(companyId: string, fallbackRgb?: RgbTuple): PdfThemePalette {
   const base: Omit<PdfThemePalette, "accent" | "accentTint" | "accentBorder"> = {
     obsidian: [17, 24, 39],
     obsidianSoft: [30, 41, 59],
@@ -107,7 +107,7 @@ function getExecutivePdfTheme(companyId: string, fallbackRgb?: RgbTuple): PdfThe
   };
 }
 
-function amountToWords(amount: number, currencyCode: "MVR" | "USD"): string {
+export function amountToWords(amount: number, currencyCode: "MVR" | "USD"): string {
   const safe = Math.max(0, Number.isFinite(amount) ? amount : 0);
   const whole = Math.floor(safe);
   const cents = Math.round((safe - whole) * 100);

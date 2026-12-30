@@ -540,3 +540,40 @@ test("9. Full long item names wrap cleanly and stay 100% visible in both A5 and 
     }
   }
 });
+
+test("10. InvoiceModal Preview and Print are 1-to-1 WYSIWYG Executive design (zero destructive print overrides)", () => {
+  const html = renderInvoiceHtml(
+    makeBaseInvoice({
+      isPaid: true,
+      deliveryStatus: "delivered",
+      items: [
+        {
+          productId: "p_ginger",
+          godown: "CGD",
+          packingType: "10KG-CASE",
+          quantity: 10,
+          pricePerUnit: 450,
+          gstPercent: 0,
+          subTotal: 4500,
+          grandTotal: 4500,
+          expiryDate: "2027-12-28",
+          deliveryStatus: "delivered",
+        },
+      ],
+    })
+  );
+
+  // Executive design elements shared 1-to-1 with executive PDF
+  assert.ok(html.includes("rgb(17, 24, 39)"), "Preview & Print must use Executive Obsidian header & table banner");
+  assert.ok(html.includes("rgb(194, 126, 18)"), "City Sales Preview & Print must use brand-gold accent");
+  assert.ok(html.includes("Document Summary"), "Preview & Print must include Document Summary panel");
+  assert.ok(html.includes("Amount in Words: Maldivian Rufiyaa Four Thousand Five Hundred Only"), "Preview & Print must include Amount in Words ribbon");
+  assert.ok(html.includes("Authorized Signatory") && html.includes("Customer Signature"), "Preview & Print must include signature lines");
+
+  // WYSIWYG print guarantees: preserve exact colors & layout without shrinking/stripping
+  assert.match(html, /\.print-area,\s*\.print-area \*[\s\S]*print-color-adjust:\s*exact\s*!important/i);
+  assert.doesNotMatch(html, /\.print-area\s*\{[^}]*color:\s*#000000\s*!important/i, "Print CSS must NOT strip Preview colors to black");
+  assert.doesNotMatch(html, /\.print-area table\s*\{[^}]*font-size:\s*8px/i, "Print CSS must NOT shrink table font differently from Preview");
+  assert.ok(!html.includes("flex-col sm:flex-row"), "Invoice sheet must NOT use sm: breakpoints that collapse on A5 print (<640px)");
+  assert.ok(html.includes("display: table-header-group"), "Multi-page prints must repeat table header cleanly");
+});
