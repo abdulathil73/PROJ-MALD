@@ -345,3 +345,87 @@ test("AIPdfInvoiceModal renders exact Invoice Pattern for both Sales (Tax Invoic
   assert.ok(pdfModalSrc.includes("customers.map((c)"), "Sales mode PDF reader must populate options from customers");
   assert.ok(pdfModalSrc.includes("suppliers.map((s)"), "Purchase mode PDF reader must populate options from suppliers");
 });
+
+test("Executive PDF text paste parses SR.NO + Godown + NOS packing cleanly, and both readers support Enter-to-Extract, wide Product column, exact Invoice columns & zero-lag edits", () => {
+  const execPdfText = `
+CITY SALES PVT LTD
+SALES QUOTATION
+Bill #: QTN-294934
+Date: 28/12/2026
+CUSTOMER DETAILS
+DUMINDA BUILDERS PVT LTD
+Address: BONTHI, MALE, Maldives
+Phone: +9607777772 | GSTIN: 1021163GST501
+DOCUMENT SUMMARY
+Payment: CASH
+Godowns: CGP, CSD, CGD, CGU
+Reference: MODU-CONSTRUCTION
+Items: 17 Lines (MVR)
+SR.NO PRODUCT GODOWN PACKING QTY RATE GST EXPIRY TOTAL
+1 EGG WHITE-210X1-CARTON CGP 210NOS-CASE 7 550.00 0.00 29/12/2027 3,850.00
+12 COCONUT-50X1-BAG CSD 50NOS-BAG 2 650.00 0.00 29/12/2027 1,300.00
+17 SPECIAL CRACKER-1TIN-CREAM CGD 1TIN 5 351.85 140.74 29/12/2027 1,759.25
+Amount in Words: Maldivian Rufiyaa Six Thousand Nine Hundred Nine and 25/100 Only
+AUTHORIZED SIGNATORY
+CUSTOMER SIGNATURE
+Page 1 of 1
+`;
+  const parsed = parseSalesOrderSlipText(execPdfText);
+  assert.equal(parsed.documentKind, "quotation");
+  assert.equal(parsed.customerName, "DUMINDA BUILDERS PVT LTD");
+  assert.equal(parsed.items.length, 3, "Must skip DOCUMENT SUMMARY, Amount in Words, Page 1 of 1, and parse all 3 rows");
+  assert.equal(parsed.items[0].rawName, "EGG WHITE-210X1-CARTON");
+  assert.equal(parsed.items[0].godown, "CGP");
+  assert.equal(parsed.items[0].packingType, "210NOS-CASE");
+  assert.equal(parsed.items[0].quantity, 7);
+  assert.equal(parsed.items[0].rate, 550);
+  assert.equal(parsed.items[1].rawName, "COCONUT-50X1-BAG");
+  assert.equal(parsed.items[1].godown, "CSD");
+  assert.equal(parsed.items[1].packingType, "50NOS-BAG");
+  assert.equal(parsed.items[2].rawName, "SPECIAL CRACKER-1TIN-CREAM");
+  assert.equal(parsed.items[2].godown, "CGD");
+  assert.equal(parsed.items[2].packingType, "1TIN");
+
+  const orderSlipSrc = fs.readFileSync(
+    path.join(process.cwd(), "frontend/src/app/components/AIOrderSlipScannerModal.tsx"),
+    "utf8"
+  );
+  const pdfReaderSrc = fs.readFileSync(
+    path.join(process.cwd(), "frontend/src/app/components/AIPdfInvoiceModal.tsx"),
+    "utf8"
+  );
+
+  // Both readers wire Enter key directly on the Paste Text textarea to extract immediately
+  assert.ok(orderSlipSrc.includes("void triggerTextScan(orderText)"), "Order Slip textarea Enter must trigger extract");
+  assert.ok(orderSlipSrc.includes("Extract &amp; Load Now"), "Order Slip must provide 1-click Extract & Load Now");
+  assert.ok(pdfReaderSrc.includes("void handleExtractFromPastedText(pastedText)"), "PDF Reader Paste Text Enter must trigger extract");
+  assert.ok(pdfReaderSrc.includes("Extract &amp; Load Now"), "PDF Reader must provide 1-click Extract & Load Now");
+
+  // Both readers use exact Invoice column order with extra-wide Product Description space
+  for (const [name, src] of [
+    ["AIOrderSlipScannerModal", orderSlipSrc],
+    ["AIPdfInvoiceModal", pdfReaderSrc],
+  ] as const) {
+    assert.ok(src.includes("min-w-[340px] lg:min-w-[400px] xl:min-w-[460px]"), `${name} must give Product extra wide space`);
+    const pIdx = src.indexOf(">PRODUCT DESCRIPTION<");
+    const pkIdx = src.indexOf(">PACKING<");
+    const gdIdx = src.indexOf(">GODOWN<");
+    const qIdx = src.indexOf(">QTY<");
+    const gIdx = src.indexOf(">GST %<");
+    const eIdx = src.indexOf(">EXPIRY<");
+    assert.ok(
+      pIdx > 0 && pkIdx > pIdx && gdIdx > pkIdx && qIdx > gdIdx && gIdx > qIdx && eIdx > gIdx,
+      `${name} columns must follow exact Invoice order: PRODUCT DESCRIPTION -> PACKING -> GODOWN -> QTY -> RATE -> GST % -> EXPIRY -> TOTAL`
+    );
+  }
+
+  // AIPdfInvoiceModal updateLineItem must NOT fire slow revalidateOnServer on every keystroke
+  const updStart = pdfReaderSrc.indexOf("const updateLineItem =");
+  const updEnd = pdfReaderSrc.indexOf("const addBlankLineItem =", updStart);
+  assert.ok(updStart > 0 && updEnd > updStart);
+  assert.equal(
+    pdfReaderSrc.slice(updStart, updEnd).includes("revalidateOnServer("),
+    false,
+    "AIPdfInvoiceModal updateLineItem must not block editing with per-keystroke server validation"
+  );
+});

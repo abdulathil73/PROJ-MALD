@@ -10,6 +10,7 @@ import {
 
 export interface SalesOrderSlipExtractedItem {
   rawName: string;
+  godown?: string | null;
   packingType?: string | null;
   unit?: string | null;
   quantity: number;
@@ -129,14 +130,14 @@ export function normalizeSlipPaymentType(
 
 /** Own company / invoice chrome lines that must never be parsed as customer names or product line items. */
 const OWN_COMPANY_OR_CHROME_RE =
-  /^(?:city\s*sales(?:\s*pvt\s*ltd)?|f\s*&\s*b\s*(?:evening|fihara)(?:\s*store)?(?:\s*pvt\.?\s*ltd\.?)?|annlee(?:\s*pvt\s*ltd)?|rj\s*group(?:\s*of\s*companies)?|chaandhanee\s*magu|m\.?\s*moosum\s*bahaaru|ground\s*floor,?\s*male|h\.?\s*coral\s*reef|boduthakurufaanu\s*magu|ameenee\s*magu|hithigas\s*magu|hulhumale|bank\s*details|ac\s*no\.?\s*[\d\-]+|sales\s*invoice|tax\s*invoice|delivery\s*note|sales\s*quotation|quotation|purchase\s*invoice|payment\s*breakdown|payment\s*mode|authorized\s*signatory|thank\s*you(?:\s*for\s*your\s*business)?|paid|not\s*paid|delivered|not\s*delivered)\b/i;
+  /^(?:city\s*sales(?:\s*pvt\s*ltd)?|f\s*&\s*b\s*(?:evening|fihara)(?:\s*store)?(?:\s*pvt\.?\s*ltd\.?)?|annlee(?:\s*pvt\s*ltd)?|rj\s*group(?:\s*of\s*companies)?|chaandhanee\s*magu|m\.?\s*moosum\s*bahaaru|ground\s*floor,?\s*male|h\.?\s*coral\s*reef|boduthakurufaanu\s*magu|ameenee\s*magu|hithigas\s*magu|hulhumale|bank\s*details|ac\s*no\.?\s*[\d\-]+|sales\s*invoice|tax\s*invoice|delivery\s*note|sales\s*quotation|quotation|purchase\s*invoice|payment\s*breakdown|payment\s*mode|document\s*summary|amount\s*in\s*words|page\s+\d+\s+of\s+\d+|authorized\s*signatory|customer\s*signature|thank\s*you(?:\s*for\s*your\s*business)?|paid|not\s*paid|delivered|not\s*delivered)\b/i;
 
-/** URLs, Viber section headers, and ellipsis summaries that do not end on a word boundary. */
+/** URLs, Viber section headers, Executive PDF summary labels, and ellipsis summaries that may end on non-word chars. */
 const NON_ITEM_URL_OR_HEADER_RE =
-  /^(?:https?:\/\/|www\.|items\s*\(\d+\)\s*:?|invoice\s*pdf\b|\.{2,3}\s*and\s+\d+\s+more\s+item)/i;
+  /^(?:https?:\/\/|www\.|items\s*\(\d+\)\s*:?|items\s*:\s*\d+\s*lines?\b|godowns?\s*:|invoice\s*pdf\b|\.{2,3}\s*and\s+\d+\s+more\s+item)/i;
 
 const TABLE_HEADER_RE =
-  /^(?:sl\.?\s*no\.?|s\/n|#|product(?:\s*description)?|item(?:\s*description)?|description)\b.*(?:qty|quantity|rate|packing|amount|total)/i;
+  /^(?:sr\.?\s*no\.?|sl\.?\s*no\.?|s\/n|#|product(?:\s*description)?|item(?:\s*description)?|description)\b.*(?:qty|quantity|rate|packing|godown|amount|total)/i;
 
 const SUMMARY_LINE_RE =
   /^(?:total\s*rate|sub\s*total|subtotal|total\s*gst(?:\s*tax)?|gst\s*total|tax\s*total|grand\s*total|net\s*total|balance\s*due|exchange\s*rate|1\s*usd\s*=)\b/i;
@@ -222,7 +223,39 @@ function parseSalesInvoiceTableRow(line: string): SalesOrderSlipExtractedItem | 
     const cells =
       /^\d+\.?$/.test(delimCells[0]) && delimCells.length >= 6 ? delimCells.slice(1) : delimCells;
 
-    if (cells.length >= 7) {
+    if (cells.length >= 8) {
+      // 8-column Executive PDF / Invoice table row: Product | Godown | Packing | Qty | Rate | GST | Expiry | Total
+      const [rawName, col2, col3, qtyCell, rateCell, gstCell, expCell, totalCell] = cells;
+      const col2IsGodown = /^(?:godown\s*)?[A-Za-z0-9]{1,6}$/i.test(col2) && !/\d+\s*(?:kg|g|nos|pkt|case|bag|tin|crate|ltr|ml)/i.test(col2);
+      const godown = col2IsGodown ? col2.replace(/^godown\s*/i, "").trim().toUpperCase() : undefined;
+      const packingType = col2IsGodown ? col3 : col2;
+      const { quantity } = splitQtyAndUnit(qtyCell);
+      const rate = parseSlipAmount(rateCell);
+      const gstAmount = parseSlipAmount(gstCell);
+      const totalRate = parseSlipAmount(totalCell);
+      const expiryDate = normalizeSlipDateToIso(expCell);
+      const effectiveSub = totalRate > 0 ? totalRate : round2(quantity * rate);
+      const effectiveRate = rate > 0 ? rate : quantity > 0 && effectiveSub > 0 ? round2(effectiveSub / quantity) : 0;
+      const gstPercent =
+        gstCell.includes("%")
+          ? parseSlipAmount(gstCell.replace("%", ""))
+          : effectiveSub > 0
+          ? inferGstPercentFromAmounts(effectiveSub, gstAmount)
+          : null;
+      if (rawName && rawName.length >= 2) {
+        return {
+          rawName,
+          godown,
+          packingType: packingType && packingType !== "-" && packingType !== "—" ? packingType : undefined,
+          quantity: quantity > 0 ? quantity : 1,
+          rate: effectiveRate,
+          gstPercent,
+          gstAmount: gstCell.includes("%") ? round2((effectiveSub * (gstPercent || 0)) / 100) : gstAmount,
+          expiryDate: expiryDate || undefined,
+          totalRate: effectiveSub,
+        };
+      }
+    } else if (cells.length >= 7) {
       const [rawName, packingType, qtyCell, rateCell, gstCell, expCell, totalCell] = cells;
       const { quantity } = splitQtyAndUnit(qtyCell);
       const rate = parseSlipAmount(rateCell);
@@ -295,25 +328,28 @@ function parseSalesInvoiceTableRow(line: string): SalesOrderSlipExtractedItem | 
     }
   }
 
-  // 2. Space-separated Sales Invoice OCR row ending with:
-  //    <Qty> [Unit] <Rate> <GST Amt> <DD/MM/YYYY|N/A> <Total Rate>
+  // 2. Space-separated Sales Invoice / Executive PDF OCR row ending with:
+  //    [Sr.No] <Product> [Godown] [Packing] <Qty> [Unit] <Rate> <GST Amt> <DD/MM/YYYY|N/A> <Total Rate>
+  // Example: "1 EGG WHITE-210X1-CARTON CGP 210NOS-CASE 7 550.00 0.00 29/12/2027 3,850.00"
   // Example: "NESCAFE-12X200G PKT 12X200G 1 3,666.67 293.33 30/11/2027 3,666.67"
   // Example: "ONION-25X1-BAG 2 kg 500.00 0.00 26/12/2027 1,000.00"
-  const ocrInvoiceRow = line.match(
+  const lineNoSr = line.replace(/^\d{1,3}[\.\)]?\s+(?=[A-Za-z])/, "");
+  const ocrInvoiceRow = lineNoSr.match(
     /^(.+?)\s+(\d+(?:\.\d+)?)\s+(?:(kg|kgs|g|gm|pkt|pkts|pcs|pc|bag|bags|ctn|ctns|box|boxes|tin|tins|btl|ltr|l|case|cases|crate|crates|unit|units)\s+)?(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})\s+(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})\s+(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4}|\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|n\/?a|—|-)\s+(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})$/i
   );
   if (ocrInvoiceRow) {
     let leftText = ocrInvoiceRow[1].trim();
     const quantity = Number(ocrInvoiceRow[2]) || 1;
     let packingType = (ocrInvoiceRow[3] || "").trim();
+    let godown: string | undefined;
     const rate = parseSlipAmount(ocrInvoiceRow[4]);
     const gstAmount = parseSlipAmount(ocrInvoiceRow[5]);
     const expiryDate = normalizeSlipDateToIso(ocrInvoiceRow[6]);
     const totalRate = parseSlipAmount(ocrInvoiceRow[7]);
 
-    // Check if the last whitespace token of leftText is an explicit Packing Type (e.g. "25KG-BAG", "12X200G", "1KG", "—")
+    // Check if the last whitespace token of leftText is an explicit Packing Type (e.g. "210NOS-CASE", "25KG-BAG", "12X200G", "1TIN", "1KG", "—")
     if (!packingType) {
-      const packTail = leftText.match(/^(.+?)\s+((?:\d+(?:\.\d+)?\s*(?:x\s*\d+(?:\.\d+)?)?\s*(?:kg|g|gm|ml|ltr|l|pkt|pcs|bag|ctn|box|tin|btl|case|crate)(?:[-/]?[a-z0-9]+)*)|—|-)$/i);
+      const packTail = leftText.match(/^(.+?)\s+((?:\d+(?:\.\d+)?\s*(?:x\s*\d+(?:\.\d+)?)?\s*(?:nos|no|kg|kgs|g|gm|gms|ml|ltr|ltrs|l|pkt|pkts|pcs|pc|bag|bags|ctn|ctns|box|boxes|tin|tins|btl|btls|bottle|bottles|case|cases|crate|crates|tray|trays|sack|sacks|jar|jars|drum|drums|can|cans|bunch|bunches)(?:[-/]?[a-z0-9]+)*)|—|-)$/i);
       if (packTail && packTail[1].trim().length >= 2) {
         leftText = packTail[1].trim();
         const candidatePack = packTail[2].trim();
@@ -323,6 +359,13 @@ function parseSalesInvoiceTableRow(line: string): SalesOrderSlipExtractedItem | 
       }
     }
 
+    // Check if the trailing token before Packing Type is a known Godown code (e.g. CGP, CSD, CGD, CGU, FBE, FBF, ANN)
+    const godownTail = leftText.match(/^(.+?)\s+(CG[A-Z0-9]{1,2}|CS[A-Z0-9]{1,2}|FB[A-Z0-9]{1,2}|AN[A-Z0-9]{1,2}|GDN\d*|SHOP|WH\d+)$/);
+    if (godownTail && godownTail[1].trim().length >= 2) {
+      leftText = godownTail[1].trim();
+      godown = godownTail[2].trim().toUpperCase();
+    }
+
     const effectiveSub = totalRate > 0 ? totalRate : round2(quantity * rate);
     const effectiveRate = rate > 0 ? rate : quantity > 0 && effectiveSub > 0 ? round2(effectiveSub / quantity) : 0;
     const gstPercent = effectiveSub > 0 ? inferGstPercentFromAmounts(effectiveSub, gstAmount) : 0;
@@ -330,6 +373,7 @@ function parseSalesInvoiceTableRow(line: string): SalesOrderSlipExtractedItem | 
     if (leftText.length >= 2) {
       return {
         rawName: leftText,
+        godown,
         packingType: packingType || undefined,
         quantity,
         rate: effectiveRate,
@@ -865,9 +909,14 @@ export function resolveOrderSlipItemToSalesFormat(
   const gstAmount = round2((subTotal * gstPercent) / 100);
   const grandTotal = round2(subTotal + gstAmount);
 
-  // Godown & Expiry resolution (same FEFO batch logic as Sales Billing!)
+  // Godown & Expiry resolution (prefer explicit extracted godown when valid, else same FEFO batch logic as Sales Billing!)
   const extractedExpiryIso = normalizeSlipDateToIso(item.expiryDate);
-  let resolvedGodown = context.bulkGodown || context.companyGodowns[0] || "CGD";
+  const extractedGodownMatch = item.godown
+    ? context.companyGodowns.find(
+        (g) => String(g || "").trim().toUpperCase() === String(item.godown || "").trim().toUpperCase()
+      )
+    : undefined;
+  let resolvedGodown = context.bulkGodown || extractedGodownMatch || context.companyGodowns[0] || "CGD";
   let resolvedExpiry = context.bulkExpiryDate || extractedExpiryIso || "";
 
   if (product) {
@@ -884,20 +933,20 @@ export function resolveOrderSlipItemToSalesFormat(
         (b) => normalizeSlipDateToIso(b.rawExpiryDate || b.expiryDate) === extractedExpiryIso
       );
       if (matchingBatch) {
-        resolvedGodown = matchingBatch.godown;
+        if (!context.bulkGodown && !extractedGodownMatch) resolvedGodown = matchingBatch.godown;
         resolvedExpiry = extractedExpiryIso;
       } else {
         const firstInStock = batches.find((b) => b.availableQty > 0) || batches[0];
-        if (!context.bulkGodown && firstInStock?.godown) resolvedGodown = firstInStock.godown;
+        if (!context.bulkGodown && !extractedGodownMatch && firstInStock?.godown) resolvedGodown = firstInStock.godown;
       }
     } else if (batches.length > 0) {
       const firstInStock = batches.find((b) => b.availableQty > 0) || batches[0];
-      if (!context.bulkGodown && firstInStock?.godown) resolvedGodown = firstInStock.godown;
+      if (!context.bulkGodown && !extractedGodownMatch && firstInStock?.godown) resolvedGodown = firstInStock.godown;
       if (!resolvedExpiry) {
         resolvedExpiry = normalizeSlipDateToIso(firstInStock?.rawExpiryDate || firstInStock?.expiryDate);
       }
     } else {
-      if (!context.bulkGodown) {
+      if (!context.bulkGodown && !extractedGodownMatch) {
         resolvedGodown =
           getBestGodownForProduct(product, undefined, context.activeCompanyId, context.entries || []) ||
           resolvedGodown;

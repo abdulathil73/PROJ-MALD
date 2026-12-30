@@ -1,9 +1,11 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   AlertCircle,
   AlertTriangle,
+  AlignLeft,
   CheckCheck,
   CircleCheck,
+  ClipboardPaste,
   FileText,
   Image as ImageIcon,
   Loader2,
@@ -19,11 +21,18 @@ import {
 import { toast } from "sonner";
 import type { Godown, Product, Customer, Supplier, InvoiceItem, StockEntry } from "../types";
 import {
-  PRECONFIGURED_COMPANIES,
   fmtAmount,
   getCompanyGodowns,
   getGodownDisplayName,
 } from "../utils/appUtils";
+import {
+  getOrderSlipSamplePlaceholder,
+  matchCustomerInSalesDirectory,
+  matchProductInSalesCatalog,
+  normalizeSlipDateToIso,
+  normalizeSlipPaymentType,
+  parseSalesOrderSlipText,
+} from "../utils/orderSlipUtils";
 import { DDMMYYYYDateInput } from "./SharedWidgets";
 import { preparePdfPageImagesIfScanned } from "../utils/pdfClientHelper";
 import { Select } from "./SearchableSelect";
@@ -296,12 +305,11 @@ function AIPdfInvoiceModal({
     [mode, transactionType]
   );
 
-  const activeCompany = useMemo(
-    () =>
-      PRECONFIGURED_COMPANIES.find((c) => c && c.id === (activeCompanyId && activeCompanyId !== "all" ? activeCompanyId : "city_sales")) ||
-      PRECONFIGURED_COMPANIES[0],
-    [activeCompanyId]
-  );
+  const [inputMode, setInputMode] = useState<"file" | "text">("file");
+  const [pastedText, setPastedText] = useState("");
+  const [pasteBoxCollapsed, setPasteBoxCollapsed] = useState(false);
+  const pasteTextAreaRef = useRef<HTMLTextAreaElement>(null);
+  const revalidateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [step, setStep] = useState<"upload" | "extracting" | "review" | "error">("upload");
   const [extractStage, setExtractStage] = useState<number>(0);
@@ -391,6 +399,13 @@ function AIPdfInvoiceModal({
   );
 
   const resetModal = useCallback(() => {
+    if (revalidateTimerRef.current) {
+      clearTimeout(revalidateTimerRef.current);
+      revalidateTimerRef.current = null;
+    }
+    setInputMode("file");
+    setPastedText("");
+    setPasteBoxCollapsed(false);
     setStep("upload");
     setExtractStage(0);
     setErrorMsg("");
@@ -431,18 +446,19 @@ function AIPdfInvoiceModal({
     if (!isOpen) resetModal();
   }, [isOpen, resetModal]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
+  const focusPdfCell = (selector: string) => {
+    setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(selector);
+      if (el) {
+        el.focus();
+        if (el instanceof HTMLInputElement) {
+          try {
+            el.select();
+          } catch {}
+        }
       }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, onClose]);
+    }, 30);
+  };
 
   const revalidateOnServer = useCallback(
     async (
@@ -492,6 +508,20 @@ function AIPdfInvoiceModal({
       }
     },
     [companyGodowns, sourceMeta, suppliers, entries, isSalesMode]
+  );
+
+  const scheduleServerValidation = useCallback(
+    (
+      nextHeader: ExtractedInvoiceHeader,
+      nextItems: MatchedInvoiceItem[],
+      nextPartyId: string
+    ) => {
+      if (revalidateTimerRef.current) clearTimeout(revalidateTimerRef.current);
+      revalidateTimerRef.current = setTimeout(() => {
+        void revalidateOnServer(nextHeader, nextItems, nextPartyId);
+      }, 550);
+    },
+    [revalidateOnServer]
   );
 
   const handleFileProcess = async (file: File) => {
@@ -661,7 +691,10 @@ function AIPdfInvoiceModal({
   ) => {
     const next = { ...header, [key]: value };
     setHeader(next);
-    void revalidateOnServer(next, items, selectedPartyId);
+    // Only revalidate duplicate supplier invoice on the server when invoice number changes (debounced — 0ms input lag)
+    if (!isSalesMode && key === "invoiceNumber") {
+      scheduleServerValidation(next, items, selectedPartyId);
+    }
   };
 
   const updateLineItem = (idx: number, patch: Partial<MatchedInvoiceItem>) => {
@@ -703,7 +736,19 @@ function AIPdfInvoiceModal({
       return updated;
     });
     setItems(nextItems);
-    void revalidateOnServer(header, nextItems, selectedPartyId);
+    // Clear stale line-level server validation errors immediately once user fixes qty/price
+    if (validation?.errors?.length) {
+      setValidation((prev) =>
+        prev
+          ? {
+              ...prev,
+              errors: prev.errors.filter(
+                (err) => err.code !== "INVALID_UNIT_PRICE" && err.code !== "INVALID_QUANTITY"
+              ),
+            }
+          : prev
+      );
+    }
   };
 
   const addBlankLineItem = () => {
@@ -737,13 +782,243 @@ function AIPdfInvoiceModal({
     const nextItems = [...items, newItem];
     setItems(nextItems);
     if (step === "upload") setStep("review");
-    void revalidateOnServer(header, nextItems, selectedPartyId);
   };
 
   const removeLineItem = (idx: number) => {
-    const nextItems = items.filter((_, i) => i !== idx);
-    setItems(nextItems);
-    void revalidateOnServer(header, nextItems, selectedPartyId);
+    setItems((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleExtractFromPastedText = async (
+    rawText: string,
+    opts?: { autoLoadIfAllMatched?: boolean }
+  ) => {
+    const trimmed = rawText.trim();
+    if (!trimmed) {
+      toast.error(`Paste ${docLabelInfo.title} text first.`);
+      return;
+    }
+
+    const parsed = parseSalesOrderSlipText(trimmed);
+    let extractedLines = parsed.items;
+
+    if (extractedLines.length === 0) {
+      const controller = new AbortController();
+      const tId = setTimeout(() => controller.abort(), 6500);
+      try {
+        const res = await fetch("/api/ai/scan-order-slip", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: trimmed }),
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.items) && data.items.length > 0) {
+            extractedLines = data.items;
+            if (!parsed.customerName && data.customerName) parsed.customerName = data.customerName;
+            if (!parsed.invoiceNo && data.invoiceNo) parsed.invoiceNo = data.invoiceNo;
+            if (!parsed.date && data.date) parsed.date = data.date;
+            if (!parsed.paymentType && data.paymentType) {
+              parsed.paymentType = normalizeSlipPaymentType(data.paymentType);
+            }
+          }
+        }
+      } catch {
+        // Local fallback already checked
+      } finally {
+        clearTimeout(tId);
+      }
+    }
+
+    if (extractedLines.length === 0) {
+      toast.error("Could not find product lines in the pasted text. Check the format or put each item on its own line.");
+      return;
+    }
+
+    const defaultGdn = bulkGodown || companyGodowns[0] || "CGD";
+    const nextDate = normalizeSlipDateToIso(parsed.date) || header.invoiceDate || new Date().toISOString().split("T")[0];
+    const nextPay = normalizeSlipPaymentType(parsed.paymentType) || paymentType;
+    setPaymentType(nextPay);
+
+    let nextPartyId = selectedPartyId;
+    if (isSalesMode) {
+      const matchedCust = matchCustomerInSalesDirectory(
+        {
+          customerName: parsed.customerName,
+          customerPhone: parsed.customerPhone,
+          customerGstin: parsed.customerGstin,
+        },
+        customers
+      );
+      if (matchedCust) nextPartyId = matchedCust.id;
+    } else if (parsed.customerName) {
+      const lower = parsed.customerName.trim().toLowerCase();
+      const matchedSup =
+        suppliers.find((s) => s && s.name.trim().toLowerCase() === lower) ||
+        suppliers.find((s) => s && (s.name.toLowerCase().includes(lower) || lower.includes(s.name.toLowerCase())));
+      if (matchedSup) {
+        nextPartyId = matchedSup.id;
+        setMatchedSupplier({
+          matchedSupplierId: matchedSup.id,
+          matchedSupplierName: matchedSup.name,
+          confidence: 95,
+          matchMethod: "text_match",
+        });
+      }
+    }
+    setSelectedPartyId(nextPartyId);
+
+    const nextHeader: ExtractedInvoiceHeader = {
+      ...header,
+      invoiceNumber: parsed.invoiceNo || parsed.reference || header.invoiceNumber,
+      invoiceDate: nextDate,
+      customerName: isSalesMode ? parsed.customerName || header.customerName : header.customerName,
+      customerGstin: isSalesMode ? parsed.customerGstin || header.customerGstin : header.customerGstin,
+      supplierName: !isSalesMode ? parsed.customerName || header.supplierName : header.supplierName,
+      supplierGstin: !isSalesMode ? parsed.customerGstin || header.supplierGstin : header.supplierGstin,
+      billingAddress: parsed.customerAddress || header.billingAddress,
+      subtotal: parsed.subTotal ?? header.subtotal,
+      grandTotal: parsed.grandTotal ?? header.grandTotal,
+    };
+    setHeader(nextHeader);
+
+    const mappedRows: MatchedInvoiceItem[] = extractedLines.map((line, i) => {
+      const { product, matchedPackingType, confidence } = matchProductInSalesCatalog(
+        line.rawName,
+        products
+      );
+      const qty = Math.max(0.001, Number(line.quantity) || 1);
+      const rate =
+        Number(line.rate) > 0
+          ? Number(line.rate)
+          : line.totalRate && qty > 0
+          ? Number((Number(line.totalRate) / qty).toFixed(2))
+          : product
+          ? isSalesMode
+            ? Number(product.sellPrice || 0)
+            : Number(product.buyPrice || 0)
+          : 0;
+      const gstPct =
+        line.gstPercent !== undefined && line.gstPercent !== null
+          ? Math.max(0, Number(line.gstPercent))
+          : product?.gstPercent !== undefined
+          ? Math.max(0, Number(product.gstPercent))
+          : 0;
+      const taxable = Number((qty * rate).toFixed(2));
+      const gstAmt =
+        line.gstAmount !== undefined && line.gstAmount !== null
+          ? Number(line.gstAmount)
+          : Number(((taxable * gstPct) / 100).toFixed(2));
+      const lineTotal = Number((taxable + gstAmt).toFixed(2));
+      const matchedGodown = line.godown
+        ? companyGodowns.find((g) => g.toUpperCase() === String(line.godown).toUpperCase())
+        : undefined;
+
+      return {
+        lineId: `pdf_txt_${Date.now()}_${i}`,
+        productName: line.rawName,
+        sku: null,
+        hsnCode: null,
+        quantity: qty,
+        unit: product?.unit || line.unit || "kg",
+        unitPrice: rate,
+        discount: 0,
+        gstPercent: gstPct,
+        gstAmount: gstAmt,
+        lineTotal,
+        matchedProductId: product?.id || null,
+        matchedProductName: product?.name || null,
+        confidence: product ? confidence : 0,
+        matchMethod: product ? "exact_name" : "unmatched",
+        isMatched: Boolean(product),
+        candidateMatches: [],
+        godown: matchedGodown || defaultGdn,
+        packingType:
+          line.packingType ||
+          matchedPackingType ||
+          defaultPackingFor(product?.id || null, { productName: line.rawName, unit: line.unit }),
+        expiryDate: normalizeSlipDateToIso(line.expiryDate) || bulkExpiryDate || null,
+      };
+    });
+
+    setItems(mappedRows);
+    setValidation(null);
+    setStep("review");
+    setPasteBoxCollapsed(true);
+
+    const firstUnmatched = mappedRows.findIndex((r) => !r.matchedProductId);
+    if (opts?.autoLoadIfAllMatched && firstUnmatched === -1) {
+      const readyItems: InvoiceItem[] = mappedRows.map((it) => {
+        const prod = products.find((p) => p && p.id === it.matchedProductId);
+        const calc = computePdfLineAmounts(it);
+        return {
+          productId: it.matchedProductId!,
+          productName: prod?.name || it.matchedProductName || it.productName || "Product",
+          godown: (it.godown || defaultGdn) as Godown,
+          quantity: Number(it.quantity || 1),
+          unit: it.unit || prod?.unit || "kg",
+          packingType: it.packingType || undefined,
+          pricePerUnit: Number(it.unitPrice || 0),
+          discount: 0,
+          gstPercent: Number(it.gstPercent || 0),
+          gstAmount: calc.gstAmt,
+          subTotal: calc.taxable,
+          grandTotal: calc.grandTotal,
+          expiryDate: it.expiryDate || undefined,
+        };
+      });
+      const chosenSup = !isSalesMode ? suppliers.find((s) => s.id === nextPartyId) : undefined;
+      const chosenCust = isSalesMode ? customers.find((c) => c.id === nextPartyId) : undefined;
+      onApplyToCart({
+        customerId: isSalesMode ? chosenCust?.id : undefined,
+        supplierId: !isSalesMode ? chosenSup?.id : undefined,
+        partyName: isSalesMode
+          ? chosenCust?.name || nextHeader.customerName || ""
+          : chosenSup?.name || nextHeader.supplierName || "",
+        supplierGstin: nextHeader.supplierGstin,
+        supplierInvoiceNo: nextHeader.invoiceNumber,
+        date: nextHeader.invoiceDate || new Date().toISOString().split("T")[0],
+        dueDate: nextPay === "credit" ? dueDate : undefined,
+        paymentType: nextPay,
+        currency: activeCurrency,
+        notes: nextHeader.invoiceNumber ? `${isSalesMode ? "Ref Inv" : "Supplier Inv"} #${nextHeader.invoiceNumber}` : "",
+        transactionType: mode,
+        items: readyItems,
+      });
+      return;
+    }
+
+    if (firstUnmatched >= 0) {
+      focusPdfCell(`[data-pdf-product-row="${firstUnmatched}"]`);
+    } else {
+      focusPdfCell(`[data-pdf-confirm-btn="true"]`);
+    }
+
+    toast.success(
+      `Extracted ${mappedRows.length} item${mappedRows.length === 1 ? "" : "s"} into ${docLabelInfo.title} format${
+        firstUnmatched >= 0 ? " — select highlighted product(s)." : " — press Ctrl+Enter to load."
+      }`
+    );
+  };
+
+  const handlePasteClipboardText = async () => {
+    try {
+      if (!navigator.clipboard?.readText) {
+        toast.info("Press Ctrl+V inside the text box to paste.");
+        pasteTextAreaRef.current?.focus();
+        return;
+      }
+      const clip = (await navigator.clipboard.readText())?.trim();
+      if (!clip) {
+        toast.info("Clipboard is empty.");
+        return;
+      }
+      setPastedText(clip);
+      await handleExtractFromPastedText(clip);
+    } catch {
+      toast.info("Click inside the text box and press Ctrl+V.");
+      pasteTextAreaRef.current?.focus();
+    }
   };
 
   const applyGodownToAllLines = (nextGodown: string) => {
@@ -837,11 +1112,13 @@ function AIPdfInvoiceModal({
           ? Number(it.lineTotal)
           : Number((taxable + gstAmount).toFixed(2));
 
+      const matchedProd = products.find((p) => p && p.id === it.matchedProductId);
       return {
         productId: it.matchedProductId!,
+        productName: matchedProd?.name || it.matchedProductName || it.productName || "Product",
         godown: (it.godown || companyGodowns[0] || "CGD") as Godown,
         quantity: qty,
-        unit: it.unit || "kg",
+        unit: it.unit || matchedProd?.unit || "kg",
         packingType: it.packingType || undefined,
         pricePerUnit: rate,
         discount,
@@ -898,6 +1175,67 @@ function AIPdfInvoiceModal({
     });
   };
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === "Enter" || e.code === "NumpadEnter")) {
+        e.preventDefault();
+        if (inputMode === "text" && items.length === 0 && pastedText.trim()) {
+          void handleExtractFromPastedText(pastedText);
+        } else if (items.length > 0) {
+          handleAutoFillCart();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const clipItems = e.clipboardData?.items;
+      if (clipItems) {
+        for (let i = 0; i < clipItems.length; i++) {
+          const item = clipItems[i];
+          if (item.type.startsWith("image/") || item.type === "application/pdf") {
+            const file = item.getAsFile();
+            if (file) {
+              e.preventDefault();
+              setInputMode("file");
+              void handleFileProcess(file);
+              return;
+            }
+          }
+        }
+      }
+      const activeEl = document.activeElement as HTMLElement | null;
+      const typingInField =
+        activeEl &&
+        (activeEl.tagName === "INPUT" ||
+          activeEl.tagName === "TEXTAREA" ||
+          activeEl.tagName === "SELECT" ||
+          activeEl.isContentEditable);
+      if (!typingInField) {
+        const plain = e.clipboardData?.getData("text/plain")?.trim();
+        if (plain) {
+          e.preventDefault();
+          setInputMode("text");
+          setPastedText(plain);
+          void handleExtractFromPastedText(plain);
+        }
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  });
+
   if (!isOpen) return null;
 
   const hasIndianTaxBreakdown =
@@ -911,11 +1249,11 @@ function AIPdfInvoiceModal({
       role="dialog"
       aria-modal="true"
       aria-label={`PDF Invoice Reader — ${docLabelInfo.title}`}
-      className="fixed inset-0 z-[120] bg-[#0d1410]/75 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto overscroll-contain"
+      className="fixed inset-0 z-[120] bg-[#0d1410]/75 flex items-center justify-center p-2 sm:p-3 overflow-y-auto overscroll-contain"
     >
-      <div className="bg-card text-foreground border border-border rounded-lg w-full max-w-[1360px] h-[93dvh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 font-sans">
+      <div className="bg-card text-foreground border border-border rounded-lg w-full max-w-[97vw] xl:max-w-[1620px] h-[95dvh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 font-sans">
         {/* Top Modal Header */}
-        <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-border bg-secondary/30 flex flex-wrap items-center justify-between gap-2.5 flex-shrink-0">
+        <div className="px-4 sm:px-5 py-2 border-b border-border bg-secondary/30 flex flex-wrap items-center justify-between gap-2.5 flex-shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-primary/15 border border-primary/25 flex items-center justify-center text-primary shrink-0">
               <FileText size={16} />
@@ -933,12 +1271,41 @@ function AIPdfInvoiceModal({
                 )}
               </h2>
               <p className="text-[11px] text-muted-foreground tabular-nums truncate">
-                Upload a PDF or image invoice — extracted directly into the exact {docLabelInfo.title} layout for review &amp; cart loading
+                Upload PDF/Image or paste invoice text (press Enter to extract) — matches the exact {docLabelInfo.title} sheet
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {/* Mode Switcher: Upload PDF/Image vs Paste Text */}
+            <div className="inline-flex items-center bg-secondary/70 border border-border rounded-lg p-0.5">
+              <button
+                type="button"
+                onClick={() => setInputMode("file")}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                  inputMode === "file"
+                    ? "bg-card text-foreground shadow-xs border border-border/70"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Upload size={12} /> PDF / Image
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setInputMode("text");
+                  setPasteBoxCollapsed(false);
+                  setTimeout(() => pasteTextAreaRef.current?.focus(), 40);
+                }}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                  inputMode === "text"
+                    ? "bg-card text-foreground shadow-xs border border-border/70"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <AlignLeft size={12} /> Paste Text
+              </button>
+            </div>
             {sourceMeta && (
               <label className="px-2.5 py-1.5 rounded-lg bg-card hover:bg-secondary border border-border text-xs font-bold text-foreground flex items-center gap-1.5 cursor-pointer transition-colors">
                 <Upload size={13} className="text-primary" /> Replace PDF / Image
@@ -967,9 +1334,86 @@ function AIPdfInvoiceModal({
         </div>
 
         {/* Main Workspace Body */}
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-4 gap-2.5 bg-background">
-          {/* Top Upload / Status Strip */}
-          {step === "upload" && (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-3 gap-2 bg-background">
+          {/* Top Paste Text Ribbon (when Paste Text tab active) */}
+          {inputMode === "text" && (step === "upload" || step === "review") && (
+            <div className="bg-secondary/20 border border-border rounded-lg p-2.5 flex-shrink-0 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] tabular-nums font-bold text-foreground uppercase flex items-center gap-1.5">
+                  <ClipboardPaste size={14} className="text-primary" /> PASTE {docLabelInfo.upper} TEXT
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handlePasteClipboardText()}
+                    className="px-2.5 py-1 bg-card hover:bg-secondary border border-border rounded-md text-xs font-semibold text-foreground flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ClipboardPaste size={13} /> Paste Clipboard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleExtractFromPastedText(pastedText)}
+                    disabled={!pastedText.trim()}
+                    className="px-3 py-1 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white font-bold text-xs rounded-md shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <SlidersHorizontal size={13} /> Extract into {docLabelInfo.title}{" "}
+                    <span className="text-[9px] bg-[#0d1410]/20 px-1 py-0.2 rounded">[ENTER]</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleExtractFromPastedText(pastedText, { autoLoadIfAllMatched: true })}
+                    disabled={!pastedText.trim()}
+                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs rounded-md shadow-xs flex items-center gap-1 cursor-pointer"
+                  >
+                    <CircleCheck size={13} /> Extract &amp; Load Now
+                  </button>
+                  {items.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setPasteBoxCollapsed((prev) => !prev)}
+                      className="px-2.5 py-1 bg-secondary hover:bg-secondary/80 border border-border rounded-md text-xs font-semibold text-foreground cursor-pointer"
+                    >
+                      {pasteBoxCollapsed ? "Show Pasted Text" : "Hide Paste Box"}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {!pasteBoxCollapsed && (
+                <div className="space-y-1">
+                  <textarea
+                    ref={pasteTextAreaRef}
+                    rows={items.length > 0 ? 3 : 4}
+                    value={pastedText}
+                    onChange={(e) => setPastedText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (
+                        (e.key === "Enter" || e.code === "NumpadEnter") &&
+                        !e.shiftKey &&
+                        !e.altKey
+                      ) {
+                        if (pastedText.trim()) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          void handleExtractFromPastedText(pastedText);
+                        }
+                      }
+                    }}
+                    placeholder={getOrderSlipSamplePlaceholder(
+                      transactionType === "quotation" ? "quotation" : "invoice"
+                    )}
+                    className="w-full p-2.5 border border-border rounded-lg bg-card text-foreground text-xs font-mono leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                  <div className="text-[10px] text-muted-foreground px-0.5">
+                    Press <kbd className="font-mono bg-card border border-border px-1 rounded">Enter</kbd> to extract instantly ·{" "}
+                    <kbd className="font-mono bg-card border border-border px-1 rounded">Shift+Enter</kbd> for new line
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Top Upload / Status Strip (when File mode active) */}
+          {inputMode === "file" && step === "upload" && (
             <label
               onDragOver={(e) => {
                 e.preventDefault();
@@ -1134,35 +1578,12 @@ function AIPdfInvoiceModal({
                 </div>
               )}
 
-              {/* 1. EXACT INVOICE HEADER SHEET (Company + Customer/Supplier Details + Bill Metadata) */}
-              <div className="bg-secondary/20 border border-border rounded-lg p-3 space-y-2.5 flex-shrink-0">
-                {/* Company Title + Document Heading Ribbon */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2">
-                  <div>
-                    <div className="text-xs sm:text-sm font-bold uppercase tracking-tight text-foreground">
-                      {activeCompany?.name || "City Sales Pvt Ltd"}
-                    </div>
-                    {activeCompany?.address && (
-                      <div className="text-[10px] text-muted-foreground">
-                        {activeCompany.address}
-                        {activeCompany.gstNo ? ` · TIN: ${activeCompany.gstNo}` : ""}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded bg-primary/15 text-primary border border-primary/30 text-[10px] font-extrabold uppercase tracking-wide">
-                      {docLabelInfo.upper}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-card border border-border text-[10px] font-mono font-bold text-foreground">
-                      {activeCurrency}
-                    </span>
-                  </div>
-                </div>
-
+              {/* 1. COMPACT INVOICE HEADER RIBBON (Matches live Sales / Purchase Invoice 1:1) */}
+              <div className="bg-secondary/25 border border-border rounded-lg p-2 space-y-1.5 flex-shrink-0">
                 {/* Party Details (Left) + Invoice Metadata (Right) */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-end tabular-nums text-xs">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-end tabular-nums text-xs">
                   {/* Customer / Supplier Details (5 cols) */}
-                  <div className="lg:col-span-5 min-w-0 space-y-1">
+                  <div className="lg:col-span-5 min-w-0 space-y-0.5">
                     <label className="text-[10px] uppercase text-muted-foreground font-bold flex items-center justify-between gap-1">
                       <span className="flex items-center gap-1">
                         <User size={11} className="text-primary shrink-0" />
@@ -1202,7 +1623,7 @@ function AIPdfInvoiceModal({
                         value={selectedPartyId}
                         onChange={(e) => {
                           setSelectedPartyId(e.target.value);
-                          void revalidateOnServer(header, items, e.target.value);
+                          scheduleServerValidation(header, items, e.target.value);
                         }}
                         className="w-full h-8 px-2 rounded-lg bg-input-background border border-border text-xs font-bold"
                       >
@@ -1219,7 +1640,7 @@ function AIPdfInvoiceModal({
                   </div>
 
                   {/* Invoice / Supplier Bill # (2 cols) */}
-                  <div className="lg:col-span-2 min-w-0 space-y-1">
+                  <div className="lg:col-span-2 min-w-0 space-y-0.5">
                     <label className="block text-[10px] uppercase text-muted-foreground font-bold">
                       {isSalesMode ? "BILL / REF #" : "SUPPLIER INV #"}
                     </label>
@@ -1233,7 +1654,7 @@ function AIPdfInvoiceModal({
                   </div>
 
                   {/* Date (2 cols) */}
-                  <div className="lg:col-span-2 min-w-0 space-y-1">
+                  <div className="lg:col-span-2 min-w-0 space-y-0.5">
                     <label className="block text-[10px] uppercase text-muted-foreground font-bold">
                       INVOICE DATE
                     </label>
@@ -1247,7 +1668,7 @@ function AIPdfInvoiceModal({
                   </div>
 
                   {/* Payment Mode (2 cols) */}
-                  <div className="lg:col-span-2 min-w-0 space-y-1">
+                  <div className="lg:col-span-2 min-w-0 space-y-0.5">
                     <label className="block text-[10px] uppercase text-muted-foreground font-bold">
                       PAYMENT MODE
                     </label>
@@ -1264,7 +1685,7 @@ function AIPdfInvoiceModal({
                   </div>
 
                   {/* Currency (1 col) */}
-                  <div className="lg:col-span-1 min-w-0 space-y-1">
+                  <div className="lg:col-span-1 min-w-0 space-y-0.5">
                     <label className="block text-[10px] uppercase text-muted-foreground font-bold">
                       CURR
                     </label>
@@ -1284,54 +1705,56 @@ function AIPdfInvoiceModal({
                   </div>
                 </div>
 
-                {/* Partner Secondary Strip (Address, GSTIN, Phone, Credit Due Date) */}
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1.5 border-t border-border/50 text-[11px] tabular-nums items-center">
-                  <div className="sm:col-span-4 flex items-center gap-1.5 min-w-0">
-                    <span className="text-[10px] uppercase font-bold text-muted-foreground shrink-0">GSTIN:</span>
-                    <input
-                      type="text"
-                      value={
-                        isSalesMode
-                          ? header.customerGstin || selectedPartyObj?.gstNo || ""
-                          : header.supplierGstin || selectedPartyObj?.gstNo || ""
-                      }
-                      placeholder="GSTIN / TIN (optional)"
-                      onChange={(e) =>
-                        updateHeaderField(
-                          isSalesMode ? "customerGstin" : "supplierGstin",
-                          e.target.value || null
-                        )
-                      }
-                      className="flex-1 min-w-0 h-7 px-2 rounded bg-input-background/70 border border-border/70 text-xs font-medium"
-                    />
-                  </div>
-                  <div className="sm:col-span-5 flex items-center gap-1.5 min-w-0">
-                    <span className="text-[10px] uppercase font-bold text-muted-foreground shrink-0">Address:</span>
-                    <input
-                      type="text"
-                      value={header.billingAddress || selectedPartyObj?.address || ""}
-                      placeholder="Billing address (optional)"
-                      onChange={(e) => updateHeaderField("billingAddress", e.target.value || null)}
-                      className="flex-1 min-w-0 h-7 px-2 rounded bg-input-background/70 border border-border/70 text-xs font-medium"
-                    />
-                  </div>
-                  {paymentType === "credit" ? (
-                    <div className="sm:col-span-3 flex items-center gap-1.5 min-w-0">
-                      <span className="text-[10px] uppercase font-bold text-muted-foreground shrink-0">Due:</span>
-                      <DDMMYYYYDateInput
-                        allowClear
-                        value={dueDate}
-                        onChange={setDueDate}
-                        ariaLabel="Credit Due Date"
-                        className="w-full h-7 px-2 rounded bg-input-background/70 border border-border/70 text-xs font-semibold"
+                {/* Partner Secondary Strip (only compact single row for GSTIN / Address / Due Date) */}
+                {(paymentType === "credit" || header.customerGstin || header.supplierGstin || header.billingAddress || selectedPartyObj?.gstNo || selectedPartyObj?.address) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1 border-t border-border/50 text-[11px] tabular-nums items-center">
+                    <div className="sm:col-span-4 flex items-center gap-1.5 min-w-0">
+                      <span className="text-[10px] uppercase font-bold text-muted-foreground shrink-0">GSTIN:</span>
+                      <input
+                        type="text"
+                        value={
+                          isSalesMode
+                            ? header.customerGstin || selectedPartyObj?.gstNo || ""
+                            : header.supplierGstin || selectedPartyObj?.gstNo || ""
+                        }
+                        placeholder="GSTIN / TIN (optional)"
+                        onChange={(e) =>
+                          updateHeaderField(
+                            isSalesMode ? "customerGstin" : "supplierGstin",
+                            e.target.value || null
+                          )
+                        }
+                        className="flex-1 min-w-0 h-7 px-2 rounded bg-input-background/70 border border-border/70 text-xs font-medium"
                       />
                     </div>
-                  ) : (
-                    <div className="sm:col-span-3 text-right text-[10px] text-muted-foreground truncate">
-                      {selectedPartyObj?.phone ? `Phone: ${selectedPartyObj.phone}` : `${docLabelInfo.title} Sheet`}
+                    <div className="sm:col-span-5 flex items-center gap-1.5 min-w-0">
+                      <span className="text-[10px] uppercase font-bold text-muted-foreground shrink-0">Address:</span>
+                      <input
+                        type="text"
+                        value={header.billingAddress || selectedPartyObj?.address || ""}
+                        placeholder="Billing address (optional)"
+                        onChange={(e) => updateHeaderField("billingAddress", e.target.value || null)}
+                        className="flex-1 min-w-0 h-7 px-2 rounded bg-input-background/70 border border-border/70 text-xs font-medium"
+                      />
                     </div>
-                  )}
-                </div>
+                    {paymentType === "credit" ? (
+                      <div className="sm:col-span-3 flex items-center gap-1.5 min-w-0">
+                        <span className="text-[10px] uppercase font-bold text-muted-foreground shrink-0">Due:</span>
+                        <DDMMYYYYDateInput
+                          allowClear
+                          value={dueDate}
+                          onChange={setDueDate}
+                          ariaLabel="Credit Due Date"
+                          className="w-full h-7 px-2 rounded bg-input-background/70 border border-border/70 text-xs font-semibold"
+                        />
+                      </div>
+                    ) : (
+                      <div className="sm:col-span-3 text-right text-[10px] text-muted-foreground truncate">
+                        {selectedPartyObj?.phone ? `Phone: ${selectedPartyObj.phone}` : `${docLabelInfo.title} Sheet`}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* 2. LINE ITEMS TOOLBAR (Bulk Godown, Bulk Expiry, Add Line) */}
@@ -1388,33 +1811,35 @@ function AIPdfInvoiceModal({
                 </div>
               </div>
 
-              {/* 3. INVOICE LINE ITEMS TABLE (EXACT INVOICE COLUMN PATTERN — FULL ITEM NAME VISIBLE) */}
+              {/* 3. WIDESCREEN INVOICE LINE ITEMS TABLE (EXACT INVOICE COLUMN ORDER + EXTRA-WIDE PRODUCT SPACE) */}
               <div className="flex-1 min-h-0 overflow-auto border border-border rounded-lg bg-background shadow-inner">
                 {items.length === 0 ? (
                   <div className="h-full min-h-[150px] flex flex-col items-center justify-center p-6 text-center text-muted-foreground space-y-1.5">
                     <SlidersHorizontal size={26} className="text-muted-foreground/50" />
                     <p className="text-xs font-semibold text-foreground">
-                      Upload a PDF / Image invoice above or click &ldquo;+ Add Line&rdquo;
+                      {inputMode === "text"
+                        ? `Paste ${docLabelInfo.title} text above and press Enter to extract instantly`
+                        : `Upload a PDF / Image invoice above or switch to Paste Text`}
                     </p>
-                    <p className="text-[11px] max-w-lg">
-                      Matches exact {docLabelInfo.title} columns: Sr.No, Product, Godown, Packing Type, Quantity, Rate, GST Amt, Expiry Date &amp; Total Rate.
+                    <p className="text-[11px] max-w-xl">
+                      Exact {docLabelInfo.title} columns: # · Product Description · Packing · Godown · Qty · Rate · GST % · Expiry · Total ({activeCurrency}).
                     </p>
                   </div>
                 ) : (
                   <table className="w-full text-left tabular-nums text-xs border-collapse font-sans">
-                    <thead className="bg-secondary/70 sticky top-0 z-10 text-[10px] uppercase text-muted-foreground border-b border-border">
+                    <thead className="bg-secondary/95 sticky top-0 z-10 text-[10px] uppercase text-muted-foreground border-b border-border">
                       <tr>
-                        <th className="p-2 pl-2.5 w-16">Sr.No</th>
-                        <th className="p-2 min-w-[260px]">Product</th>
-                        <th className="p-2 min-w-[110px]">Godown</th>
-                        <th className="p-2 min-w-[115px]">Packing Type</th>
-                        <th className="p-2 w-20 text-center">Quantity</th>
-                        <th className="p-2 w-24 text-right">Rate</th>
-                        {hasAnyLineDiscount && <th className="p-2 w-20 text-right">Disc</th>}
-                        <th className="p-2 min-w-[125px] text-right">GST Amt</th>
-                        <th className="p-2 min-w-[115px]">Expiry Date</th>
-                        <th className="p-2 w-24 text-right">Total Rate</th>
-                        <th className="p-2 w-9 text-center"></th>
+                        <th className="px-2 py-2 text-center whitespace-nowrap w-12">#</th>
+                        <th className="px-2 py-2 min-w-[340px] lg:min-w-[400px] xl:min-w-[460px] w-[38%]">PRODUCT DESCRIPTION</th>
+                        <th className="px-2 py-2 text-center whitespace-nowrap min-w-[116px] w-32">PACKING</th>
+                        <th className="px-2 py-2 text-center whitespace-nowrap min-w-[104px] w-28">GODOWN</th>
+                        <th className="px-2 py-2 text-right whitespace-nowrap w-20">QTY</th>
+                        <th className="px-2 py-2 text-right whitespace-nowrap w-24">RATE ({activeCurrency})</th>
+                        {hasAnyLineDiscount && <th className="px-2 py-2 w-20 text-right">DISC</th>}
+                        <th className="px-2 py-2 text-center whitespace-nowrap w-24">GST %</th>
+                        <th className="px-2 py-2 text-center whitespace-nowrap min-w-[112px] w-28">EXPIRY</th>
+                        <th className="px-2 py-2 text-right whitespace-nowrap min-w-[106px] w-28">TOTAL ({activeCurrency})</th>
+                        <th className="px-2 py-2 text-center whitespace-nowrap w-10">ACTION</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/60">
@@ -1424,32 +1849,48 @@ function AIPdfInvoiceModal({
                         return (
                           <tr
                             key={it.lineId}
-                            className={rowUnmatched ? "bg-amber-500/10" : "hover:bg-secondary/20 transition-colors"}
+                            className={rowUnmatched ? "bg-amber-500/10" : "hover:bg-secondary/30 transition-colors"}
                           >
-                            {/* Sr.No + Match Status */}
-                            <td className="p-2 pl-2.5 align-top whitespace-nowrap">
-                              <div className="flex flex-col gap-0.5">
+                            {/* # + Match Status */}
+                            <td className="px-2 py-1.5 text-center align-top whitespace-nowrap">
+                              <div className="flex flex-col items-center gap-0.5">
                                 <span className="font-mono font-bold text-foreground">{idx + 1}</span>
                                 {rowUnmatched ? (
-                                  <span className="text-[9px] font-bold bg-amber-500/20 text-amber-600 dark:text-amber-300 px-1.5 py-0.2 rounded w-fit">
-                                    Select
+                                  <span className="text-[8.5px] font-bold bg-amber-500/20 text-amber-600 dark:text-amber-300 px-1 rounded">
+                                    Pick
                                   </span>
                                 ) : (
-                                  <span className="text-[9px] font-bold bg-primary/15 text-primary px-1.5 py-0.2 rounded inline-flex items-center gap-0.5 w-fit">
-                                    <CheckCheck size={9} /> {it.confidence}%
+                                  <span className="text-[8.5px] font-bold bg-primary/15 text-primary px-1 rounded inline-flex items-center gap-0.5" title={`${it.confidence}% matched`}>
+                                    <CheckCheck size={9} />
                                   </span>
                                 )}
                               </div>
                             </td>
 
-                            {/* Product (Catalogue Select + full unwrapped PDF description underneath) */}
-                            <td className="p-2 min-w-[260px] align-top">
+                            {/* PRODUCT DESCRIPTION (Extra-Wide Space!) */}
+                            <td className="px-2 py-1.5 min-w-[340px] lg:min-w-[400px] xl:min-w-[460px] align-top">
                               <Select
+                                data-pdf-product-row={idx}
                                 value={it.matchedProductId || ""}
-                                onChange={(e) =>
-                                  updateLineItem(idx, { matchedProductId: e.target.value || null })
-                                }
-                                className={`w-full px-2 py-1 rounded-lg border text-xs bg-input-background font-bold ${
+                                onChange={(e) => {
+                                  updateLineItem(idx, { matchedProductId: e.target.value || null });
+                                  if (e.target.value) {
+                                    const nextUnmatched = items.findIndex(
+                                      (other, i2) => i2 > idx && !other.matchedProductId
+                                    );
+                                    if (nextUnmatched >= 0) {
+                                      focusPdfCell(`[data-pdf-product-row="${nextUnmatched}"]`);
+                                    } else {
+                                      focusPdfCell(`[data-pdf-qty-row="${idx}"]`);
+                                    }
+                                  }
+                                }}
+                                onKeyDown={(e) => {
+                                  if ((e.key === "Enter" || e.code === "NumpadEnter") && it.matchedProductId) {
+                                    focusPdfCell(`[data-pdf-qty-row="${idx}"]`);
+                                  }
+                                }}
+                                className={`w-full px-2.5 py-1.5 rounded-lg border text-xs bg-input-background font-bold ${
                                   rowUnmatched ? "border-amber-500 text-amber-600 dark:text-amber-300" : "border-border text-foreground"
                                 }`}
                               >
@@ -1471,8 +1912,9 @@ function AIPdfInvoiceModal({
                                   ))}
                                 </optgroup>
                               </Select>
-                              {it.productName && (
-                                <div className="text-[10.5px] text-muted-foreground mt-1 whitespace-normal break-words leading-snug">
+                              {it.productName &&
+                                it.productName.toLowerCase().trim() !== (it.matchedProductName || "").toLowerCase().trim() && (
+                                <div className="text-[10.5px] text-muted-foreground mt-0.5 pl-0.5 whitespace-normal break-words leading-snug">
                                   PDF: <span className="font-semibold text-foreground/85">{it.productName}</span>
                                   {it.sku && <span className="ml-1.5 px-1 py-0.2 rounded bg-secondary text-[9.5px]">SKU: {it.sku}</span>}
                                   {it.hsnCode && <span className="ml-1 px-1 py-0.2 rounded bg-secondary text-[9.5px]">HSN: {it.hsnCode}</span>}
@@ -1480,27 +1922,12 @@ function AIPdfInvoiceModal({
                               )}
                             </td>
 
-                            {/* Godown */}
-                            <td className="p-2 min-w-[110px] align-top">
-                              <Select
-                                value={it.godown || companyGodowns[0]}
-                                onChange={(e) => updateLineItem(idx, { godown: e.target.value })}
-                                className="w-full px-1.5 py-1 rounded-lg border border-border bg-input-background text-xs font-bold"
-                              >
-                                {companyGodowns.map((g) => (
-                                  <option key={g} value={g}>
-                                    {getGodownDisplayName(activeCompanyId, g)}
-                                  </option>
-                                ))}
-                              </Select>
-                            </td>
-
-                            {/* Packing Type */}
-                            <td className="p-2 min-w-[115px] align-top">
+                            {/* PACKING (Matches exact Invoice order right after Product!) */}
+                            <td className="px-2 py-1.5 align-top">
                               <Select
                                 value={it.packingType || ""}
                                 onChange={(e) => updateLineItem(idx, { packingType: e.target.value })}
-                                className="w-full px-1.5 py-1 rounded-lg border border-border bg-input-background text-xs font-bold"
+                                className="w-full px-1.5 py-1.5 rounded-lg border border-border bg-input-background text-xs font-semibold"
                               >
                                 <option value="">-- Packing --</option>
                                 {packingOptionsFor(it.matchedProductId, it.packingType).map((pt) => (
@@ -1511,44 +1938,74 @@ function AIPdfInvoiceModal({
                               </Select>
                             </td>
 
-                            {/* Quantity */}
-                            <td className="p-2 align-top">
+                            {/* GODOWN (Matches exact Invoice order right after Packing!) */}
+                            <td className="px-2 py-1.5 align-top">
+                              <Select
+                                value={it.godown || companyGodowns[0]}
+                                onChange={(e) => updateLineItem(idx, { godown: e.target.value })}
+                                className="w-full px-1.5 py-1.5 rounded-lg border border-border bg-secondary/40 text-xs font-bold"
+                              >
+                                {companyGodowns.map((g) => (
+                                  <option key={g} value={g}>
+                                    {getGodownDisplayName(activeCompanyId, g)}
+                                  </option>
+                                ))}
+                              </Select>
+                            </td>
+
+                            {/* QTY */}
+                            <td className="px-2 py-1.5 align-top">
                               <input
+                                data-pdf-qty-row={idx}
                                 type="number"
                                 step="any"
                                 value={it.quantity ?? ""}
+                                onFocus={(e) => e.target.select()}
                                 onChange={(e) =>
                                   updateLineItem(idx, {
                                     quantity: e.target.value === "" ? null : Number(e.target.value),
                                   })
                                 }
-                                className="w-16 px-1.5 py-1 rounded-lg border border-border bg-input-background text-center text-xs font-bold"
+                                onKeyDown={(e) => {
+                                  if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey) {
+                                    e.preventDefault();
+                                    focusPdfCell(`[data-pdf-rate-row="${idx}"]`);
+                                  }
+                                }}
+                                className="w-full px-1.5 py-1.5 rounded-lg border border-border bg-input-background text-right font-mono text-xs font-bold"
                               />
-                              {it.unit && (
-                                <div className="text-[9.5px] text-center text-muted-foreground mt-0.5 uppercase">
-                                  {it.unit}
-                                </div>
-                              )}
                             </td>
 
-                            {/* Rate */}
-                            <td className="p-2 text-right align-top">
+                            {/* RATE */}
+                            <td className="px-2 py-1.5 text-right align-top">
                               <input
+                                data-pdf-rate-row={idx}
                                 type="number"
                                 step="0.01"
                                 value={it.unitPrice ?? ""}
+                                onFocus={(e) => e.target.select()}
                                 onChange={(e) =>
                                   updateLineItem(idx, {
                                     unitPrice: e.target.value === "" ? null : Number(e.target.value),
                                   })
                                 }
-                                className="w-20 px-1.5 py-1 rounded-lg border border-border bg-input-background text-right text-xs font-bold"
+                                onKeyDown={(e) => {
+                                  if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey) {
+                                    e.preventDefault();
+                                    if (idx + 1 < items.length) {
+                                      focusPdfCell(`[data-pdf-qty-row="${idx + 1}"]`);
+                                    } else {
+                                      focusPdfCell(`[data-pdf-confirm-btn="true"]`);
+                                    }
+                                  }
+                                }}
+                                className="w-full px-1.5 py-1.5 rounded-lg border border-border bg-input-background text-right font-mono text-xs font-bold"
                               />
                             </td>
 
                             {/* Optional Discount column when present on extracted invoice */}
                             {hasAnyLineDiscount && (
-                              <td className="p-2 text-right align-top">
+                              <td className="px-2 py-1.5 text-right align-top">
                                 <input
                                   type="number"
                                   step="0.01"
@@ -1559,62 +2016,62 @@ function AIPdfInvoiceModal({
                                       discount: e.target.value === "" ? null : Number(e.target.value),
                                     })
                                   }
-                                  className="w-16 px-1.5 py-1 rounded-lg border border-border bg-input-background text-right text-xs"
+                                  className="w-16 px-1.5 py-1.5 rounded-lg border border-border bg-input-background text-right text-xs"
                                 />
                               </td>
                             )}
 
-                            {/* GST % + GST Amt */}
-                            <td className="p-2 text-right align-top">
-                              <div className="flex items-center justify-end gap-1">
-                                <Select
-                                  aria-label={`GST % for ${it.productName || `line ${idx + 1}`}`}
-                                  value={String(Number(it.gstPercent ?? 0))}
-                                  onChange={(e) =>
-                                    updateLineItem(idx, { gstPercent: Number(e.target.value) || 0 })
-                                  }
-                                  className="w-16 px-1 py-0.5 rounded border border-border bg-input-background text-[10px] font-bold"
-                                >
-                                  {Array.from(new Set([...GST_RATE_OPTIONS, Number(it.gstPercent ?? 0)]))
-                                    .sort((a, b) => a - b)
-                                    .map((r) => (
-                                      <option key={r} value={String(r)}>
-                                        {r}%
-                                      </option>
-                                    ))}
-                                </Select>
-                                <span className="font-mono font-semibold text-[11px] min-w-[44px] text-right">
-                                  {fmtAmount(calc.gstAmt)}
+                            {/* GST % (Matches exact Invoice GST % selector!) */}
+                            <td className="px-2 py-1.5 text-center align-top">
+                              <Select
+                                aria-label={`GST % for ${it.productName || `line ${idx + 1}`}`}
+                                value={String(Number(it.gstPercent ?? 0))}
+                                onChange={(e) =>
+                                  updateLineItem(idx, { gstPercent: Number(e.target.value) || 0 })
+                                }
+                                className="w-full px-1 py-1.5 rounded-lg border border-border bg-secondary/40 text-xs font-bold"
+                              >
+                                {Array.from(new Set([...GST_RATE_OPTIONS, Number(it.gstPercent ?? 0)]))
+                                  .sort((a, b) => a - b)
+                                  .map((r) => (
+                                    <option key={r} value={String(r)}>
+                                      {r}% GST
+                                    </option>
+                                  ))}
+                              </Select>
+                              {calc.gstAmt > 0 && (
+                                <span className="block text-[9.5px] font-mono text-muted-foreground mt-0.5">
+                                  +{fmtAmount(calc.gstAmt)}
                                 </span>
-                              </div>
+                              )}
                             </td>
 
-                            {/* Expiry Date */}
-                            <td className="p-2 min-w-[115px] align-top">
+                            {/* EXPIRY */}
+                            <td className="px-2 py-1.5 align-top">
                               <DDMMYYYYDateInput
                                 allowClear
                                 wrapperClassName="w-28"
                                 value={it.expiryDate || ""}
                                 onChange={(val) => updateLineItem(idx, { expiryDate: val || null })}
                                 ariaLabel={`Expiry Date for ${it.productName || `line ${idx + 1}`}`}
-                                className="w-full px-1.5 py-1 rounded-lg border border-border bg-input-background text-xs tabular-nums font-semibold"
+                                className="w-full px-1.5 py-1.5 rounded-lg border border-border bg-secondary/40 text-xs tabular-nums font-semibold text-center"
                               />
                             </td>
 
-                            {/* Total Rate */}
+                            {/* TOTAL (incl. GST matching live Invoice sheet!) */}
                             <td
-                              className="p-2 text-right font-mono font-bold text-foreground whitespace-nowrap align-top"
-                              title={`Line Total incl. GST: ${currencyPrefix}${fmtAmount(calc.grandTotal)}`}
+                              className="px-2 py-2 text-right font-mono font-bold text-primary whitespace-nowrap align-top"
+                              title={`Sub Total excl. GST: ${currencyPrefix}${fmtAmount(calc.taxable)} | GST: ${currencyPrefix}${fmtAmount(calc.gstAmt)}`}
                             >
-                              {fmtAmount(calc.taxable)}
+                              {currencyPrefix}{fmtAmount(calc.grandTotal)}
                             </td>
 
-                            {/* Remove Line */}
-                            <td className="p-2 text-center align-top">
+                            {/* ACTION */}
+                            <td className="px-2 py-1.5 text-center align-top">
                               <button
                                 type="button"
                                 onClick={() => removeLineItem(idx)}
-                                className="p-1 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                                className="p-1 text-red-500 hover:text-red-700 hover:bg-red-500/10 rounded cursor-pointer"
                                 title="Remove line"
                               >
                                 <Trash2 size={14} />
@@ -1685,6 +2142,7 @@ function AIPdfInvoiceModal({
                   </button>
                   <button
                     type="button"
+                    data-pdf-confirm-btn="true"
                     onClick={handleAutoFillCart}
                     disabled={
                       items.length === 0 ||
@@ -1694,7 +2152,10 @@ function AIPdfInvoiceModal({
                     }
                     className="px-5 py-2 rounded-lg bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow flex items-center gap-2 cursor-pointer"
                   >
-                    <CircleCheck size={15} /> CONFIRM &amp; LOAD TO {docLabelInfo.upper}
+                    <CircleCheck size={15} /> CONFIRM &amp; LOAD TO {docLabelInfo.upper}{" "}
+                    <span className="text-[9px] tabular-nums bg-[#0d1410]/20 px-1.5 py-0.5 rounded text-white">
+                      [CTRL+ENTER]
+                    </span>
                   </button>
                 </div>
               </div>

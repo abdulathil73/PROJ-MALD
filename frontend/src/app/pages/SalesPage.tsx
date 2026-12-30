@@ -593,6 +593,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       setPage(targetMode === "quotation" ? "sales-quotation" : "sales-billing");
       return;
     }
+    setViewMode("new");
     setIsAutoDefaultCashCustomer(false);
     userClearedCustomerRef.current = false;
     if (data.customer) {
@@ -5527,6 +5528,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         mode="sales"
         transactionType={transactionType}
         onApplyToCart={({ customerId, partyName, date: pdfDate, dueDate: pdfDueDate, paymentType: pdfPaymentType, notes, items }) => {
+          setViewMode("new");
           if (customerId) {
             setSelectedCustomerId(customerId);
             const cObj = customers.find(c => c && c.id === customerId);

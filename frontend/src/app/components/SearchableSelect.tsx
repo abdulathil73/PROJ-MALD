@@ -264,7 +264,15 @@ export default function SearchableSelect({
     el?.scrollIntoView({ block: "nearest" });
   }, [active, open]);
 
-  const dropdownStyle = usePortalDropdownPosition(open, wrapRef, 200);
+  const adaptiveMinWidth = useMemo(() => {
+    let maxLen = 0;
+    for (const o of normalizedOptions) {
+      if (o.label.length > maxLen) maxLen = o.label.length;
+    }
+    return maxLen >= 28 ? 380 : maxLen >= 18 ? 260 : 200;
+  }, [normalizedOptions]);
+
+  const dropdownStyle = usePortalDropdownPosition(open, wrapRef, adaptiveMinWidth);
 
   const pick = (opt: SelectOptionItem) => {
     if (opt.disabled) return;
@@ -577,7 +585,15 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
     el?.scrollIntoView({ block: "nearest" });
   }, [active, open]);
 
-  const dropdownStyle = usePortalDropdownPosition(open, wrapRef, 190);
+  const adaptiveMinWidth = useMemo(() => {
+    let maxLen = 0;
+    for (const o of options) {
+      if (o.label.length > maxLen) maxLen = o.label.length;
+    }
+    return maxLen >= 28 ? 380 : maxLen >= 18 ? 260 : 190;
+  }, [options]);
+
+  const dropdownStyle = usePortalDropdownPosition(open, wrapRef, adaptiveMinWidth);
 
   const emitChange = (nextVal: string, nextLabel: string) => {
     interactingWithListRef.current = false;

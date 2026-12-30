@@ -24,7 +24,6 @@ import { toast } from "sonner";
 import type { Customer, Product, StockEntry } from "../types";
 import { formatPackedStock } from "../packingUtils";
 import {
-  PRECONFIGURED_COMPANIES,
   computeProductGodownBatches,
   fmtAmount,
   getBestGodownForProduct,
@@ -151,8 +150,6 @@ export default function AIOrderSlipScannerModal({
 
   // Verified Items Array (Sales Invoice / Quotation columns)
   const [items, setItems] = useState<ResolvedOrderSlipItem[]>([]);
-  // Optional GST-inclusive Price (÷1.08) inputs keyed by row id — identical to Sales Billing & Quotation
-  const [inclusivePriceInputs, setInclusivePriceInputs] = useState<Record<string, string>>({});
 
   const companyGodowns = useMemo(() => {
     const list = getCompanyGodowns(activeCompanyId);
@@ -207,13 +204,6 @@ export default function AIOrderSlipScannerModal({
 
   const docLabel = docMode === "quotation" ? "Sales Quotation" : "Tax Invoice";
   const docLabelUpper = docMode === "quotation" ? "SALES QUOTATION" : "TAX INVOICE";
-  const activeCompany = useMemo(
-    () =>
-      PRECONFIGURED_COMPANIES.find(
-        (c) => c && c.id === (activeCompanyId && activeCompanyId !== "all" ? activeCompanyId : "city_sales")
-      ) || PRECONFIGURED_COMPANIES[0],
-    [activeCompanyId]
-  );
 
   useEffect(() => {
     if (cashOnlyCustomer && paymentType === "credit") {
@@ -278,7 +268,7 @@ export default function AIOrderSlipScannerModal({
     return () => window.removeEventListener("paste", handlePaste);
   }, [isOpen, products, customers, entries]);
 
-  // Keyboard shortcuts: Escape to close, Ctrl+Enter to confirm
+  // Keyboard shortcuts: Escape to close, Ctrl+Enter to Extract (when awaiting text) or Confirm & Load to Invoice
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -287,15 +277,21 @@ export default function AIOrderSlipScannerModal({
         onClose();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      if ((e.ctrlKey || e.metaKey) && (e.key === "Enter" || e.code === "NumpadEnter")) {
         e.preventDefault();
-        handleConfirm();
+        if (activeTab === "text" && items.length === 0 && orderText.trim()) {
+          void triggerTextScan(orderText);
+        } else {
+          handleConfirm();
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
     isOpen,
+    activeTab,
+    orderText,
     items,
     selectedCustomerId,
     guestCustomerName,
@@ -368,7 +364,6 @@ export default function AIOrderSlipScannerModal({
     );
 
     setItems(verifiedList);
-    setInclusivePriceInputs({});
     return verifiedList;
   };
 
@@ -389,7 +384,24 @@ export default function AIOrderSlipScannerModal({
     }
   };
 
-  const triggerTextScan = async (rawText: string) => {
+  const focusTableCell = (selector: string) => {
+    setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(selector);
+      if (el) {
+        el.focus();
+        if (el instanceof HTMLInputElement) {
+          try {
+            el.select();
+          } catch {}
+        }
+      }
+    }, 30);
+  };
+
+  const triggerTextScan = async (
+    rawText: string,
+    opts?: { forceAI?: boolean; autoLoadIfAllMatched?: boolean }
+  ) => {
     const trimmed = rawText.trim();
     if (!trimmed) {
       toast.error(`Please paste or type an order slip / ${docLabel} text first.`);
@@ -419,16 +431,19 @@ export default function AIOrderSlipScannerModal({
       grandTotal: localParsed.grandTotal,
     };
 
-    // Fast path: if the pasted text already matches our structured Tax Invoice / Sales Quotation / Viber format,
-    // use deterministic extraction immediately with zero latency or AI distortion.
-    if (localParsed.hasStructuredInvoiceRows && localParsed.items.length > 0) {
+    // Instant deterministic path (<10ms): whenever local parsing extracts items cleanly
+    // (structured invoice/quotation/Viber rows OR WhatsApp/order lines), apply immediately without waiting on slow AI round-trips!
+    if (!opts?.forceAI && localParsed.items.length > 0) {
       extractedLines = localParsed.items;
     } else {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 6500);
       try {
         const res = await fetch("/api/ai/scan-order-slip", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: trimmed }),
+          signal: controller.signal,
         });
 
         if (res.ok) {
@@ -450,6 +465,8 @@ export default function AIOrderSlipScannerModal({
         }
       } catch (err) {
         console.warn("Backend text order extraction fallback:", err);
+      } finally {
+        clearTimeout(timeoutId);
       }
 
       if (extractedLines.length === 0) {
@@ -460,14 +477,79 @@ export default function AIOrderSlipScannerModal({
     if (extractedLines.length > 0) {
       const verifiedList = applyExtractedOrderData(extractedLines, meta);
       setPasteBoxCollapsed(true);
-      const effectiveKind =
+      const effectiveMode: OrderSlipDocumentMode =
         !docModePinnedByUser && meta.documentKind === "quotation"
-          ? "Sales Quotation"
+          ? "quotation"
           : !docModePinnedByUser && meta.documentKind === "invoice"
-          ? "Tax Invoice"
-          : docLabel;
+          ? "billing"
+          : docMode;
+      const effectiveKind = effectiveMode === "quotation" ? "Sales Quotation" : "Tax Invoice";
+
+      const firstUnmatchedIdx = verifiedList.findIndex((it) => !it.productId);
+      if (opts?.autoLoadIfAllMatched && firstUnmatchedIdx === -1) {
+        const matchedCust = matchCustomerInSalesDirectory(
+          {
+            customerName: meta.customerName,
+            customerPhone: meta.customerPhone,
+            customerGstin: meta.customerGstin,
+          },
+          customers
+        );
+        const resolvedPay =
+          normalizeSlipPaymentType(meta.paymentType) || paymentType;
+        const targetPartnerName = matchedCust?.name || meta.customerName || resolvedPartnerName || "";
+        const finalPay =
+          resolvedPay === "credit" && isCashOnlyCustomerName(targetPartnerName)
+            ? "cash"
+            : resolvedPay;
+
+        onConfirmAndLoadCart({
+          targetTransactionType: effectiveMode,
+          customer: matchedCust || selectedCustomerObj || undefined,
+          customerSearchName: matchedCust
+            ? matchedCust.name
+            : (meta.customerName || guestCustomerName || "").trim(),
+          customerPhone: matchedCust?.phone || meta.customerPhone || resolvedPartnerPhone || undefined,
+          salesPerson: (meta.salesPerson || salesPerson || "").trim() || undefined,
+          paymentType: finalPay,
+          date: normalizeSlipDateToIso(meta.date) || orderDate,
+          reference: (meta.reference || meta.poNumber || reference || "").trim() || undefined,
+          poNumber: (meta.poNumber || meta.reference || reference || "").trim() || undefined,
+          invoiceNo: (meta.invoiceNo || invoiceNo || "").trim() || undefined,
+          items: verifiedList.map((it) => ({
+            productId: it.productId,
+            productName: it.productName,
+            quantity: it.quantity,
+            packingType: it.packingType,
+            unit: it.unit,
+            pricePerUnit: it.pricePerUnit,
+            gstPercent: it.gstPercent,
+            gstAmount: it.gstAmount,
+            subTotal: it.subTotal,
+            grandTotal: it.grandTotal,
+            godown: it.godown,
+            expiryDate: it.expiryDate || undefined,
+            buyPrice: it.buyPrice,
+          })),
+        });
+        toast.success(
+          `Extracted & loaded ${verifiedList.length} item${verifiedList.length === 1 ? "" : "s"} straight into ${effectiveKind}!`
+        );
+        setIsScanning(false);
+        onClose();
+        return;
+      }
+
+      if (firstUnmatchedIdx >= 0) {
+        focusTableCell(`[data-slip-product-row="${firstUnmatchedIdx}"]`);
+      } else {
+        focusTableCell(`[data-slip-confirm-btn="true"]`);
+      }
+
       toast.success(
-        `Extracted ${verifiedList.length} item${verifiedList.length === 1 ? "" : "s"} in ${effectiveKind} format.`
+        `Extracted ${verifiedList.length} item${verifiedList.length === 1 ? "" : "s"} in ${effectiveKind} format${
+          firstUnmatchedIdx >= 0 ? " — select highlighted product(s) to continue." : " — press Ctrl+Enter to load into invoice."
+        }`
       );
     } else {
       toast.error(
@@ -715,12 +797,6 @@ export default function AIOrderSlipScannerModal({
         });
       })
     );
-    setInclusivePriceInputs((prev) => {
-      if (!(itemId in prev)) return prev;
-      const copy = { ...prev };
-      delete copy[itemId];
-      return copy;
-    });
   };
 
   const handlePackingChange = (itemId: string, newPacking: string) => {
@@ -761,18 +837,11 @@ export default function AIOrderSlipScannerModal({
     const divided = divideSalesPriceBy108(trimmed);
     if (divided === null) return;
     const formatted = formatDividedSalesPrice(divided);
-    setInclusivePriceInputs((prev) => ({ ...prev, [itemId]: formatted }));
     handleItemUpdate(itemId, "pricePerUnit", Number(formatted) || 0);
   };
 
   const handleRemoveItem = (itemId: string) => {
     setItems((prev) => prev.filter((it) => it.id !== itemId));
-    setInclusivePriceInputs((prev) => {
-      if (!(itemId in prev)) return prev;
-      const copy = { ...prev };
-      delete copy[itemId];
-      return copy;
-    });
   };
 
   const handleAddNewItem = () => {
@@ -880,29 +949,13 @@ export default function AIOrderSlipScannerModal({
 
   const totals = computeSalesOrderSlipTotals(items);
 
-  /** Shared Invoice / Quotation Form Sheet (Header + Line Items Table + Totals Footer) */
-  const invoiceQuotationWorkspace = (
-    <div className="flex flex-col flex-1 min-h-0 overflow-hidden gap-2.5 bg-card">
-      {/* 1. EXACT INVOICE / QUOTATION HEADER RIBBON */}
-      <div className="bg-secondary/20 border border-border rounded-lg p-2.5 space-y-2 flex-shrink-0 shadow-xs">
-        {/* Company Title + Document Pattern Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-1.5">
-          <div>
-            <div className="text-xs sm:text-sm font-bold uppercase tracking-tight text-foreground">
-              {activeCompany?.name || "City Sales Pvt Ltd"}
-            </div>
-            {activeCompany?.address && (
-              <div className="text-[10px] text-muted-foreground">
-                {activeCompany.address}
-                {activeCompany.gstNo ? ` · TIN: ${activeCompany.gstNo}` : ""}
-              </div>
-            )}
-          </div>
-          <span className="px-2 py-0.5 rounded bg-primary/15 text-primary border border-primary/30 text-[10px] font-extrabold uppercase tracking-wide">
-            {docLabelUpper}
-          </span>
-        </div>
+  /** Shared Invoice / Quotation Form Sheet (Exact Sales Invoice Header + Widescreen Line Items Table + Totals Footer) */
+  const unmatchedCount = useMemo(() => items.filter((it) => !it.productId).length, [items]);
 
+  const invoiceQuotationWorkspace = (
+    <div className="flex flex-col flex-1 min-h-0 overflow-hidden gap-2 bg-card">
+      {/* 1. COMPACT INVOICE / QUOTATION HEADER RIBBON (Matches SalesPage Top Header Ribbon 1:1) */}
+      <div className="bg-secondary/25 border border-border rounded-lg p-2 space-y-1.5 flex-shrink-0 shadow-xs">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
           {/* Customer Details (4 cols) */}
           <div className="sm:col-span-4 min-w-0">
@@ -910,11 +963,16 @@ export default function AIOrderSlipScannerModal({
               <label className="text-[10px] tabular-nums font-bold text-muted-foreground uppercase flex items-center gap-1">
                 <User size={11} className="text-primary shrink-0" /> CUSTOMER DETAILS
               </label>
-              {cashOnlyCustomer && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-primary/15 text-primary border border-primary/30 text-[9px] font-bold uppercase">
-                  <Lock size={9} /> Cash Only
+              <div className="flex items-center gap-1">
+                <span className="px-1.5 py-0.2 rounded bg-primary/15 text-primary border border-primary/30 text-[9px] font-extrabold uppercase tracking-wide">
+                  {docLabelUpper}
                 </span>
-              )}
+                {cashOnlyCustomer && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-primary/15 text-primary border border-primary/30 text-[9px] font-bold uppercase">
+                    <Lock size={9} /> Cash Only
+                  </span>
+                )}
+              </div>
             </div>
             <div className="flex gap-1.5">
               <Select
@@ -1029,12 +1087,8 @@ export default function AIOrderSlipScannerModal({
           </div>
         </div>
 
-        {/* Customer Info Strip (mirrors SalesPage activeCustomer summary bar) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-border/50 text-[10px] tabular-nums text-muted-foreground">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-            <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/25 font-bold uppercase tracking-wide text-[9.5px]">
-              {docLabelUpper}
-            </span>
+        {(resolvedPartnerAddress || resolvedPartnerPhone || resolvedPartnerGstin || (invoiceNo && reference && reference !== invoiceNo)) && (
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 pt-1 border-t border-border/50 text-[10px] tabular-nums text-muted-foreground">
             {resolvedPartnerAddress && (
               <span>
                 Address: <strong className="text-foreground">{resolvedPartnerAddress}</strong>
@@ -1055,29 +1109,31 @@ export default function AIOrderSlipScannerModal({
                 Slip #: <strong className="text-foreground">{invoiceNo}</strong>
               </span>
             )}
-            {!resolvedPartnerAddress && !resolvedPartnerPhone && !resolvedPartnerGstin && (
-              <span>
-                Matches {docLabel} format — review customer, packing, qty, rate, ÷1.08 price, GST &amp; expiry below.
-              </span>
-            )}
           </div>
-        </div>
+        )}
       </div>
 
       {/* 2. LINE ITEMS TOOLBAR + BULK GODOWN & EXPIRY CONTROLS */}
-      <div className="flex flex-wrap items-end justify-between gap-2 px-0.5 flex-shrink-0">
-        <span className="text-xs tabular-nums font-bold text-foreground flex items-center gap-1.5 uppercase">
-          <CircleCheck size={14} className="text-primary" /> {docLabelUpper} LINE ITEMS ({items.length})
-        </span>
-        <div className="flex flex-wrap items-end gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 flex-shrink-0">
+        <div className="text-xs tabular-nums font-bold text-foreground flex items-center gap-2 uppercase">
+          <CircleCheck size={14} className="text-primary" />
+          <span>{docLabelUpper} LINE ITEMS ({items.length})</span>
+          {items.length > 0 && (
+            <span className={`text-[11px] font-semibold normal-case ${unmatchedCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+              · {items.length - unmatchedCount} matched
+              {unmatchedCount > 0 ? `, ${unmatchedCount} need product` : " · Ready to load"}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5">
             <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">
-              Godown:
+              All Godown:
             </span>
             <Select
               value={bulkGodown || companyGodowns[0] || ""}
               onChange={(e) => applyGodownToAll(e.target.value)}
-              className="px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold min-w-[110px]"
+              className="px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold min-w-[105px]"
             >
               {companyGodowns.map((g) => (
                 <option key={g} value={g}>
@@ -1088,7 +1144,7 @@ export default function AIOrderSlipScannerModal({
           </div>
           <div className="flex items-center gap-1.5">
             <span className="text-[9.5px] uppercase font-bold text-muted-foreground whitespace-nowrap">
-              Expiry:
+              All Expiry:
             </span>
             <DDMMYYYYDateInput
               allowClear
@@ -1109,38 +1165,37 @@ export default function AIOrderSlipScannerModal({
         </div>
       </div>
 
-      {/* 3. LINE ITEMS SHEET (EXACT INVOICE / QUOTATION COLUMN PATTERN) */}
+      {/* 3. WIDESCREEN INVOICE SHEET TABLE (EXACT SALES INVOICE COLUMN ORDER & GENEROUS PRODUCT WIDTH) */}
       <div className="flex-1 min-h-0 overflow-auto border border-border rounded-lg bg-background shadow-inner">
         {items.length === 0 ? (
           <div className="h-full min-h-[160px] flex flex-col items-center justify-center p-6 text-center text-muted-foreground space-y-1.5">
             <HelpCircle size={28} className="text-muted-foreground/50" />
             <p className="text-xs font-semibold text-foreground">
               {activeTab === "text"
-                ? `Awaiting pasted ${docLabel} or order slip text`
-                : `Awaiting ${docLabel} / order slip file`}
+                ? `Paste ${docLabel} / order text above and press Enter to extract instantly`
+                : `Upload or paste ${docLabel} / order slip file above`}
             </p>
-            <p className="text-[11px] max-w-lg">
-              Exact {docLabel} sheet columns: Product, Packing Type, Quantity, Rate, Price (÷1.08), GST Amt, Expiry Date, Total Rate &amp; Godown.
+            <p className="text-[11px] max-w-xl">
+              Exact {docLabel} columns: # · Product Description · Packing · Godown · Qty · Rate (MVR) · GST % · Expiry · Total (MVR).
             </p>
           </div>
         ) : (
           <table className="w-full text-left text-xs border-collapse font-sans">
-            <thead className="bg-secondary/70 sticky top-0 z-10 text-[10px] tabular-nums uppercase text-muted-foreground border-b border-border">
+            <thead className="bg-secondary/95 sticky top-0 z-10 text-[10px] tabular-nums uppercase text-muted-foreground border-b border-border">
               <tr>
-                <th className="p-2 pl-2.5 w-16">Sr.No</th>
-                <th className="p-2 min-w-[235px]">Product</th>
-                <th className="p-2 min-w-[110px]">Packing Type</th>
-                <th className="p-2 w-16 text-center">Quantity</th>
-                <th className="p-2 w-24 text-right">Rate</th>
-                <th className="p-2 w-24 text-right text-amber-700 dark:text-amber-400">Price ÷1.08</th>
-                <th className="p-2 min-w-[118px] text-right">GST Amt</th>
-                <th className="p-2 min-w-[115px]">Expiry Date</th>
-                <th className="p-2 w-24 text-right">Total Rate</th>
-                <th className="p-2 min-w-[115px]">Godown</th>
-                <th className="p-2 w-9 text-center"></th>
+                <th className="px-2 py-2 text-center whitespace-nowrap w-12">#</th>
+                <th className="px-2 py-2 min-w-[340px] lg:min-w-[400px] xl:min-w-[460px] w-[38%]">PRODUCT DESCRIPTION</th>
+                <th className="px-2 py-2 text-center whitespace-nowrap min-w-[116px] w-32">PACKING</th>
+                <th className="px-2 py-2 text-center whitespace-nowrap min-w-[104px] w-28">GODOWN</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap w-20">QTY</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap min-w-[108px] w-28">RATE (MVR)</th>
+                <th className="px-2 py-2 text-center whitespace-nowrap w-24">GST %</th>
+                <th className="px-2 py-2 text-center whitespace-nowrap min-w-[112px] w-28">EXPIRY</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap min-w-[106px] w-28">TOTAL (MVR)</th>
+                <th className="px-2 py-2 text-center whitespace-nowrap w-10">ACTION</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="divide-y divide-border/60">
               {items.map((it, rowIdx) => {
                 const isHighConf = it.productId && it.confidence >= 80;
                 const isMedConf = it.productId && it.confidence >= 40 && it.confidence < 80;
@@ -1152,37 +1207,60 @@ export default function AIOrderSlipScannerModal({
                     : packOptions;
 
                 return (
-                  <tr key={it.id} className="hover:bg-secondary/30 transition-colors">
-                    {/* # + Status */}
-                    <td className="p-1.5 pl-2.5 whitespace-nowrap">
-                      <div className="flex flex-col gap-0.5">
-                        <span className="text-[10px] font-mono font-bold text-muted-foreground">
-                          #{rowIdx + 1}
+                  <tr
+                    key={it.id}
+                    className={`transition-colors ${
+                      !it.productId ? "bg-rose-500/5 hover:bg-rose-500/10" : "hover:bg-secondary/30"
+                    }`}
+                  >
+                    {/* # + compact match badge */}
+                    <td className="px-2 py-1.5 text-center whitespace-nowrap align-top">
+                      <div className="flex flex-col items-center gap-0.5">
+                        <span className="text-xs font-mono font-bold text-foreground">
+                          {rowIdx + 1}
                         </span>
                         {isHighConf ? (
-                          <span className="text-[9px] tabular-nums font-bold bg-primary/20 text-primary px-1.5 py-0.2 rounded flex items-center gap-0.5 w-fit">
-                            <CheckCheck size={9} /> Matched
+                          <span className="text-[8.5px] font-bold bg-primary/15 text-primary px-1 rounded inline-flex items-center gap-0.5" title="Matched to catalogue">
+                            <CheckCheck size={9} />
                           </span>
                         ) : isMedConf ? (
-                          <span className="text-[9px] tabular-nums font-bold bg-amber-500/20 text-amber-600 dark:text-amber-300 px-1.5 py-0.2 rounded flex items-center gap-0.5 w-fit">
-                            <AlertCircle size={9} /> Verify
+                          <span className="text-[8.5px] font-bold bg-amber-500/20 text-amber-600 dark:text-amber-300 px-1 rounded" title="Verify product match">
+                            ?
                           </span>
                         ) : (
-                          <span className="text-[9px] tabular-nums font-bold bg-rose-500/20 text-rose-600 dark:text-rose-300 px-1.5 py-0.2 rounded w-fit">
-                            Select
+                          <span className="text-[8.5px] font-bold bg-rose-500/20 text-rose-600 dark:text-rose-300 px-1 rounded">
+                            Pick
                           </span>
                         )}
                       </div>
                     </td>
 
-                    {/* Product */}
-                    <td className="p-1.5 min-w-[235px] align-top">
+                    {/* PRODUCT DESCRIPTION (Extra-Wide Space!) */}
+                    <td className="px-2 py-1.5 min-w-[340px] lg:min-w-[400px] xl:min-w-[460px] align-top">
                       <Select
+                        data-slip-product-row={rowIdx}
                         value={it.productId}
-                        onChange={(e) => handleProductChange(it.id, e.target.value)}
-                        className={`w-full px-2 py-1 border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary ${
+                        onChange={(e) => {
+                          handleProductChange(it.id, e.target.value);
+                          if (e.target.value) {
+                            const nextUnmatched = items.findIndex(
+                              (other, idx) => idx > rowIdx && !other.productId
+                            );
+                            if (nextUnmatched >= 0) {
+                              focusTableCell(`[data-slip-product-row="${nextUnmatched}"]`);
+                            } else {
+                              focusTableCell(`[data-slip-qty-row="${rowIdx}"]`);
+                            }
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if ((e.key === "Enter" || e.code === "NumpadEnter") && it.productId) {
+                            focusTableCell(`[data-slip-qty-row="${rowIdx}"]`);
+                          }
+                        }}
+                        className={`w-full px-2.5 py-1.5 border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary ${
                           !it.productId
-                            ? "border-rose-500/60 bg-rose-500/5 text-rose-600 dark:text-rose-300 font-bold"
+                            ? "border-rose-500/70 bg-rose-500/5 text-rose-600 dark:text-rose-300"
                             : "border-border"
                         }`}
                       >
@@ -1193,20 +1271,20 @@ export default function AIOrderSlipScannerModal({
                           </option>
                         ))}
                       </Select>
-                      {it.rawName && (
-                        <span className="block text-[10px] tabular-nums text-muted-foreground whitespace-normal break-words leading-snug mt-0.5">
-                          Slip: &ldquo;{it.rawName}&rdquo;
+                      {it.rawName && it.rawName.toLowerCase().trim() !== (it.productName || "").toLowerCase().trim() && (
+                        <span className="block text-[10.5px] tabular-nums text-muted-foreground whitespace-normal break-words leading-snug mt-0.5 pl-0.5">
+                          Slip: <strong className="text-foreground/80">{it.rawName}</strong>
                         </span>
                       )}
                     </td>
 
-                    {/* Packing Type */}
-                    <td className="p-1.5">
+                    {/* PACKING */}
+                    <td className="px-2 py-1.5 align-top">
                       {allPackOptions.length > 0 ? (
                         <Select
                           value={it.packingType}
                           onChange={(e) => handlePackingChange(it.id, e.target.value)}
-                          className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+                          className="w-full px-1.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold focus:outline-none focus:border-primary"
                         >
                           {allPackOptions.map((pt) => (
                             <option key={pt} value={pt}>
@@ -1219,14 +1297,30 @@ export default function AIOrderSlipScannerModal({
                           type="text"
                           value={it.packingType}
                           onChange={(e) => handlePackingChange(it.id, e.target.value)}
-                          className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+                          className="w-full px-2 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold focus:outline-none focus:border-primary"
                         />
                       )}
                     </td>
 
-                    {/* Quantity */}
-                    <td className="p-1.5">
+                    {/* GODOWN (Matches exact Sales Invoice position right after Packing!) */}
+                    <td className="px-2 py-1.5 align-top">
+                      <Select
+                        value={it.godown || companyGodowns[0] || "CGD"}
+                        onChange={(e) => handleItemUpdate(it.id, "godown", e.target.value)}
+                        className="w-full px-1.5 py-1.5 border border-border rounded-lg bg-secondary/40 text-foreground text-xs font-bold focus:outline-none focus:border-primary"
+                      >
+                        {companyGodowns.map((g) => (
+                          <option key={g} value={g}>
+                            {getGodownDisplayName(activeCompanyId, g)}
+                          </option>
+                        ))}
+                      </Select>
+                    </td>
+
+                    {/* QTY */}
+                    <td className="px-2 py-1.5 align-top">
                       <input
+                        data-slip-qty-row={rowIdx}
                         type="number"
                         min="0.001"
                         step="any"
@@ -1239,122 +1333,112 @@ export default function AIOrderSlipScannerModal({
                             Math.max(0.001, Number(e.target.value) || 0)
                           )
                         }
-                        className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold text-center focus:outline-none focus:border-primary tabular-nums"
-                      />
-                    </td>
-
-                    {/* Rate (excl. GST) */}
-                    <td className="p-1.5">
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        value={it.pricePerUnit}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) =>
-                          handleItemUpdate(
-                            it.id,
-                            "pricePerUnit",
-                            Math.max(0, Number(e.target.value) || 0)
-                          )
-                        }
-                        className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold text-right focus:outline-none focus:border-primary tabular-nums"
-                      />
-                    </td>
-
-                    {/* Optional Price (÷1.08), matching Sales Invoice / Quotation */}
-                    <td className="p-1.5">
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        value={inclusivePriceInputs[it.id] ?? ""}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) =>
-                          setInclusivePriceInputs((prev) => ({
-                            ...prev,
-                            [it.id]: e.target.value,
-                          }))
-                        }
-                        onBlur={(e) => commitInclusivePriceDiv108(it.id, e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter") {
+                          if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey) {
                             e.preventDefault();
-                            commitInclusivePriceDiv108(it.id, (e.target as HTMLInputElement).value);
+                            focusTableCell(`[data-slip-rate-row="${rowIdx}"]`);
                           }
                         }}
-                        placeholder="÷1.08"
-                        title="Optional: enter GST-inclusive price and press Enter/Tab to divide by 1.08 into Rate"
-                        className="w-full px-1.5 py-1 border border-amber-500/40 focus:border-amber-500 rounded-lg bg-input-background text-foreground text-xs font-bold text-right focus:outline-none tabular-nums"
+                        className="w-full px-1.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold text-right focus:outline-none focus:border-primary tabular-nums"
                       />
                     </td>
 
-                    {/* GST % (searchable Select) + GST Amt */}
-                    <td className="p-1.5 text-right tabular-nums">
-                      <div className="flex items-center justify-end gap-1">
-                        <Select
-                          aria-label={`GST % for ${it.productName || "item"}`}
-                          value={String(it.gstPercent)}
+                    {/* RATE (MVR) + optional 1-click ÷1.08 button */}
+                    <td className="px-2 py-1.5 align-top">
+                      <div className="flex items-center gap-1">
+                        <input
+                          data-slip-rate-row={rowIdx}
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={it.pricePerUnit}
+                          onFocus={(e) => e.target.select()}
                           onChange={(e) =>
-                            handleItemUpdate(it.id, "gstPercent", Number(e.target.value) || 0)
+                            handleItemUpdate(
+                              it.id,
+                              "pricePerUnit",
+                              Math.max(0, Number(e.target.value) || 0)
+                            )
                           }
-                          className="w-16 px-1 py-0.5 border border-border rounded bg-input-background text-foreground text-[10px] font-bold"
+                          onKeyDown={(e) => {
+                            if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey) {
+                              e.preventDefault();
+                              if (rowIdx + 1 < items.length) {
+                                focusTableCell(`[data-slip-qty-row="${rowIdx + 1}"]`);
+                              } else {
+                                focusTableCell(`[data-slip-confirm-btn="true"]`);
+                              }
+                            }
+                          }}
+                          className="w-full px-1.5 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-mono font-bold text-right focus:outline-none focus:border-primary tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          onClick={() => {
+                            if (it.pricePerUnit > 0) {
+                              commitInclusivePriceDiv108(it.id, String(it.pricePerUnit));
+                            }
+                          }}
+                          title="Divide current Rate by 1.08 (convert GST-inclusive rate to base rate)"
+                          className="px-1 py-1 text-[9px] font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded shrink-0 cursor-pointer"
                         >
-                          {Array.from(new Set([...GST_RATE_OPTIONS, it.gstPercent]))
-                            .sort((a, b) => a - b)
-                            .map((rateOpt) => (
-                              <option key={rateOpt} value={String(rateOpt)}>
-                                {rateOpt}%
-                              </option>
-                            ))}
-                        </Select>
-                        <span className="font-mono font-semibold text-foreground text-[11px] min-w-[44px] text-right">
-                          {fmtAmount(it.gstAmount)}
-                        </span>
+                          ÷1.08
+                        </button>
                       </div>
                     </td>
 
-                    {/* Expiry Date */}
-                    <td className="p-1.5 min-w-[112px]">
+                    {/* GST % (Matches exact Sales Invoice GST % dropdown!) */}
+                    <td className="px-2 py-1.5 text-center align-top tabular-nums">
+                      <Select
+                        aria-label={`GST % for ${it.productName || "item"}`}
+                        value={String(it.gstPercent)}
+                        onChange={(e) =>
+                          handleItemUpdate(it.id, "gstPercent", Number(e.target.value) || 0)
+                        }
+                        className="w-full px-1 py-1.5 border border-border rounded-lg bg-secondary/40 text-foreground text-xs font-bold"
+                      >
+                        {Array.from(new Set([...GST_RATE_OPTIONS, it.gstPercent]))
+                          .sort((a, b) => a - b)
+                          .map((rateOpt) => (
+                            <option key={rateOpt} value={String(rateOpt)}>
+                              {rateOpt}% GST
+                            </option>
+                          ))}
+                      </Select>
+                      {it.gstAmount > 0 && (
+                        <span className="block text-[9.5px] font-mono text-muted-foreground mt-0.5">
+                          +{fmtAmount(it.gstAmount)}
+                        </span>
+                      )}
+                    </td>
+
+                    {/* EXPIRY */}
+                    <td className="px-2 py-1.5 align-top">
                       <DDMMYYYYDateInput
                         allowClear
                         wrapperClassName="w-28"
                         value={it.expiryDate || ""}
                         onChange={(val) => handleItemUpdate(it.id, "expiryDate", val)}
                         ariaLabel={`Expiry Date for ${it.productName || "item"}`}
-                        className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-semibold"
+                        className="w-full px-1.5 py-1.5 border border-border rounded-lg bg-secondary/40 text-foreground text-xs tabular-nums font-semibold text-center"
                       />
                     </td>
 
-                    {/* Total Rate (Qty × Rate) */}
+                    {/* TOTAL (MVR) — Grand Total incl. GST matching Sales Invoice */}
                     <td
-                      className="p-1.5 text-right font-mono font-bold text-foreground tabular-nums whitespace-nowrap"
-                      title={`Line Grand Total incl. GST: MVR ${fmtAmount(it.grandTotal)}`}
+                      className="px-2 py-2 text-right font-mono font-bold text-primary tabular-nums whitespace-nowrap align-top"
+                      title={`Sub Total excl. GST: MVR ${fmtAmount(it.subTotal)} | GST: MVR ${fmtAmount(it.gstAmount)}`}
                     >
-                      {fmtAmount(it.subTotal)}
+                      MVR {fmtAmount(it.grandTotal)}
                     </td>
 
-                    {/* Godown */}
-                    <td className="p-1.5 min-w-[100px]">
-                      <Select
-                        value={it.godown || companyGodowns[0] || "CGD"}
-                        onChange={(e) => handleItemUpdate(it.id, "godown", e.target.value)}
-                        className="w-full px-1.5 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold focus:outline-none focus:border-primary"
-                      >
-                        {companyGodowns.map((g) => (
-                          <option key={g} value={g}>
-                            {getGodownDisplayName(activeCompanyId, g)}
-                          </option>
-                        ))}
-                      </Select>
-                    </td>
-
-                    {/* Delete */}
-                    <td className="p-1.5 text-center">
+                    {/* ACTION */}
+                    <td className="px-2 py-1.5 text-center align-top">
                       <button
                         type="button"
                         onClick={() => handleRemoveItem(it.id)}
-                        className="p-1 text-muted-foreground hover:text-destructive rounded transition-colors cursor-pointer"
+                        className="p-1 text-red-500 hover:text-red-700 hover:bg-red-500/10 rounded transition-colors cursor-pointer"
                         title="Remove item"
                       >
                         <Trash2 size={14} />
@@ -1369,10 +1453,10 @@ export default function AIOrderSlipScannerModal({
       </div>
 
       {/* 4. FOOTER TOTALS & CONFIRM DOCK (EXACT INVOICE / QUOTATION PATTERN — SINGLE MVR) */}
-      <div className="bg-secondary/20 border border-border rounded-lg p-3 flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
+      <div className="bg-secondary/25 border border-border rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
         <div className="flex flex-wrap items-center gap-4 sm:gap-6 tabular-nums">
           <div>
-            <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+            <span className="block text-[9.5px] text-muted-foreground uppercase font-bold">
               Items
             </span>
             <span className="text-sm font-bold font-mono text-foreground">
@@ -1380,7 +1464,7 @@ export default function AIOrderSlipScannerModal({
             </span>
           </div>
           <div>
-            <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+            <span className="block text-[9.5px] text-muted-foreground uppercase font-bold">
               Total Rate
             </span>
             <span className="text-sm font-bold font-mono text-foreground">
@@ -1388,7 +1472,7 @@ export default function AIOrderSlipScannerModal({
             </span>
           </div>
           <div>
-            <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+            <span className="block text-[9.5px] text-muted-foreground uppercase font-bold">
               Total GST
             </span>
             <span className="text-sm font-bold font-mono text-foreground">
@@ -1396,10 +1480,10 @@ export default function AIOrderSlipScannerModal({
             </span>
           </div>
           <div className="border-l border-border pl-4">
-            <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+            <span className="block text-[9.5px] text-primary uppercase font-extrabold">
               Grand Total
             </span>
-            <span className="text-base font-bold font-mono text-primary">
+            <span className="text-lg font-extrabold font-mono text-primary">
               MVR {fmtAmount(totals.grandTotal)}
             </span>
           </div>
@@ -1409,12 +1493,13 @@ export default function AIOrderSlipScannerModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 border border-border bg-secondary hover:bg-secondary/80 text-foreground font-bold text-xs rounded-lg transition-all cursor-pointer"
+            className="px-3.5 py-2 border border-border bg-secondary hover:bg-secondary/80 text-foreground font-bold text-xs rounded-lg transition-all cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="button"
+            data-slip-confirm-btn="true"
             onClick={handleConfirm}
             disabled={items.length === 0}
             className="px-5 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white font-bold text-xs rounded-lg shadow-lg transition-all flex items-center gap-2 cursor-pointer"
@@ -1434,9 +1519,9 @@ export default function AIOrderSlipScannerModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Order Slip Importer — ${docLabel}`}
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-[#0d1410]/75 p-2.5 sm:p-4 overscroll-contain animate-in fade-in duration-150"
+      className="fixed inset-0 z-[110] flex items-center justify-center bg-[#0d1410]/75 p-2 sm:p-3 overscroll-contain animate-in fade-in duration-150"
     >
-      <div className="bg-card border border-border rounded-lg shadow-2xl w-full max-w-[1380px] h-[93dvh] flex flex-col overflow-hidden font-sans text-foreground animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-card border border-border rounded-lg shadow-2xl w-full max-w-[97vw] xl:max-w-[1620px] h-[95dvh] flex flex-col overflow-hidden font-sans text-foreground animate-in fade-in zoom-in-95 duration-150">
         {/* Top Header Bar: Mode Tabs + Document Type Toggle (Tax Invoice / Sales Quotation) */}
         <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-border bg-card flex flex-wrap items-center justify-between gap-2.5 flex-shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1579,10 +1664,31 @@ export default function AIOrderSlipScannerModal({
                       </>
                     ) : (
                       <>
-                        <SlidersHorizontal size={13} /> Extract into {docLabel}
+                        <SlidersHorizontal size={13} /> Extract into {docLabel}{" "}
+                        <span className="text-[9px] bg-[#0d1410]/20 px-1 py-0.2 rounded">[ENTER]</span>
                       </>
                     )}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => void triggerTextScan(orderText, { autoLoadIfAllMatched: true })}
+                    disabled={isScanning || !orderText.trim()}
+                    title="Extract and immediately load straight into the live Invoice cart if all products match"
+                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs rounded-md shadow-xs transition-all flex items-center gap-1 cursor-pointer"
+                  >
+                    <CircleCheck size={13} /> Extract &amp; Load Now
+                  </button>
+                  {orderText.trim() && items.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void triggerTextScan(orderText, { forceAI: true })}
+                      disabled={isScanning}
+                      title="Re-read pasted text using AI if items look unstructured"
+                      className="px-2 py-1 bg-card hover:bg-secondary border border-border rounded-md text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      AI Re-read
+                    </button>
+                  )}
                   {items.length > 0 && (
                     <button
                       type="button"
@@ -1610,16 +1716,38 @@ export default function AIOrderSlipScannerModal({
               </div>
 
               {!pasteBoxCollapsed && (
-                <textarea
-                  ref={textAreaRef}
-                  rows={items.length > 0 ? 3 : 5}
-                  value={orderText}
-                  onChange={(e) => setOrderText(e.target.value)}
-                  placeholder={getOrderSlipSamplePlaceholder(
-                    docMode === "quotation" ? "quotation" : "invoice"
-                  )}
-                  className="w-full p-2.5 border border-border rounded-lg bg-card text-foreground text-xs font-mono leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
+                <div className="space-y-1">
+                  <textarea
+                    ref={textAreaRef}
+                    rows={items.length > 0 ? 3 : 5}
+                    value={orderText}
+                    onChange={(e) => setOrderText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (
+                        (e.key === "Enter" || e.code === "NumpadEnter") &&
+                        !e.shiftKey &&
+                        !e.altKey
+                      ) {
+                        if (orderText.trim() && !isScanning) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          void triggerTextScan(orderText);
+                        }
+                      }
+                    }}
+                    placeholder={getOrderSlipSamplePlaceholder(
+                      docMode === "quotation" ? "quotation" : "invoice"
+                    )}
+                    className="w-full p-2.5 border border-border rounded-lg bg-card text-foreground text-xs font-mono leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                  <div className="flex items-center justify-between text-[10px] text-muted-foreground px-0.5">
+                    <span>
+                      Press <kbd className="font-mono bg-card border border-border px-1 rounded">Enter</kbd> to extract instantly ·{" "}
+                      <kbd className="font-mono bg-card border border-border px-1 rounded">Shift+Enter</kbd> for new line
+                    </span>
+                    <span>Extracts in exact {docLabel} columns</span>
+                  </div>
+                </div>
               )}
             </div>
 

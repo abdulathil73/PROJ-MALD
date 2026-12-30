@@ -323,13 +323,14 @@ test("SalesPage and PurchasePage wire double-click row edit and Customer/Supplie
   assert.match(purchaseSrc, /partnerAddress/);
 
   // Godown & Expiry Date options in PDF Reader and Order Slip Scanner
-  assert.match(pdfModalSrc, /Set Godown \(All Items\)/);
-  assert.match(pdfModalSrc, /Set Expiry Date \(All Items\)/);
-  assert.match(pdfModalSrc, /<th className="p-2\.5">Expiry Date<\/th>/);
+  assert.match(pdfModalSrc, /applyGodownToAllLines/);
+  assert.match(pdfModalSrc, /applyExpiryToAllLines/);
+  assert.match(pdfModalSrc, />GODOWN</);
+  assert.match(pdfModalSrc, />EXPIRY</);
   assert.match(slipModalSrc, /applyGodownToAll/);
   assert.match(slipModalSrc, /applyExpiryToAll/);
-  assert.match(slipModalSrc, /<th className="p-2 min-w-\[115px\]">Godown<\/th>/);
-  assert.match(slipModalSrc, /<th className="p-2 min-w-\[115px\]">Expiry Date<\/th>/);
+  assert.match(slipModalSrc, />GODOWN</);
+  assert.match(slipModalSrc, />EXPIRY</);
 
   // Unit rate auto-select on focus and Enter in BOTH Sales and Purchase
   assert.match(salesSrc, /selectInputValueOnFocus/);

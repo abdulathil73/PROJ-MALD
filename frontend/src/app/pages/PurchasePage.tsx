@@ -3617,6 +3617,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
           notes,
           items,
         }) => {
+          setViewMode("new");
           if (supplierId) {
             setSelectedSupplierId(supplierId);
             const sObj = suppliers.find(s => s && s.id === supplierId);
