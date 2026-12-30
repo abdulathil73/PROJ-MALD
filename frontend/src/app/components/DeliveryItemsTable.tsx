@@ -28,8 +28,69 @@ interface Props {
   onUpdatePhoto?: (id: string, itemIndex: number, url: string) => void;
 }
 
-/** How many of an entry's products are received / delivered: "all", "partial" or "none". */
-export function deliveryProgress(e: StockEntry): "all" | "partial" | "none" {
+function normEntryRef(val?: string | null): string {
+  return String(val || "").replace(/^#/, "").trim().toLowerCase();
+}
+
+function findLinkedDeliverySibling(e: StockEntry, allEntries?: StockEntry[]): StockEntry | null {
+  if (!allEntries || allEntries.length === 0) return null;
+  const sub = String(e.subType || "").trim().toLowerCase();
+  const isBill = !sub || sub === "billing" || sub === "sales" || sub === "purchase";
+  if (!isBill) return null;
+
+  const invNorm = normEntryRef(e.invoiceNo);
+  const idNorm = normEntryRef(e.id);
+
+  if (e.type === "out") {
+    const dnRef = normEntryRef(e.deliveryNoteNo);
+    return (
+      allEntries.find((x) => {
+        if (!x || x.id === e.id || x.type !== "out") return false;
+        const xs = String(x.subType || "").trim().toLowerCase();
+        const xInv = normEntryRef(x.invoiceNo);
+        const isDn =
+          xs === "delivery_note" ||
+          xs === "sales-delivery" ||
+          xInv.startsWith("dn-") ||
+          xInv.startsWith("dln-");
+        if (!isDn) return false;
+        return (
+          (dnRef && (xInv === dnRef || normEntryRef(x.id) === dnRef)) ||
+          (invNorm && (xInv === `dn-${invNorm}` || normEntryRef(x.billedInvoiceNo) === invNorm)) ||
+          (idNorm && normEntryRef(x.billedInvoiceNo) === idNorm)
+        );
+      }) || null
+    );
+  }
+
+  if (e.type === "in") {
+    const grnRef = normEntryRef(e.grnNo);
+    const pulledGrnId = normEntryRef((e as any).pulledGrnId);
+    return (
+      allEntries.find((x) => {
+        if (!x || x.id === e.id || x.type !== "in") return false;
+        const xs = String(x.subType || "").trim().toLowerCase();
+        const xInv = normEntryRef(x.invoiceNo);
+        const isGrn =
+          xs === "grn" ||
+          xs === "purchase-grn" ||
+          xs === "purchase_grn" ||
+          xInv.startsWith("grn-");
+        if (!isGrn) return false;
+        return (
+          (grnRef && (xInv === grnRef || normEntryRef(x.id) === grnRef)) ||
+          (pulledGrnId && (normEntryRef(x.id) === pulledGrnId || xInv === pulledGrnId)) ||
+          (invNorm && (xInv === `grn-${invNorm}` || normEntryRef(x.billedInvoiceNo) === invNorm)) ||
+          (idNorm && normEntryRef(x.billedInvoiceNo) === idNorm)
+        );
+      }) || null
+    );
+  }
+
+  return null;
+}
+
+function ownDeliveryProgress(e: StockEntry): "all" | "partial" | "none" {
   const items: any[] = e.items && e.items.length > 0
     ? e.items
     : e.productId && e.quantity
@@ -43,15 +104,42 @@ export function deliveryProgress(e: StockEntry): "all" | "partial" | "none" {
   return done === items.length ? "all" : done > 0 ? "partial" : "none";
 }
 
-/** Row background for the history list: final delivered = light green, godowns done = light blue, partly done = light red. */
-export function deliveryRowTint(e: StockEntry): string {
-  const p = deliveryProgress(e);
-  if (p === "all") {
-    return e.finalDeliveryStatus === "delivered"
-      ? "bg-emerald-100/80 dark:bg-emerald-500/15"
-      : "bg-sky-100 dark:bg-sky-500/15";
+/** How many of an entry's products are received / delivered: "all", "partial" or "none". */
+export function deliveryProgress(e: StockEntry, allEntries?: StockEntry[]): "all" | "partial" | "none" {
+  const sibling = findLinkedDeliverySibling(e, allEntries);
+  if (sibling) {
+    const sibProg = ownDeliveryProgress(sibling);
+    if (sibProg !== "none") return sibProg;
   }
-  return p === "partial" ? "bg-red-100 dark:bg-red-500/15" : "";
+  return ownDeliveryProgress(e);
+}
+
+/**
+ * Row background + crisp white row border for Delivery Note, GRN, Sales Billing, and Purchase Billing histories:
+ * - Partial delivery / receipt = strong Pink with white border
+ * - All godowns delivered / all GRN received = strong Blue with white border
+ * - Final Delivery confirmed (Sales) = strong Green with white border
+ * - Nothing delivered / received yet = unchanged card row
+ */
+export function deliveryRowTint(e: StockEntry, allEntries?: StockEntry[]): string {
+  const sibling = findLinkedDeliverySibling(e, allEntries);
+  const p = deliveryProgress(e, allEntries);
+  const isFinalDelivered =
+    e.type === "out" &&
+    (e.finalDeliveryStatus === "delivered" || sibling?.finalDeliveryStatus === "delivered");
+  const whiteRowBorder =
+    "border-y-2 border-white dark:border-slate-950 [&>td]:border-y-2 [&>td]:border-white dark:[&>td]:border-slate-950";
+
+  if (p === "all") {
+    if (isFinalDelivered) {
+      return `bg-emerald-300 hover:bg-emerald-400/80 dark:bg-emerald-600/50 dark:hover:bg-emerald-600/60 text-slate-950 dark:text-emerald-50 [&_.text-muted-foreground]:text-slate-800 dark:[&_.text-muted-foreground]:text-emerald-100 ${whiteRowBorder}`;
+    }
+    return `bg-sky-300 hover:bg-sky-400/80 dark:bg-sky-600/50 dark:hover:bg-sky-600/60 text-slate-950 dark:text-sky-50 [&_.text-muted-foreground]:text-slate-800 dark:[&_.text-muted-foreground]:text-sky-100 ${whiteRowBorder}`;
+  }
+  if (p === "partial") {
+    return `bg-pink-300 hover:bg-pink-400/80 dark:bg-pink-600/50 dark:hover:bg-pink-600/60 text-slate-950 dark:text-pink-50 [&_.text-muted-foreground]:text-slate-800 dark:[&_.text-muted-foreground]:text-pink-100 ${whiteRowBorder}`;
+  }
+  return "";
 }
 
 /** Shrink a phone photo to at most 1600px / JPEG before upload, so uploads stay small and fast. */

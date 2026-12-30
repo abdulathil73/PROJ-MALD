@@ -1871,8 +1871,21 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
         {/* History Table */}
         <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+          {(transactionType === "grn" || transactionType === "billing") && (
+            <div className="px-4 py-2 bg-secondary/40 border-b border-border flex flex-wrap items-center gap-3 text-[11px] font-semibold text-foreground">
+              <span className="text-[10px] uppercase tracking-wide text-muted-foreground font-bold">Row Status:</span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-xs bg-pink-300 border border-pink-500/60 inline-block" />
+                Partial Received
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-xs bg-sky-300 border border-sky-500/60 inline-block" />
+                All Received
+              </span>
+            </div>
+          )}
           <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
-            <table className="w-full text-left text-xs font-sans">
+            <table className="w-full text-left text-xs font-sans border-separate border-spacing-0">
               <thead className="bg-secondary/95 backdrop-blur text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border sticky top-0 z-10">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Bill / Ref #</th>
@@ -1985,6 +1998,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       toast.success(`Editing #${refStr} — saving will update this record in place.`);
                     };
 
+                    const rowTint =
+                      transactionType === "grn" || transactionType === "billing"
+                        ? deliveryRowTint(e, entries)
+                        : "";
+
                     return (
                       <Fragment key={e.id}>
                         <tr
@@ -1997,7 +2015,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                               handleSelectEntryForEdit();
                             }
                           }}
-                          className={`hover:bg-rose-500/10 dark:hover:bg-rose-950/30 transition-colors cursor-pointer group ${transactionType === "grn" ? deliveryRowTint(e) : ""}`}
+                          className={`transition-colors cursor-pointer group ${
+                            rowTint
+                              ? rowTint
+                              : "hover:bg-rose-500/10 dark:hover:bg-rose-950/30 [&>td]:border-b [&>td]:border-border/60"
+                          }`}
                           title={transactionType === "grn" ? "Click invoice to toggle product delivery status dropdown" : isReadOnlyAll ? "Click to view invoice details" : "Click to re-open bill in Editable Purchase Console"}
                         >
                         <td className="px-4 py-3 font-mono font-bold">

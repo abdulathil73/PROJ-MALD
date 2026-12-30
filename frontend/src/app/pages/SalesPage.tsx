@@ -3109,8 +3109,25 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
         {/* History Table */}
         <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+          {(transactionType === "delivery_note" || transactionType === "billing") && (
+            <div className="px-4 py-2 bg-secondary/40 border-b border-border flex flex-wrap items-center gap-3 text-[11px] font-semibold text-foreground">
+              <span className="text-[10px] uppercase tracking-wide text-muted-foreground font-bold">Row Status:</span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-xs bg-pink-300 border border-pink-500/60 inline-block" />
+                Partial Delivery
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-xs bg-sky-300 border border-sky-500/60 inline-block" />
+                All Godowns Delivered
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-xs bg-emerald-300 border border-emerald-500/60 inline-block" />
+                Final Delivered
+              </span>
+            </div>
+          )}
           <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
-            <table className="w-full text-left text-xs font-sans">
+            <table className="w-full text-left text-xs font-sans border-separate border-spacing-0">
               <thead className="bg-secondary/95 backdrop-blur text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border sticky top-0 z-10">
                 <tr>
                   <th className="px-4 py-3 font-semibold">{transactionType === "stock_transfer" ? "Transfer #" : "Invoice #"}</th>
@@ -3214,6 +3231,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                       toast.success(`Editing #${refStr} — saving will update this record in place.`);
                     };
 
+                    const rowTint =
+                      transactionType === "delivery_note" || transactionType === "billing"
+                        ? deliveryRowTint(e, entries)
+                        : "";
+
                     return (
                       <Fragment key={e.id}>
                         <tr
@@ -3226,7 +3248,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               handleSelectEntryForEdit();
                             }
                           }}
-                          className={`${isReadOnlyAll ? "hover:bg-slate-500/10 transition-colors cursor-pointer" : "hover:bg-blue-500/10 dark:hover:bg-blue-950/30 transition-colors cursor-pointer group"} ${transactionType === "delivery_note" ? deliveryRowTint(e) : ""}`}
+                          className={`transition-colors cursor-pointer group ${
+                            rowTint
+                              ? rowTint
+                              : isReadOnlyAll
+                                ? "hover:bg-slate-500/10 [&>td]:border-b [&>td]:border-border/60"
+                                : "hover:bg-blue-500/10 dark:hover:bg-blue-950/30 [&>td]:border-b [&>td]:border-border/60"
+                          }`}
                           title={transactionType === "delivery_note" ? "Click invoice to toggle product delivery status dropdown" : isReadOnlyAll ? "Click to view and print invoice details" : "Click to re-open invoice in Editable Sales Console"}
                         >
                         <td className="px-4 py-3 font-mono font-bold">

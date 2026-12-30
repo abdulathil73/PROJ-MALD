@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import InvoiceModal from "../../frontend/src/app/components/InvoiceModal.tsx";
-import DeliveryItemsTable from "../../frontend/src/app/components/DeliveryItemsTable.tsx";
+import DeliveryItemsTable, { deliveryRowTint } from "../../frontend/src/app/components/DeliveryItemsTable.tsx";
 import { buildInvoicePdf } from "../../frontend/src/app/utils/invoicePdf.ts";
 import { buildStandaloneInvoicePrintDocument } from "../../frontend/src/app/utils/invoicePrint.ts";
 import { getInvoiceSealStatus } from "../../frontend/src/app/utils/invoiceSealUtils.ts";
@@ -709,4 +709,101 @@ test("12. Standalone iframe print engine anchors both A5 and A4 strictly to the 
     assert.match(doc, /\.print-area\s*\{[\s\S]*position:\s*static\s*!important;[\s\S]*top:\s*0\s*!important;[\s\S]*margin:\s*0\s*!important;/i);
     assert.ok(!doc.includes("items-center justify-center"), "Standalone print document must never include centered modal backdrop");
   }
+});
+
+test("13. Delivery Note, GRN, Sales Billing, and Purchase Billing apply strong Pink/Blue/Green row tints with white borders", () => {
+  // 1. Partial Delivery Note -> Strong Pink + white border
+  const partialDn = makeBaseInvoice({
+    id: "dn_partial",
+    invoiceNo: "DN-1001",
+    subType: "delivery_note",
+    deliveryStatus: "not_delivered",
+    finalDeliveryStatus: "not_delivered",
+    items: [
+      { productId: "p_ginger", godown: "CGD", quantity: 5, pricePerUnit: 450, gstPercent: 0, subTotal: 2250, grandTotal: 2250, deliveryStatus: "delivered" },
+      { productId: "p_ginger", godown: "CGP", quantity: 5, pricePerUnit: 450, gstPercent: 0, subTotal: 2250, grandTotal: 2250, deliveryStatus: "not_delivered" },
+    ],
+  });
+  const pinkCls = deliveryRowTint(partialDn);
+  assert.ok(pinkCls.includes("bg-pink-300"), "Partial delivery must use strong pink background");
+  assert.ok(pinkCls.includes("border-white"), "Partial pink row must include white row border");
+
+  // 2. All godowns delivered, Final Delivery pending -> Strong Blue + white border
+  const godownsDoneDn = makeBaseInvoice({
+    id: "dn_blue",
+    invoiceNo: "DN-1002",
+    subType: "delivery_note",
+    deliveryStatus: "delivered",
+    finalDeliveryStatus: "not_delivered",
+    items: [
+      { productId: "p_ginger", godown: "CGD", quantity: 10, pricePerUnit: 450, gstPercent: 0, subTotal: 4500, grandTotal: 4500, deliveryStatus: "delivered" },
+    ],
+  });
+  const blueCls = deliveryRowTint(godownsDoneDn);
+  assert.ok(blueCls.includes("bg-sky-300"), "All godowns delivered (pending final) must use strong blue background");
+  assert.ok(blueCls.includes("border-white"), "Blue row must include white row border");
+
+  // 3. Final Delivery confirmed -> Strong Green + white border
+  const finalDeliveredDn = {
+    ...godownsDoneDn,
+    id: "dn_green",
+    invoiceNo: "DN-1003",
+    finalDeliveryStatus: "delivered" as const,
+  };
+  const greenCls = deliveryRowTint(finalDeliveredDn);
+  assert.ok(greenCls.includes("bg-emerald-300"), "Final delivered row must use strong green background");
+  assert.ok(greenCls.includes("border-white"), "Green row must include white row border");
+
+  // 4. Sales Billing (Accounts) resolves linked Delivery Note status -> Pink / Blue / Green with white border
+  const salesBillPartial = makeBaseInvoice({
+    id: "bill_1001",
+    invoiceNo: "1001",
+    subType: "billing",
+    deliveryStatus: "not_delivered",
+    items: [{ productId: "p_ginger", godown: "CGD", quantity: 10, pricePerUnit: 450, gstPercent: 0, subTotal: 4500, grandTotal: 4500, deliveryStatus: "not_delivered" }],
+  });
+  assert.ok(deliveryRowTint(salesBillPartial, [salesBillPartial, partialDn]).includes("bg-pink-300"));
+
+  const salesBillFinal = makeBaseInvoice({
+    id: "bill_1003",
+    invoiceNo: "1003",
+    subType: "billing",
+    deliveryStatus: "not_delivered",
+    items: [{ productId: "p_ginger", godown: "CGD", quantity: 10, pricePerUnit: 450, gstPercent: 0, subTotal: 4500, grandTotal: 4500, deliveryStatus: "not_delivered" }],
+  });
+  assert.ok(deliveryRowTint(salesBillFinal, [salesBillFinal, finalDeliveredDn]).includes("bg-emerald-300"));
+
+  // 5. Purchase Billing (Accounts) resolves linked GRN status -> Pink (partial) / Blue (all received) with white border
+  const partialGrn = makeBaseInvoice({
+    id: "grn_2001",
+    invoiceNo: "GRN-2001",
+    type: "in",
+    subType: "grn",
+    deliveryStatus: "not_delivered",
+    items: [
+      { productId: "p_ginger", godown: "CGD", quantity: 5, pricePerUnit: 350, gstPercent: 0, subTotal: 1750, grandTotal: 1750, deliveryStatus: "delivered" },
+      { productId: "p_ginger", godown: "CGP", quantity: 5, pricePerUnit: 350, gstPercent: 0, subTotal: 1750, grandTotal: 1750, deliveryStatus: "not_delivered" },
+    ],
+  });
+  const purBillPartial = makeBaseInvoice({
+    id: "pur_2001",
+    invoiceNo: "2001",
+    type: "in",
+    subType: "billing",
+    deliveryStatus: "not_delivered",
+    items: [{ productId: "p_ginger", godown: "CGD", quantity: 10, pricePerUnit: 350, gstPercent: 0, subTotal: 3500, grandTotal: 3500, deliveryStatus: "not_delivered" }],
+  });
+  const purPink = deliveryRowTint(purBillPartial, [purBillPartial, partialGrn]);
+  assert.ok(purPink.includes("bg-pink-300") && purPink.includes("border-white"));
+
+  const receivedGrn = {
+    ...partialGrn,
+    id: "grn_2002",
+    invoiceNo: "GRN-2002",
+    deliveryStatus: "delivered" as const,
+    items: partialGrn.items!.map((it) => ({ ...it, deliveryStatus: "delivered" as const })),
+  };
+  const purBillReceived = { ...purBillPartial, id: "pur_2002", invoiceNo: "2002" };
+  const purBlue = deliveryRowTint(purBillReceived, [purBillReceived, receivedGrn]);
+  assert.ok(purBlue.includes("bg-sky-300") && purBlue.includes("border-white"));
 });
