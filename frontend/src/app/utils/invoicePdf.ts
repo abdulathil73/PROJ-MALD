@@ -37,7 +37,8 @@ export async function buildInvoicePdf(
   activeCompanyId?: string,
   partners?: { customers?: Customer[]; suppliers?: Supplier[]; paperSize?: "a5" | "a4" }
 ) {
-  const { isSale, isDeliveryNoteDoc } = getInvoiceDocumentFlags(invoice);
+  const { isSale, isDeliveryNoteDoc, isGrnDoc } = getInvoiceDocumentFlags(invoice);
+  const hidePricingDoc = isDeliveryNoteDoc || isGrnDoc;
   const documentTitle = getInvoiceDocumentTitle(invoice, { uppercase: true });
   const expectedEtaStr = formatDDMMYYYY(
     invoice.expectedDeliveryDate || invoice.items?.find((i) => i.expectedDeliveryDate)?.expectedDeliveryDate
@@ -311,7 +312,7 @@ export async function buildInvoicePdf(
     doc.setFontSize(isA4 ? 8.0 : 6.2);
     const textY = headerY + (isA4 ? 5.0 : 4.1);
 
-    if (isDeliveryNoteDoc) {
+    if (hidePricingDoc) {
       if (isA4) {
         doc.text("SR.NO", M + 5, textY, { align: "center" });
         doc.text("PRODUCT", M + 12, textY);
@@ -367,9 +368,9 @@ export async function buildInvoicePdf(
   const firstLineBaseline = isA4 ? 4.7 : 3.9;
   const lineStep = isA4 ? 3.6 : 2.95;
 
-  const productColMaxW = isDeliveryNoteDoc ? (isA4 ? 91 : 63) : isA4 ? 77 : 51.8;
-  const godownColMaxW = isDeliveryNoteDoc ? (isA4 ? 20 : 15) : isA4 ? 13 : 9.5;
-  const packingColMaxW = isDeliveryNoteDoc ? (isA4 ? 26 : 21) : isA4 ? 22 : 16.5;
+  const productColMaxW = hidePricingDoc ? (isA4 ? 91 : 63) : isA4 ? 77 : 51.8;
+  const godownColMaxW = hidePricingDoc ? (isA4 ? 20 : 15) : isA4 ? 13 : 9.5;
+  const packingColMaxW = hidePricingDoc ? (isA4 ? 26 : 21) : isA4 ? 22 : 16.5;
 
   itemsList.forEach((item: any, idx: number) => {
     const prod = products.find((p) => p && p.id === item.productId);
@@ -415,7 +416,7 @@ export async function buildInvoicePdf(
     const srStr = String(idx + 1);
     doc.setFontSize(rowFontSize);
 
-    if (isDeliveryNoteDoc) {
+    if (hidePricingDoc) {
       if (isA4) {
         doc.setFont("helvetica", "normal");
         doc.setTextColor(71, 85, 105);
@@ -515,7 +516,7 @@ export async function buildInvoicePdf(
   doc.setLineWidth(0.2);
 
   // ── 4. BOTTOM ROW: BANK DETAILS & PAYMENT (LEFT) + TOTALS (RIGHT, INK-SAVING) ──
-  const bottomBlockNeeded = isDeliveryNoteDoc ? 14 : 26;
+  const bottomBlockNeeded = hidePricingDoc ? 14 : 26;
   ensurePageSpace(bottomBlockNeeded);
   y += isA4 ? 4.5 : 3.8;
   const bottomStartY = y;
@@ -524,7 +525,7 @@ export async function buildInvoicePdf(
 
   // Left: Bank Details Box + Payment Info
   let leftBottomY = bottomStartY;
-  if (isSale && !isDeliveryNoteDoc && postedCompany?.bankDetails) {
+  if (isSale && !hidePricingDoc && postedCompany?.bankDetails) {
     const bankBoxH = isA4 ? 14 : 12;
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(226, 232, 240);
@@ -576,7 +577,7 @@ export async function buildInvoicePdf(
 
   // Right: Clean White Totals Summary (Zero heavy black ink box!)
   let rightBottomY = bottomStartY;
-  if (!isDeliveryNoteDoc) {
+  if (!hidePricingDoc) {
     rightBottomY += isA4 ? 4.2 : 3.5;
     doc.setFontSize(isA4 ? 9.2 : 7.8);
     doc.setFont("helvetica", "normal");

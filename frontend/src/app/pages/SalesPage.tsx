@@ -3039,16 +3039,31 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         {/* Analytics Visualizer Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
-            <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">Total Invoices</span>
-            <span className="text-2xl font-bold font-mono text-foreground">{salesHistoryEntries.length} Invoices</span>
-          </div>
-
-          <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
-            <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">Cumulative Sales Value</span>
-            <span className="text-2xl font-bold font-mono text-primary">
-              MVR {fmtAmount(totalHistoryRevenue)}
+            <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">
+              {transactionType === "delivery_note" ? "Total Delivery Notes" : transactionType === "stock_transfer" ? "Total Stock Transfers" : "Total Invoices"}
+            </span>
+            <span className="text-2xl font-bold font-mono text-foreground">
+              {salesHistoryEntries.length} {transactionType === "delivery_note" ? "Notes" : transactionType === "stock_transfer" ? "Transfers" : "Invoices"}
             </span>
           </div>
+
+          {transactionType === "delivery_note" || transactionType === "stock_transfer" ? (
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+              <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">
+                {transactionType === "delivery_note" ? "Total Dispatch Items" : "Total Transfer Items"}
+              </span>
+              <span className="text-2xl font-bold font-mono text-primary">
+                {salesHistoryEntries.reduce((sum, e) => sum + (e.items && e.items.length > 0 ? e.items.length : (e.quantity ? 1 : 0)), 0)} Items
+              </span>
+            </div>
+          ) : (
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+              <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">Cumulative Sales Value</span>
+              <span className="text-2xl font-bold font-mono text-primary">
+                MVR {fmtAmount(totalHistoryRevenue)}
+              </span>
+            </div>
+          )}
 
           <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
             <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">Customer Accounts</span>
@@ -3087,23 +3102,25 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-2 overflow-x-auto">
-              <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Payment Filter:</span>
-              {(["all", "cash", "credit", "transfer", "card"] as const).map(mode => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setHistoryPaymentFilter(mode)}
-                  className={`px-2.5 py-1 rounded-md text-[10px] tabular-nums font-bold capitalize border transition-all cursor-pointer ${
-                    historyPaymentFilter === mode
-                      ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                      : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
-                  }`}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
+            {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (
+              <div className="flex items-center gap-2 overflow-x-auto">
+                <span className="text-[10px] tabular-nums text-muted-foreground uppercase">Payment Filter:</span>
+                {(["all", "cash", "credit", "transfer", "card"] as const).map(mode => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setHistoryPaymentFilter(mode)}
+                    className={`px-2.5 py-1 rounded-md text-[10px] tabular-nums font-bold capitalize border transition-all cursor-pointer ${
+                      historyPaymentFilter === mode
+                        ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                        : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary"
+                    }`}
+                  >
+                    {mode}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -3894,7 +3911,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
                         return (
                           <tr key={`${e.id}_expanded`} className="border-b border-primary/20 font-mono">
-                            <td colSpan={transactionType === "billing" ? 10 : 8} className="p-0">
+                            <td colSpan={transactionType === "delivery_note" ? 7 : transactionType === "billing" ? 10 : 8} className="p-0">
                               <div>
                                 <DeliveryItemsTable
                                   entry={e}
@@ -4675,10 +4692,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     <option value="">-- Select Delivery Note ({deliveryNoteEntries.length}) --</option>
                     {deliveryNoteEntries.map(d => {
                       const dRef = d.invoiceNo || `DN-${d.id.slice(0, 6)}`;
-                      const amt = d.grandTotal || (d.subTotal ? d.subTotal * 1.12 : 0);
+                      const dnCount = d.items && d.items.length > 0 ? d.items.length : (d.quantity ? 1 : 0);
                       return (
                         <option key={d.id} value={d.id}>
-                          #{dRef} | {d.partner} | MVR {fmtAmount(amt)}
+                          #{dRef} | {d.partner} | {dnCount} {dnCount === 1 ? "item" : "items"}
                         </option>
                       );
                     })}
@@ -4999,126 +5016,130 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 className="w-full px-2 py-1.5 h-[34px] border border-border focus:border-primary rounded-lg bg-input-background text-foreground text-sm font-mono font-bold"
               />
             </div>
-            {/* Unit Rate */}
-            <div className="w-full xl:w-24 xl:shrink-0 min-w-0">
-              <span className="block text-[10px] tabular-nums text-primary uppercase font-bold mb-0.5 truncate">RATE</span>
-              <input
-                ref={rateInputRef}
-                type="number"
-                inputMode="decimal"
-                step="any"
-                min="0"
-                enterKeyHint="next"
-                value={rate}
-                onChange={e => setRate(e.target.value)}
-                onFocus={selectInputValueOnFocus}
-                onKeyDown={e => {
-                  if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
-                    e.preventDefault();
-                    customPriceInputRef.current?.focus();
-                    customPriceInputRef.current?.select();
-                  }
-                }}
-                placeholder="Rate..."
-                className="w-full px-2 py-1.5 h-[34px] border border-border focus:border-primary rounded-lg bg-input-background text-foreground text-sm font-mono font-bold"
-              />
-            </div>
-
-            {/* Optional Price Input (divides entered value by 1.08 in-place; if blank, fixed Rate is used) */}
-            <div className="w-full xl:w-28 xl:shrink-0 min-w-0">
-              <div className="flex items-center justify-between mb-0.5 gap-1">
-                <span className="text-[10px] tabular-nums text-amber-600 dark:text-amber-400 uppercase font-bold truncate">
-                  PRICE
-                </span>
-                <span className={`text-[9px] tabular-nums font-bold px-1 rounded shrink-0 ${
-                  isCustomPriceConverted && customPrice.trim()
-                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
-                    : "text-muted-foreground"
-                }`}>
-                  {isCustomPriceConverted && customPrice.trim() ? "÷1.08 ✓" : "÷1.08"}
-                </span>
-              </div>
-              <input
-                ref={customPriceInputRef}
-                type="number"
-                inputMode="decimal"
-                step="any"
-                min="0"
-                enterKeyHint="done"
-                value={customPrice}
-                onChange={e => {
-                  const val = e.target.value;
-                  setCustomPrice(val);
-                  setIsCustomPriceConverted(false);
-                  isCustomPriceConvertedRef.current = false;
-                  latestCustomPriceRef.current = { value: val, converted: false };
-                }}
-                onBlur={() => {
-                  const curVal = latestCustomPriceRef.current.value;
-                  if (curVal.trim() && !latestCustomPriceRef.current.converted) {
-                    const divided = divideSalesPriceBy108(curVal);
-                    if (divided !== null) {
-                      const formatted = formatDividedSalesPrice(divided);
-                      latestCustomPriceRef.current = { value: formatted, converted: true };
-                      setCustomPrice(formatted);
-                      setIsCustomPriceConverted(true);
-                      isCustomPriceConvertedRef.current = true;
-                    }
-                  }
-                }}
-                onKeyDown={e => {
-                  if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
-                    e.preventDefault();
-                    const curVal = latestCustomPriceRef.current.value;
-                    if (curVal.trim() && !latestCustomPriceRef.current.converted) {
-                      const divided = divideSalesPriceBy108(curVal);
-                      if (divided !== null) {
-                        const formatted = formatDividedSalesPrice(divided);
-                        latestCustomPriceRef.current = { value: formatted, converted: true };
-                        setCustomPrice(formatted);
-                        setIsCustomPriceConverted(true);
-                        isCustomPriceConvertedRef.current = true;
-                        return;
-                      }
-                    }
-                    handleAddItem();
-                  }
-                }}
-                placeholder="Optional..."
-                title="Optional: enter price and press Enter/Tab to divide by 1.08 in-place. Leave blank to use fixed Rate."
-                onFocus={selectInputValueOnFocus}
-                className="w-full px-2 py-1.5 h-[34px] border border-amber-500/40 focus:border-amber-500 rounded-lg bg-input-background text-foreground text-sm font-mono font-bold"
-              />
-            </div>
-
-            {/* Total Rate (Qty × Effective Price or Fixed Rate) */}
-            {(() => {
-              const linePreview = resolveSalesLineBilling({
-                quantity,
-                fixedRate: rate,
-                priceInput: customPrice,
-                isPriceConverted: isCustomPriceConverted,
-                gstPercent: (transactionType === "delivery_note" || transactionType === "stock_transfer") ? 0 : gstPercent,
-              });
-              return (
-                <div className="w-full xl:w-24 2xl:w-28 xl:shrink-0 min-w-0">
-                  <span className="block text-[10px] tabular-nums text-primary uppercase font-bold mb-0.5 truncate">TOTAL</span>
+            {/* Unit Rate, Optional Price & Total Rate (hidden on Delivery Note & Stock Transfer — quantity/expiry only) */}
+            {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (
+              <>
+                <div className="w-full xl:w-24 xl:shrink-0 min-w-0">
+                  <span className="block text-[10px] tabular-nums text-primary uppercase font-bold mb-0.5 truncate">RATE</span>
                   <input
-                    type="text"
-                    readOnly
-                    tabIndex={-1}
-                    value={linePreview.subTotal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    placeholder="0.00"
-                    className="w-full px-2 py-1.5 h-[34px] border border-primary/25 rounded-lg bg-primary/10 text-primary text-sm font-mono font-extrabold cursor-default text-right shadow-inner"
-                    title={
-                      linePreview.usedCustomPrice
-                        ? `Total = Quantity × Price (${fmtAmount(linePreview.effectiveUnitRate)}) | + ${gstPercent}% GST in Grand Total (${fmtAmount(linePreview.grandTotal)})`
-                        : "Total Rate = Quantity × Fixed Rate"
-                    }
+                    ref={rateInputRef}
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    min="0"
+                    enterKeyHint="next"
+                    value={rate}
+                    onChange={e => setRate(e.target.value)}
+                    onFocus={selectInputValueOnFocus}
+                    onKeyDown={e => {
+                      if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                        e.preventDefault();
+                        customPriceInputRef.current?.focus();
+                        customPriceInputRef.current?.select();
+                      }
+                    }}
+                    placeholder="Rate..."
+                    className="w-full px-2 py-1.5 h-[34px] border border-border focus:border-primary rounded-lg bg-input-background text-foreground text-sm font-mono font-bold"
                   />
                 </div>
-              );
-            })()}
+
+                {/* Optional Price Input (divides entered value by 1.08 in-place; if blank, fixed Rate is used) */}
+                <div className="w-full xl:w-28 xl:shrink-0 min-w-0">
+                  <div className="flex items-center justify-between mb-0.5 gap-1">
+                    <span className="text-[10px] tabular-nums text-amber-600 dark:text-amber-400 uppercase font-bold truncate">
+                      PRICE
+                    </span>
+                    <span className={`text-[9px] tabular-nums font-bold px-1 rounded shrink-0 ${
+                      isCustomPriceConverted && customPrice.trim()
+                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                        : "text-muted-foreground"
+                    }`}>
+                      {isCustomPriceConverted && customPrice.trim() ? "÷1.08 ✓" : "÷1.08"}
+                    </span>
+                  </div>
+                  <input
+                    ref={customPriceInputRef}
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    min="0"
+                    enterKeyHint="done"
+                    value={customPrice}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setCustomPrice(val);
+                      setIsCustomPriceConverted(false);
+                      isCustomPriceConvertedRef.current = false;
+                      latestCustomPriceRef.current = { value: val, converted: false };
+                    }}
+                    onBlur={() => {
+                      const curVal = latestCustomPriceRef.current.value;
+                      if (curVal.trim() && !latestCustomPriceRef.current.converted) {
+                        const divided = divideSalesPriceBy108(curVal);
+                        if (divided !== null) {
+                          const formatted = formatDividedSalesPrice(divided);
+                          latestCustomPriceRef.current = { value: formatted, converted: true };
+                          setCustomPrice(formatted);
+                          setIsCustomPriceConverted(true);
+                          isCustomPriceConvertedRef.current = true;
+                        }
+                      }
+                    }}
+                    onKeyDown={e => {
+                      if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                        e.preventDefault();
+                        const curVal = latestCustomPriceRef.current.value;
+                        if (curVal.trim() && !latestCustomPriceRef.current.converted) {
+                          const divided = divideSalesPriceBy108(curVal);
+                          if (divided !== null) {
+                            const formatted = formatDividedSalesPrice(divided);
+                            latestCustomPriceRef.current = { value: formatted, converted: true };
+                            setCustomPrice(formatted);
+                            setIsCustomPriceConverted(true);
+                            isCustomPriceConvertedRef.current = true;
+                            return;
+                          }
+                        }
+                        handleAddItem();
+                      }
+                    }}
+                    placeholder="Optional..."
+                    title="Optional: enter price and press Enter/Tab to divide by 1.08 in-place. Leave blank to use fixed Rate."
+                    onFocus={selectInputValueOnFocus}
+                    className="w-full px-2 py-1.5 h-[34px] border border-amber-500/40 focus:border-amber-500 rounded-lg bg-input-background text-foreground text-sm font-mono font-bold"
+                  />
+                </div>
+
+                {/* Total Rate (Qty × Effective Price or Fixed Rate) */}
+                {(() => {
+                  const linePreview = resolveSalesLineBilling({
+                    quantity,
+                    fixedRate: rate,
+                    priceInput: customPrice,
+                    isPriceConverted: isCustomPriceConverted,
+                    gstPercent,
+                  });
+                  return (
+                    <div className="w-full xl:w-24 2xl:w-28 xl:shrink-0 min-w-0">
+                      <span className="block text-[10px] tabular-nums text-primary uppercase font-bold mb-0.5 truncate">TOTAL</span>
+                      <input
+                        type="text"
+                        readOnly
+                        tabIndex={-1}
+                        value={linePreview.subTotal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        placeholder="0.00"
+                        className="w-full px-2 py-1.5 h-[34px] border border-primary/25 rounded-lg bg-primary/10 text-primary text-sm font-mono font-extrabold cursor-default text-right shadow-inner"
+                        title={
+                          linePreview.usedCustomPrice
+                            ? `Total = Quantity × Price (${fmtAmount(linePreview.effectiveUnitRate)}) | + ${gstPercent}% GST in Grand Total (${fmtAmount(linePreview.grandTotal)})`
+                            : "Total Rate = Quantity × Fixed Rate"
+                        }
+                      />
+                    </div>
+                  );
+                })()}
+              </>
+            )}
 
             {/* Explicit Add/Update-to-Cart Button (essential for mobile touch keyboards & double-click line edits) */}
             <div className="col-span-2 sm:col-span-4 xl:w-auto flex items-center gap-1.5 xl:shrink-0">
@@ -5252,7 +5273,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2 items-end">
+                      <div className={`grid gap-2 items-end ${transactionType === "delivery_note" || transactionType === "stock_transfer" ? "grid-cols-2" : "grid-cols-3"}`}>
                         <div>
                           <span className="block text-[9px] uppercase font-bold text-muted-foreground mb-0.5">Qty ({item.unit || "units"})</span>
                           <input
@@ -5266,27 +5287,41 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             className="w-full px-2 py-1.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-ring"
                           />
                         </div>
-                        <div>
-                          <span className="block text-[9px] uppercase font-bold text-muted-foreground mb-0.5">Rate (MVR)</span>
-                          <input
-                            type="number"
-                            inputMode="decimal"
-                            step="any"
-                            min="0"
-                            value={item.pricePerUnit}
-                            onFocus={selectInputValueOnFocus}
-                            onChange={e => handleUpdateCartItem(idx, { pricePerUnit: Math.max(0, parseFloat(e.target.value) || 0) })}
-                            className="w-full px-2 py-1.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-                          />
-                        </div>
-                        <div className="text-right">
-                          <span className="block text-[9px] uppercase font-bold text-muted-foreground mb-0.5">
-                            Total ({item.gstPercent ?? prod?.gstPercent ?? 0}% GST)
-                          </span>
-                          <div className="font-mono font-extrabold text-primary text-sm py-1">
-                            MVR {fmtAmount(item.grandTotal)}
+                        {transactionType === "delivery_note" || transactionType === "stock_transfer" ? (
+                          <div>
+                            <span className="block text-[9px] uppercase font-bold text-muted-foreground mb-0.5">Expiry Date</span>
+                            <DDMMYYYYDateInput
+                              allowClear
+                              value={item.expiryDate || ""}
+                              onChange={val => handleUpdateCartItem(idx, { expiryDate: val })}
+                              className="w-full px-2 py-1.5 text-center tabular-nums text-xs border border-border rounded-md bg-secondary/40"
+                            />
                           </div>
-                        </div>
+                        ) : (
+                          <>
+                            <div>
+                              <span className="block text-[9px] uppercase font-bold text-muted-foreground mb-0.5">Rate (MVR)</span>
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                step="any"
+                                min="0"
+                                value={item.pricePerUnit}
+                                onFocus={selectInputValueOnFocus}
+                                onChange={e => handleUpdateCartItem(idx, { pricePerUnit: Math.max(0, parseFloat(e.target.value) || 0) })}
+                                className="w-full px-2 py-1.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                              />
+                            </div>
+                            <div className="text-right">
+                              <span className="block text-[9px] uppercase font-bold text-muted-foreground mb-0.5">
+                                Total ({item.gstPercent ?? prod?.gstPercent ?? 0}% GST)
+                              </span>
+                              <div className="font-mono font-extrabold text-primary text-sm py-1">
+                                MVR {fmtAmount(item.grandTotal)}
+                              </div>
+                            </div>
+                          </>
+                        )}
                       </div>
                     </div>
                   );
@@ -5303,17 +5338,23 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                     <th className="px-2 py-1.5 text-center font-bold whitespace-nowrap">PACKING</th>
                     <th className="px-2 py-1.5 text-center font-bold whitespace-nowrap">GODOWN</th>
                     <th className="px-2 py-1.5 text-right font-bold whitespace-nowrap">QTY</th>
-                    <th className="px-2 py-1.5 text-right font-bold whitespace-nowrap">RATE (MVR)</th>
-                    <th className="px-2 py-1.5 text-center font-bold whitespace-nowrap">GST %</th>
+                    {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (
+                      <th className="px-2 py-1.5 text-right font-bold whitespace-nowrap">RATE (MVR)</th>
+                    )}
+                    {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (
+                      <th className="px-2 py-1.5 text-center font-bold whitespace-nowrap">GST %</th>
+                    )}
                     <th className="px-2 py-1.5 text-center font-bold whitespace-nowrap">EXPIRY</th>
-                    <th className="px-2 py-1.5 text-right font-bold whitespace-nowrap">TOTAL (MVR)</th>
+                    {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (
+                      <th className="px-2 py-1.5 text-right font-bold whitespace-nowrap">TOTAL (MVR)</th>
+                    )}
                     <th className="px-2 py-1.5 text-center font-bold whitespace-nowrap w-16">ACTION</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60 font-mono">
                   {cartItems.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-8 text-center text-muted-foreground text-xs tabular-nums">
+                      <td colSpan={transactionType === "delivery_note" || transactionType === "stock_transfer" ? 7 : 10} className="py-8 text-center text-muted-foreground text-xs tabular-nums">
                         <div className="flex flex-col items-center gap-2">
                           <ShoppingCart size={32} className="opacity-30 text-primary" />
                           <span className="font-bold text-foreground text-sm">Widescreen Invoice Sheet Ready</span>
@@ -5381,31 +5422,35 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               )}
                             </div>
                           </td>
-                          <td className="px-2 py-1 text-right font-mono whitespace-nowrap">
-                            <input
-                              type="number"
-                              step="any"
-                              min="0"
-                              value={item.pricePerUnit}
-                              onFocus={selectInputValueOnFocus}
-                              onChange={e => handleUpdateCartItem(idx, { pricePerUnit: Math.max(0, parseFloat(e.target.value) || 0) })}
-                              className="w-[4.5rem] px-1.5 py-0.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-                            />
-                          </td>
-                          <td className="px-2 py-1 text-center font-mono whitespace-nowrap">
-                            <Select
-                              value={item.gstPercent !== undefined && item.gstPercent !== null ? item.gstPercent : (prod?.gstPercent ?? 0)}
-                              onChange={e => handleUpdateCartItem(idx, { gstPercent: Number(e.target.value) })}
-                              className="bg-secondary/40 tabular-nums text-xs font-bold text-foreground border border-border rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
-                            >
-                              <option value="0">0% GST</option>
-                              <option value="5">5% GST</option>
-                              <option value="8">8% GST</option>
-                              <option value="12">12% GST</option>
-                              <option value="18">18% GST</option>
-                              <option value="28">28% GST</option>
-                            </Select>
-                          </td>
+                          {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (
+                            <td className="px-2 py-1 text-right font-mono whitespace-nowrap">
+                              <input
+                                type="number"
+                                step="any"
+                                min="0"
+                                value={item.pricePerUnit}
+                                onFocus={selectInputValueOnFocus}
+                                onChange={e => handleUpdateCartItem(idx, { pricePerUnit: Math.max(0, parseFloat(e.target.value) || 0) })}
+                                className="w-[4.5rem] px-1.5 py-0.5 text-right tabular-nums font-bold bg-secondary/40 border border-border focus:bg-background rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                              />
+                            </td>
+                          )}
+                          {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (
+                            <td className="px-2 py-1 text-center font-mono whitespace-nowrap">
+                              <Select
+                                value={item.gstPercent !== undefined && item.gstPercent !== null ? item.gstPercent : (prod?.gstPercent ?? 0)}
+                                onChange={e => handleUpdateCartItem(idx, { gstPercent: Number(e.target.value) })}
+                                className="bg-secondary/40 tabular-nums text-xs font-bold text-foreground border border-border rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
+                              >
+                                <option value="0">0% GST</option>
+                                <option value="5">5% GST</option>
+                                <option value="8">8% GST</option>
+                                <option value="12">12% GST</option>
+                                <option value="18">18% GST</option>
+                                <option value="28">28% GST</option>
+                              </Select>
+                            </td>
+                          )}
                           <td className="px-2 py-1 text-center font-mono whitespace-nowrap">
                             <DDMMYYYYDateInput
                               allowClear
@@ -5415,7 +5460,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               className="w-full px-1.5 py-0.5 text-center tabular-nums text-xs border border-border rounded bg-secondary/40"
                             />
                           </td>
-                          <td className="px-2 py-1 text-right font-bold text-primary text-xs whitespace-nowrap">MVR {fmtAmount(item.grandTotal)}</td>
+                          {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (
+                            <td className="px-2 py-1 text-right font-bold text-primary text-xs whitespace-nowrap">MVR {fmtAmount(item.grandTotal)}</td>
+                          )}
                           <td className="px-2 py-1 text-center whitespace-nowrap">
                             <div className="inline-flex items-center gap-0.5">
                               <button
@@ -5473,43 +5520,47 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">ITEMS</span>
                 <span className="text-sm font-bold font-mono text-foreground">{cartItems.length} Lines</span>
               </div>
-              <div>
-                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">SUB TOTAL</span>
-                <span className="text-sm font-bold font-mono text-foreground">MVR {fmtAmount(invoiceTotals.subTotal)}</span>
-              </div>
-              {/* DISCOUNT INPUT */}
-              <div className="bg-primary/10 border border-primary/25 px-1.5 py-0.5 rounded-lg">
-                <span className="text-[8.5px] tabular-nums text-primary uppercase font-bold block">DISCOUNT (-)</span>
-                <div className="flex items-center gap-1">
-                  <input
-                    type="text"
-                    value={discountVal}
-                    ref={discountInputRef} onChange={e => handleDiscountChange(e.target.value)} onKeyDown={handleDiscountKeyDown}
-                    placeholder="0 or 10%"
-                    className="w-16 px-1 py-0.5 border border-primary/25 rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setDiscountType(prev => prev === "flat" ? "percent" : "flat")}
-                    className={`px-1 py-0.5 text-[9px] tabular-nums font-bold rounded border transition-all ${
-                      discountType === "percent" || (discountVal && discountVal.includes("%"))
-                        ? "bg-primary text-white border-primary/25"
-                        : "bg-card text-muted-foreground border-border"
-                    }`}
-                  >
-                    {discountType === "percent" || (discountVal && discountVal.includes("%")) ? "%" : "FLAT"}
-                  </button>
-                  {invoiceTotals.discountAmount > 0 && (
-                    <span className="text-[11px] font-bold text-primary tabular-nums">
-                      -MVR {fmtAmount(invoiceTotals.discountAmount)}
-                    </span>
-                  )}
-                </div>
-              </div>
-              <div>
-                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">TAX GST</span>
-                <span className="text-sm font-bold font-mono text-muted-foreground">MVR {fmtAmount(invoiceTotals.tax)}</span>
-              </div>
+              {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (
+                <>
+                  <div>
+                    <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">SUB TOTAL</span>
+                    <span className="text-sm font-bold font-mono text-foreground">MVR {fmtAmount(invoiceTotals.subTotal)}</span>
+                  </div>
+                  {/* DISCOUNT INPUT */}
+                  <div className="bg-primary/10 border border-primary/25 px-1.5 py-0.5 rounded-lg">
+                    <span className="text-[8.5px] tabular-nums text-primary uppercase font-bold block">DISCOUNT (-)</span>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        value={discountVal}
+                        ref={discountInputRef} onChange={e => handleDiscountChange(e.target.value)} onKeyDown={handleDiscountKeyDown}
+                        placeholder="0 or 10%"
+                        className="w-16 px-1 py-0.5 border border-primary/25 rounded bg-input-background text-foreground text-xs tabular-nums font-bold"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setDiscountType(prev => prev === "flat" ? "percent" : "flat")}
+                        className={`px-1 py-0.5 text-[9px] tabular-nums font-bold rounded border transition-all ${
+                          discountType === "percent" || (discountVal && discountVal.includes("%"))
+                            ? "bg-primary text-white border-primary/25"
+                            : "bg-card text-muted-foreground border-border"
+                        }`}
+                      >
+                        {discountType === "percent" || (discountVal && discountVal.includes("%")) ? "%" : "FLAT"}
+                      </button>
+                      {invoiceTotals.discountAmount > 0 && (
+                        <span className="text-[11px] font-bold text-primary tabular-nums">
+                          -MVR {fmtAmount(invoiceTotals.discountAmount)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">TAX GST</span>
+                    <span className="text-sm font-bold font-mono text-muted-foreground">MVR {fmtAmount(invoiceTotals.tax)}</span>
+                  </div>
+                </>
+              )}
               
               {/* Grand Total / Total Qty Display */}
               <div className="w-full sm:w-auto pt-1 sm:pt-0 border-t sm:border-t-0 sm:border-l border-border sm:pl-4">

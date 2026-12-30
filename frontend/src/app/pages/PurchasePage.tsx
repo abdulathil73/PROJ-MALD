@@ -1803,12 +1803,21 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
             <span className="text-2xl font-bold font-mono text-foreground">{purchaseHistoryEntries.length} Records</span>
           </div>
 
-          <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
-            <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">Cumulative Purchase Value</span>
-            <span className="text-2xl font-bold font-mono text-primary">
-              MVR {fmtAmount(totalHistoryAmount)}
-            </span>
-          </div>
+          {transactionType === "grn" ? (
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+              <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">Total Received Items</span>
+              <span className="text-2xl font-bold font-mono text-primary">
+                {purchaseHistoryEntries.reduce((sum, e) => sum + (e.items && e.items.length > 0 ? e.items.length : (e.quantity ? 1 : 0)), 0)} Items
+              </span>
+            </div>
+          ) : (
+            <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
+              <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">Cumulative Purchase Value</span>
+              <span className="text-2xl font-bold font-mono text-primary">
+                MVR {fmtAmount(totalHistoryAmount)}
+              </span>
+            </div>
+          )}
 
           <div className="bg-card border border-border p-4 rounded-lg shadow-sm">
             <span className="text-[10px] tabular-nums text-muted-foreground block mb-1 font-bold">Supplier Accounts</span>
@@ -2423,7 +2432,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
                         return (
                           <tr key={`${e.id}_expanded`} className="border-b border-rose-500/20 font-mono">
-                            <td colSpan={transactionType === "billing" ? 10 : 8} className="p-0">
+                            <td colSpan={transactionType === "grn" ? 7 : transactionType === "billing" ? 10 : 8} className="p-0">
                               <div>
                                 <DeliveryItemsTable
                                   entry={e}
@@ -3044,17 +3053,10 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       <option value="">-- Select GRN ({grnEntries.length}) --</option>
                       {grnEntries.map(g => {
                         const gRef = g.invoiceNo || `GRN-${g.id.slice(0, 6)}`;
-                        const amt = g.grandTotal || (g.items && g.items.length > 0
-                          ? g.items.reduce((acc, it) => {
-                              const p = products.find(prod => prod && prod.id === it.productId);
-                              const gst = (p?.gstPercent !== undefined && p?.gstPercent !== null) ? Number(p.gstPercent) : 0;
-                              const sub = (it.quantity || 0) * (it.pricePerUnit || p?.buyPrice || 0);
-                              return acc + sub + sub * (gst / 100);
-                            }, 0)
-                          : (g.subTotal || 0));
+                        const grnItemCount = g.items && g.items.length > 0 ? g.items.length : (g.quantity ? 1 : 0);
                         return (
                           <option key={g.id} value={g.id}>
-                            #{gRef} | {g.partner} | {g.currency || "MVR"} {fmtAmount(amt)}
+                            #{gRef} | {g.partner} | {grnItemCount} {grnItemCount === 1 ? "item" : "items"}
                           </option>
                         );
                       })}
@@ -3564,23 +3566,29 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">ITEMS</span>
                 <span className="text-sm font-bold font-mono text-foreground">{cartItems.length} Lines</span>
               </div>
-              <div>
-                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">SUB TOTAL</span>
-                <span className="text-sm font-bold font-mono text-foreground">{fmt(invoiceTotals.subTotal)}</span>
-              </div>
-              <div>
-                <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">TAX GST</span>
-                <span className="text-sm font-bold font-mono text-muted-foreground">{fmt(invoiceTotals.tax)}</span>
-              </div>
+              {transactionType !== "grn" && (
+                <>
+                  <div>
+                    <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">SUB TOTAL</span>
+                    <span className="text-sm font-bold font-mono text-foreground">{fmt(invoiceTotals.subTotal)}</span>
+                  </div>
+                  <div>
+                    <span className="text-[9px] tabular-nums text-muted-foreground uppercase font-bold block">TAX GST</span>
+                    <span className="text-sm font-bold font-mono text-muted-foreground">{fmt(invoiceTotals.tax)}</span>
+                  </div>
+                </>
+              )}
               <div className="w-full sm:w-auto pt-1 sm:pt-0 border-t sm:border-t-0 sm:border-l border-border sm:pl-4">
                 <span className="text-[9.5px] tabular-nums text-rose-600 dark:text-rose-400 uppercase font-extrabold block">
-                  NET GRAND TOTAL ({purchaseCurrency})
+                  {transactionType === "grn" ? "TOTAL RECEIVED QTY" : `NET GRAND TOTAL (${purchaseCurrency})`}
                 </span>
                 <div className="flex items-baseline gap-2">
                   <span className="text-xl font-extrabold font-mono text-rose-600 dark:text-rose-400 tracking-tight">
-                    {fmt(invoiceTotals.grandTotal)}
+                    {transactionType === "grn"
+                      ? `${formatStockQty(cartItems.reduce((s, i) => s + (Number(i.quantity) || 0), 0), 3)} Units`
+                      : fmt(invoiceTotals.grandTotal)}
                   </span>
-                  {purchaseCurrency === "USD" && (
+                  {transactionType !== "grn" && purchaseCurrency === "USD" && (
                     <span className="text-xs tabular-nums font-bold text-muted-foreground">
                       (≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
                     </span>

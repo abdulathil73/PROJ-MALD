@@ -808,3 +808,74 @@ test("13. Delivery Note, GRN, Sales Billing, and Purchase Billing apply strong P
   const purBlue = deliveryRowTint(purBillReceived, [purBillReceived, receivedGrn]);
   assert.ok(purBlue.includes("bg-sky-300") && purBlue.includes("border-white"));
 });
+
+test("14. DeliveryItemsTable provides Camera + Gallery attach, Expiry Date, screen-fit layout, and DN/GRN omit Rate & Amount", async () => {
+  const dnEntry = makeBaseInvoice({
+    id: "dn_cam_exp",
+    invoiceNo: "DN-943800",
+    type: "out",
+    subType: "delivery_note",
+    items: [
+      {
+        productId: "p_ginger",
+        godown: "CGD",
+        packingType: "10KG-CASE",
+        quantity: 10,
+        pricePerUnit: 450,
+        gstPercent: 8,
+        subTotal: 4500,
+        grandTotal: 4860,
+        expiryDate: "2027-12-28",
+        deliveryStatus: "not_delivered",
+      },
+    ],
+  });
+
+  // 1. DeliveryItemsTable shows Camera (capture="environment") + Gallery + Expiry Date and fits screen without min-w-[840px]
+  const tableHtml = renderToStaticMarkup(
+    React.createElement(DeliveryItemsTable, {
+      entry: dnEntry,
+      items: dnEntry.items!,
+      products: PRODUCTS,
+      verb: "Delivered",
+      allowPhoto: true,
+      onUpdateStatus: () => {},
+      onUpdateFinalDelivery: () => {},
+      onUpdatePhoto: () => {},
+    })
+  );
+  assert.ok(tableHtml.includes('capture="environment"'), "DeliveryItemsTable must provide a native Camera input with capture=environment");
+  assert.ok(tableHtml.includes("Camera"), "DeliveryItemsTable must render Camera attach button");
+  assert.ok(tableHtml.includes("Gallery"), "DeliveryItemsTable must render Gallery attach button");
+  assert.ok(tableHtml.includes("Expiry Date"), "DeliveryItemsTable must display Expiry Date column");
+  assert.ok(tableHtml.includes("28/12/2027"), "DeliveryItemsTable must display formatted item expiry date");
+  assert.ok(!tableHtml.includes("min-w-[840px]"), "DeliveryItemsTable must fit screen cleanly without hardcoded 840px overflow");
+
+  // 2. Delivery Note & GRN InvoiceModal Preview/Print hide Rate, GST Amt, Total Rate, and Grand Total
+  const grnEntry = makeBaseInvoice({
+    id: "grn_no_price",
+    invoiceNo: "GRN-943801",
+    type: "in",
+    subType: "grn",
+    items: dnEntry.items,
+  });
+  for (const [label, docEntry] of [
+    ["Delivery Note", dnEntry],
+    ["GRN", grnEntry],
+  ] as const) {
+    const modalHtml = renderInvoiceHtml(docEntry);
+    assert.ok(modalHtml.includes("Expiry Date"), `${label} preview must show Expiry Date`);
+    assert.ok(modalHtml.includes("28/12/2027"), `${label} preview must display formatted expiry date`);
+    assert.ok(!modalHtml.includes(">Rate<"), `${label} preview must NOT show Rate column`);
+    assert.ok(!modalHtml.includes(">GST Amt<"), `${label} preview must NOT show GST Amt column`);
+    assert.ok(!modalHtml.includes(">Total Rate<"), `${label} preview must NOT show Total Rate column`);
+    assert.ok(!modalHtml.includes("Grand Total:"), `${label} preview must NOT show Grand Total amount`);
+
+    const pdf = await buildInvoicePdf(docEntry, PRODUCTS, "city_sales", { paperSize: "a5" });
+    const stream = JSON.stringify((pdf.internal as any).pages);
+    assert.ok(stream.includes("EXPIRY"), `${label} PDF must include EXPIRY column`);
+    assert.ok(stream.includes("28/12/2027"), `${label} PDF must include formatted expiry date`);
+    assert.ok(!stream.includes("GRAND TOTAL:"), `${label} PDF must NOT include GRAND TOTAL amount`);
+    assert.ok(!stream.includes("(RATE)"), `${label} PDF must NOT include RATE column`);
+  }
+});

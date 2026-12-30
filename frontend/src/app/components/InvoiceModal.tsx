@@ -137,6 +137,7 @@ function InvoiceModal({
     isPoDoc,
     isLogisticsDoc,
   } = getInvoiceDocumentFlags(invoice);
+  const hidePricingDoc = isDeliveryNoteDoc || isGrnDoc;
   const documentHeading = getInvoiceDocumentTitle(invoice);
   // Direct 1-click Viber sending is available on all customer-facing Sales documents (invoices, quotations, delivery notes, credit notes).
   const canSendViaViber = isSale && !isLogisticsDoc;
@@ -764,7 +765,7 @@ function InvoiceModal({
             </div>
           </div>
 
-          <table className={`w-full border-collapse text-left text-xs ${isDeliveryNoteDoc ? "invoice-table-dn" : ""}`}>
+          <table className={`w-full border-collapse text-left text-xs ${hidePricingDoc ? "invoice-table-dn" : ""}`}>
             <thead>
               <tr className="border-b-2 border-slate-300 bg-slate-100 text-[10px] text-slate-700">
                 <th className="col-sr py-1 px-1.5 font-semibold text-center whitespace-nowrap">Sr.No</th>
@@ -772,10 +773,10 @@ function InvoiceModal({
                 <th className="col-gdn py-1 px-1.5 font-semibold text-center whitespace-nowrap">Godown</th>
                 <th className="col-pack py-1 px-1.5 font-semibold text-center whitespace-nowrap">Packing Type</th>
                 <th className="col-qty py-1 px-1.5 font-semibold text-center whitespace-nowrap">Quantity</th>
-                {!isDeliveryNoteDoc && <th className="col-rate py-1 px-1.5 font-semibold text-right whitespace-nowrap">Rate</th>}
-                {!isDeliveryNoteDoc && <th className="col-gst py-1 px-1.5 font-semibold text-right whitespace-nowrap">GST Amt</th>}
+                {!hidePricingDoc && <th className="col-rate py-1 px-1.5 font-semibold text-right whitespace-nowrap">Rate</th>}
+                {!hidePricingDoc && <th className="col-gst py-1 px-1.5 font-semibold text-right whitespace-nowrap">GST Amt</th>}
                 <th className="col-exp py-1 px-1.5 font-semibold text-center whitespace-nowrap">Expiry Date</th>
-                {!isDeliveryNoteDoc && <th className="col-total py-1 px-1.5 font-semibold text-right whitespace-nowrap">Total Rate</th>}
+                {!hidePricingDoc && <th className="col-total py-1 px-1.5 font-semibold text-right whitespace-nowrap">Total Rate</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200 text-[11px] tabular-nums">
@@ -803,10 +804,10 @@ function InvoiceModal({
                       <td className="col-qty py-1 px-1.5 text-center font-semibold text-slate-900 whitespace-nowrap">
                         {formatStockQty(qty, 3)}
                       </td>
-                      {!isDeliveryNoteDoc && <td className="col-rate py-1 px-1.5 text-right text-slate-800 whitespace-nowrap">{fmtAmount(rate)}</td>}
-                      {!isDeliveryNoteDoc && <td className="col-gst py-1 px-1.5 text-right text-slate-800 whitespace-nowrap">{fmtAmount(gstAmt)}</td>}
+                      {!hidePricingDoc && <td className="col-rate py-1 px-1.5 text-right text-slate-800 whitespace-nowrap">{fmtAmount(rate)}</td>}
+                      {!hidePricingDoc && <td className="col-gst py-1 px-1.5 text-right text-slate-800 whitespace-nowrap">{fmtAmount(gstAmt)}</td>}
                       <td className="col-exp py-1 px-1.5 text-center text-slate-700 whitespace-nowrap">{expiry}</td>
-                      {!isDeliveryNoteDoc && <td className="col-total py-1 px-1.5 text-right font-bold text-slate-900 whitespace-nowrap">{fmtAmount(totalRate)}</td>}
+                      {!hidePricingDoc && <td className="col-total py-1 px-1.5 text-right font-bold text-slate-900 whitespace-nowrap">{fmtAmount(totalRate)}</td>}
                     </tr>
                   );
                 })
@@ -831,10 +832,10 @@ function InvoiceModal({
                       <td className="col-qty py-1 px-1.5 text-center font-semibold text-slate-900 whitespace-nowrap">
                         {formatStockQty(invoice.quantity, 3)}
                       </td>
-                      {!isDeliveryNoteDoc && <td className="col-rate py-1 px-1.5 text-right text-slate-800 whitespace-nowrap">{fmtAmount(invoice.pricePerUnit || 0)}</td>}
-                      {!isDeliveryNoteDoc && <td className="col-gst py-1 px-1.5 text-right text-slate-800 whitespace-nowrap">{fmtAmount(gstAmt)}</td>}
+                      {!hidePricingDoc && <td className="col-rate py-1 px-1.5 text-right text-slate-800 whitespace-nowrap">{fmtAmount(invoice.pricePerUnit || 0)}</td>}
+                      {!hidePricingDoc && <td className="col-gst py-1 px-1.5 text-right text-slate-800 whitespace-nowrap">{fmtAmount(gstAmt)}</td>}
                       <td className="col-exp py-1 px-1.5 text-center text-slate-700 whitespace-nowrap">{formatDDMMYYYY(invoice.expiryDate) || "N/A"}</td>
-                      {!isDeliveryNoteDoc && (
+                      {!hidePricingDoc && (
                         <td className="col-total py-1 px-1.5 text-right font-bold text-slate-900 whitespace-nowrap">
                           {fmtAmount(totalRate)}
                         </td>
@@ -865,7 +866,7 @@ function InvoiceModal({
                   </div>
                 </div>
               )}
-              {isSale && !isDeliveryNoteDoc && postedCompany?.bankDetails && (
+              {isSale && !hidePricingDoc && postedCompany?.bankDetails && (
                 <div className="bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 text-[11px] tabular-nums">
                   <div className="text-[10px] font-bold uppercase text-slate-600">
                     Bank Details
@@ -876,7 +877,7 @@ function InvoiceModal({
                 </div>
               )}
             </div>
-            {!isDeliveryNoteDoc && (
+            {!hidePricingDoc && (
               <div className="invoice-totals-col w-full sm:w-60 print:w-48 shrink-0 space-y-0.5 text-xs print:text-[10px] tabular-nums">
                 <div className="flex justify-between text-slate-600">
                   <span>Total Rate:</span>
