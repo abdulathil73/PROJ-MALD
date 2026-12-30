@@ -4,15 +4,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-const DEFAULT_ADMIN_USER = {
-  id: "usr-admin",
-  employeeId: "EMP-001",
-  employeeName: "System Administrator / Owner",
-  role: "Admin",
-  username: "admin",
-  allowedFeatures: ["*"],
-};
-
 function LoginPage({ onLogin, embedded = false }: { onLogin: (user: any) => void; embedded?: boolean }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -46,17 +37,7 @@ function LoginPage({ onLogin, embedded = false }: { onLogin: (user: any) => void
       return;
     }
     
-    if (username.trim().toLowerCase() === "admin" && password === "admin") {
-      setLoading(true);
-      setTimeout(() => {
-        setLoading(false);
-        toast.success("Merchant identity authorized. Loading manifest terminal…");
-        onLogin(DEFAULT_ADMIN_USER);
-      }, 450);
-      return;
-    }
-
-    // Staff accounts are checked on the server, including their access period.
+    // All accounts (owner admin + staff) are verified on the server.
     setLoading(true);
     fetch("/api/users/login", {
       method: "POST",

@@ -327,9 +327,11 @@ test("5. 1-click Viber opens direct customer chat URL cleanly without OS share-s
   }
 });
 
-test("6. LoginPage starts with completely blank Merchant ID and Clerk Passkey fields (no prefilled admin/admin)", async () => {
+test("6. LoginPage starts with completely blank Merchant ID and Clerk Passkey fields (no prefilled or hardcoded admin password)", async () => {
   const loginSrc = fs.readFileSync(path.resolve("frontend/src/app/pages/LoginPage.tsx"), "utf8");
   assert.doesNotMatch(loginSrc, /useState\(\s*["']admin["']\s*\)/, "LoginPage must never prefill admin credentials");
+  assert.doesNotMatch(loginSrc, /password\s*===\s*["']admin["']/, "LoginPage must not hardcode admin/admin bypass on client");
+  assert.ok(!loginSrc.includes("abd@11"), "Admin password must never appear in plaintext inside frontend LoginPage");
 
   const { default: LoginPage } = await import("../../frontend/src/app/pages/LoginPage.tsx");
   const html = renderToStaticMarkup(React.createElement(LoginPage, { onLogin: () => {} }));
@@ -337,4 +339,9 @@ test("6. LoginPage starts with completely blank Merchant ID and Clerk Passkey fi
   assert.match(html, /id="login-username"[^>]*value=""/, "Username input must render blank");
   assert.match(html, /id="login-password"[^>]*value=""/, "Password input must render blank");
   assert.match(html, /autoComplete="off"/i, "Login form/username should disable autoComplete");
+
+  const { verifyOwnerAdminPassword } = await import("../routes/users.routes.ts");
+  assert.equal(verifyOwnerAdminPassword("admin"), false, "Old password 'admin' must be rejected");
+  assert.equal(verifyOwnerAdminPassword("abd@11"), true, "New admin password must be accepted");
+  assert.equal(verifyOwnerAdminPassword("wrong"), false, "Wrong password must be rejected");
 });

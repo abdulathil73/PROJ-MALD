@@ -1,8 +1,38 @@
+import crypto from "node:crypto";
 import { Router } from "express";
 import { ALL_COMPANY_IDS, Database, getActiveCompanyId, runWithCompany } from "../db/index.js";
 import { evaluateAccess, publicUser } from "../services/userAccess.service.js";
 
 const router = Router();
+
+const DEFAULT_ADMIN_USER = {
+  id: "usr-admin",
+  employeeId: "EMP-001",
+  employeeName: "System Administrator / Owner",
+  role: "Admin",
+  username: "admin",
+  allowedFeatures: ["*"],
+};
+
+const ADMIN_PASSWORD_SALT = "rjgoc-admin-v1:";
+const DEFAULT_ADMIN_PASSWORD_HASH =
+  "e646367b2bce18d982f3cd2fb4d10b3d990324939ea80ea2a2d63c7e4a5dcc3d";
+
+export function verifyOwnerAdminPassword(password: string): boolean {
+  const candidate = String(password ?? "");
+  const envOverride = process.env.ADMIN_PASSWORD;
+  if (envOverride && envOverride.length > 0) {
+    const a = crypto.createHash("sha256").update(candidate).digest();
+    const b = crypto.createHash("sha256").update(envOverride).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+  const actual = crypto
+    .createHash("sha256")
+    .update(`${ADMIN_PASSWORD_SALT}${candidate}`)
+    .digest();
+  const expected = Buffer.from(DEFAULT_ADMIN_PASSWORD_HASH, "hex");
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
 
 /** True when another user in this company already has this username (case-insensitive). */
 async function usernameTaken(username: unknown, exceptId?: string): Promise<boolean> {
@@ -22,6 +52,14 @@ router.post("/login", async (req, res) => {
   const password = String(req.body?.password ?? "");
   if (!username || !password) return res.status(400).json({ error: "Enter your username and password." });
   try {
+    // Built-in owner/admin login verified server-side (never hardcoded in frontend bundle)
+    if (username === "admin") {
+      if (verifyOwnerAdminPassword(password)) {
+        return res.json({ user: DEFAULT_ADMIN_USER, companyId: null });
+      }
+      return res.status(401).json({ error: "Invalid username or password." });
+    }
+
     // Look in the company the browser is on first, then the others.
     const order = [getActiveCompanyId(), ...ALL_COMPANY_IDS.filter((c) => c !== getActiveCompanyId())];
     for (const companyId of order) {
@@ -54,6 +92,9 @@ router.post("/login", async (req, res) => {
  */
 router.get("/:id/session", async (req, res) => {
   try {
+    if (req.params.id === DEFAULT_ADMIN_USER.id) {
+      return res.json({ allowed: true, state: "active", message: "", accessEnd: null });
+    }
     const users = (await Database.getUsers()) as any[];
     const u = users.find((x) => x.id === req.params.id);
     if (!u) return res.json({ allowed: false, state: "deactivated", message: "This account no longer exists. Please contact the administrator.", accessEnd: null });
