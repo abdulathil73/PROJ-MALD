@@ -541,7 +541,7 @@ test("9. Full long item names wrap cleanly and stay 100% visible in both A5 and 
   }
 });
 
-test("10. InvoiceModal Preview and Print are 1-to-1 WYSIWYG Executive design (zero destructive print overrides)", () => {
+test("10. InvoiceModal Preview, Hard-Copy A5 Print, and PDF all use clean ink-saving white layout with single-line product fit", async () => {
   const html = renderInvoiceHtml(
     makeBaseInvoice({
       isPaid: true,
@@ -563,17 +563,27 @@ test("10. InvoiceModal Preview and Print are 1-to-1 WYSIWYG Executive design (ze
     })
   );
 
-  // Executive design elements shared 1-to-1 with executive PDF
-  assert.ok(html.includes("rgb(17, 24, 39)"), "Preview & Print must use Executive Obsidian header & table banner");
-  assert.ok(html.includes("rgb(194, 126, 18)"), "City Sales Preview & Print must use brand-gold accent");
-  assert.ok(html.includes("Document Summary"), "Preview & Print must include Document Summary panel");
-  assert.ok(html.includes("Amount in Words: Maldivian Rufiyaa Four Thousand Five Hundred Only"), "Preview & Print must include Amount in Words ribbon");
-  assert.ok(html.includes("Authorized Signatory") && html.includes("Customer Signature"), "Preview & Print must include signature lines");
-
-  // WYSIWYG print guarantees: preserve exact colors & layout without shrinking/stripping
-  assert.match(html, /\.print-area,\s*\.print-area \*[\s\S]*print-color-adjust:\s*exact\s*!important/i);
-  assert.doesNotMatch(html, /\.print-area\s*\{[^}]*color:\s*#000000\s*!important/i, "Print CSS must NOT strip Preview colors to black");
-  assert.doesNotMatch(html, /\.print-area table\s*\{[^}]*font-size:\s*8px/i, "Print CSS must NOT shrink table font differently from Preview");
-  assert.ok(!html.includes("flex-col sm:flex-row"), "Invoice sheet must NOT use sm: breakpoints that collapse on A5 print (<640px)");
+  // Clean ink-saving white Preview & Print matching user's preferred layout (zero heavy dark/black banners)
+  assert.ok(!html.includes("rgb(17, 24, 39)"), "Preview & Print must stay clean ink-saving white (no heavy black ink blocks)");
+  assert.ok(html.includes("invoice-product-col"), "Product column must apply dedicated print width for single-line hard-copy fit");
+  assert.match(html, /\.print-area tbody[\s\S]*font-size:\s*7\.5px\s*!important/i, "A5 Print CSS must override Tailwind tbody text-[11px] so product names stay on a single line");
+  assert.ok(html.includes("invoice-bottom-row"), "Bottom Bank Details & Totals row must stay side-by-side on A5 print");
   assert.ok(html.includes("display: table-header-group"), "Multi-page prints must repeat table header cleanly");
+
+  // PDF & Viber use the exact same clean ink-saving layout positions
+  const pdfDoc = await buildInvoicePdf(
+    makeBaseInvoice({
+      invoiceNo: "QTN-943770",
+      subType: "quotation",
+      note: "Reference: 29-12-26-LL",
+    }),
+    PRODUCTS,
+    "city_sales",
+    { paperSize: "a5" }
+  );
+  const pdfStream = JSON.stringify((pdfDoc.internal as any).pages);
+  assert.ok(pdfStream.includes("SALES QUOTATION"));
+  assert.ok(pdfStream.includes("Customer Details:"));
+  assert.ok(pdfStream.includes("29-12-26-LL"));
+  assert.ok(!pdfStream.includes("Reference: Reference:"), "PDF must never duplicate Reference: prefix");
 });
