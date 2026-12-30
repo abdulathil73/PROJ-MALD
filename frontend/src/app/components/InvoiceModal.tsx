@@ -328,15 +328,15 @@ function InvoiceModal({
             top: 0 !important;
             display: block !important;
             width: 100% !important;
-            max-width: none !important;
+            max-width: 100% !important;
             margin: 0 !important;
             background: #ffffff !important;
             color: #000000 !important;
             box-shadow: none !important;
             border: none !important;
-            padding: ${isA4Paper ? "0 1mm" : "0 0.5mm"} !important;
-            font-size: ${isA4Paper ? "11px" : "8.5px"} !important;
-            line-height: ${isA4Paper ? "1.38" : "1.28"} !important;
+            padding: 0 !important;
+            font-size: ${isA4Paper ? "12px" : "10px"} !important;
+            line-height: ${isA4Paper ? "1.38" : "1.3"} !important;
             box-sizing: border-box !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
@@ -346,20 +346,52 @@ function InvoiceModal({
             padding-top: 0 !important;
           }
           .print-area h1 {
-            font-size: ${isA4Paper ? "16px" : "13px"} !important;
+            font-size: ${isA4Paper ? "19px" : "16.5px"} !important;
+          }
+          .print-area h2 {
+            font-size: ${isA4Paper ? "13.5px" : "11.5px"} !important;
+          }
+          .print-area .invoice-company-sub {
+            font-size: ${isA4Paper ? "11px" : "9.5px"} !important;
+          }
+          .print-area .invoice-meta-row {
+            display: flex !important;
+            justify-content: space-between !important;
+            align-items: flex-start !important;
+            gap: ${isA4Paper ? "12px" : "8px"} !important;
+            width: 100% !important;
+          }
+          .print-area .invoice-meta-left {
+            flex: 1 1 54% !important;
+            min-width: 0 !important;
+            font-size: ${isA4Paper ? "11px" : "9.5px"} !important;
+          }
+          .print-area .invoice-meta-right {
+            flex: 0 0 44% !important;
+            max-width: 44% !important;
+            min-width: 0 !important;
+            text-align: right !important;
+            font-size: ${isA4Paper ? "11px" : "9.5px"} !important;
+            overflow-wrap: break-word !important;
           }
           .print-area img.company-print-logo {
-            max-height: ${isA4Paper ? "48px" : "36px"} !important;
+            max-height: ${isA4Paper ? "54px" : "42px"} !important;
           }
           .print-area .invoice-seal-paid {
-            width: ${isA4Paper ? "72px" : "58px"} !important;
-            height: ${isA4Paper ? "72px" : "58px"} !important;
-            max-height: ${isA4Paper ? "72px" : "58px"} !important;
+            width: ${isA4Paper ? "76px" : "62px"} !important;
+            height: ${isA4Paper ? "76px" : "62px"} !important;
+            max-height: ${isA4Paper ? "76px" : "62px"} !important;
           }
           .print-area .invoice-seal-delivered {
-            width: ${isA4Paper ? "132px" : "112px"} !important;
-            height: ${isA4Paper ? "58px" : "50px"} !important;
-            max-height: ${isA4Paper ? "58px" : "50px"} !important;
+            width: ${isA4Paper ? "138px" : "116px"} !important;
+            height: ${isA4Paper ? "60px" : "52px"} !important;
+            max-height: ${isA4Paper ? "60px" : "52px"} !important;
+          }
+          .print-area table {
+            width: 100% !important;
+            max-width: 100% !important;
+            table-layout: fixed !important;
+            border-collapse: collapse !important;
           }
           .print-area table,
           .print-area thead,
@@ -367,27 +399,60 @@ function InvoiceModal({
           .print-area tbody,
           .print-area tbody tr,
           .print-area td {
-            font-size: ${isA4Paper ? "9.5px" : "7.5px"} !important;
-            line-height: ${isA4Paper ? "1.3" : "1.22"} !important;
+            font-size: ${isA4Paper ? "11px" : "9.2px"} !important;
+            line-height: ${isA4Paper ? "1.32" : "1.24"} !important;
           }
           .print-area th {
-            font-size: ${isA4Paper ? "9px" : "7px"} !important;
-            line-height: 1.2 !important;
-            padding: ${isA4Paper ? "4px 5px" : "2.5px 2px"} !important;
+            font-size: ${isA4Paper ? "10px" : "7.8px"} !important;
+            line-height: 1.15 !important;
+            padding: ${isA4Paper ? "5px 4px" : "3.5px 1px"} !important;
+            white-space: nowrap !important;
           }
           .print-area td {
-            padding: ${isA4Paper ? "3.5px 5px" : "2px 2px"} !important;
+            padding: ${isA4Paper ? "4.5px 4px" : "3px 1.5px"} !important;
           }
+          .print-area .col-sr { width: 4.5% !important; }
           .print-area .invoice-product-col {
-            width: ${isA4Paper ? "38%" : "36%"} !important;
-            padding-left: ${isA4Paper ? "6px" : "3px"} !important;
-            padding-right: ${isA4Paper ? "6px" : "3px"} !important;
+            width: ${isA4Paper ? "30%" : "27.8%"} !important;
+            padding-left: ${isA4Paper ? "5px" : "2.5px"} !important;
+            padding-right: ${isA4Paper ? "5px" : "2.5px"} !important;
           }
+          .print-area .col-gdn { width: ${isA4Paper ? "6.5%" : "7.8%"} !important; }
+          .print-area .col-pack { width: ${isA4Paper ? "12.5%" : "12.8%"} !important; }
+          .print-area .col-qty { width: ${isA4Paper ? "6.5%" : "7.8%"} !important; }
+          .print-area .col-rate { width: ${isA4Paper ? "9.5%" : "8.7%"} !important; }
+          .print-area .col-gst { width: ${isA4Paper ? "8%" : "7.4%"} !important; }
+          .print-area .col-exp { width: ${isA4Paper ? "11.5%" : "11.7%"} !important; }
+          .print-area .col-total { width: ${isA4Paper ? "11%" : "11.5%"} !important; }
+          .print-area table.invoice-table-dn .col-sr { width: 6% !important; }
+          .print-area table.invoice-table-dn .invoice-product-col { width: 44% !important; }
+          .print-area table.invoice-table-dn .col-gdn { width: 10% !important; }
+          .print-area table.invoice-table-dn .col-pack { width: 16% !important; }
+          .print-area table.invoice-table-dn .col-qty { width: 10% !important; }
+          .print-area table.invoice-table-dn .col-exp { width: 14% !important; }
           .print-area .invoice-bottom-row {
             display: flex !important;
             flex-direction: row !important;
             align-items: flex-start !important;
             justify-content: space-between !important;
+            gap: ${isA4Paper ? "14px" : "8px"} !important;
+            width: 100% !important;
+          }
+          .print-area .invoice-bank-col {
+            flex: 1 1 54% !important;
+            min-width: 0 !important;
+            font-size: ${isA4Paper ? "11.5px" : "9.8px"} !important;
+          }
+          .print-area .invoice-totals-col {
+            flex: 0 0 43% !important;
+            width: 43% !important;
+            max-width: 43% !important;
+            min-width: 0 !important;
+            font-size: ${isA4Paper ? "11.5px" : "10px"} !important;
+          }
+          .print-area .invoice-grand-total-row,
+          .print-area .invoice-grand-total-row span {
+            font-size: ${isA4Paper ? "14px" : "12px"} !important;
           }
           .print-area thead {
             display: table-header-group;
@@ -616,10 +681,10 @@ function InvoiceModal({
               {companyName}
             </h1>
             {postedCompany?.address && (
-              <p className="text-[10px] text-slate-700 font-medium mt-0.5">{postedCompany.address}</p>
+              <p className="invoice-company-sub text-[10px] text-slate-700 font-medium mt-0.5">{postedCompany.address}</p>
             )}
             {(postedCompany?.phone || postedCompany?.gstNo || postedCompany?.email) && (
-              <p className="text-[9.5px] text-slate-600 mt-0.5 tabular-nums">
+              <p className="invoice-company-sub text-[9.5px] text-slate-600 mt-0.5 tabular-nums">
                 {[
                   postedCompany.phone ? `Tel: ${postedCompany.phone}` : "",
                   postedCompany.email ? postedCompany.email : "",
@@ -629,8 +694,8 @@ function InvoiceModal({
             )}
           </div>
 
-          <div className="flex justify-between items-start gap-4 border-b border-gray-200 pb-2 pt-0.5">
-            <div className="min-w-0 flex-1">
+          <div className="invoice-meta-row flex justify-between items-start gap-4 border-b border-gray-200 pb-2 pt-0.5">
+            <div className="invoice-meta-left min-w-0 flex-1">
               <div className="text-[10px] font-semibold text-slate-500">
                 {isSale ? "Customer Details:" : "Supplier Details:"}
               </div>
@@ -649,9 +714,9 @@ function InvoiceModal({
                 </p>
               )}
             </div>
-            <div className="text-right text-[10px] tabular-nums">
+            <div className="invoice-meta-right text-right text-[10px] tabular-nums">
               <div className="flex items-center justify-end gap-1 mb-0.5">
-                <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-slate-100 text-slate-900 border border-slate-300">
+                <span className="invoice-doc-badge inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-slate-100 text-slate-900 border border-slate-300">
                   {documentHeading}
                 </span>
                 {isUsd && (
@@ -699,18 +764,18 @@ function InvoiceModal({
             </div>
           </div>
 
-          <table className="w-full border-collapse text-left text-xs">
+          <table className={`w-full border-collapse text-left text-xs ${isDeliveryNoteDoc ? "invoice-table-dn" : ""}`}>
             <thead>
               <tr className="border-b-2 border-slate-300 bg-slate-100 text-[10px] text-slate-700">
-                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Sr.No</th>
+                <th className="col-sr py-1 px-1.5 font-semibold text-center whitespace-nowrap">Sr.No</th>
                 <th className="invoice-product-col py-1 px-2 font-semibold">Product</th>
-                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Godown</th>
-                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Packing Type</th>
-                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Quantity</th>
-                {!isDeliveryNoteDoc && <th className="py-1 px-1.5 font-semibold text-right whitespace-nowrap">Rate</th>}
-                {!isDeliveryNoteDoc && <th className="py-1 px-1.5 font-semibold text-right whitespace-nowrap">GST Amt</th>}
-                <th className="py-1 px-1.5 font-semibold text-center whitespace-nowrap">Expiry Date</th>
-                {!isDeliveryNoteDoc && <th className="py-1 px-1.5 font-semibold text-right whitespace-nowrap">Total Rate</th>}
+                <th className="col-gdn py-1 px-1.5 font-semibold text-center whitespace-nowrap">Godown</th>
+                <th className="col-pack py-1 px-1.5 font-semibold text-center whitespace-nowrap">Packing Type</th>
+                <th className="col-qty py-1 px-1.5 font-semibold text-center whitespace-nowrap">Quantity</th>
+                {!isDeliveryNoteDoc && <th className="col-rate py-1 px-1.5 font-semibold text-right whitespace-nowrap">Rate</th>}
+                {!isDeliveryNoteDoc && <th className="col-gst py-1 px-1.5 font-semibold text-right whitespace-nowrap">GST Amt</th>}
+                <th className="col-exp py-1 px-1.5 font-semibold text-center whitespace-nowrap">Expiry Date</th>
+                {!isDeliveryNoteDoc && <th className="col-total py-1 px-1.5 font-semibold text-right whitespace-nowrap">Total Rate</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200 text-[11px] tabular-nums">
@@ -727,21 +792,21 @@ function InvoiceModal({
                   const expiry = formatDDMMYYYY(item.expiryDate || invoice.expiryDate) || "N/A";
                   return (
                     <tr key={idx} className="hover:bg-slate-50">
-                      <td className="py-1 px-1.5 text-center font-semibold text-slate-600 whitespace-nowrap align-top">{idx + 1}</td>
+                      <td className="col-sr py-1 px-1.5 text-center font-semibold text-slate-600 whitespace-nowrap align-top">{idx + 1}</td>
                       <td className="invoice-product-col py-1 px-2 font-semibold text-slate-900 whitespace-normal break-words leading-snug align-top">{name}</td>
-                      <td className="py-1 px-1.5 text-center text-slate-800 font-semibold whitespace-nowrap">
+                      <td className="col-gdn py-1 px-1.5 text-center text-slate-800 font-semibold whitespace-nowrap">
                         {itemGodown}
                       </td>
-                      <td className="py-1 px-1.5 text-center text-slate-700 font-medium whitespace-nowrap">
+                      <td className="col-pack py-1 px-1.5 text-center text-slate-700 font-medium whitespace-nowrap">
                         {item.packingType || "—"}
                       </td>
-                      <td className="py-1 px-1.5 text-center font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="col-qty py-1 px-1.5 text-center font-semibold text-slate-900 whitespace-nowrap">
                         {formatStockQty(qty, 3)}
                       </td>
-                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right text-slate-800">{fmtAmount(rate)}</td>}
-                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right text-slate-800">{fmtAmount(gstAmt)}</td>}
-                      <td className="py-1 px-1.5 text-center text-slate-700 whitespace-nowrap">{expiry}</td>
-                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right font-bold text-slate-900">{fmtAmount(totalRate)}</td>}
+                      {!isDeliveryNoteDoc && <td className="col-rate py-1 px-1.5 text-right text-slate-800 whitespace-nowrap">{fmtAmount(rate)}</td>}
+                      {!isDeliveryNoteDoc && <td className="col-gst py-1 px-1.5 text-right text-slate-800 whitespace-nowrap">{fmtAmount(gstAmt)}</td>}
+                      <td className="col-exp py-1 px-1.5 text-center text-slate-700 whitespace-nowrap">{expiry}</td>
+                      {!isDeliveryNoteDoc && <td className="col-total py-1 px-1.5 text-right font-bold text-slate-900 whitespace-nowrap">{fmtAmount(totalRate)}</td>}
                     </tr>
                   );
                 })
@@ -753,24 +818,24 @@ function InvoiceModal({
                   const itemGodown = formatItemGodown(invoice.godown) || "—";
                   return (
                     <tr>
-                      <td className="py-1 px-1.5 text-center font-semibold text-slate-600 whitespace-nowrap align-top">1</td>
+                      <td className="col-sr py-1 px-1.5 text-center font-semibold text-slate-600 whitespace-nowrap align-top">1</td>
                       <td className="invoice-product-col py-1 px-2 font-semibold text-slate-900 whitespace-normal break-words leading-snug align-top">
                         {products.find(p => p && p.id === invoice.productId)?.name || invoice.productName || "Product Line Item"}
                       </td>
-                      <td className="py-1 px-1.5 text-center text-slate-800 font-semibold whitespace-nowrap">
+                      <td className="col-gdn py-1 px-1.5 text-center text-slate-800 font-semibold whitespace-nowrap">
                         {itemGodown}
                       </td>
-                      <td className="py-1 px-1.5 text-center text-slate-700 font-medium whitespace-nowrap">
+                      <td className="col-pack py-1 px-1.5 text-center text-slate-700 font-medium whitespace-nowrap">
                         {invoice.packingType || "—"}
                       </td>
-                      <td className="py-1 px-1.5 text-center font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="col-qty py-1 px-1.5 text-center font-semibold text-slate-900 whitespace-nowrap">
                         {formatStockQty(invoice.quantity, 3)}
                       </td>
-                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right text-slate-800">{fmtAmount(invoice.pricePerUnit || 0)}</td>}
-                      {!isDeliveryNoteDoc && <td className="py-1 px-1.5 text-right text-slate-800">{fmtAmount(gstAmt)}</td>}
-                      <td className="py-1 px-1.5 text-center text-slate-700 whitespace-nowrap">{formatDDMMYYYY(invoice.expiryDate) || "N/A"}</td>
+                      {!isDeliveryNoteDoc && <td className="col-rate py-1 px-1.5 text-right text-slate-800 whitespace-nowrap">{fmtAmount(invoice.pricePerUnit || 0)}</td>}
+                      {!isDeliveryNoteDoc && <td className="col-gst py-1 px-1.5 text-right text-slate-800 whitespace-nowrap">{fmtAmount(gstAmt)}</td>}
+                      <td className="col-exp py-1 px-1.5 text-center text-slate-700 whitespace-nowrap">{formatDDMMYYYY(invoice.expiryDate) || "N/A"}</td>
                       {!isDeliveryNoteDoc && (
-                        <td className="py-1 px-1.5 text-right font-bold text-slate-900">
+                        <td className="col-total py-1 px-1.5 text-right font-bold text-slate-900 whitespace-nowrap">
                           {fmtAmount(totalRate)}
                         </td>
                       )}
@@ -782,7 +847,7 @@ function InvoiceModal({
           </table>
 
           <div className="invoice-bottom-row flex flex-row print:flex-row justify-between items-start gap-3 border-t border-slate-300 pt-2">
-            <div className="flex-1 min-w-0 space-y-1.5">
+            <div className="invoice-bank-col flex-1 min-w-0 space-y-1.5">
               {sealStatus.showPaymentOption && isMultiPayment && (
                 <div className="bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 text-[11px] tabular-nums">
                   <div className="text-[10px] font-bold uppercase text-slate-600 mb-0.5">
@@ -812,7 +877,7 @@ function InvoiceModal({
               )}
             </div>
             {!isDeliveryNoteDoc && (
-              <div className="w-full sm:w-60 print:w-48 shrink-0 space-y-0.5 text-xs print:text-[9px] tabular-nums">
+              <div className="invoice-totals-col w-full sm:w-60 print:w-48 shrink-0 space-y-0.5 text-xs print:text-[10px] tabular-nums">
                 <div className="flex justify-between text-slate-600">
                   <span>Total Rate:</span>
                   <span className="font-semibold text-slate-900">{invSymbol}{fmtAmount(effectiveSubTotal)}</span>
@@ -821,7 +886,7 @@ function InvoiceModal({
                   <span>Total GST:</span>
                   <span className="font-semibold text-slate-900">{invSymbol}{fmtAmount(effectiveGst)}</span>
                 </div>
-                <div className="flex justify-between font-bold text-xs text-slate-950 border-t border-slate-300 pt-1">
+                <div className="invoice-grand-total-row flex justify-between font-bold text-xs text-slate-950 border-t border-slate-300 pt-1">
                   <span>Grand Total:</span>
                   <span className="text-slate-950 font-mono text-[13px] font-bold">{invSymbol}{fmtAmount(effectiveGrandTotal)}</span>
                 </div>

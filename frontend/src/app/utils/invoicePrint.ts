@@ -57,13 +57,14 @@ export function buildStandaloneInvoicePrintDocument(
     <style>
       @page {
         size: ${isA4 ? "A4 portrait" : "A5 portrait"};
-        margin: ${isA4 ? "6mm 8mm 8mm 8mm" : "4mm 5mm 5mm 5mm"};
+        margin: ${isA4 ? "6mm 8mm 8mm 8mm" : "4mm 6mm 5mm 5mm"};
       }
       *, *::before, *::after {
         box-sizing: border-box;
       }
       html, body {
         width: 100% !important;
+        max-width: 100% !important;
         height: auto !important;
         min-height: 0 !important;
         max-height: none !important;
@@ -86,15 +87,15 @@ export function buildStandaloneInvoicePrintDocument(
         left: 0 !important;
         display: block !important;
         width: 100% !important;
-        max-width: none !important;
+        max-width: 100% !important;
         margin: 0 !important;
-        padding: ${isA4 ? "0 1mm" : "0 0.5mm"} !important;
+        padding: 0 !important;
         background: #ffffff !important;
         color: #000000 !important;
         box-shadow: none !important;
         border: none !important;
-        font-size: ${isA4 ? "11px" : "8.5px"} !important;
-        line-height: ${isA4 ? "1.38" : "1.28"} !important;
+        font-size: ${isA4 ? "12px" : "10px"} !important;
+        line-height: ${isA4 ? "1.38" : "1.3"} !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
       }
@@ -103,21 +104,64 @@ export function buildStandaloneInvoicePrintDocument(
         padding-top: 0 !important;
       }
       .print-area h1 {
-        font-size: ${isA4 ? "16px" : "13px"} !important;
+        font-size: ${isA4 ? "19px" : "16.5px"} !important;
+        line-height: 1.2 !important;
+      }
+      .print-area h2 {
+        font-size: ${isA4 ? "13.5px" : "11.5px"} !important;
+        line-height: 1.25 !important;
+      }
+      .print-area .invoice-company-sub {
+        font-size: ${isA4 ? "11px" : "9.5px"} !important;
+      }
+      .print-area .invoice-meta-row {
+        display: flex !important;
+        justify-content: space-between !important;
+        align-items: flex-start !important;
+        gap: ${isA4 ? "12px" : "8px"} !important;
+        width: 100% !important;
+      }
+      .print-area .invoice-meta-left {
+        flex: 1 1 54% !important;
+        min-width: 0 !important;
+        font-size: ${isA4 ? "11px" : "9.5px"} !important;
+      }
+      .print-area .invoice-meta-left p,
+      .print-area .invoice-meta-left div {
+        font-size: ${isA4 ? "11px" : "9.5px"} !important;
+      }
+      .print-area .invoice-meta-right {
+        flex: 0 0 44% !important;
+        max-width: 44% !important;
+        min-width: 0 !important;
+        text-align: right !important;
+        font-size: ${isA4 ? "11px" : "9.5px"} !important;
+        overflow-wrap: break-word !important;
+      }
+      .print-area .invoice-meta-right .invoice-doc-badge {
+        font-size: ${isA4 ? "11px" : "9.5px"} !important;
       }
       .print-area img.company-print-logo {
-        max-height: ${isA4 ? "46px" : "34px"} !important;
+        max-height: ${isA4 ? "54px" : "42px"} !important;
+        height: ${isA4 ? "54px" : "42px"} !important;
+        width: auto !important;
         margin-top: 0 !important;
       }
       .print-area .invoice-seal-paid {
-        width: ${isA4 ? "72px" : "58px"} !important;
-        height: ${isA4 ? "72px" : "58px"} !important;
-        max-height: ${isA4 ? "72px" : "58px"} !important;
+        width: ${isA4 ? "76px" : "62px"} !important;
+        height: ${isA4 ? "76px" : "62px"} !important;
+        max-height: ${isA4 ? "76px" : "62px"} !important;
       }
       .print-area .invoice-seal-delivered {
-        width: ${isA4 ? "132px" : "112px"} !important;
-        height: ${isA4 ? "58px" : "50px"} !important;
-        max-height: ${isA4 ? "58px" : "50px"} !important;
+        width: ${isA4 ? "138px" : "116px"} !important;
+        height: ${isA4 ? "60px" : "52px"} !important;
+        max-height: ${isA4 ? "60px" : "52px"} !important;
+      }
+      .print-area table {
+        width: 100% !important;
+        max-width: 100% !important;
+        table-layout: fixed !important;
+        border-collapse: collapse !important;
       }
       .print-area table,
       .print-area thead,
@@ -125,27 +169,69 @@ export function buildStandaloneInvoicePrintDocument(
       .print-area tbody,
       .print-area tbody tr,
       .print-area td {
-        font-size: ${isA4 ? "9.5px" : "7.5px"} !important;
-        line-height: ${isA4 ? "1.3" : "1.22"} !important;
+        font-size: ${isA4 ? "11px" : "9.2px"} !important;
+        line-height: ${isA4 ? "1.32" : "1.24"} !important;
       }
       .print-area th {
-        font-size: ${isA4 ? "9px" : "7px"} !important;
-        line-height: 1.2 !important;
-        padding: ${isA4 ? "4px 5px" : "2.5px 2px"} !important;
+        font-size: ${isA4 ? "10px" : "7.8px"} !important;
+        line-height: 1.15 !important;
+        padding: ${isA4 ? "5px 4px" : "3.5px 1px"} !important;
+        white-space: nowrap !important;
+        vertical-align: bottom !important;
       }
       .print-area td {
-        padding: ${isA4 ? "3.5px 5px" : "2px 2px"} !important;
+        padding: ${isA4 ? "4.5px 4px" : "3px 1.5px"} !important;
+        vertical-align: top !important;
       }
+      /* Exact 100% fixed column budget for 9-column Sales/Purchase bills (zero right-edge clipping!) */
+      .print-area .col-sr { width: 4.5% !important; }
       .print-area .invoice-product-col {
-        width: ${isA4 ? "38%" : "36%"} !important;
-        padding-left: ${isA4 ? "6px" : "3px"} !important;
-        padding-right: ${isA4 ? "6px" : "3px"} !important;
+        width: ${isA4 ? "30%" : "27.8%"} !important;
+        padding-left: ${isA4 ? "5px" : "2.5px"} !important;
+        padding-right: ${isA4 ? "5px" : "2.5px"} !important;
+        white-space: normal !important;
+        overflow-wrap: break-word !important;
       }
+      .print-area .col-gdn { width: ${isA4 ? "6.5%" : "7.8%"} !important; }
+      .print-area .col-pack { width: ${isA4 ? "12.5%" : "12.8%"} !important; }
+      .print-area .col-qty { width: ${isA4 ? "6.5%" : "7.8%"} !important; }
+      .print-area .col-rate { width: ${isA4 ? "9.5%" : "8.7%"} !important; }
+      .print-area .col-gst { width: ${isA4 ? "8%" : "7.4%"} !important; }
+      .print-area .col-exp { width: ${isA4 ? "11.5%" : "11.7%"} !important; }
+      .print-area .col-total { width: ${isA4 ? "11%" : "11.5%"} !important; }
+      /* 6-column Delivery Note layout (exact 100%) */
+      .print-area table.invoice-table-dn .col-sr { width: 6% !important; }
+      .print-area table.invoice-table-dn .invoice-product-col { width: 44% !important; }
+      .print-area table.invoice-table-dn .col-gdn { width: 10% !important; }
+      .print-area table.invoice-table-dn .col-pack { width: 16% !important; }
+      .print-area table.invoice-table-dn .col-qty { width: 10% !important; }
+      .print-area table.invoice-table-dn .col-exp { width: 14% !important; }
       .print-area .invoice-bottom-row {
         display: flex !important;
         flex-direction: row !important;
         align-items: flex-start !important;
         justify-content: space-between !important;
+        gap: ${isA4 ? "14px" : "8px"} !important;
+        width: 100% !important;
+      }
+      .print-area .invoice-bank-col {
+        flex: 1 1 54% !important;
+        min-width: 0 !important;
+        font-size: ${isA4 ? "11.5px" : "9.8px"} !important;
+      }
+      .print-area .invoice-bank-col div {
+        font-size: ${isA4 ? "11.5px" : "9.8px"} !important;
+      }
+      .print-area .invoice-totals-col {
+        flex: 0 0 43% !important;
+        width: 43% !important;
+        max-width: 43% !important;
+        min-width: 0 !important;
+        font-size: ${isA4 ? "11.5px" : "10px"} !important;
+      }
+      .print-area .invoice-grand-total-row,
+      .print-area .invoice-grand-total-row span {
+        font-size: ${isA4 ? "14px" : "12px"} !important;
       }
       .print-area thead {
         display: table-header-group;

@@ -154,16 +154,16 @@ export async function buildInvoicePdf(
 
   doc.setTextColor(15, 23, 42);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(isA4 ? 13.5 : 10.8);
+  doc.setFontSize(isA4 ? 15 : 12.5);
   doc.text(companyName.toUpperCase(), pageW / 2, y, { align: "center" });
-  y += isA4 ? 4.4 : 3.6;
+  y += isA4 ? 4.8 : 4.0;
 
   if (postedCompany?.address) {
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(isA4 ? 7.8 : 6.4);
+    doc.setFontSize(isA4 ? 8.6 : 7.3);
     doc.setTextColor(51, 65, 85);
     doc.text(postedCompany.address, pageW / 2, y, { align: "center" });
-    y += isA4 ? 3.7 : 3.0;
+    y += isA4 ? 4.0 : 3.3;
   }
 
   const contactLine = [
@@ -175,10 +175,10 @@ export async function buildInvoicePdf(
     .join("  |  ");
   if (contactLine) {
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(isA4 ? 7.4 : 6.0);
+    doc.setFontSize(isA4 ? 8.2 : 6.9);
     doc.setTextColor(71, 85, 105);
     doc.text(contactLine, pageW / 2, y, { align: "center" });
-    y += isA4 ? 3.2 : 2.5;
+    y += isA4 ? 3.5 : 2.8;
   }
 
   // Crisp dark horizontal divider under company header (exact preview match)
@@ -195,29 +195,29 @@ export async function buildInvoicePdf(
   // Left: Customer / Supplier Details
   let leftY = metaStartY;
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(isA4 ? 7.6 : 6.3);
+  doc.setFontSize(isA4 ? 8.5 : 7.2);
   doc.setTextColor(100, 116, 139);
   doc.text(isSale ? "Customer Details:" : "Supplier Details:", M, leftY);
-  leftY += isA4 ? 4.2 : 3.4;
+  leftY += isA4 ? 4.5 : 3.7;
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(isA4 ? 9.5 : 7.8);
+  doc.setFontSize(isA4 ? 10.5 : 8.8);
   doc.setTextColor(15, 23, 42);
   const partnerLines = doc.splitTextToSize(String(invoice.partner || "N/A"), leftMaxW) as string[];
   partnerLines.forEach((line, i) => {
-    doc.text(line, M, leftY + i * (isA4 ? 4.0 : 3.2));
+    doc.text(line, M, leftY + i * (isA4 ? 4.3 : 3.5));
   });
-  leftY += Math.max(1, partnerLines.length) * (isA4 ? 4.0 : 3.2);
+  leftY += Math.max(1, partnerLines.length) * (isA4 ? 4.3 : 3.5);
 
   if (resolvedPartnerAddress) {
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(isA4 ? 7.6 : 6.2);
+    doc.setFontSize(isA4 ? 8.4 : 7.1);
     doc.setTextColor(51, 65, 85);
     const addrLines = doc.splitTextToSize(`Address: ${resolvedPartnerAddress}`, leftMaxW) as string[];
     addrLines.slice(0, 2).forEach((line, i) => {
-      doc.text(line, M, leftY + i * (isA4 ? 3.5 : 2.8));
+      doc.text(line, M, leftY + i * (isA4 ? 3.8 : 3.1));
     });
-    leftY += Math.min(2, addrLines.length) * (isA4 ? 3.5 : 2.8);
+    leftY += Math.min(2, addrLines.length) * (isA4 ? 3.8 : 3.1);
   }
 
   const partnerContact = [
@@ -228,31 +228,31 @@ export async function buildInvoicePdf(
     .join("  |  ");
   if (partnerContact) {
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(isA4 ? 7.5 : 6.1);
+    doc.setFontSize(isA4 ? 8.3 : 7.0);
     doc.setTextColor(71, 85, 105);
     doc.text(partnerContact, M, leftY);
-    leftY += isA4 ? 3.5 : 2.8;
+    leftY += isA4 ? 3.8 : 3.1;
   }
 
   // Right: Document Badge + Bill #, Date, Payment, Godowns, Reference
   let rightY = metaStartY;
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(isA4 ? 8.2 : 6.8);
-  const pillPadX = isA4 ? 3.5 : 2.6;
+  doc.setFontSize(isA4 ? 9.0 : 7.6);
+  const pillPadX = isA4 ? 3.8 : 2.8;
   const pillW = doc.getTextWidth(documentTitle) + pillPadX * 2;
-  const pillH = isA4 ? 5.6 : 4.6;
+  const pillH = isA4 ? 6.0 : 5.0;
   const pillX = R - pillW;
-  const pillTopY = rightY - (isA4 ? 3.8 : 3.1);
+  const pillTopY = rightY - (isA4 ? 4.1 : 3.4);
   doc.setFillColor(241, 245, 249);
   doc.setDrawColor(203, 213, 225);
   doc.roundedRect(pillX, pillTopY, pillW, pillH, 1.0, 1.0, "FD");
   doc.setTextColor(15, 23, 42);
-  doc.text(documentTitle, pillX + pillW / 2, pillTopY + (isA4 ? 3.9 : 3.2), { align: "center" });
-  rightY = pillTopY + pillH + (isA4 ? 3.6 : 2.9);
+  doc.text(documentTitle, pillX + pillW / 2, pillTopY + (isA4 ? 4.2 : 3.5), { align: "center" });
+  rightY = pillTopY + pillH + (isA4 ? 3.9 : 3.2);
 
-  const metaLineStep = isA4 ? 3.8 : 3.0;
+  const metaLineStep = isA4 ? 4.1 : 3.35;
   const drawRightMeta = (label: string, value: string, boldValue = true) => {
-    doc.setFontSize(isA4 ? 7.6 : 6.2);
+    doc.setFontSize(isA4 ? 8.4 : 7.1);
     doc.setFont("helvetica", boldValue ? "bold" : "normal");
     const valW = doc.getTextWidth(value);
     doc.setTextColor(15, 23, 42);
@@ -308,8 +308,8 @@ export async function buildInvoicePdf(
 
     doc.setTextColor(51, 65, 85);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(isA4 ? 7.2 : 5.6);
-    const textY = headerY + (isA4 ? 4.8 : 4.0);
+    doc.setFontSize(isA4 ? 8.0 : 6.2);
+    const textY = headerY + (isA4 ? 5.0 : 4.1);
 
     if (isDeliveryNoteDoc) {
       if (isA4) {
@@ -362,14 +362,14 @@ export async function buildInvoicePdf(
 
   y = drawTableHeader(y);
 
-  const baseRowH = isA4 ? 6.2 : 5.1;
-  const rowFontSize = isA4 ? 7.6 : 6.0;
-  const firstLineBaseline = isA4 ? 4.3 : 3.5;
-  const lineStep = isA4 ? 3.3 : 2.65;
+  const baseRowH = isA4 ? 6.8 : 5.6;
+  const rowFontSize = isA4 ? 8.5 : 6.7;
+  const firstLineBaseline = isA4 ? 4.7 : 3.9;
+  const lineStep = isA4 ? 3.6 : 2.95;
 
   const productColMaxW = isDeliveryNoteDoc ? (isA4 ? 91 : 63) : isA4 ? 77 : 51.8;
   const godownColMaxW = isDeliveryNoteDoc ? (isA4 ? 20 : 15) : isA4 ? 13 : 9.5;
-  const packingColMaxW = isDeliveryNoteDoc ? (isA4 ? 26 : 21) : isA4 ? 21 : 16;
+  const packingColMaxW = isDeliveryNoteDoc ? (isA4 ? 26 : 21) : isA4 ? 22 : 16.5;
 
   itemsList.forEach((item: any, idx: number) => {
     const prod = products.find((p) => p && p.id === item.productId);
@@ -525,42 +525,42 @@ export async function buildInvoicePdf(
   // Left: Bank Details Box + Payment Info
   let leftBottomY = bottomStartY;
   if (isSale && !isDeliveryNoteDoc && postedCompany?.bankDetails) {
-    const bankBoxH = isA4 ? 13 : 11;
+    const bankBoxH = isA4 ? 14 : 12;
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(226, 232, 240);
     doc.roundedRect(M, leftBottomY, leftColW, bankBoxH, 1.0, 1.0, "FD");
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(isA4 ? 7.0 : 5.9);
+    doc.setFontSize(isA4 ? 7.8 : 6.7);
     doc.setTextColor(71, 85, 105);
-    doc.text("BANK DETAILS", M + 2.8, leftBottomY + (isA4 ? 4.4 : 3.8));
-    doc.setFontSize(isA4 ? 8.2 : 6.9);
+    doc.text("BANK DETAILS", M + 2.8, leftBottomY + (isA4 ? 4.8 : 4.1));
+    doc.setFontSize(isA4 ? 9.2 : 7.8);
     doc.setTextColor(15, 23, 42);
-    doc.text(postedCompany.bankDetails, M + 2.8, leftBottomY + (isA4 ? 9.8 : 8.4));
+    doc.text(postedCompany.bankDetails, M + 2.8, leftBottomY + (isA4 ? 10.6 : 9.2));
     leftBottomY += bankBoxH + 2.2;
   }
 
   if (sealStatus.showPaymentOption) {
     const payBoxH = isMultiPayment
-      ? (isA4 ? 6.5 : 5.5) + normalizedPayments.length * (isA4 ? 4.0 : 3.4)
+      ? (isA4 ? 7.0 : 6.0) + normalizedPayments.length * (isA4 ? 4.2 : 3.6)
       : isA4
-      ? 6.6
-      : 5.6;
+      ? 7.2
+      : 6.2;
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(226, 232, 240);
     doc.roundedRect(M, leftBottomY, leftColW, payBoxH, 1.0, 1.0, "FD");
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(isA4 ? 7.2 : 6.1);
+    doc.setFontSize(isA4 ? 8.0 : 6.9);
     doc.setTextColor(15, 23, 42);
     doc.text(
       isMultiPayment
         ? `PAYMENT OPTION: ${sealStatus.paymentOptionLabel}`
         : `PAYMENT: ${sealStatus.paymentOptionLabel}`,
       M + 2.8,
-      leftBottomY + (isA4 ? 4.4 : 3.8)
+      leftBottomY + (isA4 ? 4.8 : 4.2)
     );
     if (isMultiPayment) {
-      let py = leftBottomY + (isA4 ? 8.4 : 7.2);
-      doc.setFontSize(isA4 ? 7.0 : 5.9);
+      let py = leftBottomY + (isA4 ? 9.0 : 7.8);
+      doc.setFontSize(isA4 ? 7.8 : 6.6);
       normalizedPayments.forEach((p) => {
         doc.setFont("helvetica", "normal");
         doc.setTextColor(71, 85, 105);
@@ -568,7 +568,7 @@ export async function buildInvoicePdf(
         doc.setFont("helvetica", "bold");
         doc.setTextColor(15, 23, 42);
         doc.text(`${invSymbol}${fmtAmount(p.amount)}`, M + leftColW - 2.8, py, { align: "right" });
-        py += isA4 ? 4.0 : 3.4;
+        py += isA4 ? 4.2 : 3.6;
       });
     }
     leftBottomY += payBoxH;
@@ -577,8 +577,8 @@ export async function buildInvoicePdf(
   // Right: Clean White Totals Summary (Zero heavy black ink box!)
   let rightBottomY = bottomStartY;
   if (!isDeliveryNoteDoc) {
-    rightBottomY += isA4 ? 3.8 : 3.2;
-    doc.setFontSize(isA4 ? 8.2 : 6.9);
+    rightBottomY += isA4 ? 4.2 : 3.5;
+    doc.setFontSize(isA4 ? 9.2 : 7.8);
     doc.setFont("helvetica", "normal");
     doc.setTextColor(71, 85, 105);
     doc.text("Total Rate:", totalsLabelX, rightBottomY);
@@ -586,7 +586,7 @@ export async function buildInvoicePdf(
     doc.setTextColor(15, 23, 42);
     doc.text(`${invSymbol}${fmtAmount(effectiveSubTotal)}`, R - 0.8, rightBottomY, { align: "right" });
 
-    rightBottomY += isA4 ? 4.8 : 4.0;
+    rightBottomY += isA4 ? 5.2 : 4.4;
     doc.setFont("helvetica", "normal");
     doc.setTextColor(71, 85, 105);
     doc.text("Total GST:", totalsLabelX, rightBottomY);
@@ -594,15 +594,15 @@ export async function buildInvoicePdf(
     doc.setTextColor(15, 23, 42);
     doc.text(`${invSymbol}${fmtAmount(effectiveGst)}`, R - 0.8, rightBottomY, { align: "right" });
 
-    rightBottomY += isA4 ? 2.4 : 2.0;
+    rightBottomY += isA4 ? 2.6 : 2.2;
     doc.setDrawColor(203, 213, 225);
     doc.setLineWidth(0.35);
     doc.line(totalsLabelX, rightBottomY, R, rightBottomY);
     doc.setLineWidth(0.2);
 
-    rightBottomY += isA4 ? 4.8 : 4.2;
+    rightBottomY += isA4 ? 5.4 : 4.7;
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(isA4 ? 9.5 : 8.0);
+    doc.setFontSize(isA4 ? 10.8 : 9.2);
     doc.setTextColor(15, 23, 42);
     doc.text("GRAND TOTAL:", totalsLabelX, rightBottomY);
     doc.text(`${invSymbol}${fmtAmount(effectiveGrandTotal)}`, R - 0.8, rightBottomY, { align: "right" });

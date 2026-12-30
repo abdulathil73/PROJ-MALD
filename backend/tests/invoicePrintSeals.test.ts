@@ -568,7 +568,8 @@ test("10. InvoiceModal Preview, Hard-Copy A5 Print, and PDF all use clean ink-sa
   // Clean ink-saving white Preview & Print matching user's preferred layout (zero heavy dark/black banners)
   assert.ok(!html.includes("rgb(17, 24, 39)"), "Preview & Print must stay clean ink-saving white (no heavy black ink blocks)");
   assert.ok(html.includes("invoice-product-col"), "Product column must apply dedicated print width for single-line hard-copy fit");
-  assert.match(html, /\.print-area tbody[\s\S]*font-size:\s*7\.5px\s*!important/i, "A5 Print CSS must override Tailwind tbody text-[11px] so product names stay on a single line");
+  assert.match(html, /table-layout:\s*fixed\s*!important/i, "Print table must use fixed 100% column layout so right edge never clips on A5/A4");
+  assert.match(html, /\.print-area tbody[\s\S]*font-size:\s*9\.2px\s*!important/i, "A5 Print CSS must use readable preview-matched 9.2px font size while staying single-line");
   assert.ok(html.includes("invoice-bottom-row"), "Bottom Bank Details & Totals row must stay side-by-side on A5 print");
   assert.ok(html.includes("display: table-header-group"), "Multi-page prints must repeat table header cleanly");
 
