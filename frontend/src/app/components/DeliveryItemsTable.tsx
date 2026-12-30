@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Camera, CircleCheck, Eye, ImagePlus, Loader2, Replace, Trash2, X } from "lucide-react";
+import { Camera, CheckCheck, CircleCheck, Eye, ImagePlus, Loader2, Replace, Trash2, Truck, X } from "lucide-react";
 import { toast } from "sonner";
 import type { InvoiceItem, Product, StockEntry } from "../types";
 import { formatStockQty } from "../packingUtils";
@@ -24,6 +24,7 @@ interface Props {
   /** Show the photo column (delivery notes, GRNs, invoices). */
   allowPhoto?: boolean;
   onUpdateStatus?: (id: string, status: Status, godown?: string, productId?: string, itemIndex?: number) => void;
+  onUpdateFinalDelivery?: (id: string, status: "delivered" | "not_delivered") => void;
   onUpdatePhoto?: (id: string, itemIndex: number, url: string) => void;
 }
 
@@ -42,10 +43,15 @@ export function deliveryProgress(e: StockEntry): "all" | "partial" | "none" {
   return done === items.length ? "all" : done > 0 ? "partial" : "none";
 }
 
-/** Row background for the history list: partly done = light red, fully done = light blue, nothing done = unchanged. */
+/** Row background for the history list: final delivered = light green, godowns done = light blue, partly done = light red. */
 export function deliveryRowTint(e: StockEntry): string {
   const p = deliveryProgress(e);
-  return p === "all" ? "bg-sky-100 dark:bg-sky-500/15" : p === "partial" ? "bg-red-100 dark:bg-red-500/15" : "";
+  if (p === "all") {
+    return e.finalDeliveryStatus === "delivered"
+      ? "bg-emerald-100/80 dark:bg-emerald-500/15"
+      : "bg-sky-100 dark:bg-sky-500/15";
+  }
+  return p === "partial" ? "bg-red-100 dark:bg-red-500/15" : "";
 }
 
 /** Shrink a phone photo to at most 1600px / JPEG before upload, so uploads stay small and fast. */
@@ -74,6 +80,7 @@ export default function DeliveryItemsTable({
   verb,
   allowPhoto = true,
   onUpdateStatus,
+  onUpdateFinalDelivery,
   onUpdatePhoto,
 }: Props) {
   const [busyIdx, setBusyIdx] = useState<number | null>(null);
@@ -308,6 +315,114 @@ export default function DeliveryItemsTable({
             </div>
           );
         })}
+
+        {verb === "Delivered" && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 bg-secondary/45 border-t border-border"
+            data-testid="final-delivery-bar"
+          >
+            {(() => {
+              const totalCount = items.length;
+              const deliveredCount = items.filter((item, idx) => {
+                const godown = item.godown || entry.godown || "A";
+                return statusOf(item, idx, godown) === "delivered";
+              }).length;
+              const allItemsDelivered = totalCount > 0 && deliveredCount === totalCount;
+              const isFinalDelivered = allItemsDelivered && entry.finalDeliveryStatus === "delivered";
+
+              return (
+                <>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-bold border ${
+                        isFinalDelivered
+                          ? "bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border-emerald-600/35"
+                          : allItemsDelivered
+                            ? "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/40"
+                            : "bg-muted text-muted-foreground border-border"
+                      }`}
+                    >
+                      <Truck size={13} />
+                      <span>
+                        {isFinalDelivered
+                          ? "Final Delivery: CONFIRMED"
+                          : allItemsDelivered
+                            ? "Final Delivery: READY TO CONFIRM"
+                            : `Final Delivery: WAITING ON GODOWNS (${deliveredCount}/${totalCount})`}
+                      </span>
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {isFinalDelivered
+                        ? `DELIVERED seal is active on invoice print & PDF${entry.finalDeliveredBy ? ` · Confirmed by ${entry.finalDeliveredBy}` : ""}`
+                        : allItemsDelivered
+                          ? "All godown items delivered — confirm Final Delivery to apply the DELIVERED seal on print & PDF."
+                          : "Mark all godown items Delivered first, then confirm Final Delivery."}
+                    </span>
+                  </div>
+
+                  {!readOnly && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {!allItemsDelivered && onUpdateStatus && (
+                        <button
+                          type="button"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            onUpdateStatus(entry.id, "delivered");
+                          }}
+                          className="px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1 border border-primary/35 bg-primary/10 text-primary hover:bg-primary/20 cursor-pointer transition-colors"
+                          title="Mark every product row in this delivery note as Delivered from its godown"
+                        >
+                          <CheckCheck size={13} /> Mark All Items Delivered
+                        </button>
+                      )}
+                      {onUpdateFinalDelivery && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={!allItemsDelivered}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              onUpdateFinalDelivery(entry.id, "delivered");
+                            }}
+                            title={
+                              allItemsDelivered
+                                ? "Confirm Final Delivery to customer (enables DELIVERED seal on invoice)"
+                                : "Mark all godown items as Delivered first"
+                            }
+                            className={`px-3 py-1 rounded-md text-xs font-bold flex items-center gap-1 transition-colors ${
+                              !allItemsDelivered
+                                ? "bg-muted text-muted-foreground/60 border border-border cursor-not-allowed opacity-70"
+                                : isFinalDelivered
+                                  ? "bg-emerald-600 text-white border border-emerald-600 shadow-xs cursor-pointer"
+                                  : "bg-card text-emerald-700 dark:text-emerald-300 border border-emerald-600/50 hover:bg-emerald-600 hover:text-white cursor-pointer"
+                            }`}
+                          >
+                            <CheckCheck size={13} /> Final Delivery
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              onUpdateFinalDelivery(entry.id, "not_delivered");
+                            }}
+                            title="Keep Final Delivery as Pending / Not Final Delivered"
+                            className={`px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                              !isFinalDelivered
+                                ? "bg-amber-600 text-white border border-amber-600"
+                                : "bg-card text-foreground border border-border hover:bg-secondary"
+                            }`}
+                          >
+                            <X size={12} /> Not Final Delivered
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+          </div>
+        )}
       </div>
 
       {viewerState && (

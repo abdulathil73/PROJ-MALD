@@ -29,6 +29,7 @@ import {
 } from "../utils/invoiceSealUtils";
 import DeliveryPhotoViewerModal from "./DeliveryPhotoViewerModal";
 import { getEntryDeliveryPhotos } from "../utils/deliveryPhotoUtils";
+import { printInvoiceElementFromTop } from "../utils/invoicePrint";
 
 function InvoiceModal({
   isOpen,
@@ -64,6 +65,7 @@ function InvoiceModal({
   onConvertLogisticsToPurchaseBill?: (invoice: StockEntry) => void;
 }) {
   const nextButtonRef = useRef<HTMLButtonElement>(null);
+  const printAreaRef = useRef<HTMLDivElement>(null);
   // Fallback "Send via Viber" popup (only shown if this customer has no saved Viber/phone number).
   const [viberOpen, setViberOpen] = useState(false);
   const [viberLaunching, setViberLaunching] = useState(false);
@@ -255,8 +257,16 @@ function InvoiceModal({
     }
   };
 
+  const handlePrintPaper = (targetSize: "a5" | "a4") => {
+    handleSelectPaperSize(targetSize);
+    printInvoiceElementFromTop(printAreaRef.current, {
+      title: companyName,
+      paperSize: targetSize,
+    });
+  };
+
   const modalContent = (
-    <div className="invoice-print-modal fixed inset-0 z-[110] bg-black/55 flex items-center justify-center p-3 overflow-y-auto">
+    <div className="invoice-print-modal fixed inset-0 z-[110] bg-black/55 flex items-center justify-center p-3 overflow-y-auto print:static print:inset-auto print:block print:items-start print:justify-start print:h-auto print:min-h-0 print:m-0 print:p-0 print:bg-white print:overflow-visible">
       <style
         dangerouslySetInnerHTML={{
           __html: `
@@ -269,11 +279,15 @@ function InvoiceModal({
             width: 100% !important;
             height: auto !important;
             min-height: 0 !important;
+            max-height: none !important;
             margin: 0 !important;
             padding: 0 !important;
             background: #ffffff !important;
             overflow: visible !important;
+            overflow-x: visible !important;
+            overflow-y: visible !important;
             display: block !important;
+            vertical-align: top !important;
           }
           body > *:not(.invoice-print-modal) {
             display: none !important;
@@ -289,6 +303,7 @@ function InvoiceModal({
             width: 100% !important;
             height: auto !important;
             min-height: 0 !important;
+            max-height: none !important;
             margin: 0 !important;
             padding: 0 !important;
             background: #ffffff !important;
@@ -319,12 +334,16 @@ function InvoiceModal({
             color: #000000 !important;
             box-shadow: none !important;
             border: none !important;
-            padding: ${isA4Paper ? "2mm 2.5mm" : "1mm 1.5mm"} !important;
+            padding: ${isA4Paper ? "0 1mm" : "0 0.5mm"} !important;
             font-size: ${isA4Paper ? "11px" : "8.5px"} !important;
-            line-height: ${isA4Paper ? "1.4" : "1.3"} !important;
+            line-height: ${isA4Paper ? "1.38" : "1.28"} !important;
             box-sizing: border-box !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
+          }
+          .print-area > :first-child {
+            margin-top: 0 !important;
+            padding-top: 0 !important;
           }
           .print-area h1 {
             font-size: ${isA4Paper ? "16px" : "13px"} !important;
@@ -385,7 +404,7 @@ function InvoiceModal({
         }}
       />
 
-      <div className="invoice-print-shell bg-card border border-border rounded-lg shadow-xl w-full max-w-2xl overflow-hidden my-2 font-sans">
+      <div className="invoice-print-shell bg-card border border-border rounded-lg shadow-xl w-full max-w-2xl overflow-hidden my-2 font-sans print:m-0 print:p-0 print:border-0 print:rounded-none print:shadow-none print:max-w-none print:w-full">
         <div className="px-4 py-3 border-b border-border bg-secondary/50 text-foreground flex flex-wrap justify-between items-center gap-2 no-print">
           <div className="flex items-center gap-2">
             <Printer size={16} className="text-primary" />
@@ -542,14 +561,27 @@ function InvoiceModal({
             </button>
             <button
               type="button"
-              onClick={() => {
-                document.title = companyName;
-                window.print();
-              }}
-              className="px-2.5 py-1.5 bg-card border border-border hover:bg-secondary text-foreground rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-              title={`Print in ${isA4Paper ? "A4" : "A5"} portrait format starting from the top of the page`}
+              onClick={() => handlePrintPaper("a5")}
+              className={`px-2.5 py-1.5 border rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                !isA4Paper
+                  ? "bg-card border-primary/50 text-foreground hover:bg-secondary font-semibold"
+                  : "bg-card border-border text-foreground hover:bg-secondary"
+              }`}
+              title="Print in A5 portrait starting strictly from the top of the page"
             >
-              <Printer size={13} /> Print ({isA4Paper ? "A4" : "A5"})
+              <Printer size={13} /> Print (A5)
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePrintPaper("a4")}
+              className={`px-2.5 py-1.5 border rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                isA4Paper
+                  ? "bg-card border-primary/50 text-foreground hover:bg-secondary font-semibold"
+                  : "bg-card border-border text-foreground hover:bg-secondary"
+              }`}
+              title="Print in A4 portrait starting strictly from the top of the page"
+            >
+              <Printer size={13} /> Print (A4)
             </button>
             <button
               ref={nextButtonRef}
@@ -571,7 +603,7 @@ function InvoiceModal({
         </div>
 
         {/* Printable A5 Default Invoice Canvas */}
-        <div className="p-4 space-y-2.5 print-area bg-white text-slate-900 font-sans text-xs">
+        <div ref={printAreaRef} className="p-4 space-y-2.5 print-area bg-white text-slate-900 font-sans text-xs">
           <div className="text-center pb-2 border-b-2 border-slate-900">
             {getCompanyLogoUrl(postedCompanyId) && (
               <img

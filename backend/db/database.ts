@@ -1269,14 +1269,21 @@ export class Database {
       }
     }
 
-    // Keep Delivery Note <-> Sales Bill AND GRN <-> Purchase Bill delivery statuses atomically synchronized in PostgreSQL
-    // so marking a Delivery Note Delivered (or GRN Received) immediately updates its linked Bill and stock.
+    // Keep Delivery Note <-> Sales Bill AND GRN <-> Purchase Bill delivery & final delivery statuses atomically synchronized in PostgreSQL
+    // so marking a Delivery Note Delivered / Final Delivered (or GRN Received) immediately updates its linked Bill and stock.
     if (
       (updated.type === "out" || updated.type === "in") &&
       (updates.deliveryStatus !== undefined ||
         updates.godownDeliveryStatus !== undefined ||
-        updates.productDeliveryStatus !== undefined)
+        updates.productDeliveryStatus !== undefined ||
+        updates.finalDeliveryStatus !== undefined)
     ) {
+      if (updated.type === "out" && updated.deliveryStatus !== "delivered" && updated.finalDeliveryStatus === "delivered") {
+        updated.finalDeliveryStatus = "not_delivered";
+        updated.finalDeliveredAt = "";
+        updated.finalDeliveredBy = "";
+        await persistEntryUpdate(updated, false, false);
+      }
       const subLower = String(updated.subType || "").trim().toLowerCase();
       const invNorm = normRef(updated.invoiceNo);
       const alreadySyncedIds = new Set<string>([updated.id, ...syncedSiblings.map((s) => s.id)]);
@@ -1289,6 +1296,24 @@ export class Database {
           invNorm.startsWith("dn-") ||
           invNorm.startsWith("dln-");
         const isBillUpdated = !subLower || subLower === "billing" || subLower === "sales";
+
+        const finalDeliveryPatch: Partial<StockEntry> =
+          updated.finalDeliveryStatus !== undefined
+            ? {
+                finalDeliveryStatus:
+                  updated.deliveryStatus === "delivered" ? updated.finalDeliveryStatus : "not_delivered",
+                finalDeliveredAt:
+                  updated.deliveryStatus === "delivered" && updated.finalDeliveryStatus === "delivered"
+                    ? updated.finalDeliveredAt || new Date().toISOString()
+                    : "",
+                finalDeliveredBy:
+                  updated.deliveryStatus === "delivered" && updated.finalDeliveryStatus === "delivered"
+                    ? updated.finalDeliveredBy || ""
+                    : "",
+              }
+            : updated.deliveryStatus !== "delivered"
+              ? { finalDeliveryStatus: "not_delivered", finalDeliveredAt: "", finalDeliveredBy: "" }
+              : {};
 
         if (isDnUpdated) {
           const strippedBillInv = invNorm.replace(/^dn-/, "");
@@ -1323,6 +1348,7 @@ export class Database {
               deliveryStatus: updated.deliveryStatus,
               godownDeliveryStatus: updated.godownDeliveryStatus || e.godownDeliveryStatus,
               productDeliveryStatus: updated.productDeliveryStatus || e.productDeliveryStatus,
+              ...finalDeliveryPatch,
               items: syncedItems,
             };
             await persistEntryUpdate(syncedBill, syncedItems.length > 0, false);
@@ -1362,6 +1388,7 @@ export class Database {
               deliveryStatus: updated.deliveryStatus,
               godownDeliveryStatus: updated.godownDeliveryStatus || e.godownDeliveryStatus,
               productDeliveryStatus: updated.productDeliveryStatus || e.productDeliveryStatus,
+              ...finalDeliveryPatch,
               items: syncedItems,
             };
             await persistEntryUpdate(syncedDn, syncedItems.length > 0, false);

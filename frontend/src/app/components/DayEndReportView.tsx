@@ -408,7 +408,17 @@ export default function DayEndReportView({
         @media print {
           @page {
             size: A4 portrait;
-            margin: 10mm;
+            margin: 8mm;
+          }
+          html, body {
+            width: 100% !important;
+            height: auto !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+            overflow: visible !important;
+            display: block !important;
           }
           body * {
             visibility: hidden !important;
@@ -418,11 +428,11 @@ export default function DayEndReportView({
             visibility: visible !important;
           }
           .day-end-print-sheet {
-            position: absolute !important;
+            position: fixed !important;
             left: 0 !important;
             top: 0 !important;
             width: 100% !important;
-            max-width: 180mm !important;
+            max-width: 190mm !important;
             background: #ffffff !important;
             color: #141d18 !important;
             box-shadow: none !important;

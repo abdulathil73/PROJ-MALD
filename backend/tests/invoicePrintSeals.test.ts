@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import InvoiceModal from "../../frontend/src/app/components/InvoiceModal.tsx";
+import DeliveryItemsTable from "../../frontend/src/app/components/DeliveryItemsTable.tsx";
 import { buildInvoicePdf } from "../../frontend/src/app/utils/invoicePdf.ts";
+import { buildStandaloneInvoicePrintDocument } from "../../frontend/src/app/utils/invoicePrint.ts";
 import { getInvoiceSealStatus } from "../../frontend/src/app/utils/invoiceSealUtils.ts";
 import type { Product, StockEntry } from "../../frontend/src/app/types.ts";
 
@@ -586,4 +588,125 @@ test("10. InvoiceModal Preview, Hard-Copy A5 Print, and PDF all use clean ink-sa
   assert.ok(pdfStream.includes("Customer Details:"));
   assert.ok(pdfStream.includes("29-12-26-LL"));
   assert.ok(!pdfStream.includes("Reference: Reference:"), "PDF must never duplicate Reference: prefix");
+});
+
+test("11. Sales Delivery Note Final Delivery option controls DELIVERED seal and renders confirmation UI", async () => {
+  // All godown items delivered, but Final Delivery NOT confirmed yet -> DELIVERED seal must stay OFF
+  const godownsDoneFinalPending = makeBaseInvoice({
+    deliveryStatus: "delivered",
+    finalDeliveryStatus: "not_delivered",
+    items: [
+      {
+        productId: "p_ginger",
+        godown: "CGD",
+        packingType: "10KG-CASE",
+        quantity: 10,
+        pricePerUnit: 450,
+        gstPercent: 0,
+        subTotal: 4500,
+        grandTotal: 4500,
+        expiryDate: "2027-12-28",
+        deliveryStatus: "delivered",
+      },
+    ],
+  });
+  assert.equal(
+    getInvoiceSealStatus(godownsDoneFinalPending).isDelivered,
+    false,
+    "DELIVERED seal must remain OFF until Final Delivery is confirmed"
+  );
+  const pendingHtml = renderInvoiceHtml(godownsDoneFinalPending);
+  assert.ok(!pendingHtml.includes('aria-label="Delivered"'), "Invoice preview must hide DELIVERED seal before Final Delivery");
+
+  // Final Delivery confirmed after godowns done -> DELIVERED seal turns ON in both modal and PDF
+  const finalDeliveredEntry = {
+    ...godownsDoneFinalPending,
+    finalDeliveryStatus: "delivered" as const,
+    finalDeliveredBy: "Admin",
+  };
+  assert.equal(
+    getInvoiceSealStatus(finalDeliveredEntry).isDelivered,
+    true,
+    "DELIVERED seal must turn ON once Final Delivery is confirmed"
+  );
+  const confirmedHtml = renderInvoiceHtml(finalDeliveredEntry);
+  assert.ok(confirmedHtml.includes('aria-label="Delivered"'), "Invoice preview must show DELIVERED seal after Final Delivery");
+
+  const confirmedPdf = await buildInvoicePdf(finalDeliveredEntry, PRODUCTS, "city_sales");
+  assert.ok(JSON.stringify((confirmedPdf.internal as any).pages).includes("DELIVERED"));
+
+  // Partial godown delivery cannot show DELIVERED seal even if finalDeliveryStatus is set
+  const partialWithFinal = makeBaseInvoice({
+    deliveryStatus: "not_delivered",
+    finalDeliveryStatus: "delivered",
+    items: [
+      { productId: "p_ginger", godown: "CGD", quantity: 5, pricePerUnit: 450, gstPercent: 0, subTotal: 2250, grandTotal: 2250, deliveryStatus: "delivered" },
+      { productId: "p_ginger", godown: "CGP", quantity: 5, pricePerUnit: 450, gstPercent: 0, subTotal: 2250, grandTotal: 2250, deliveryStatus: "not_delivered" },
+    ],
+  });
+  assert.equal(getInvoiceSealStatus(partialWithFinal).isDelivered, false);
+
+  // DeliveryItemsTable shows Final Delivery bar for Sales Delivery Notes (verb="Delivered") and hides it on GRN (verb="Received")
+  const dnReadyHtml = renderToStaticMarkup(
+    React.createElement(DeliveryItemsTable, {
+      entry: godownsDoneFinalPending,
+      items: godownsDoneFinalPending.items!,
+      products: PRODUCTS,
+      verb: "Delivered",
+      onUpdateStatus: () => {},
+      onUpdateFinalDelivery: () => {},
+    })
+  );
+  assert.ok(dnReadyHtml.includes("Final Delivery: READY TO CONFIRM"));
+  assert.ok(dnReadyHtml.includes("Final Delivery"));
+  assert.ok(dnReadyHtml.includes("Not Final Delivered"));
+
+  const dnConfirmedHtml = renderToStaticMarkup(
+    React.createElement(DeliveryItemsTable, {
+      entry: finalDeliveredEntry,
+      items: finalDeliveredEntry.items!,
+      products: PRODUCTS,
+      verb: "Delivered",
+      onUpdateStatus: () => {},
+      onUpdateFinalDelivery: () => {},
+    })
+  );
+  assert.ok(dnConfirmedHtml.includes("Final Delivery: CONFIRMED"));
+  assert.ok(dnConfirmedHtml.includes("Confirmed by Admin"));
+
+  const grnHtml = renderToStaticMarkup(
+    React.createElement(DeliveryItemsTable, {
+      entry: godownsDoneFinalPending,
+      items: godownsDoneFinalPending.items!,
+      products: PRODUCTS,
+      verb: "Received",
+      onUpdateStatus: () => {},
+    })
+  );
+  assert.ok(!grnHtml.includes("final-delivery-bar"), "Purchase GRN must not display Sales Final Delivery bar");
+});
+
+test("12. Standalone iframe print engine anchors both A5 and A4 strictly to the top of page with 1-click Print (A5) and Print (A4)", () => {
+  const modalHtml = renderInvoiceHtml(makeBaseInvoice());
+  assert.ok(modalHtml.includes("Print (A5)"), "Toolbar must show 1-click Print (A5) button");
+  assert.ok(modalHtml.includes("Print (A4)"), "Toolbar must show 1-click Print (A4) button");
+  assert.ok(modalHtml.includes("print:static"), "Modal backdrop must include Tailwind print:static override");
+  assert.ok(modalHtml.includes("print:items-start"), "Modal backdrop must include Tailwind print:items-start override");
+
+  for (const paperSize of ["a5", "a4"] as const) {
+    const doc = buildStandaloneInvoicePrintDocument({
+      contentHtml: '<div class="print-area"><h1>CITY SALES PVT LTD</h1></div>',
+      title: "City Sales Pvt Ltd",
+      paperSize,
+      stylesheetHrefs: ["https://rjgoc.com/assets/index.css"],
+    });
+    assert.match(
+      doc,
+      new RegExp(`@page\\s*\\{[\\s\\S]*size:\\s*${paperSize.toUpperCase()} portrait;`, "i"),
+      `Standalone ${paperSize.toUpperCase()} print doc must declare @page size: ${paperSize.toUpperCase()} portrait`
+    );
+    assert.match(doc, /html,\s*body\s*\{[\s\S]*height:\s*auto\s*!important;[\s\S]*margin:\s*0\s*!important;[\s\S]*display:\s*block\s*!important;[\s\S]*vertical-align:\s*top\s*!important;/i);
+    assert.match(doc, /\.print-area\s*\{[\s\S]*position:\s*static\s*!important;[\s\S]*top:\s*0\s*!important;[\s\S]*margin:\s*0\s*!important;/i);
+    assert.ok(!doc.includes("items-center justify-center"), "Standalone print document must never include centered modal backdrop");
+  }
 });

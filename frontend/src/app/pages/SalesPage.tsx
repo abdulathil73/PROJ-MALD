@@ -76,13 +76,14 @@ import {
   type HistoryRangeFilter,
 } from "../utils/historySortUtils";
 
-function SalesPage({ products = [], customers = [], suppliers = [], entries = [], users, activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, onSalesCashLockChange, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateStockTransferStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
+function SalesPage({ products = [], customers = [], suppliers = [], entries = [], users, activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, onSalesCashLockChange, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateFinalDeliveryStatus, onUpdateStockTransferStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
   users?: { id: string; employeeName?: string; username: string; role: string }[];
   onUpdateEntry?: (id: string, updates: Partial<StockEntry> & Record<string, any>) => Promise<StockEntry | null>;
   onDeleteEntry?: (id: string) => Promise<boolean>;
   onCancelQuotation?: (quotationId: string) => Promise<boolean>;
   onUpdateDeliveryStatus?: (id: string, status: "delivered" | "not_delivered" | "", targetGodown?: string, targetProductId?: string, targetItemIndex?: number) => void;
+  onUpdateFinalDeliveryStatus?: (id: string, status: "delivered" | "not_delivered") => void;
   onUpdateStockTransferStatus?: (id: string, patch: { sourceDeliveryStatus?: StockTransferSourceStatus; destinationReceiveStatus?: StockTransferDestinationStatus }) => void;
   onUpdateDeliveryPhoto?: (id: string, itemIndex: number, url: string) => void;
   products?: Product[];
@@ -2930,10 +2931,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               pulledDN?.deliveryStatus === "delivered"
                 ? ("delivered" as const)
                 : editingEntryRecord?.deliveryStatus || ("not_delivered" as const),
+            finalDeliveryStatus:
+              pulledDN?.finalDeliveryStatus ||
+              editingEntryRecord?.finalDeliveryStatus ||
+              ("not_delivered" as const),
           }
         : transactionType === "delivery_note"
         ? {
             deliveryStatus: editingEntryRecord?.deliveryStatus || ("not_delivered" as const),
+            finalDeliveryStatus: editingEntryRecord?.finalDeliveryStatus || ("not_delivered" as const),
           }
         : {}),
       quotationNo: quotationNoStr,
@@ -3429,6 +3435,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               }).length;
 
                               const isAllDelivered = totalItems > 0 && deliveredCount === totalItems;
+                              const isFinalDelivered = isAllDelivered && e.finalDeliveryStatus === "delivered";
                               const isPartial = deliveredCount > 0 && deliveredCount < totalItems;
                               const isExpanded = !!expandedHistoryRows[e.id];
                               const billHoldStatus = getSalesBillHoldStatus(e, entries, holdClockTick);
@@ -3442,23 +3449,40 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                       toggleExpandRow(e.id);
                                     }}
                                     className={`px-3 py-1 rounded-lg text-xs tabular-nums font-extrabold border shadow-xs flex items-center gap-1.5 cursor-pointer transition-all ${
-                                      isAllDelivered
-                                        ? "bg-primary/20 text-primary border-primary/25 hover:bg-primary/30"
-                                        : isPartial
-                                          ? "bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40 hover:bg-amber-500/30"
-                                          : "bg-red-500/20 text-red-700 dark:text-red-300 border-red-500/40 hover:bg-red-500/30"
+                                      isFinalDelivered
+                                        ? "bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 border-emerald-600/35 hover:bg-emerald-600/30"
+                                        : isAllDelivered
+                                          ? "bg-sky-500/20 text-sky-800 dark:text-sky-300 border-sky-500/35 hover:bg-sky-500/30"
+                                          : isPartial
+                                            ? "bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40 hover:bg-amber-500/30"
+                                            : "bg-red-500/20 text-red-700 dark:text-red-300 border-red-500/40 hover:bg-red-500/30"
                                     }`}
-                                    title="Click invoice to dropdown product delivery status"
+                                    title="Click invoice to dropdown product delivery & final delivery status"
                                   >
                                     <span>
-                                      {isAllDelivered 
-                                        ? `✓ ALL DELIVERED (${deliveredCount}/${totalItems})` 
-                                        : isPartial 
-                                          ? `PARTIAL (${deliveredCount}/${totalItems})` 
-                                          : `✕ NOT DELIVERED (${deliveredCount}/${totalItems})`}
+                                      {isFinalDelivered
+                                        ? `✓ FINAL DELIVERED (${deliveredCount}/${totalItems})`
+                                        : isAllDelivered
+                                          ? `GODOWNS DONE (${deliveredCount}/${totalItems}) · FINAL PENDING`
+                                          : isPartial
+                                            ? `PARTIAL (${deliveredCount}/${totalItems})`
+                                            : `✕ NOT DELIVERED (${deliveredCount}/${totalItems})`}
                                     </span>
                                     <span className="text-[10px]">{isExpanded ? "▲" : "▼"}</span>
                                   </button>
+                                  {isAllDelivered && !isFinalDelivered && !isReadOnlyAll && onUpdateFinalDeliveryStatus && (
+                                    <button
+                                      type="button"
+                                      onClick={(ev) => {
+                                        ev.stopPropagation();
+                                        onUpdateFinalDeliveryStatus(e.id, "delivered");
+                                      }}
+                                      className="px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"
+                                      title="Confirm Final Delivery to customer and activate DELIVERED seal on invoice"
+                                    >
+                                      ✓ Confirm Final Delivery
+                                    </button>
+                                  )}
                                   {!isAllDelivered && billHoldStatus.isHolding && (
                                     <span
                                       className="px-2 py-0.5 rounded text-[9.5px] tabular-nums font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40"
@@ -3852,6 +3876,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                   readOnly={isReadOnlyAll}
                                   verb="Delivered"
                                   onUpdateStatus={onUpdateDeliveryStatus}
+                                  onUpdateFinalDelivery={onUpdateFinalDeliveryStatus}
                                   onUpdatePhoto={onUpdateDeliveryPhoto}
                                 />
                               </div>

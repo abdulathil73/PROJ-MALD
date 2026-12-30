@@ -117,7 +117,7 @@ export function getInvoiceDocumentTitle(
   return options?.uppercase ? title.toUpperCase() : title;
 }
 
-export function isEntryFullyDelivered(invoice: StockEntry): boolean {
+export function areAllItemsDelivered(invoice: StockEntry): boolean {
   const items: any[] =
     invoice.items && invoice.items.length > 0
       ? invoice.items
@@ -141,6 +141,20 @@ export function isEntryFullyDelivered(invoice: StockEntry): boolean {
   }).length;
 
   return doneCount === items.length;
+}
+
+export function isEntryFinalDelivered(invoice: StockEntry): boolean {
+  if (!areAllItemsDelivered(invoice)) return false;
+  // When Final Delivery is explicitly tracked on the entry, require Final Delivery confirmation
+  // before activating the DELIVERED seal. Legacy historical entries without finalDeliveryStatus
+  // preserve backward compatibility once all items are delivered.
+  if (invoice.finalDeliveryStatus === "not_delivered") return false;
+  if (invoice.finalDeliveryStatus === "delivered") return true;
+  return true;
+}
+
+export function isEntryFullyDelivered(invoice: StockEntry): boolean {
+  return isEntryFinalDelivered(invoice);
 }
 
 export function formatPaymentMethodUpper(rawMethod?: string | null): string {

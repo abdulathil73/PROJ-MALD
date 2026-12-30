@@ -2836,9 +2836,13 @@ export default function App() {
       newEntry.createdAt = newEntry.createdAt || new Date(postedNowMs).toISOString();
       if (matchedDeliveredDn) {
         newEntry.deliveryStatus = "delivered";
+        newEntry.finalDeliveryStatus = matchedDeliveredDn.finalDeliveryStatus || "not_delivered";
+        if (matchedDeliveredDn.finalDeliveredAt) newEntry.finalDeliveredAt = matchedDeliveredDn.finalDeliveredAt;
+        if (matchedDeliveredDn.finalDeliveredBy) newEntry.finalDeliveredBy = matchedDeliveredDn.finalDeliveredBy;
       } else {
         // Billed Sales invoices ALWAYS start as NOT DELIVERED until the user switches them to DELIVERED in Delivery Note History
         newEntry.deliveryStatus = "not_delivered";
+        newEntry.finalDeliveryStatus = "not_delivered";
         if (Array.isArray(newEntry.items)) {
           newEntry.items = newEntry.items.map((it) => ({ ...it, deliveryStatus: "not_delivered" as const }));
         }
@@ -3080,6 +3084,7 @@ export default function App() {
           billedInvoiceNo: invNo,
           note: `Auto-generated Delivery Note for Sales Bill #${invNo}`,
           deliveryStatus: "not_delivered",
+          finalDeliveryStatus: "not_delivered",
           items: Array.isArray(newEntry.items)
             ? newEntry.items.map((it) => ({ ...it, deliveryStatus: "not_delivered" as const }))
             : newEntry.items,
@@ -3585,9 +3590,23 @@ export default function App() {
           const prevPhoto = (e.items?.[idx] as any)?.deliveryPhoto || (it as any)?.deliveryPhoto;
           return prevPhoto ? ({ ...it, deliveryPhoto: prevPhoto } as InvoiceItem) : it;
         });
-        const updatedTarget = {
+        const nextFinalStatus: "delivered" | "not_delivered" | undefined =
+          isSales && !isLogisticsEntry
+            ? nextOverallStatus === "delivered" && e.finalDeliveryStatus === "delivered"
+              ? "delivered"
+              : "not_delivered"
+            : e.finalDeliveryStatus;
+        const updatedTarget: StockEntry = {
           ...e,
           deliveryStatus: nextOverallStatus,
+          ...(nextFinalStatus !== undefined
+            ? {
+                finalDeliveryStatus: nextFinalStatus,
+                ...(nextFinalStatus !== "delivered"
+                  ? { finalDeliveredAt: "", finalDeliveredBy: "" }
+                  : {}),
+              }
+            : {}),
           godownDeliveryStatus: nextGodownStatuses,
           productDeliveryStatus: nextProductStatuses,
           items: mergedItems,
@@ -3603,8 +3622,20 @@ export default function App() {
 
     // Sync delivery status updates directly to server database for BOTH the Delivery Note and its linked Sales Bill
     const syncHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
+    const syncFinalStatus: "delivered" | "not_delivered" | undefined =
+      isSales && !isLogisticsEntry
+        ? nextOverallStatus === "delivered" && targetEntry.finalDeliveryStatus === "delivered"
+          ? "delivered"
+          : "not_delivered"
+        : undefined;
     const syncPayload = {
       deliveryStatus: nextOverallStatus,
+      ...(syncFinalStatus !== undefined
+        ? {
+            finalDeliveryStatus: syncFinalStatus,
+            ...(syncFinalStatus !== "delivered" ? { finalDeliveredAt: "", finalDeliveredBy: "" } : {}),
+          }
+        : {}),
       godownDeliveryStatus: nextGodownStatuses,
       productDeliveryStatus: nextProductStatuses,
       items: nextItems,
@@ -3667,6 +3698,97 @@ export default function App() {
       } else {
         toast.info(`Delivery status reset.`);
       }
+    }
+  };
+
+  const handleUpdateFinalDeliveryStatus = (
+    id: string,
+    status: "delivered" | "not_delivered"
+  ) => {
+    if (activeCompanyId === "all") {
+      toast.error("🔒 Read-Only Mode: Updating final delivery status is disabled in All Companies combined view.");
+      return;
+    }
+    const targetEntry = entries.find((e) => e && e.id === id);
+    if (!targetEntry) return;
+
+    const rawItems =
+      targetEntry.items && targetEntry.items.length > 0
+        ? targetEntry.items
+        : targetEntry.productId && targetEntry.quantity
+          ? [{ productId: targetEntry.productId, godown: targetEntry.godown || "A", deliveryStatus: targetEntry.deliveryStatus }]
+          : [];
+    const allGodownItemsDelivered =
+      rawItems.length === 0
+        ? targetEntry.deliveryStatus === "delivered"
+        : rawItems.every((it, idx) => {
+            const st =
+              it.deliveryStatus ||
+              targetEntry.productDeliveryStatus?.[`${idx}`] ||
+              targetEntry.productDeliveryStatus?.[`${it.productId}_${idx}`] ||
+              targetEntry.productDeliveryStatus?.[it.productId] ||
+              targetEntry.godownDeliveryStatus?.[it.godown || "A"] ||
+              targetEntry.deliveryStatus;
+            return st === "delivered";
+          });
+
+    if (status === "delivered" && !allGodownItemsDelivered) {
+      toast.warning("Mark all godown items as Delivered first before confirming Final Delivery.");
+      return;
+    }
+
+    const baseInv = targetEntry.invoiceNo ? targetEntry.invoiceNo.replace(/^(DN-|GRN-)/, "") : "";
+    const nowIso = status === "delivered" ? new Date().toISOString() : "";
+    const actorName = status === "delivered" ? (currentUser?.name || currentUser?.username || "") : "";
+    const matchedTargetEntries: StockEntry[] = [];
+
+    const updatedEntries = entries.map((e) => {
+      const isTarget =
+        e.id === id ||
+        (baseInv && e.invoiceNo && (e.invoiceNo === baseInv || e.invoiceNo === `DN-${baseInv}`)) ||
+        (targetEntry.billedInvoiceNo && (e.invoiceNo === targetEntry.billedInvoiceNo || e.id === targetEntry.billedInvoiceNo)) ||
+        (e.billedInvoiceNo && (e.billedInvoiceNo === targetEntry.invoiceNo || e.billedInvoiceNo === targetEntry.id)) ||
+        (targetEntry.invoiceNo && e.deliveryNoteNo && e.deliveryNoteNo === targetEntry.invoiceNo) ||
+        (targetEntry.deliveryNoteNo && e.invoiceNo && e.invoiceNo === targetEntry.deliveryNoteNo);
+      if (isTarget) {
+        const updatedTarget: StockEntry = {
+          ...e,
+          finalDeliveryStatus: status,
+          finalDeliveredAt: nowIso,
+          finalDeliveredBy: actorName,
+        };
+        matchedTargetEntries.push(updatedTarget);
+        return updatedTarget;
+      }
+      return e;
+    });
+
+    setEntries(updatedEntries);
+    localStorage.setItem(`company_${activeCompanyId}_stock_entries`, JSON.stringify(updatedEntries));
+
+    const syncHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
+    const syncPayload = {
+      finalDeliveryStatus: status,
+      finalDeliveredAt: nowIso,
+      finalDeliveredBy: actorName,
+    };
+    const syncedIds = new Set<string>();
+    const targetsToSync = matchedTargetEntries.length > 0 ? matchedTargetEntries : [targetEntry];
+    for (const t of targetsToSync) {
+      if (!t?.id || syncedIds.has(t.id)) continue;
+      syncedIds.add(t.id);
+      fetch(`/api/entries/${encodeURIComponent(t.id)}`, {
+        method: "PUT",
+        headers: syncHeaders,
+        body: JSON.stringify(syncPayload),
+      }).catch((err) => console.warn("Failed to sync final delivery status to server:", err));
+    }
+
+    const docRef = targetEntry.invoiceNo || targetEntry.id.slice(0, 8);
+    if (status === "delivered") {
+      toast.success(`✓ Final Delivery confirmed for #${docRef} — DELIVERED seal is now active on print & PDF.`);
+    } else {
+      toast.info(`Final Delivery reset to Pending for #${docRef}.`);
     }
   };
 
@@ -4178,11 +4300,11 @@ export default function App() {
           return <GodownsPage products={products} analytics={analytics} activeCompanyId={activeCompanyId} />;
         case "sales":
         case "sales-billing":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} onSalesCashLockChange={handleSalesCashLockChange} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="billing" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} onSalesCashLockChange={handleSalesCashLockChange} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="billing" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateFinalDeliveryStatus={handleUpdateFinalDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-quotation":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="quotation" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="quotation" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateFinalDeliveryStatus={handleUpdateFinalDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-delivery":
-          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="delivery_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
+          return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="delivery_note" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateFinalDeliveryStatus={handleUpdateFinalDeliveryStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-transfer":
           return <SalesPage key={page} products={products} customers={customers} suppliers={suppliers} entries={entries} users={users} activeCompanyId={activeCompanyId} onAddEntry={handleAddEntry} onUpdateEntry={handleUpdateEntry} onDeleteEntry={handleDeleteEntry} onCancelQuotation={handleCancelQuotation} onAddCustomer={handleAddCustomer} isInvoiceOpen={isInvoiceOpen} paymentType={salesPaymentType} setPaymentType={setSalesPaymentType} setPage={setPage} darkMode={darkMode} setDarkMode={setDarkMode} transactionType="stock_transfer" onViewInvoice={(inv) => { setActiveInvoice(inv); setIsInvoiceOpen(true); }} activeEditRecord={activeEditRecord} setActiveEditRecord={setActiveEditRecord} onUpdateDeliveryStatus={handleUpdateDeliveryStatus} onUpdateStockTransferStatus={handleUpdateStockTransferStatus} onUpdateDeliveryPhoto={handleUpdateDeliveryPhoto} viewMode={salesViewMode} setViewMode={setSalesViewMode} />;
         case "sales-credit":

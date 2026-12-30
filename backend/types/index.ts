@@ -76,6 +76,9 @@ export interface StockEntry {
   paidAmount?: number;
   isPaid?: boolean;
   deliveryStatus?: "delivered" | "not_delivered" | "";
+  finalDeliveryStatus?: "delivered" | "not_delivered";
+  finalDeliveredAt?: string;
+  finalDeliveredBy?: string;
   godownDeliveryStatus?: Record<string, "delivered" | "not_delivered" | "">;
   productDeliveryStatus?: Record<string, "delivered" | "not_delivered" | "">;
   billedInvoiceNo?: string;

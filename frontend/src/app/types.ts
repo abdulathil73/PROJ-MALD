@@ -214,6 +214,10 @@ export interface StockEntry {
   purchasePerson?: string;
   
   deliveryStatus?: "delivered" | "not_delivered" | "";
+  /** Final customer delivery confirmation (after all godowns deliver items); controls the DELIVERED seal on invoices. */
+  finalDeliveryStatus?: "delivered" | "not_delivered";
+  finalDeliveredAt?: string;
+  finalDeliveredBy?: string;
   /** Stock Transfer dual-leg statuses (Source Godown dispatch & Destination Godown receipt). */
   sourceDeliveryStatus?: "delivered" | "not_delivered";
   destinationReceiveStatus?: "received" | "not_received";

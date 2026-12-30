@@ -124,7 +124,7 @@ export async function buildInvoicePdf(
   );
 
   // ── 1. CLEAN WHITE INK-SAVING CENTERED COMPANY HEADER (EXACT PREVIEW POSITIONS) ──
-  let y = isA4 ? 9 : 6;
+  let y = isA4 ? 7 : 5.5;
 
   if (companyLogo) {
     try {
