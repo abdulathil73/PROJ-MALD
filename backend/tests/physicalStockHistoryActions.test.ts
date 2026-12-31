@@ -393,4 +393,11 @@ test("Physical Stock History UI, backend PUT route, and Live Sync classification
   assert.ok(pageSrc.includes("PhysicalStockEditModal"), "Must render PhysicalStockEditModal for editing entries");
   assert.ok(modalSrc.includes("Save & Update"), "Edit modal must save posted entries & update godown stock");
   assert.ok(modalSrc.includes("Save Draft Changes"), "Edit modal must allow saving draft edits");
+
+  // Must record real logged-in user (no hardcoded "Merchant Admin") and guard against empty 0-item posts
+  assert.equal(pageSrc.includes('"Merchant Admin"'), false, "ClosingStockPage must not hardcode Merchant Admin");
+  assert.ok(
+    pageSrc.includes("if (entryItems.length === 0)"),
+    "handlePostClosingStock must prevent empty 0-item closing posts"
+  );
 });

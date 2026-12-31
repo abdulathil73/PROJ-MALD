@@ -213,7 +213,7 @@ function ClosingStockPage({
         if (label) return label;
       }
     } catch {}
-    return "Merchant Admin";
+    return "Admin";
   };
 
   const activeCompanyName = useMemo(() => {
@@ -1521,7 +1521,7 @@ function ClosingStockPage({
               date: targetDate,
               godownId: normalizedTargetGodown,
               item: itemPayload,
-              postedBy: "Merchant Admin",
+              postedBy: getActorDisplayName(),
               syncGodownStock: false,
             }),
           });
@@ -1784,6 +1784,11 @@ function ClosingStockPage({
         entryItems.reduce((sum, it) => sum + (it.addedQty || 0) * (Number(it.pricePerUnit) || 0), 0)
       );
 
+      if (entryItems.length === 0) {
+        toast.info("No pending physical stock items to post. Enter quantities first before clicking Post closing.");
+        return;
+      }
+
       const newRecord: DailyClosingStockRecord = {
         id: recordId,
         date: selectedDate,
@@ -1795,7 +1800,7 @@ function ClosingStockPage({
         totalAddedQty,
         totalAddedVal,
         postedAt: new Date().toISOString(),
-        postedBy: "Merchant Admin",
+        postedBy: getActorDisplayName(),
         status: "posted",
       };
 
@@ -4071,7 +4076,11 @@ function ClosingStockPage({
                       <div>
                         Entered items:{" "}
                         <strong className="text-foreground">
-                          {enteredOnlyItems.length > 0 ? enteredOnlyItems.length : rec.items?.length || 0}
+                          {Array.isArray(rec.entryItems)
+                            ? rec.entryItems.length
+                            : enteredOnlyItems.length > 0
+                            ? enteredOnlyItems.length
+                            : rec.items?.length || 0}
                         </strong>
                         {hasFilteredEntered && (
                           <span className="text-muted-foreground"> / {rec.items?.length || 0}</span>
