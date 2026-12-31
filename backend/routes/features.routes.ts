@@ -453,6 +453,405 @@ router.delete("/closing-stocks/:id", async (req, res) => {
   }
 });
 
+// Edit an existing Physical Stock History entry (Draft OR Posted).
+// - Draft records update in-place without touching live godown stock unless `completeDraft: true`.
+// - Posted records atomically reconcile stock deltas into `stock_entries` (`physical_adjustment`)
+//   and `products.godown_stocks` / `products.stock` inside one DB transaction.
+router.put("/closing-stocks/:id", async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!id) return res.status(400).json({ error: "Closing stock record ID is required." });
+
+    const round4 = (n: number) => Math.round((Number(n) || 0) * 10000) / 10000;
+    const normExpiries = (it: any): string[] => {
+      const raw: string[] = [];
+      if (Array.isArray(it?.expiryBatches)) {
+        for (const b of it.expiryBatches) {
+          if (b?.expiryDate) raw.push(String(b.expiryDate).trim());
+        }
+      }
+      if (Array.isArray(it?.expiryDates)) {
+        for (const d of it.expiryDates) {
+          if (d) raw.push(String(d).trim());
+        }
+      }
+      if (it?.expiryDate) raw.push(String(it.expiryDate).trim());
+      return Array.from(new Set(raw.filter(Boolean))).sort();
+    };
+    const resolveItemAddedQty = (it: any): number => {
+      if (!it) return 0;
+      if (typeof it.addedQty === "number" && it.addedQty > 0) return round4(it.addedQty);
+      if (typeof it.pendingAddQty === "number" && it.pendingAddQty > 0) return round4(it.pendingAddQty);
+      if (typeof it.unitQty === "number" && it.unitQty > 0) return round4(it.unitQty);
+      if (typeof it.enteredPhysicalQty === "number" && it.enteredPhysicalQty > 0) {
+        const mult = Number(it.packMultiplier) || 0;
+        return round4(mult > 0 ? it.enteredPhysicalQty * mult : it.enteredPhysicalQty);
+      }
+      return round4(Number(it.physicalClosing) || 0);
+    };
+
+    const editedBy = String(req.body?.editedBy || req.body?.postedBy || "Admin");
+    const editedAt = new Date().toISOString();
+    const rawEntryItems: any[] = Array.isArray(req.body?.entryItems) ? req.body.entryItems : [];
+
+    let updatedRecord: any = null;
+    let syncedProducts: Array<{ productId: string; godown: string; stock: number; godownStocks: Record<string, number> }> = [];
+    let notFound = false;
+
+    await withTransaction(async (client) => {
+      const existingRes = await client.query(`SELECT * FROM closing_stocks WHERE id = $1`, [id]);
+      if (existingRes.rows.length === 0) {
+        notFound = true;
+        return;
+      }
+      const existingRow = existingRes.rows[0];
+      const existingExtra =
+        existingRow.extra && typeof existingRow.extra === "object" ? existingRow.extra : {};
+      const existingItems: any[] = Array.isArray(existingRow.items) ? existingRow.items : [];
+      const existingGodown =
+        !existingRow.godown_id || String(existingRow.godown_id).toLowerCase() === "all"
+          ? "all"
+          : String(existingRow.godown_id).replace(/^Godown\s+/i, "").trim().toUpperCase();
+      const date = String(existingRow.date || "").trim();
+
+      const existingIsDraft =
+        existingExtra.status === "draft" ||
+        (existingExtra.status !== "posted" &&
+          existingItems.length > 0 &&
+          existingItems.every((it) => it?.isDraft === true));
+
+      // Extract previous entered items map
+      const prevEnteredList: any[] =
+        Array.isArray(existingExtra.entryItems) && existingExtra.entryItems.length > 0
+          ? existingExtra.entryItems
+          : existingItems.filter(
+              (it) =>
+                it &&
+                ((Number(it.addedQty) || 0) > 0 ||
+                  (Number(it.pendingAddQty) || 0) > 0 ||
+                  (Number(it.enteredPhysicalQty) || 0) > 0 ||
+                  (Number(it.unitQty) || 0) > 0)
+            );
+      const prevEnteredByPid = new Map<string, any>();
+      for (const it of prevEnteredList) {
+        if (it?.productId) prevEnteredByPid.set(it.productId, it);
+      }
+
+      // Normalize incoming edited entry items (drop rows with 0 qty & no expiry)
+      const cleanedIncoming: any[] = [];
+      const nextEnteredByPid = new Map<string, any>();
+      for (const raw of rawEntryItems) {
+        if (!raw || !raw.productId) continue;
+        const addedQty = Math.max(0, resolveItemAddedQty(raw));
+        const expiries = normExpiries(raw);
+        if (addedQty <= 0 && expiries.length === 0) continue;
+        const mult = Number(raw.packMultiplier) || 0;
+        const unitQty = mult > 0 ? round4(Number(raw.unitQty ?? addedQty)) : undefined;
+        const enteredPhysicalQty =
+          mult > 0
+            ? round4(
+                typeof raw.enteredPhysicalQty === "number"
+                  ? raw.enteredPhysicalQty
+                  : addedQty / mult
+              )
+            : round4(addedQty);
+        const pricePerUnit = Number(raw.pricePerUnit) || 0;
+        const primaryExpiry = expiries[0] || undefined;
+        const normalizedBatches = Array.isArray(raw.expiryBatches)
+          ? raw.expiryBatches
+              .filter((b: any) => b && (Boolean(b.expiryDate) || Number(b.effectiveQty) > 0))
+              .map((b: any) => ({
+                expiryDate: b.expiryDate ? String(b.expiryDate).trim() : undefined,
+                enteredPhysicalQty: round4(Number(b.enteredPhysicalQty) || 0),
+                ...(mult > 0 ? { unitQty: round4(Number(b.unitQty) || 0) } : {}),
+                effectiveQty: round4(Number(b.effectiveQty) || 0),
+              }))
+          : undefined;
+
+        const prevEntry = prevEnteredByPid.get(raw.productId);
+        const prevFull = existingItems.find((x) => x && x.productId === raw.productId);
+        const prevBase =
+          typeof prevFull?.basePhysicalStock === "number"
+            ? Number(prevFull.basePhysicalStock)
+            : typeof prevEntry?.openingStock === "number"
+            ? Number(prevEntry.openingStock)
+            : 0;
+        const sysStock =
+          typeof raw.systemStock === "number"
+            ? Number(raw.systemStock)
+            : typeof prevEntry?.systemStock === "number"
+            ? Number(prevEntry.systemStock)
+            : typeof prevFull?.systemStock === "number"
+            ? Number(prevFull.systemStock)
+            : 0;
+
+        const oldAdded = prevEntry ? resolveItemAddedQty(prevEntry) : 0;
+        const qtyDelta = round4(addedQty - oldAdded);
+        const nextPhysicalClosing = existingIsDraft
+          ? round4(prevBase + addedQty)
+          : Math.max(
+              0,
+              round4(
+                prevEntry
+                  ? Number(prevEntry.physicalClosing ?? prevFull?.physicalClosing ?? oldAdded) + qtyDelta
+                  : Number(prevFull?.physicalClosing ?? 0) + addedQty
+              )
+            );
+        const nextVariance = round4(nextPhysicalClosing - sysStock);
+        const nextVarianceVal = round4(nextVariance * pricePerUnit);
+
+        const normItem = {
+          ...(prevFull && typeof prevFull === "object" ? prevFull : {}),
+          ...(prevEntry && typeof prevEntry === "object" ? prevEntry : {}),
+          productId: raw.productId,
+          productName: String(raw.productName || prevEntry?.productName || prevFull?.productName || ""),
+          category: String(raw.category || prevEntry?.category || prevFull?.category || "General"),
+          unit: String(raw.unit || prevEntry?.unit || prevFull?.unit || "unit"),
+          openingStock: existingIsDraft
+            ? prevBase
+            : typeof prevEntry?.openingStock === "number"
+            ? prevEntry.openingStock
+            : nextPhysicalClosing,
+          stockIn: Number(prevFull?.stockIn || 0),
+          stockOut: Number(prevFull?.stockOut || 0),
+          expectedClosing: Number(prevFull?.expectedClosing ?? nextPhysicalClosing),
+          basePhysicalStock: existingIsDraft ? prevBase : nextPhysicalClosing,
+          pendingAddQty: existingIsDraft ? addedQty : 0,
+          addedQty,
+          enteredPhysicalQty,
+          ...(mult > 0
+            ? {
+                unitQty,
+                packMultiplier: mult,
+                packSpec: raw.packSpec || prevEntry?.packSpec || prevFull?.packSpec || undefined,
+              }
+            : { unitQty: undefined, packMultiplier: undefined, packSpec: undefined }),
+          physicalClosing: nextPhysicalClosing,
+          systemStock: sysStock,
+          variance: nextVariance,
+          varianceVal: nextVarianceVal,
+          pricePerUnit,
+          consumption: Number(prevFull?.consumption || 0),
+          consumptionVal: Number(prevFull?.consumptionVal || 0),
+          expiryDate: primaryExpiry,
+          expiryDates: expiries.length > 0 ? expiries : undefined,
+          expiryBatches: normalizedBatches && normalizedBatches.length > 0 ? normalizedBatches : undefined,
+          isDraft: existingIsDraft,
+        };
+        cleanedIncoming.push(normItem);
+        nextEnteredByPid.set(raw.productId, normItem);
+      }
+
+      const totalAddedQty = round4(
+        cleanedIncoming.reduce((s, it) => s + (Number(it.addedQty) || 0), 0)
+      );
+      const totalAddedVal = round4(
+        cleanedIncoming.reduce(
+          (s, it) => s + (Number(it.addedQty) || 0) * (Number(it.pricePerUnit) || 0),
+          0
+        )
+      );
+
+      if (existingIsDraft) {
+        // Pure draft edit: update items & metadata in closing_stocks without touching live godown stock
+        const nextExtra = {
+          ...existingExtra,
+          status: "draft",
+          entryItems: cleanedIncoming,
+          enteredCount: cleanedIncoming.length,
+          totalAddedQty,
+          totalAddedVal,
+          editedAt,
+          editedBy,
+        };
+        await client.query(
+          `UPDATE closing_stocks SET items = $2, posted_at = $3, posted_by = $4, extra = $5 WHERE id = $1`,
+          [id, JSON.stringify(cleanedIncoming), editedAt, editedBy, JSON.stringify(nextExtra)]
+        );
+        updatedRecord = {
+          ...nextExtra,
+          id,
+          date,
+          companyId: getActiveCompanyId(),
+          godownId: existingGodown,
+          items: cleanedIncoming,
+          postedAt: editedAt,
+          postedBy: editedBy,
+          seqOrder: Number(existingRow.seq_order || 0),
+        };
+        return;
+      }
+
+      // Posted entry edit: compute exact per-product stock deltas & expiry changes
+      const allAffectedPids = Array.from(
+        new Set([...prevEnteredByPid.keys(), ...nextEnteredByPid.keys()])
+      );
+      const changes: Array<{
+        productId: string;
+        productName?: string;
+        unit?: string;
+        qtyDelta: number;
+        pricePerUnit?: number;
+        expiryDate?: string;
+        expiryDates?: string[];
+        hasExpiryChange?: boolean;
+      }> = [];
+
+      for (const pid of allAffectedPids) {
+        const oldIt = prevEnteredByPid.get(pid);
+        const newIt = nextEnteredByPid.get(pid);
+        const oldAdded = oldIt ? resolveItemAddedQty(oldIt) : 0;
+        const newAdded = newIt ? resolveItemAddedQty(newIt) : 0;
+        const qtyDelta = round4(newAdded - oldAdded);
+        const oldExp = normExpiries(oldIt);
+        const newExp = normExpiries(newIt);
+        const hasExpiryChange = oldExp.join(",") !== newExp.join(",");
+
+        if (Math.abs(qtyDelta) > 1e-6 || hasExpiryChange) {
+          changes.push({
+            productId: pid,
+            productName: newIt?.productName || oldIt?.productName,
+            unit: newIt?.unit || oldIt?.unit,
+            qtyDelta,
+            pricePerUnit: Number(newIt?.pricePerUnit ?? oldIt?.pricePerUnit ?? 0),
+            expiryDate: newExp[0] || undefined,
+            expiryDates: newExp,
+            hasExpiryChange,
+          });
+        }
+      }
+
+      if (existingGodown !== "all" && changes.length > 0) {
+        syncedProducts = await Database.applyPhysicalStockHistoryEdits(client, {
+          date,
+          godownId: existingGodown,
+          changes,
+        });
+      }
+
+      const syncedByPid = new Map(syncedProducts.map((sp) => [sp.productId, sp]));
+
+      // Reflect synced godownBreakdown onto edited entryItems
+      const finalEntryItems = cleanedIncoming.map((it) => {
+        const sp = syncedByPid.get(it.productId);
+        return sp ? { ...it, godownBreakdown: sp.godownStocks } : it;
+      });
+
+      // Merge updates into full items snapshot (preserving untouched monitored products)
+      const finalEntryByPid = new Map(finalEntryItems.map((it) => [it.productId, it]));
+      const seenPids = new Set<string>();
+      const finalAllItems: any[] = [];
+
+      for (const fullIt of existingItems) {
+        if (!fullIt || !fullIt.productId) continue;
+        const pid = fullIt.productId;
+        seenPids.add(pid);
+
+        if (finalEntryByPid.has(pid)) {
+          const edited = finalEntryByPid.get(pid)!;
+          const sp = syncedByPid.get(pid);
+          const nextTargetG = sp?.godownStocks?.[existingGodown];
+          finalAllItems.push({
+            ...fullIt,
+            ...edited,
+            openingStock: edited.physicalClosing,
+            basePhysicalStock: edited.physicalClosing,
+            pendingAddQty: 0,
+            ...(typeof nextTargetG === "number" ? { targetGodownStock: nextTargetG } : {}),
+            ...(sp ? { godownBreakdown: sp.godownStocks } : {}),
+            isDraft: false,
+          });
+        } else if (prevEnteredByPid.has(pid)) {
+          // Product was removed from this posted entry -> revert its added qty on the snapshot item
+          const oldEntry = prevEnteredByPid.get(pid)!;
+          const removedQty = resolveItemAddedQty(oldEntry);
+          const revertedPhysical = Math.max(0, round4((Number(fullIt.physicalClosing) || 0) - removedQty));
+          const sysStock = Number(fullIt.systemStock || 0);
+          const pricePerUnit = Number(fullIt.pricePerUnit || 0);
+          const nextVar = round4(revertedPhysical - sysStock);
+          const sp = syncedByPid.get(pid);
+          const nextTargetG = sp?.godownStocks?.[existingGodown];
+          finalAllItems.push({
+            ...fullIt,
+            openingStock: revertedPhysical,
+            basePhysicalStock: revertedPhysical,
+            pendingAddQty: 0,
+            addedQty: 0,
+            enteredPhysicalQty: 0,
+            unitQty: undefined,
+            physicalClosing: revertedPhysical,
+            variance: nextVar,
+            varianceVal: round4(nextVar * pricePerUnit),
+            ...(revertedPhysical <= 0
+              ? { expiryDate: undefined, expiryDates: undefined, expiryBatches: undefined }
+              : {}),
+            ...(typeof nextTargetG === "number" ? { targetGodownStock: nextTargetG } : {}),
+            ...(sp ? { godownBreakdown: sp.godownStocks } : {}),
+            isDraft: false,
+          });
+        } else {
+          finalAllItems.push(fullIt);
+        }
+      }
+
+      // Append any brand-new products added to this posted record
+      for (const addedIt of finalEntryItems) {
+        if (seenPids.has(addedIt.productId)) continue;
+        const sp = syncedByPid.get(addedIt.productId);
+        const nextTargetG = sp?.godownStocks?.[existingGodown];
+        finalAllItems.push({
+          ...addedIt,
+          openingStock: addedIt.physicalClosing,
+          basePhysicalStock: addedIt.physicalClosing,
+          pendingAddQty: 0,
+          ...(typeof nextTargetG === "number" ? { targetGodownStock: nextTargetG } : {}),
+          ...(sp ? { godownBreakdown: sp.godownStocks } : {}),
+          isDraft: false,
+        });
+      }
+
+      const nextExtra = {
+        ...existingExtra,
+        status: "posted",
+        entryItems: finalEntryItems,
+        enteredCount: finalEntryItems.length,
+        totalAddedQty,
+        totalAddedVal,
+        editedAt,
+        editedBy,
+      };
+
+      await client.query(
+        `UPDATE closing_stocks SET items = $2, extra = $3 WHERE id = $1`,
+        [id, JSON.stringify(finalAllItems), JSON.stringify(nextExtra)]
+      );
+
+      updatedRecord = {
+        ...nextExtra,
+        id,
+        date,
+        companyId: getActiveCompanyId(),
+        godownId: existingGodown,
+        items: finalAllItems,
+        postedAt: existingRow.posted_at || existingRow.created_at,
+        postedBy: existingRow.posted_by || "",
+        seqOrder: Number(existingRow.seq_order || 0),
+      };
+    });
+
+    if (notFound) {
+      return res.status(404).json({ error: "Physical stock history record not found." });
+    }
+
+    res.json({
+      record: updatedRecord,
+      syncedProducts,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 // ─── OFFERS & PROMOTIONAL SCHEMES ────────────────────────────────────────────
 router.get("/offers", async (_req, res) => {
   try {
