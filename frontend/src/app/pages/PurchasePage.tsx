@@ -1195,31 +1195,83 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     return matches.length > 0 ? matches : availableGodowns;
   }, [godown, availableGodowns]);
 
-  // Autocomplete suggestions (Shows all products on focus/blank, or matches starting/containing string)
-  const suggestions = useMemo(() => {
+  // O(1) product lookup maps & memoized Select option arrays (eliminates O(K*P) <option> re-creation on every keystroke)
+  const productById = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const p of products || []) {
+      if (p?.id) map.set(p.id, p);
+    }
+    return map;
+  }, [products]);
+
+  const productByLowerName = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const p of products || []) {
+      if (p?.name) map.set(p.name.toLowerCase().trim(), p);
+    }
+    return map;
+  }, [products]);
+
+  const productSelectOptions = useMemo(
+    () => (products || []).filter((p) => p && p.id).map((p) => ({ value: p.id, label: `${p.name} (${p.category})` })),
+    [products]
+  );
+
+  const companyGodownSelectOptions = useMemo(
+    () =>
+      companyGodownsList.map((g) => ({
+        value: g,
+        label: g.toLowerCase().startsWith("godown") ? g : `Godown ${g}`,
+      })),
+    [companyGodownsList]
+  );
+
+  // Pre-expand & pre-sort catalog ONCE per catalog/category change (never re-expands on productSearch keystrokes)
+  const expandedCatalogSuggestions = useMemo(() => {
     let rawList = products || [];
     if (selectedCategory && selectedCategory !== "ALL") {
-      rawList = rawList.filter(p => (p.category || "").toLowerCase() === selectedCategory.toLowerCase());
+      const catLower = selectedCategory.toLowerCase();
+      rawList = rawList.filter(p => (p.category || "").toLowerCase() === catLower);
     }
-    const expanded = expandProductsToPackingSuggestions(rawList, true);
+    return expandProductsToPackingSuggestions(rawList, true).sort((a, b) =>
+      (a.displayName || "").localeCompare(b.displayName || "")
+    );
+  }, [products, selectedCategory]);
 
+  // Autocomplete suggestions (fast single-pass filter over already-expanded & sorted catalog)
+  const suggestions = useMemo(() => {
     const trimmed = productSearch.trim();
-    if (!trimmed || (activeProduct && (trimmed.toLowerCase() === activeProduct.name.toLowerCase() || expanded.some(item => item.product.id === activeProduct.id && item.displayName.toLowerCase() === trimmed.toLowerCase())))) {
-      return [...expanded].sort((a, b) => (a.displayName || "").localeCompare(b.displayName || ""));
+    const trimmedLower = trimmed.toLowerCase();
+    if (
+      !trimmed ||
+      (activeProduct &&
+        (trimmedLower === activeProduct.name.toLowerCase() ||
+          expandedCatalogSuggestions.some(
+            item => item.product.id === activeProduct.id && item.displayName.toLowerCase() === trimmedLower
+          )))
+    ) {
+      return expandedCatalogSuggestions;
     }
-    const q = trimmed.toLowerCase();
-    const startsWith = expanded.filter(item => item && item.displayName && item.displayName.toLowerCase().startsWith(q))
-                               .sort((a, b) => (a.displayName || "").localeCompare(b.displayName || ""));
-    const includes = expanded.filter(item => item && item.displayName && !item.displayName.toLowerCase().startsWith(q) && (
-      item.displayName.toLowerCase().includes(q) ||
-      item.product.name.toLowerCase().includes(q) ||
-      (item.product.category && item.product.category.toLowerCase().includes(q)) ||
-      (item.product.itemCode && item.product.itemCode.toLowerCase().includes(q)) ||
-      (item.product.unit && item.product.unit.toLowerCase().includes(q)) ||
-      (item.packingType && item.packingType.toLowerCase().includes(q))
-    )).sort((a, b) => (a.displayName || "").localeCompare(b.displayName || ""));
+    const startsWith: typeof expandedCatalogSuggestions = [];
+    const includes: typeof expandedCatalogSuggestions = [];
+    for (const item of expandedCatalogSuggestions) {
+      if (!item || !item.displayName) continue;
+      const dispLower = item.displayName.toLowerCase();
+      if (dispLower.startsWith(trimmedLower)) {
+        startsWith.push(item);
+      } else if (
+        dispLower.includes(trimmedLower) ||
+        item.product.name.toLowerCase().includes(trimmedLower) ||
+        (item.product.category && item.product.category.toLowerCase().includes(trimmedLower)) ||
+        (item.product.itemCode && item.product.itemCode.toLowerCase().includes(trimmedLower)) ||
+        (item.product.unit && item.product.unit.toLowerCase().includes(trimmedLower)) ||
+        (item.packingType && item.packingType.toLowerCase().includes(trimmedLower))
+      ) {
+        includes.push(item);
+      }
+    }
     return [...startsWith, ...includes];
-  }, [productSearch, products, selectedCategory, activeProduct]);
+  }, [productSearch, expandedCatalogSuggestions, activeProduct]);
 
   // Autofill rate, GST % and godown on product change
   useEffect(() => {
@@ -3104,7 +3156,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                 />
                 {showSuggestions && suggestions.length > 0 && (
                   <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[380px] overflow-y-auto bg-card border-2 border-rose-500/35 rounded-lg shadow-2xl z-40 font-sans text-sm divide-y divide-border/50">
-                    {suggestions.map((item, idx) => (
+                    {suggestions.slice(0, 60).map((item, idx) => (
                       <button
                         key={item.id}
                         type="button"
@@ -3368,11 +3420,24 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                     </tr>
                   ) : (
                     cartItems.map((item, idx) => {
-                      const prod = products.find(p => p && p.id === item.productId)
-                        || (item.productName ? products.find(p => p && p.name.toLowerCase().trim() === item.productName!.toLowerCase().trim()) : undefined);
+                      const prod = productById.get(item.productId)
+                        || (item.productName ? productByLowerName.get(item.productName.toLowerCase().trim()) : undefined);
                       const effectiveProductId = prod?.id || item.productId || "";
                       const fallbackProductLabel = item.productName || prod?.name || item.productId || "Unknown Product";
                       const isEditingThisRow = editingCartIdx === idx;
+                      const rowProductOptions = prod
+                        ? productSelectOptions
+                        : [{ value: effectiveProductId, label: fallbackProductLabel }, ...productSelectOptions];
+                      const rowGodownOptions =
+                        item.godown && !companyGodownsList.includes(item.godown)
+                          ? [
+                              {
+                                value: item.godown,
+                                label: item.godown.toLowerCase().startsWith("godown") ? item.godown : `Godown ${item.godown}`,
+                              },
+                              ...companyGodownSelectOptions,
+                            ]
+                          : companyGodownSelectOptions;
                       return (
                         <tr
                           key={idx}
@@ -3397,32 +3462,18 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                             <Select
                               value={effectiveProductId}
                               title={prod ? `${prod.name} (${prod.category})` : fallbackProductLabel}
+                              options={rowProductOptions}
                               onChange={e => handleUpdateCartItem(idx, { productId: e.target.value })}
                               className="w-full min-w-[210px] bg-secondary/25 font-bold text-foreground text-xs focus:bg-background border border-border/60 hover:border-border rounded px-2 py-0.5 cursor-pointer"
-                            >
-                              {!prod && (
-                                <option value={effectiveProductId} className="bg-card text-foreground">
-                                  {fallbackProductLabel}
-                                </option>
-                              )}
-                              {products.map(p => (
-                                <option key={p.id} value={p.id} className="bg-card text-foreground">{p.name} ({p.category})</option>
-                              ))}
-                            </Select>
+                            />
                           </td>
                           <td className="px-2 py-1 text-center">
                             <Select
                               value={item.godown}
+                              options={rowGodownOptions}
                               onChange={e => handleUpdateCartItem(idx, { godown: e.target.value as Godown })}
                               className="tabular-nums font-bold text-foreground text-xs bg-secondary/60 border border-border/80 rounded px-1.5 py-0.5 cursor-pointer"
-                            >
-                              {Array.from(new Set([item.godown, ...companyGodownsList].filter(Boolean))).map(g => {
-                                const gTitle = g.toLowerCase().startsWith("godown") ? g : `Godown ${g}`;
-                                return (
-                                  <option key={g} value={g}>{gTitle}</option>
-                                );
-                              })}
-                            </Select>
+                            />
                           </td>
                           <td className="px-2 py-1 text-center tabular-nums font-semibold text-muted-foreground text-xs">
                             {item.packingType || "Standard"}

@@ -623,7 +623,10 @@ router.delete("/costing/:id", async (req, res) => {
 });
 
 // ─── DAY END REPORTS ─────────────────────────────────────────────────────────
+const dayEndTableEnsured = new Set<string>();
 async function ensureDayEndTable() {
+  const companyId = getActiveCompanyId();
+  if (dayEndTableEnsured.has(companyId)) return;
   await pool.query(`
     CREATE TABLE IF NOT EXISTS day_end_reports (
       id TEXT PRIMARY KEY,
@@ -637,6 +640,7 @@ async function ensureDayEndTable() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+  dayEndTableEnsured.add(companyId);
 }
 
 router.get("/day-end", async (req, res) => {

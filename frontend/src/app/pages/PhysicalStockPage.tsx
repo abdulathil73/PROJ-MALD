@@ -100,7 +100,28 @@ function PhysicalStockPage({
     }
   }, [allGodowns, godown]);
 
-  const selectedProduct = products.find((p) => p && p.id === productId);
+  const selectedProduct = useMemo(
+    () => products.find((p) => p && p.id === productId),
+    [products, productId]
+  );
+  const productSelectOptions = useMemo(
+    () => [
+      { value: "", label: "Choose product..." },
+      ...products.map((p) => ({
+        value: p.id,
+        label: `${p.name} (Book stock: ${p.stock} ${p.unit})`,
+      })),
+    ],
+    [products]
+  );
+  const godownSelectOptions = useMemo(
+    () =>
+      allGodowns.map((g) => ({
+        value: g.code,
+        label: formatGodownOptionLabel(g),
+      })),
+    [allGodowns]
+  );
   const currentStock = selectedProduct ? getProductStockForGodown(selectedProduct, godown) : 0;
   const godownBreakdown = useMemo(
     () => getProductGodownBreakdown(selectedProduct, allGodowns),
@@ -200,16 +221,10 @@ function PhysicalStockPage({
             <Select
               value={productId}
               onChange={(e) => setProductId(e.target.value)}
+              options={productSelectOptions}
               required
               className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-ring font-medium"
-            >
-              <option value="">Choose product...</option>
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} (Book stock: {p.stock} {p.unit})
-                </option>
-              ))}
-            </Select>
+            />
           </div>
 
           {selectedProduct && godownBreakdown.length > 0 && (
@@ -248,14 +263,9 @@ function PhysicalStockPage({
               <Select
                 value={godown}
                 onChange={(e) => setGodown(e.target.value as Godown)}
+                options={godownSelectOptions}
                 className="w-full px-3 py-2 border border-border rounded-md bg-input-background text-foreground text-base sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-ring"
-              >
-                {allGodowns.map((g) => (
-                  <option key={g.code} value={g.code}>
-                    {formatGodownOptionLabel(g)}
-                  </option>
-                ))}
-              </Select>
+              />
               {selectedProduct && (
                 <span className="text-xs text-muted-foreground tabular-nums mt-1 block">
                   System book stock:{" "}

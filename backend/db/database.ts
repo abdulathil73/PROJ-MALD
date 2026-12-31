@@ -153,12 +153,20 @@ async function assertServerCustomerCreditLimit(
   const targetKey = normalizeServerPartnerName(params.partnerName);
   if (!targetKey) return;
 
-  const custRes = await dbClient.query(
-    `SELECT id, name, credit_limit_amount FROM customers`
+  let custRes = await dbClient.query(
+    `SELECT id, name, credit_limit_amount FROM customers WHERE LOWER(TRIM(name)) = $1 LIMIT 1`,
+    [targetKey]
   );
-  const matchedCustomer = (custRes.rows || []).find(
-    (c: any) => normalizeServerPartnerName(c?.name) === targetKey
-  );
+  let matchedCustomer = custRes.rows?.[0];
+  if (!matchedCustomer && /\s/.test(targetKey)) {
+    // Fallback for multi-space normalization edge cases
+    const allCustRes = await dbClient.query(
+      `SELECT id, name, credit_limit_amount FROM customers WHERE COALESCE(credit_limit_amount, 0) > 0`
+    );
+    matchedCustomer = (allCustRes.rows || []).find(
+      (c: any) => normalizeServerPartnerName(c?.name) === targetKey
+    );
+  }
   if (!matchedCustomer) return;
 
   const creditLimit = roundMoneyServer(Math.max(0, Number(matchedCustomer.credit_limit_amount || 0)));
@@ -185,30 +193,172 @@ async function assertServerCustomerCreditLimit(
   }
 }
 
-async function fetchEntriesWithChildren(dbClient: QueryRunner): Promise<StockEntry[]> {
-  const [entryRes, itemRes, payRes] = await Promise.all([
-    dbClient.query(`SELECT * FROM stock_entries ORDER BY seq_order ASC`),
-    dbClient.query(`SELECT * FROM invoice_items ORDER BY id ASC`),
-    dbClient.query(`SELECT * FROM entry_payments ORDER BY id ASC`),
-  ]);
+async function fetchEntriesWithChildren(
+  dbClient: QueryRunner,
+  options?: { includePayments?: boolean }
+): Promise<StockEntry[]> {
+  const includePayments = options?.includePayments !== false;
+  const isPool = dbClient === pool;
+  let entryRows: any[];
+  let itemRows: any[];
+  let payRows: any[] = [];
+
+  if (isPool) {
+    const queries: Promise<any>[] = [
+      dbClient.query(`SELECT * FROM stock_entries ORDER BY seq_order ASC`),
+      dbClient.query(`SELECT * FROM invoice_items ORDER BY id ASC`),
+    ];
+    if (includePayments) {
+      queries.push(dbClient.query(`SELECT * FROM entry_payments ORDER BY id ASC`));
+    }
+    const [entryRes, itemRes, payRes] = await Promise.all(queries);
+    entryRows = entryRes.rows;
+    itemRows = itemRes.rows;
+    payRows = payRes ? payRes.rows : [];
+  } else {
+    // Never run Promise.all concurrently on a single pg.PoolClient inside a transaction
+    entryRows = (await dbClient.query(`SELECT * FROM stock_entries ORDER BY seq_order ASC`)).rows;
+    itemRows = (await dbClient.query(`SELECT * FROM invoice_items ORDER BY id ASC`)).rows;
+    if (includePayments) {
+      payRows = (await dbClient.query(`SELECT * FROM entry_payments ORDER BY id ASC`)).rows;
+    }
+  }
 
   const itemsByEntry = new Map<string, InvoiceItem[]>();
-  for (const r of itemRes.rows) {
+  for (const r of itemRows) {
     const list = itemsByEntry.get(r.entry_id) || [];
     list.push(rowToItem(r));
     itemsByEntry.set(r.entry_id, list);
   }
 
   const paysByEntry = new Map<string, { method: "cash" | "card" | "transfer" | "credit"; amount: number }[]>();
-  for (const r of payRes.rows) {
+  for (const r of payRows) {
     const list = paysByEntry.get(r.entry_id) || [];
     list.push({ method: r.method, amount: Number(r.amount || 0) });
     paysByEntry.set(r.entry_id, list);
   }
 
-  return entryRes.rows.map((r) =>
+  return entryRows.map((r) =>
     rowToEntry(r, itemsByEntry.get(r.id) || [], paysByEntry.get(r.id) || [])
   );
+}
+
+async function batchUpdateProductStocks(
+  client: QueryRunner,
+  updates: Array<{ id: string; godownStocks: Record<string, number>; stock: number }>
+): Promise<void> {
+  if (!updates || updates.length === 0) return;
+  if (updates.length === 1) {
+    const u = updates[0];
+    await client.query(`UPDATE products SET godown_stocks = $2, stock = $3 WHERE id = $1`, [
+      u.id,
+      JSON.stringify(u.godownStocks),
+      u.stock,
+    ]);
+    return;
+  }
+  const ids = updates.map((u) => u.id);
+  const stocksJson = updates.map((u) => JSON.stringify(u.godownStocks));
+  const totals = updates.map((u) => u.stock);
+  await client.query(
+    `UPDATE products AS p
+     SET godown_stocks = v.gs::jsonb, stock = v.st
+     FROM UNNEST($1::text[], $2::text[], $3::double precision[]) AS v(id, gs, st)
+     WHERE p.id = v.id`,
+    [ids, stocksJson, totals]
+  );
+}
+
+async function batchInsertEntryRows(client: pg.PoolClient, entries: StockEntry[]): Promise<void> {
+  if (!entries || entries.length === 0) return;
+  const CHUNK = 100;
+  for (let start = 0; start < entries.length; start += CHUNK) {
+    const chunk = entries.slice(start, start + CHUNK);
+    const values: any[] = [];
+    const placeholders = chunk.map((entry, idx) => {
+      const b = idx * 28;
+      values.push(
+        entry.id,
+        entry.productId || "",
+        entry.godown || "",
+        entry.type,
+        Number(entry.quantity || 0),
+        Number(entry.pricePerUnit || 0),
+        entry.date,
+        entry.dueDate || null,
+        entry.expiryDate || null,
+        entry.partner || "",
+        entry.note || "",
+        entry.subType || null,
+        entry.paymentType || "cash",
+        entry.partnerAddress || "",
+        entry.partnerPhone || "",
+        entry.partnerGST || "",
+        Number(entry.gstPercent || 0),
+        Number(entry.subTotal || 0),
+        Number(entry.grandTotal || 0),
+        entry.invoiceNo || null,
+        entry.deliveryStatus || "not_delivered",
+        JSON.stringify(entry.godownDeliveryStatus || {}),
+        JSON.stringify(entry.productDeliveryStatus || {}),
+        entry.billedInvoiceNo || null,
+        entry.isBilled !== undefined ? Boolean(entry.isBilled) : null,
+        Number((entry as any).paidAmount || 0),
+        Boolean((entry as any).isPaid),
+        JSON.stringify(pickExtra(entry as any, ENTRY_KNOWN_KEYS))
+      );
+      const cols: string[] = [];
+      for (let c = 1; c <= 28; c++) cols.push(`$${b + c}`);
+      return `(${cols.join(",")})`;
+    });
+    await client.query(
+      `INSERT INTO stock_entries (
+        id, product_id, godown, type, quantity, price_per_unit, date, due_date, expiry_date,
+        partner, note, sub_type, payment_type, partner_address, partner_phone, partner_gst,
+        gst_percent, sub_total, grand_total, invoice_no, delivery_status,
+        godown_delivery_status, product_delivery_status, billed_invoice_no, is_billed,
+        paid_amount, is_paid, extra
+      ) VALUES ${placeholders.join(", ")}`,
+      values
+    );
+  }
+
+  const flatItems: Array<{ entryId: string; item: InvoiceItem }> = [];
+  for (const entry of entries) {
+    if (entry.items && entry.items.length > 0) {
+      for (const item of entry.items) flatItems.push({ entryId: entry.id, item });
+    }
+  }
+  const ITEM_CHUNK = 200;
+  for (let start = 0; start < flatItems.length; start += ITEM_CHUNK) {
+    const chunk = flatItems.slice(start, start + ITEM_CHUNK);
+    const values: any[] = [];
+    const placeholders = chunk.map(({ entryId, item }, idx) => {
+      const base = idx * 12;
+      values.push(
+        entryId,
+        item.productId || "",
+        item.godown || "",
+        Number(item.quantity || 0),
+        Number(item.pricePerUnit || 0),
+        Number(item.gstPercent || 0),
+        Number(item.subTotal || 0),
+        Number(item.grandTotal || 0),
+        item.expiryDate || null,
+        item.buyPrice !== undefined && item.buyPrice !== null ? Number(item.buyPrice) : null,
+        item.deliveryStatus || "",
+        JSON.stringify(pickExtra(item as any, ITEM_KNOWN_KEYS))
+      );
+      return `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11},$${base + 12})`;
+    });
+    await client.query(
+      `INSERT INTO invoice_items (
+        entry_id, product_id, godown, quantity, price_per_unit, gst_percent,
+        sub_total, grand_total, expiry_date, buy_price, delivery_status, extra
+      ) VALUES ${placeholders.join(", ")}`,
+      values
+    );
+  }
 }
 
 async function batchInsertInvoiceItems(
@@ -422,9 +572,8 @@ export class Database {
       }
     }
 
-    const { rows: cntRows } = await client.query(`SELECT COUNT(*)::int AS cnt FROM products`);
     const newProduct: any = {
-      id: "p" + (cntRows[0].cnt + 1) + "_" + Math.random().toString(36).substring(2, 5),
+      id: productData.id || `p_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`,
       isPerishable: false,
       expiryDays: 0,
       buyPrice: 0,
@@ -468,29 +617,27 @@ export class Database {
       )
       .catch(() => {});
 
-    // Keep dedicated categories & units tables automatically synced when products are created
+    // Keep dedicated categories & units tables automatically synced when products are created (single indexed statement each)
     const catName = String(newProduct.category || "").trim();
     if (catName && catName.toLowerCase() !== "other") {
       try {
-        const dupCat = await client.query(`SELECT 1 FROM categories WHERE LOWER(TRIM(name)) = LOWER($1) LIMIT 1`, [catName]);
-        if (dupCat.rows.length === 0) {
-          await client.query(
-            `INSERT INTO categories (id, name, hsn_code, gst_rate, description, extra) VALUES ($1,$2,$3,$4,$5,$6)`,
-            [`cat_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, catName, "", Number(newProduct.gstPercent || 0), "", JSON.stringify({})]
-          );
-        }
+        await client.query(
+          `INSERT INTO categories (id, name, hsn_code, gst_rate, description, extra)
+           SELECT $1, $2, $3, $4, $5, $6
+           WHERE NOT EXISTS (SELECT 1 FROM categories WHERE LOWER(TRIM(name)) = LOWER($2))`,
+          [`cat_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, catName, "", Number(newProduct.gstPercent || 0), "", JSON.stringify({})]
+        );
       } catch {}
     }
     const unitShort = String(newProduct.unit || "").trim();
     if (unitShort) {
       try {
-        const dupUnit = await client.query(`SELECT 1 FROM units WHERE LOWER(TRIM(short_name)) = LOWER($1) LIMIT 1`, [unitShort]);
-        if (dupUnit.rows.length === 0) {
-          await client.query(
-            `INSERT INTO units (id, short_name, full_name, decimal_places, extra) VALUES ($1,$2,$3,$4,$5)`,
-            [`u_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, unitShort, unitShort, unitShort.toLowerCase() === "kg" ? 2 : 0, JSON.stringify({})]
-          );
-        }
+        await client.query(
+          `INSERT INTO units (id, short_name, full_name, decimal_places, extra)
+           SELECT $1, $2, $3, $4, $5
+           WHERE NOT EXISTS (SELECT 1 FROM units WHERE LOWER(TRIM(short_name)) = LOWER($2))`,
+          [`u_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, unitShort, unitShort, unitShort.toLowerCase() === "kg" ? 2 : 0, JSON.stringify({})]
+        );
       } catch {}
     }
 
@@ -506,7 +653,7 @@ export class Database {
   static async getProductsWithStocks(): Promise<(Product & { stock: number; godownStocks: Record<string, number> })[]> {
     const [products, entries] = await Promise.all([
       this.getProducts(),
-      this.getEntries(),
+      fetchEntriesWithChildren(pool, { includePayments: false }),
     ]);
     const stockIndex = buildStockIndexFromEntries(entries, products);
     return products.map((p) => {
@@ -738,7 +885,7 @@ export class Database {
     const normalizeGodownKey = (raw?: string | null): string =>
       String(raw ?? "").trim().replace(/^Godown\s+/i, "").trim().toUpperCase();
 
-    const allEntries = await fetchEntriesWithChildren(client as any);
+    const allEntries = await fetchEntriesWithChildren(client as any, { includePayments: false });
     const entriesToDelete = collectPurchaseCascadeDeleteEntries(allEntries, idOrInvoiceNo);
     if (entriesToDelete.length === 0) {
       return {
@@ -797,6 +944,13 @@ export class Database {
     if (affectedProductIds.size > 0) {
       const prodIdsArr = Array.from(affectedProductIds);
       const prodRes = await client.query(`SELECT * FROM products WHERE id = ANY($1::text[])`, [prodIdsArr]);
+      const deletedLinkedBases = new Set<string>();
+      for (const e of allEntries) {
+        const inv = String(e.invoiceNo || "").trim();
+        if (inv.startsWith("DN-")) deletedLinkedBases.add(inv.slice(3));
+        if (inv.startsWith("GRN-")) deletedLinkedBases.add(inv.slice(4));
+      }
+      const productStockUpdates: Array<{ id: string; godownStocks: Record<string, number>; stock: number }> = [];
       for (const row of prodRes.rows) {
         const prod = rowToProduct(row);
         const existingG: Record<string, number> =
@@ -839,12 +993,6 @@ export class Database {
 
         // Also compute packed effective delta from deleted stock-affecting entries (deduplicated identically
         // to buildStockIndexFromEntries so a Purchase Bill + its linked GRN never double-subtract stock)
-        const deletedLinkedBases = new Set<string>();
-        for (const e of allEntries) {
-          const inv = String(e.invoiceNo || "").trim();
-          if (inv.startsWith("DN-")) deletedLinkedBases.add(inv.slice(3));
-          if (inv.startsWith("GRN-")) deletedLinkedBases.add(inv.slice(4));
-        }
         const effectiveRemovedByNorm = new Map<string, number>();
         for (const e of entriesToDelete) {
           const sub = String(e.subType || "").toLowerCase().trim();
@@ -902,13 +1050,11 @@ export class Database {
           const totalStock = round4(
             Object.values(nextGodownStocks).reduce((sum, v) => sum + Number(v || 0), 0)
           );
-          await client.query(
-            `UPDATE products SET godown_stocks = $2, stock = $3 WHERE id = $1`,
-            [prod.id, JSON.stringify(nextGodownStocks), totalStock]
-          );
+          productStockUpdates.push({ id: prod.id, godownStocks: nextGodownStocks, stock: totalStock });
           updatedProductIds.push(prod.id);
         }
       }
+      await batchUpdateProductStocks(client, productStockUpdates);
     }
 
     return {
@@ -1536,6 +1682,7 @@ export class Database {
           return acc;
         };
 
+        const productUpdates: Array<{ id: string; godownStocks: Record<string, number>; stock: number }> = [];
         for (const prod of affectedProducts) {
           const existingG: Record<string, number> =
             prod.godownStocks && typeof prod.godownStocks === "object" ? { ...prod.godownStocks } : {};
@@ -1566,13 +1713,10 @@ export class Database {
 
           if (changed) {
             const totalStock = round4(Object.values(nextG).reduce((s, v) => s + Number(v || 0), 0));
-            await client.query(`UPDATE products SET godown_stocks = $2, stock = $3 WHERE id = $1`, [
-              prod.id,
-              JSON.stringify(nextG),
-              totalStock,
-            ]);
+            productUpdates.push({ id: prod.id, godownStocks: nextG, stock: totalStock });
           }
         }
+        await batchUpdateProductStocks(client, productUpdates);
       }
     }
 
@@ -1617,10 +1761,8 @@ export class Database {
       // Serialize concurrent stock checks and invoice number generation
       await client.query(`SELECT pg_advisory_xact_lock(7301)`).catch(() => {});
 
-      const [prodRes, entries] = await Promise.all([
-        client.query(`SELECT * FROM products`),
-        fetchEntriesWithChildren(client),
-      ]);
+      const prodRes = await client.query(`SELECT * FROM products`);
+      const entries = await fetchEntriesWithChildren(client);
       const products = prodRes.rows.map(rowToProduct);
 
       // Guard against duplicate supplier invoice submissions inside transaction
@@ -2410,11 +2552,11 @@ export class Database {
     const round4 = (n: number) => Math.round(n * 10000) / 10000;
     const makeAdjId = (productId: string) => `phys_adj_${params.date}_${targetGodown}_${productId}`;
 
-    // Read current state sequentially on the transaction client to detect changed items accurately
+    // Read current state sequentially on the transaction client to detect changed items accurately (skipping unused entry_payments)
     const prodRowsRes = await client.query(`SELECT * FROM products WHERE id = ANY($1::text[])`, [
       validItems.map((i) => i.productId),
     ]);
-    const beforeEntries = await fetchEntriesWithChildren(client);
+    const beforeEntries = await fetchEntriesWithChildren(client, { includePayments: false });
     const prodById = new Map<string, Product>();
     for (const r of prodRowsRes.rows) {
       const p = rowToProduct(r);
@@ -2455,11 +2597,14 @@ export class Database {
     const adjIdsToClear = itemsToProcess.map((it) => makeAdjId(it.productId));
     await client.query(`DELETE FROM stock_entries WHERE id = ANY($1::text[])`, [adjIdsToClear]);
 
-    // Recompute entries index without those replaced same-day adjustment rows
-    const cleanedEntries = beforeEntries.filter((e) => !adjIdsToClear.includes(e.id));
+    // Recompute entries index without those replaced same-day adjustment rows (O(E) via Set)
+    const adjIdsSet = new Set(adjIdsToClear);
+    const cleanedEntries = beforeEntries.filter((e) => !adjIdsSet.has(e.id));
     const stockIndex = buildStockIndexFromEntries(cleanedEntries, prodById);
 
     const updatedProducts: Array<{ productId: string; godown: string; stock: number; godownStocks: Record<string, number> }> = [];
+    const adjEntriesToInsert: StockEntry[] = [];
+    const productUpdatesToBatch: Array<{ id: string; godownStocks: Record<string, number>; stock: number }> = [];
 
     for (const item of itemsToProcess) {
       const prod: any = prodById.get(item.productId);
@@ -2535,10 +2680,10 @@ export class Database {
           ],
           ...(validExpiries.length > 0 ? { expiryDates: validExpiries } : {}),
         };
-        await insertEntryRow(client, adjEntry);
+        adjEntriesToInsert.push(adjEntry);
       }
 
-      // Update products.godown_stocks and products.stock
+      // Compute updated products.godown_stocks and products.stock
       const nextGodownStocks: Record<string, number> = {};
       const existingG: Record<string, number> =
         prod.godownStocks && typeof prod.godownStocks === "object" ? prod.godownStocks : {};
@@ -2559,10 +2704,11 @@ export class Database {
         Object.values(nextGodownStocks).reduce((sum, val) => sum + Number(val || 0), 0)
       );
 
-      await client.query(
-        `UPDATE products SET godown_stocks = $2, stock = $3 WHERE id = $1`,
-        [prod.id, JSON.stringify(nextGodownStocks), totalStock]
-      );
+      productUpdatesToBatch.push({
+        id: prod.id,
+        godownStocks: nextGodownStocks,
+        stock: totalStock,
+      });
 
       updatedProducts.push({
         productId: prod.id,
@@ -2571,6 +2717,12 @@ export class Database {
         godownStocks: nextGodownStocks,
       });
     }
+
+    // Batch-write all adjustment entries, items, and product stock updates (3 queries instead of 3N)
+    if (adjEntriesToInsert.length > 0) {
+      await batchInsertEntryRows(client, adjEntriesToInsert);
+    }
+    await batchUpdateProductStocks(client, productUpdatesToBatch);
 
     return updatedProducts;
   }

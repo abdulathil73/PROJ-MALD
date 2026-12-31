@@ -159,6 +159,46 @@ function PageLoadingSkeleton() {
 export { isRemovedProduct } from "./utils/storageBootstrap";
 export { getPackingMultiplier, getProductRecordedBuyPrice, formatPackedStock } from "./packingUtils";
 
+const EMPTY_ANALYTICS = {
+  revenue: 0,
+  cost: 0,
+  profit: 0,
+  godownStats: [] as Array<{ godown: Godown; totalIn: number; totalOut: number; current: number; uniqueProducts: number }>,
+  productPL: {} as Record<string, { revenue: number; cost: number; profit: number; sold: number; stock: number }>,
+};
+
+// Coalesced idle localStorage writer so serializing large arrays (entries/products/vouchers) never blocks UI interactions
+const pendingStorageWrites = new Map<string, any>();
+let storageFlushTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleIdleStorageWrite(key: string, data: any) {
+  pendingStorageWrites.set(key, data);
+  if (storageFlushTimer !== null) return;
+  storageFlushTimer = setTimeout(() => {
+    storageFlushTimer = null;
+    const batch = Array.from(pendingStorageWrites.entries());
+    pendingStorageWrites.clear();
+    for (const [k, v] of batch) {
+      try {
+        localStorage.setItem(k, JSON.stringify(v));
+      } catch {}
+    }
+  }, 60);
+}
+
+const ANALYTICS_PAGES = new Set([
+  "dashboard",
+  "godowns",
+  "godown-hub",
+  "inventory-godowns",
+  "pl",
+  "reports",
+]);
+
+function pageNeedsAnalytics(p: string): boolean {
+  if (!p || ANALYTICS_PAGES.has(p) || p.startsWith("reports-")) return true;
+  return false;
+}
+
 export default function App() {
   const [activeCompanyId, setActiveCompanyId] = useState<string>(() => {
     const saved = localStorage.getItem("active_company_id") || "city_sales";
@@ -1131,7 +1171,7 @@ export default function App() {
         .filter(p => p && p.name && (serverProds !== null || !isRemovedProduct(p)))
         .map(p => normalizeProductGodowns(p));
       setProducts(finalProds);
-      localStorage.setItem(keyProd, JSON.stringify(finalProds));
+      scheduleIdleStorageWrite(keyProd, finalProds);
       if (serverProds !== null && finalProds.length === 0) {
         localStorage.removeItem("trading_app_products");
       }
@@ -1151,7 +1191,7 @@ export default function App() {
           companyId: (e as any).companyId || activeCompanyId,
         }));
       setEntries(finalEntries);
-      localStorage.setItem(keyEntries, JSON.stringify(finalEntries));
+      scheduleIdleStorageWrite(keyEntries, finalEntries);
       if (serverEntries !== null && finalEntries.length === 0) {
         localStorage.removeItem("trading_app_stock_entries");
       }
@@ -1165,7 +1205,7 @@ export default function App() {
               return saved ? JSON.parse(saved) : [];
             })();
       setVouchers(finalVouchers);
-      localStorage.setItem(keyVouchers, JSON.stringify(finalVouchers));
+      scheduleIdleStorageWrite(keyVouchers, finalVouchers);
       if (serverVouchers !== null && finalVouchers.length === 0) {
         localStorage.removeItem("trading_app_vouchers");
       }
@@ -2145,8 +2185,7 @@ export default function App() {
     unblacklistProduct(newProduct.id, cleanName);
     const updated = [newProduct, ...products.filter(p => p.id !== newProduct.id)];
     setProducts(updated);
-
-    localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(updated));
+    scheduleIdleStorageWrite(`company_${activeCompanyId}_products`, updated);
 
     try {
       const res = await fetch("/api/products", {
@@ -2156,7 +2195,7 @@ export default function App() {
       });
       if (!res.ok) {
         setProducts(prevProducts);
-        localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(prevProducts));
+        scheduleIdleStorageWrite(`company_${activeCompanyId}_products`, prevProducts);
         const errBody = await res.json().catch(() => ({}));
         toast.error(errBody?.error || `Server failed to save product: ${res.statusText}`, {
           id: "duplicate-product-error",
@@ -2165,9 +2204,12 @@ export default function App() {
       }
       const savedProd = await res.json().catch(() => newProduct);
       unblacklistProduct(savedProd.id, savedProd.name);
-      const synced = [savedProd, ...prevProducts.filter(p => p.id !== savedProd.id && p.id !== newProduct.id)];
-      setProducts(synced);
-      localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(synced));
+      // Skip redundant second full-state replacement when server echoed the exact same item ID and name
+      if (savedProd.id !== newProduct.id || savedProd.name !== newProduct.name) {
+        const synced = [savedProd, ...prevProducts.filter(p => p.id !== savedProd.id && p.id !== newProduct.id)];
+        setProducts(synced);
+        scheduleIdleStorageWrite(`company_${activeCompanyId}_products`, synced);
+      }
     } catch (e: any) {
       toast.error(`Product saved locally only (server unreachable: ${e?.message || "network error"})`);
     }
@@ -2202,28 +2244,32 @@ export default function App() {
     }
     setProducts(updated);
 
-    // 1. Persist only to the active company's localStorage key (never spread to other companies)
-    localStorage.setItem(`company_${activeCompanyId}_products`, JSON.stringify(updated));
+    // 1. Persist only to the active company's localStorage key (deferred off main thread)
+    scheduleIdleStorageWrite(`company_${activeCompanyId}_products`, updated);
 
-    // 2. Persist to server backend API permanently so PostgreSQL retains the edit
+    // 2. Persist to server backend API permanently so PostgreSQL retains the edit (fallback POST only if PUT fails)
+    let putOk = false;
     try {
-      await fetch(`/api/products/${encodeURIComponent(targetId)}`, {
+      const putRes = await fetch(`/api/products/${encodeURIComponent(targetId)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
         body: JSON.stringify(mergedProduct)
       });
+      putOk = putRes.ok;
     } catch (e) {
       console.warn("Server PUT /api/products/:id failed, attempting fallback POST", e);
     }
 
-    try {
-      await fetch("/api/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(mergedProduct)
-      });
-    } catch (e) {
-      console.warn("Server POST /api/products failed", e);
+    if (!putOk) {
+      try {
+        await fetch("/api/products", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
+          body: JSON.stringify(mergedProduct)
+        });
+      } catch (e) {
+        console.warn("Server POST /api/products failed", e);
+      }
     }
 
     toast.success(`Updated Product "${mergedProduct.name || 'Item'}"!`);
@@ -4072,7 +4118,9 @@ export default function App() {
     return featKeys.some(k => isFeaturePermitted(k));
   };
 
+  const needsAnalytics = pageNeedsAnalytics(page);
   const analytics = useMemo(() => {
+    if (!needsAnalytics) return EMPTY_ANALYTICS;
     const getEntryAmt = (e: StockEntry) => {
       if (!isFinancialEntry(e)) return 0;
       if (typeof e.grandTotal === "number" && e.grandTotal > 0) return e.grandTotal;
@@ -4084,90 +4132,88 @@ export default function App() {
       return (e.quantity || 0) * (e.pricePerUnit || 0) * 1.12;
     };
 
-    const validOutEntries = entries.filter(e => e.type === "out" && isFinancialEntry(e));
-    const validInEntries = entries.filter(e => e.type === "in" && isFinancialEntry(e));
-
-    const totalRev = validOutEntries.reduce((s, e) => s + getEntryAmt(e), 0);
-    const totalCost = validInEntries.reduce((s, e) => s + getEntryAmt(e), 0);
-
     const productMap = new Map<string, Product>();
     const productPLMap: Record<string, { revenue: number; cost: number; profit: number; sold: number; stock: number }> = {};
-    products.forEach(p => {
-      if (!p) return;
+    for (const p of products) {
+      if (!p) continue;
       productMap.set(p.id, p);
       productPLMap[p.id] = { revenue: 0, cost: 0, profit: 0, sold: 0, stock: 0 };
-    });
+    }
 
-    entries.forEach(e => {
-      if (!isFinancialEntry(e)) return;
+    const godownStatsMap: Record<string, { totalIn: number; totalOut: number; current: number; uniqueProducts: number }> = {};
+    for (const g of activeCompany.godowns) {
+      godownStatsMap[g] = { totalIn: 0, totalOut: 0, current: 0, uniqueProducts: 0 };
+    }
+
+    let totalRev = 0;
+    let totalCost = 0;
+
+    // Single combined pass over entries (replaces 4 separate filter/reduce/forEach passes)
+    for (const e of entries) {
+      if (!e) continue;
       if (e.items && e.items.length > 0) {
-        e.items.forEach(item => {
-          const pId = item.productId;
+        for (const i of e.items) {
+          if (!godownStatsMap[i.godown]) {
+            godownStatsMap[i.godown] = { totalIn: 0, totalOut: 0, current: 0, uniqueProducts: 0 };
+          }
+          if (e.type === "in") godownStatsMap[i.godown].totalIn += i.quantity;
+          else godownStatsMap[i.godown].totalOut += i.quantity;
+        }
+      }
+      if (!isFinancialEntry(e)) continue;
+      const amt = getEntryAmt(e);
+      if (e.type === "out") totalRev += amt;
+      else if (e.type === "in") totalCost += amt;
+
+      if (e.type === "out") {
+        if (e.items && e.items.length > 0) {
+          for (const item of e.items) {
+            const pId = item.productId;
+            if (!productPLMap[pId]) {
+              productPLMap[pId] = { revenue: 0, cost: 0, profit: 0, sold: 0, stock: 0 };
+            }
+            const prod = productMap.get(pId);
+            const buyRate = prod?.buyPrice || item.pricePerUnit || 0;
+            productPLMap[pId].revenue += item.grandTotal || item.subTotal || (item.quantity * item.pricePerUnit);
+            productPLMap[pId].cost += item.quantity * buyRate;
+            productPLMap[pId].sold += item.quantity;
+          }
+        } else if (e.productId) {
+          const pId = e.productId;
           if (!productPLMap[pId]) {
             productPLMap[pId] = { revenue: 0, cost: 0, profit: 0, sold: 0, stock: 0 };
           }
           const prod = productMap.get(pId);
-          const buyRate = prod?.buyPrice || item.pricePerUnit || 0;
-          const lineCost = item.quantity * buyRate;
-          const lineRev = item.grandTotal || item.subTotal || (item.quantity * item.pricePerUnit);
-
-          if (e.type === "out") {
-            productPLMap[pId].revenue += lineRev;
-            productPLMap[pId].cost += lineCost;
-            productPLMap[pId].sold += item.quantity;
-          }
-        });
-      } else if (e.productId) {
-        const pId = e.productId;
-        if (!productPLMap[pId]) {
-          productPLMap[pId] = { revenue: 0, cost: 0, profit: 0, sold: 0, stock: 0 };
-        }
-        const prod = productMap.get(pId);
-        const buyRate = prod?.buyPrice || e.pricePerUnit || 0;
-        const lineCost = (e.quantity || 0) * buyRate;
-        const lineRev = e.grandTotal || (e.quantity || 0) * (e.pricePerUnit || 0);
-
-        if (e.type === "out") {
-          productPLMap[pId].revenue += lineRev;
-          productPLMap[pId].cost += lineCost;
+          const buyRate = prod?.buyPrice || e.pricePerUnit || 0;
+          productPLMap[pId].revenue += e.grandTotal || (e.quantity || 0) * (e.pricePerUnit || 0);
+          productPLMap[pId].cost += (e.quantity || 0) * buyRate;
           productPLMap[pId].sold += (e.quantity || 0);
         }
       }
-    });
+    }
 
-    Object.keys(productPLMap).forEach(pId => {
+    for (const pId of Object.keys(productPLMap)) {
       productPLMap[pId].profit = productPLMap[pId].revenue - productPLMap[pId].cost;
-    });
+    }
 
-    const godownStatsMap: Record<string, { totalIn: number; totalOut: number; current: number }> = {};
-    activeCompany.godowns.forEach(g => {
-      godownStatsMap[g] = { totalIn: 0, totalOut: 0, current: 0 };
-    });
-
-    entries.forEach(e => {
-      e.items?.forEach(i => {
-        if (!godownStatsMap[i.godown]) {
-          godownStatsMap[i.godown] = { totalIn: 0, totalOut: 0, current: 0 };
+    // Count both current stock and uniqueProducts in one pass (eliminates O(G * P) nested .filter)
+    for (const p of products) {
+      if (!p?.godownStocks) continue;
+      for (const g of activeCompany.godowns) {
+        const qty = p.godownStocks[g] || 0;
+        if (qty !== 0 && godownStatsMap[g]) {
+          godownStatsMap[g].current += qty;
+          if (qty > 0) godownStatsMap[g].uniqueProducts += 1;
         }
-        if (e.type === "in") godownStatsMap[i.godown].totalIn += i.quantity;
-        else godownStatsMap[i.godown].totalOut += i.quantity;
-      });
-    });
-
-    products.forEach(p => {
-      activeCompany.godowns.forEach(g => {
-        if (godownStatsMap[g]) {
-          godownStatsMap[g].current += p.godownStocks?.[g] || 0;
-        }
-      });
-    });
+      }
+    }
 
     const godownStats = Object.keys(godownStatsMap).map(g => ({
       godown: g as Godown,
       totalIn: godownStatsMap[g].totalIn,
       totalOut: godownStatsMap[g].totalOut,
       current: godownStatsMap[g].current,
-      uniqueProducts: products.filter(p => (p.godownStocks?.[g] || 0) > 0).length
+      uniqueProducts: godownStatsMap[g].uniqueProducts,
     }));
 
     return {
@@ -4177,7 +4223,7 @@ export default function App() {
       godownStats,
       productPL: productPLMap
     };
-  }, [entries, products, activeCompany]);
+  }, [needsAnalytics, entries, products, activeCompany]);
 
 
 

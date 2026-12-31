@@ -2,6 +2,39 @@
 // Dynamically calculates Standard Purchase Cost (SPC), packing multipliers,
 // and unit conversions across all units: KG, G, PKT, TIN, CAN, BOX, BAG, L, ML, PCS, etc.
 
+// Module-level cache for localStorage("master_packings") to avoid JSON.parse inside render loops
+let cachedMasterPackingsRaw: string | null = null;
+let cachedMasterPackingsMap: Map<string, { capacityKg: number; capacityUnit: string }> = new Map();
+
+function lookupMasterPacking(nameLower: string): { capacityKg: number; capacityUnit: string } | undefined {
+  if (typeof localStorage === "undefined") return undefined;
+  const saved = localStorage.getItem("master_packings");
+  if (saved !== cachedMasterPackingsRaw) {
+    cachedMasterPackingsRaw = saved;
+    const nextMap = new Map<string, { capacityKg: number; capacityUnit: string }>();
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (item && item.name) {
+              const cap = Number(item.capacityKg);
+              if (Number.isFinite(cap) && cap > 0) {
+                nextMap.set(String(item.name).toLowerCase().trim(), {
+                  capacityKg: cap,
+                  capacityUnit: String(item.capacityUnit || "kg").toLowerCase(),
+                });
+              }
+            }
+          }
+        }
+      } catch {}
+    }
+    cachedMasterPackingsMap = nextMap;
+  }
+  return cachedMasterPackingsMap.get(nameLower);
+}
+
 export function getPackingMultiplier(packingTypeStr?: string, productUnit?: string): number {
   if (!packingTypeStr || !packingTypeStr.trim()) return 1;
   const str = packingTypeStr.trim();
@@ -46,27 +79,19 @@ export function getPackingMultiplier(packingTypeStr?: string, productUnit?: stri
     }
   }
 
-  // 2. Check localStorage master_packings if no explicit number found in str
+  // 2. Check cached localStorage master_packings if no explicit number found in str
   try {
-    const saved = localStorage.getItem("master_packings");
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) {
-        const found = parsed.find((item: any) => 
-          item && item.name && item.name.toLowerCase().trim() === str.toLowerCase()
-        );
-        if (found && found.capacityKg && !isNaN(Number(found.capacityKg)) && Number(found.capacityKg) > 0) {
-          const cap = Number(found.capacityKg);
-          const capUnit = (found.capacityUnit || "kg").toLowerCase();
-          if (["g", "gram", "gm"].includes(capUnit) && ["kg", "kilo"].includes(prodUnit)) {
-            return cap / 1000;
-          }
-          if (["kg", "kilo"].includes(capUnit) && ["g", "gram", "gm"].includes(prodUnit)) {
-            return cap * 1000;
-          }
-          return cap;
-        }
+    const found = lookupMasterPacking(str.toLowerCase());
+    if (found) {
+      const cap = found.capacityKg;
+      const capUnit = found.capacityUnit;
+      if (["g", "gram", "gm"].includes(capUnit) && ["kg", "kilo"].includes(prodUnit)) {
+        return cap / 1000;
       }
+      if (["kg", "kilo"].includes(capUnit) && ["g", "gram", "gm"].includes(prodUnit)) {
+        return cap * 1000;
+      }
+      return cap;
     }
   } catch (e) {}
 
@@ -262,14 +287,24 @@ export function roundStockQty(val: number): number {
   return Math.round((num + Number.EPSILON) * 10000) / 10000;
 }
 
+const stockQtyFormatters = new Map<number, Intl.NumberFormat>();
+function getStockQtyFormatter(maxDecimals: number): Intl.NumberFormat {
+  let nf = stockQtyFormatters.get(maxDecimals);
+  if (!nf) {
+    nf = new Intl.NumberFormat("en-US", {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: maxDecimals,
+    });
+    stockQtyFormatters.set(maxDecimals, nf);
+  }
+  return nf;
+}
+
 /** Format a stock quantity cleanly (up to 3 decimals, no trailing zeros, localized thousands). */
 export function formatStockQty(val: number, maxDecimals = 2): string {
   const clean = roundStockQty(val);
   if (Math.abs(clean) < 1e-6) return "0";
-  return clean.toLocaleString("en-US", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: maxDecimals,
-  });
+  return getStockQtyFormatter(maxDecimals).format(clean);
 }
 
 export interface PackingStockBreakdownItem {

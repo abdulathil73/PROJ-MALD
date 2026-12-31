@@ -1,6 +1,8 @@
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import React, { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+
+const MAX_RENDERED_DROPDOWN_OPTIONS = 120;
 
 export interface SelectOptionItem {
   value: string;
@@ -170,7 +172,7 @@ function usePortalDropdownPosition(
  * Up/Down to move, Enter to pick, Esc to close, × to clear.
  * Accepts either `string[]` or `{ value, label }[]`.
  */
-export default function SearchableSelect({
+const SearchableSelect = memo(function SearchableSelect({
   value,
   onChange,
   options,
@@ -229,8 +231,12 @@ export default function SearchableSelect({
   }, [selectedLabel]);
 
   const matches = useMemo(
-    () => filterAndRankOptions(normalizedOptions, query, selectedLabel),
-    [normalizedOptions, query, selectedLabel]
+    () => (open ? filterAndRankOptions(normalizedOptions, query, selectedLabel) : []),
+    [open, normalizedOptions, query, selectedLabel]
+  );
+  const visibleMatches = useMemo(
+    () => (matches.length > MAX_RENDERED_DROPDOWN_OPTIONS ? matches.slice(0, MAX_RENDERED_DROPDOWN_OPTIONS) : matches),
+    [matches]
   );
 
   useEffect(() => {
@@ -265,12 +271,13 @@ export default function SearchableSelect({
   }, [active, open]);
 
   const adaptiveMinWidth = useMemo(() => {
+    if (!open) return 200;
     let maxLen = 0;
     for (const o of normalizedOptions) {
       if (o.label.length > maxLen) maxLen = o.label.length;
     }
     return maxLen >= 28 ? 380 : maxLen >= 18 ? 260 : 200;
-  }, [normalizedOptions]);
+  }, [open, normalizedOptions]);
 
   const dropdownStyle = usePortalDropdownPosition(open, wrapRef, adaptiveMinWidth);
 
@@ -291,7 +298,7 @@ export default function SearchableSelect({
       if (!open) {
         setOpen(true);
       } else {
-        setActive((i) => Math.min(i + 1, Math.max(0, matches.length - 1)));
+        setActive((i) => Math.min(i + 1, Math.max(0, visibleMatches.length - 1)));
       }
       return;
     }
@@ -437,45 +444,54 @@ export default function SearchableSelect({
             }}
             className="overflow-auto overscroll-contain bg-card border border-border rounded-lg shadow-2xl py-1 text-xs font-sans"
           >
-            {matches.length === 0 ? (
+            {visibleMatches.length === 0 ? (
               <li className="px-3 py-2 text-muted-foreground">
                 {allowCustom && query.trim() ? <>Press Enter to use “{query.trim()}”</> : emptyText}
               </li>
             ) : (
-              matches.map((o, i) => (
-                <li
-                  key={`${o.value}__${i}`}
-                  role="option"
-                  aria-selected={o.value === value}
-                  aria-disabled={o.disabled}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onMouseEnter={() => {
-                    if (!o.disabled) setActive(i);
-                  }}
-                  onClick={() => pick(o)}
-                  className={`px-3 py-2 flex items-center justify-between gap-2 ${
-                    o.disabled
-                      ? "opacity-45 cursor-not-allowed text-muted-foreground"
-                      : i === active
-                      ? "bg-primary text-primary-foreground cursor-pointer font-semibold"
-                      : o.value === value
-                      ? "bg-primary/10 text-foreground font-semibold cursor-pointer"
-                      : "text-foreground hover:bg-secondary cursor-pointer"
-                  }`}
-                >
-                  <span className="truncate">{o.label}</span>
-                  {o.group && (
-                    <span className="text-[10px] opacity-75 shrink-0">{o.group}</span>
-                  )}
-                </li>
-              ))
+              <>
+                {visibleMatches.map((o, i) => (
+                  <li
+                    key={`${o.value}__${i}`}
+                    role="option"
+                    aria-selected={o.value === value}
+                    aria-disabled={o.disabled}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onMouseEnter={() => {
+                      if (!o.disabled) setActive(i);
+                    }}
+                    onClick={() => pick(o)}
+                    className={`px-3 py-2 flex items-center justify-between gap-2 ${
+                      o.disabled
+                        ? "opacity-45 cursor-not-allowed text-muted-foreground"
+                        : i === active
+                        ? "bg-primary text-primary-foreground cursor-pointer font-semibold"
+                        : o.value === value
+                        ? "bg-primary/10 text-foreground font-semibold cursor-pointer"
+                        : "text-foreground hover:bg-secondary cursor-pointer"
+                    }`}
+                  >
+                    <span className="truncate">{o.label}</span>
+                    {o.group && (
+                      <span className="text-[10px] opacity-75 shrink-0">{o.group}</span>
+                    )}
+                  </li>
+                ))}
+                {matches.length > visibleMatches.length && (
+                  <li className="px-3 py-1.5 text-[10px] text-muted-foreground border-t border-border/60">
+                    Showing {visibleMatches.length} of {matches.length} — type to filter
+                  </li>
+                )}
+              </>
             )}
           </ul>,
           document.body
         )}
     </div>
   );
-}
+});
+
+export default SearchableSelect;
 
 export interface DropInSelectProps
   extends Omit<React.SelectHTMLAttributes<HTMLSelectElement>, "onChange" | "onKeyDown" | "value" | "defaultValue"> {
@@ -491,7 +507,7 @@ export interface DropInSelectProps
  * Drop-in replacement for native `<select>` that renders an arrow-free type-and-search combobox.
  * Reads `<option>` / `<optgroup>` children directly and emits a standard `onChange` event with `e.target.value`.
  */
-export const Select = forwardRef<any, DropInSelectProps>(function Select(
+export const Select = memo(forwardRef<any, DropInSelectProps>(function Select(
   {
     value,
     defaultValue,
@@ -550,8 +566,12 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
   }, [selectedLabel]);
 
   const matches = useMemo(
-    () => filterAndRankOptions(options, query, selectedLabel),
-    [options, query, selectedLabel]
+    () => (open ? filterAndRankOptions(options, query, selectedLabel) : []),
+    [open, options, query, selectedLabel]
+  );
+  const visibleMatches = useMemo(
+    () => (matches.length > MAX_RENDERED_DROPDOWN_OPTIONS ? matches.slice(0, MAX_RENDERED_DROPDOWN_OPTIONS) : matches),
+    [matches]
   );
 
   useEffect(() => {
@@ -586,12 +606,13 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
   }, [active, open]);
 
   const adaptiveMinWidth = useMemo(() => {
+    if (!open) return 190;
     let maxLen = 0;
     for (const o of options) {
       if (o.label.length > maxLen) maxLen = o.label.length;
     }
     return maxLen >= 28 ? 380 : maxLen >= 18 ? 260 : 190;
-  }, [options]);
+  }, [open, options]);
 
   const dropdownStyle = usePortalDropdownPosition(open, wrapRef, adaptiveMinWidth);
 
@@ -620,7 +641,7 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
       if (!open) {
         setOpen(true);
       } else {
-        setActive((i) => Math.min(i + 1, Math.max(0, matches.length - 1)));
+        setActive((i) => Math.min(i + 1, Math.max(0, visibleMatches.length - 1)));
       }
       return;
     }
@@ -768,45 +789,52 @@ export const Select = forwardRef<any, DropInSelectProps>(function Select(
             }}
             className="overflow-auto overscroll-contain bg-card border border-border rounded-lg shadow-2xl py-1 text-xs font-sans"
           >
-            {matches.length === 0 ? (
+            {visibleMatches.length === 0 ? (
               <li className="px-3 py-2 text-muted-foreground">No matching options</li>
             ) : (
-              matches.map((o, i) => (
-                <li
-                  key={`${o.value}__${i}`}
-                  role="option"
-                  aria-selected={o.value === currentValue}
-                  aria-disabled={o.disabled}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onMouseEnter={() => {
-                    if (!o.disabled) setActive(i);
-                  }}
-                  onClick={() => {
-                    if (!o.disabled) emitChange(o.value, o.label);
-                  }}
-                  className={`px-3 py-2 flex items-center justify-between gap-2 ${
-                    o.disabled
-                      ? "opacity-45 cursor-not-allowed text-muted-foreground"
-                      : i === active
-                      ? "bg-primary text-primary-foreground cursor-pointer font-semibold"
-                      : o.value === currentValue
-                      ? "bg-primary/10 text-foreground font-semibold cursor-pointer"
-                      : "text-foreground hover:bg-secondary cursor-pointer"
-                  }`}
-                >
-                  <span className="truncate">{o.label}</span>
-                  {o.group && (
-                    <span className="text-[10px] opacity-75 shrink-0">{o.group}</span>
-                  )}
-                </li>
-              ))
+              <>
+                {visibleMatches.map((o, i) => (
+                  <li
+                    key={`${o.value}__${i}`}
+                    role="option"
+                    aria-selected={o.value === currentValue}
+                    aria-disabled={o.disabled}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onMouseEnter={() => {
+                      if (!o.disabled) setActive(i);
+                    }}
+                    onClick={() => {
+                      if (!o.disabled) emitChange(o.value, o.label);
+                    }}
+                    className={`px-3 py-2 flex items-center justify-between gap-2 ${
+                      o.disabled
+                        ? "opacity-45 cursor-not-allowed text-muted-foreground"
+                        : i === active
+                        ? "bg-primary text-primary-foreground cursor-pointer font-semibold"
+                        : o.value === currentValue
+                        ? "bg-primary/10 text-foreground font-semibold cursor-pointer"
+                        : "text-foreground hover:bg-secondary cursor-pointer"
+                    }`}
+                  >
+                    <span className="truncate">{o.label}</span>
+                    {o.group && (
+                      <span className="text-[10px] opacity-75 shrink-0">{o.group}</span>
+                    )}
+                  </li>
+                ))}
+                {matches.length > visibleMatches.length && (
+                  <li className="px-3 py-1.5 text-[10px] text-muted-foreground border-t border-border/60">
+                    Showing {visibleMatches.length} of {matches.length} — type to filter
+                  </li>
+                )}
+              </>
             )}
           </ul>,
           document.body
         )}
     </div>
   );
-});
+}));
 
 export interface InlineTypeaheadState {
   activeLetter: string;
@@ -927,7 +955,7 @@ export interface InlineTypeaheadSelectProps {
  * Typing a letter fills the matching option directly in the box; Down/Up arrows cycle
  * through options starting with that letter; Enter commits the shown option.
  */
-export const InlineTypeaheadSelect = forwardRef<HTMLInputElement, InlineTypeaheadSelectProps>(
+export const InlineTypeaheadSelect = memo(forwardRef<HTMLInputElement, InlineTypeaheadSelectProps>(
   function InlineTypeaheadSelect(
     {
       value,
@@ -1092,4 +1120,4 @@ export const InlineTypeaheadSelect = forwardRef<HTMLInputElement, InlineTypeahea
       />
     );
   }
-);
+));

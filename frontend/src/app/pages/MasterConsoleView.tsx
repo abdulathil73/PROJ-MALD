@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback, memo } from "react";
 import { SlidersHorizontal, AlertTriangle, Eye, Edit, Trash2, Plus, PlusCircle, Tag, Lock, User, Globe, ShieldCheck, Heart, DollarSign, Calendar, FileText, Download, Upload, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -235,6 +235,160 @@ const getStored = (key: string, initial: any): any => {
 const setStored = (key: string, val: any) => {
   localStorage.setItem(key, JSON.stringify(val));
 };
+
+const MASTER_INT_FMT = new Intl.NumberFormat("en-US");
+
+const MasterItemsRegistryTable = memo(function MasterItemsRegistryTable({
+  products,
+  onEdit,
+  onDisplay,
+  onDelete,
+}: {
+  products: Product[];
+  onEdit: (id: string) => void;
+  onDisplay: (id: string) => void;
+  onDelete?: (id: string) => Promise<any>;
+}) {
+  const [visibleLimit, setVisibleLimit] = useState(60);
+
+  // Precompute godown totals ONCE per product (Schwartzian transform) instead of O(N log N * G) on every keystroke
+  const sortedProducts = useMemo(() => {
+    const withTotal: Array<{ p: Product; total: number }> = [];
+    for (const p of products || []) {
+      if (!p || !p.name) continue;
+      let total = 0;
+      if (p.godownStocks) {
+        for (const v of Object.values(p.godownStocks)) total += Number(v) || 0;
+      }
+      withTotal.push({ p, total });
+    }
+    withTotal.sort((a, b) => a.total - b.total);
+    return withTotal.map((x) => x.p);
+  }, [products]);
+
+  const displayed = sortedProducts.length > visibleLimit ? sortedProducts.slice(0, visibleLimit) : sortedProducts;
+
+  return (
+    <table className="w-full text-left tabular-nums text-xs border-collapse">
+      <thead>
+        <tr className="border-b border-border text-[10px] text-muted-foreground">
+          <th className="py-2">Item Name</th>
+          <th className="py-2">Category</th>
+          <th className="py-2">Billing Unit</th>
+          <th className="py-2">Packing Type</th>
+          <th className="py-2 text-right">Acquisition standard Price</th>
+          <th className="py-2 text-right">Standard sales Rate</th>
+          <th className="py-2 text-center">Action</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-border/40 text-foreground">
+        {displayed.map((p) => (
+          <tr key={p.id} className="hover:bg-secondary/20">
+            <td className="py-2 font-bold">{p.name}</td>
+            <td className="py-2 text-primary">{p.category}</td>
+            <td className="py-2 text-muted-foreground">{p.unit}</td>
+            <td className="py-2 font-semibold">
+              {p.packingTypes && p.packingTypes.length > 0 ? (
+                <div className="flex flex-wrap gap-1">
+                  {p.packingTypes.map((pt, idx) => {
+                    const priceVal = (p as any).packingPrices?.[pt];
+                    return (
+                      <span
+                        key={idx}
+                        className="px-2 py-0.5 rounded text-[10px] tabular-nums font-bold bg-blue-500/10 text-blue-600 border border-blue-500/30 shadow-sm"
+                      >
+                        {pt} {priceVal ? `(MVR ${fmtAmount(priceVal)})` : ""}
+                      </span>
+                    );
+                  })}
+                </div>
+              ) : p.packingType ? (
+                <div className="flex flex-wrap gap-1">
+                  {p.packingType.split(",").map((pt, idx) => {
+                    const trimmed = pt.trim();
+                    const priceVal = (p as any).packingPrices?.[trimmed];
+                    return (
+                      <span
+                        key={idx}
+                        className="px-2 py-0.5 rounded text-[10px] tabular-nums font-bold bg-blue-500/10 text-blue-600 border border-blue-500/30 shadow-sm"
+                      >
+                        {trimmed} {priceVal ? `(MVR ${fmtAmount(priceVal)})` : ""}
+                      </span>
+                    );
+                  })}
+                </div>
+              ) : (
+                <span className="text-muted-foreground italic text-[10px]">Standard ({p.unit})</span>
+              )}
+            </td>
+            <td className="py-2 text-right">MVR {fmtAmount(p.buyPrice)}</td>
+            <td className="py-2 text-right font-semibold text-green-500">MVR {fmtAmount(p.sellPrice)}</td>
+            <td className="py-2 text-center">
+              <div className="flex items-center justify-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onEdit(p.id)}
+                  className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all"
+                  title="Edit Item"
+                >
+                  <Edit size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDisplay(p.id)}
+                  className="p-1 hover:bg-blue-500/10 text-blue-600 rounded transition-all"
+                  title="Display Item"
+                >
+                  <Eye size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (window.confirm(`Are you sure you want to permanently delete "${p.name}"? This cannot be undone.`)) {
+                      if (onDelete) {
+                        await onDelete(p.id);
+                      }
+                    }
+                  }}
+                  className="p-1 hover:bg-red-500/10 text-red-600 rounded transition-all cursor-pointer"
+                  title="Delete Item"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            </td>
+          </tr>
+        ))}
+        {sortedProducts.length > displayed.length && (
+          <tr className="bg-secondary/20">
+            <td colSpan={7} className="py-2.5 px-3 text-center text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <span>
+                  Showing <strong className="text-foreground">{displayed.length}</strong> of{" "}
+                  <strong className="text-foreground">{sortedProducts.length}</strong> items
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((n) => n + 100)}
+                  className="px-2.5 py-1 rounded border border-border bg-card hover:bg-secondary text-foreground font-medium cursor-pointer"
+                >
+                  Show 100 more
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit(sortedProducts.length)}
+                  className="px-2.5 py-1 rounded border border-border bg-card hover:bg-secondary text-foreground font-medium cursor-pointer"
+                >
+                  Show all ({sortedProducts.length})
+                </button>
+              </div>
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+});
 
 export default function MasterConsoleView({
   page,
@@ -600,7 +754,7 @@ export default function MasterConsoleView({
       cancelled = true;
       window.removeEventListener(LIVE_SYNC_DOM_EVENT, onLiveSync);
     };
-  }, [activeCompanyId, customers.length, suppliers.length]);
+  }, [activeCompanyId]);
 
   // Tab controller state inside parent pages (synchronously synced to `page` so switching tabs never flashes a stale frame)
   const [subTabOverride, setSubTabOverride] = useState<{ forPage: string; tab: string } | null>(null);
@@ -1026,16 +1180,35 @@ export default function MasterConsoleView({
     [products]
   );
 
+  // O(1) lookup map for duplicate item checking on every keystroke in itemForm.name
+  const productByLowerName = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const p of activeInventoryProducts) {
+      const k = p.name.trim().toLowerCase();
+      if (k && !map.has(k)) map.set(k, p);
+    }
+    return map;
+  }, [activeInventoryProducts]);
+
   const duplicateCatalogProduct = useMemo(() => {
     if (effectiveSubPage !== "master-inventory-items" || (activeAction !== "create" && activeAction !== "edit")) return null;
     const normalized = itemForm.name.trim().toLowerCase();
     if (!normalized) return null;
-    return (
-      activeInventoryProducts.find(
-        p => p.name.trim().toLowerCase() === normalized && (activeAction !== "edit" || p.id !== selectedId)
-      ) || null
-    );
-  }, [effectiveSubPage, activeAction, itemForm.name, activeInventoryProducts, selectedId]);
+    const hit = productByLowerName.get(normalized);
+    if (!hit) return null;
+    if (activeAction === "edit" && hit.id === selectedId) return null;
+    return hit;
+  }, [effectiveSubPage, activeAction, itemForm.name, productByLowerName, selectedId]);
+
+  const handleRegistryEditItem = useCallback((id: string) => {
+    setActiveAction("edit");
+    setSelectedId(id);
+  }, []);
+
+  const handleRegistryDisplayItem = useCallback((id: string) => {
+    setActiveAction("display");
+    setSelectedId(id);
+  }, []);
 
   const duplicateCustomerGstMatches = useMemo(() => {
     if (effectiveSubPage !== "master-accounts-customer" || (activeAction !== "create" && activeAction !== "edit")) {
@@ -1117,15 +1290,21 @@ export default function MasterConsoleView({
   const filteredInventoryLookupItems = useMemo(() => {
     const q = inventoryLookupQuery.trim().toLowerCase();
     if (!q) return activeInventoryProducts;
-    const startsWith = activeInventoryProducts.filter(p => p.name.toLowerCase().startsWith(q));
-    const includes = activeInventoryProducts.filter(
-      p =>
-        !p.name.toLowerCase().startsWith(q) &&
-        (p.name.toLowerCase().includes(q) ||
-          String(p.category || "").toLowerCase().includes(q) ||
-          String(p.unit || "").toLowerCase().includes(q) ||
-          String(p.packingType || "").toLowerCase().includes(q))
-    );
+    const startsWith: Product[] = [];
+    const includes: Product[] = [];
+    for (const p of activeInventoryProducts) {
+      const nameL = p.name.toLowerCase();
+      if (nameL.startsWith(q)) {
+        startsWith.push(p);
+      } else if (
+        nameL.includes(q) ||
+        String(p.category || "").toLowerCase().includes(q) ||
+        String(p.unit || "").toLowerCase().includes(q) ||
+        String(p.packingType || "").toLowerCase().includes(q)
+      ) {
+        includes.push(p);
+      }
+    }
     return [...startsWith, ...includes];
   }, [activeInventoryProducts, inventoryLookupQuery]);
 
@@ -6369,7 +6548,7 @@ export default function MasterConsoleView({
                       </div>
                       {filteredInventoryLookupItems.length > 0 ? (
                         <div className="max-h-52 overflow-y-auto divide-y divide-border/50">
-                          {filteredInventoryLookupItems.map(p => {
+                          {filteredInventoryLookupItems.slice(0, 60).map(p => {
                             const isSelected = selectedId === p.id;
                             return (
                               <button
@@ -6920,7 +7099,7 @@ export default function MasterConsoleView({
                       </div>
                       {filteredInventoryLookupItems.length > 0 ? (
                         <div className="max-h-52 overflow-y-auto divide-y divide-border/50">
-                          {filteredInventoryLookupItems.map(p => {
+                          {filteredInventoryLookupItems.slice(0, 60).map(p => {
                             const isSelected = selectedId === p.id;
                             return (
                               <button
@@ -7070,7 +7249,7 @@ export default function MasterConsoleView({
                       </div>
                       {filteredInventoryLookupItems.length > 0 ? (
                         <div className="max-h-52 overflow-y-auto divide-y divide-border/50">
-                          {filteredInventoryLookupItems.map(p => {
+                          {filteredInventoryLookupItems.slice(0, 60).map(p => {
                             const isSelected = selectedId === p.id;
                             return (
                               <button
@@ -8204,7 +8383,7 @@ export default function MasterConsoleView({
                   <tr key={l.id} className="hover:bg-secondary/20">
                     <td className="py-2 font-bold">{l.name}</td>
                     <td className="py-2 text-muted-foreground">{l.group}</td>
-                    <td className="py-2 text-right font-semibold">{new Intl.NumberFormat("en-US").format(l.openingBalance)}</td>
+                    <td className="py-2 text-right font-semibold">{MASTER_INT_FMT.format(l.openingBalance)}</td>
                     <td className="py-2 text-center">
                       <div className="flex items-center justify-center gap-1">
                         <button type="button" onClick={() => { setActiveAction("edit"); setSelectedId(l.id); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Ledger"><Edit size={14} /></button>
@@ -8249,7 +8428,7 @@ export default function MasterConsoleView({
                       {c.creditLimitDays !== undefined && c.creditLimitDays !== null ? `${c.creditLimitDays} Days` : "0 Days"}
                     </td>
                     <td className="py-3 px-4 text-left font-bold text-primary font-mono">
-                      {c.creditLimitAmount !== undefined && c.creditLimitAmount !== null ? `MVR ${new Intl.NumberFormat("en-US").format(c.creditLimitAmount)}` : "MVR 0"}
+                      {c.creditLimitAmount !== undefined && c.creditLimitAmount !== null ? `MVR ${MASTER_INT_FMT.format(c.creditLimitAmount)}` : "MVR 0"}
                     </td>
                     <td className="py-3 px-4 text-muted-foreground truncate max-w-[250px]">{c.address || "N/A"}</td>
                     <td className="py-3 px-3 text-center">
@@ -8313,78 +8492,12 @@ export default function MasterConsoleView({
           )}
 
           {effectiveSubPage === "master-inventory-items" && (
-            <table className="w-full text-left tabular-nums text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-border text-[10px] text-muted-foreground">
-                  <th className="py-2">Item Name</th>
-                  <th className="py-2">Category</th>
-                  <th className="py-2">Billing Unit</th>
-                  <th className="py-2">Packing Type</th>
-                  <th className="py-2 text-right">Acquisition standard Price</th>
-                  <th className="py-2 text-right">Standard sales Rate</th>
-                  <th className="py-2 text-center">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/40 text-foreground">
-                {products.filter(p => p && p.name).slice().sort((a, b) => (a.godownStocks ? Object.values(a.godownStocks).reduce((s, v) => s + v, 0) : 0) - (b.godownStocks ? Object.values(b.godownStocks).reduce((s, v) => s + v, 0) : 0)).map(p => (
-                  <tr key={p.id} className="hover:bg-secondary/20">
-                    <td className="py-2 font-bold">{p.name}</td>
-                    <td className="py-2 text-primary">{p.category}</td>
-                    <td className="py-2 text-muted-foreground">{p.unit}</td>
-                    <td className="py-2 font-semibold">
-                      {p.packingTypes && p.packingTypes.length > 0 ? (
-                        <div className="flex flex-wrap gap-1">
-                          {p.packingTypes.map((pt, idx) => {
-                            const priceVal = (p as any).packingPrices?.[pt];
-                            return (
-                              <span key={idx} className="px-2 py-0.5 rounded text-[10px] tabular-nums font-bold bg-blue-500/10 text-blue-600 border border-blue-500/30 shadow-sm">
-                                {pt} {priceVal ? `(MVR ${fmtAmount(priceVal)})` : ""}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      ) : p.packingType ? (
-                        <div className="flex flex-wrap gap-1">
-                          {p.packingType.split(",").map((pt, idx) => {
-                            const trimmed = pt.trim();
-                            const priceVal = (p as any).packingPrices?.[trimmed];
-                            return (
-                              <span key={idx} className="px-2 py-0.5 rounded text-[10px] tabular-nums font-bold bg-blue-500/10 text-blue-600 border border-blue-500/30 shadow-sm">
-                                {trimmed} {priceVal ? `(MVR ${fmtAmount(priceVal)})` : ""}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground italic text-[10px]">Standard ({p.unit})</span>
-                      )}
-                    </td>
-                    <td className="py-2 text-right">MVR {fmtAmount(p.buyPrice)}</td>
-                    <td className="py-2 text-right font-semibold text-green-500">MVR {fmtAmount(p.sellPrice)}</td>
-                    <td className="py-2 text-center">
-                      <div className="flex items-center justify-center gap-1">
-                        <button type="button" onClick={() => { setActiveAction("edit"); setSelectedId(p.id); }} className="p-1 hover:bg-amber-500/10 text-amber-600 rounded transition-all" title="Edit Item"><Edit size={14} /></button>
-                        <button type="button" onClick={() => { setActiveAction("display"); setSelectedId(p.id); }} className="p-1 hover:bg-blue-500/10 text-blue-600 rounded transition-all" title="Display Item"><Eye size={14} /></button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (window.confirm(`Are you sure you want to permanently delete "${p.name}"? This cannot be undone.`)) {
-                              if (onDeleteProduct) {
-                                await onDeleteProduct(p.id);
-                              }
-                            }
-                          }}
-                          className="p-1 hover:bg-red-500/10 text-red-600 rounded transition-all cursor-pointer"
-                          title="Delete Item"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <MasterItemsRegistryTable
+              products={products}
+              onEdit={handleRegistryEditItem}
+              onDisplay={handleRegistryDisplayItem}
+              onDelete={onDeleteProduct}
+            />
           )}
 
           {effectiveSubPage === "master-inventory-categories" && (

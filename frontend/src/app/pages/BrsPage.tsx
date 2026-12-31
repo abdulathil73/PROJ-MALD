@@ -23,7 +23,6 @@ import {
   Landmark,
 } from "lucide-react";
 import { toast } from "sonner";
-import { jsPDF } from "jspdf";
 import type { StockEntry, Voucher } from "../types";
 import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 import { formatDDMMYYYY, PRECONFIGURED_COMPANIES } from "../utils/appUtils";
@@ -618,7 +617,8 @@ export default function BrsPage({
     toast.success("Exported BRS discrepancies CSV.");
   };
 
-  const handleExportPdf = () => {
+  const handleExportPdf = async () => {
+    const { jsPDF } = await import("jspdf");
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
     const { summary, functionSummary, amountMismatches, missingInBooks, missingInBank } = reconciliation;
     const companyName = activeCompany?.name || "RJ Group of Companies";

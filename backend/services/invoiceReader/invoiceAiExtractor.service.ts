@@ -1,5 +1,5 @@
 import dotenv from "dotenv";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 import { validateAndNormalizeInvoiceJson } from "./invoiceJsonValidator.service.js";
 import type { ExtractedInvoiceData } from "../../types/invoiceReader.types.js";
 
@@ -127,7 +127,7 @@ export async function extractInvoiceWithGemini(
   }
 
   const startedAt = Date.now();
-  const genAI = new GoogleGenerativeAI(apiKey);
+  const genAI = new GoogleGenAI({ apiKey });
   const allModels = [
     process.env.GEMINI_MODEL?.trim(),
     "gemini-3.5-flash-lite",
@@ -141,11 +141,11 @@ export async function extractInvoiceWithGemini(
   const candidateModels = usableModels.length > 0 ? usableModels : allModels;
 
   const parts: any[] = [
-    `${EXTRACTION_SYSTEM_PROMPT}\n\nSource File Name: "${input.fileName}"`,
+    { text: `${EXTRACTION_SYSTEM_PROMPT}\n\nSource File Name: "${input.fileName}"` },
   ];
 
   if (input.extractedText && input.extractedText.trim().length > 0) {
-    parts.push(`EXTRACTED DOCUMENT TEXT:\n"""\n${input.extractedText.slice(0, 60_000)}\n"""`);
+    parts.push({ text: `EXTRACTED DOCUMENT TEXT:\n"""\n${input.extractedText.slice(0, 60_000)}\n"""` });
   }
 
   if (input.inlineMedia && input.inlineMedia.dataBuffer.length > 0) {
@@ -190,18 +190,18 @@ export async function extractInvoiceWithGemini(
         );
       }
       try {
-        const model = genAI.getGenerativeModel({
-          model: modelName,
-          generationConfig: {
-            responseMimeType: "application/json",
-            temperature: 0.1,
-          },
-        });
         const response = await runWithTimeout(
-          model.generateContent(parts),
+          genAI.models.generateContent({
+            model: modelName,
+            contents: [{ role: "user", parts }],
+            config: {
+              responseMimeType: "application/json",
+              temperature: 0.1,
+            },
+          }),
           Math.min(GEMINI_TIMEOUT_MS, remainingMs)
         );
-        rawResponseText = response.response.text();
+        rawResponseText = response.text || "";
         lastError = null;
         lastTransientMsg = null;
         break;

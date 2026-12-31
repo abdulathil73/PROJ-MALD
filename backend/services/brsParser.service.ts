@@ -1,5 +1,5 @@
 import dotenv from "dotenv";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 import { extractTextFromPdfBuffer } from "./invoiceReader/pdfExtractor.service.js";
 import { runTesseractOcr } from "./invoiceReader/ocr.service.js";
 
@@ -553,7 +553,7 @@ async function extractStatementWithGemini(params: {
     return null;
   }
 
-  const genAI = new GoogleGenerativeAI(apiKey);
+  const genAI = new GoogleGenAI({ apiKey });
   const allModels = [
     process.env.GEMINI_MODEL?.trim(),
     "gemini-3.5-flash-lite",
@@ -564,9 +564,9 @@ async function extractStatementWithGemini(params: {
   const candidateModels = allModels.filter((m) => !unavailableModels.has(m));
   const modelsToTry = candidateModels.length > 0 ? candidateModels : allModels;
 
-  const parts: any[] = [`${BRS_GEMINI_PROMPT}\n\nFile Name: "${params.fileName}"`];
+  const parts: any[] = [{ text: `${BRS_GEMINI_PROMPT}\n\nFile Name: "${params.fileName}"` }];
   if (params.extractedText?.trim()) {
-    parts.push(`BANK STATEMENT TEXT:\n"""\n${params.extractedText.slice(0, 75_000)}\n"""`);
+    parts.push({ text: `BANK STATEMENT TEXT:\n"""\n${params.extractedText.slice(0, 75_000)}\n"""` });
   }
   if (params.inlineMedia && params.inlineMedia.dataBuffer.length > 0) {
     parts.push({
@@ -579,20 +579,20 @@ async function extractStatementWithGemini(params: {
 
   for (const modelName of modelsToTry) {
     try {
-      const model = genAI.getGenerativeModel({
-        model: modelName,
-        generationConfig: {
-          responseMimeType: "application/json",
-          temperature: 0.05,
-        },
-      });
       const response = await Promise.race([
-        model.generateContent(parts),
+        genAI.models.generateContent({
+          model: modelName,
+          contents: [{ role: "user", parts }],
+          config: {
+            responseMimeType: "application/json",
+            temperature: 0.05,
+          },
+        }),
         new Promise<never>((_resolve, reject) =>
           setTimeout(() => reject(new Error("Gemini BRS extraction timed out")), GEMINI_TIMEOUT_MS)
         ),
       ]);
-      const rawText = response.response.text().trim();
+      const rawText = (response.text || "").trim();
       const cleaned = rawText.replace(/^```(?:json)?\s*/i, "").replace(/```$/i, "").trim();
       const parsed = JSON.parse(cleaned);
       const rawTxns = Array.isArray(parsed?.transactions) ? parsed.transactions : [];

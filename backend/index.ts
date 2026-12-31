@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
+import zlib from "node:zlib";
 import { Database, pool, normalizeCompanyId, runWithCompany } from "./db/index.js";
 import { ensureKnowledgeBaseSynced } from "./services/ai.service.js";
 import { startCreditRecoveryCron } from "./services/creditRecoveryMailer.js";
@@ -36,6 +37,35 @@ const PORT = process.env.PORT || 5000;
 
 app.use(cors());
 app.use(express.json({ limit: "25mb" }));
+
+// Zero-dependency gzip compression for JSON/text API responses >= 1 KB (skips SSE streams)
+app.use((req, res, next) => {
+  const acceptEncoding = String(req.headers["accept-encoding"] || "");
+  if (
+    !acceptEncoding.includes("gzip") ||
+    req.path.startsWith("/api/events") ||
+    req.path.startsWith("/api/ai/query/stream")
+  ) {
+    return next();
+  }
+  const origJson = res.json.bind(res);
+  res.json = ((body: any) => {
+    if (res.headersSent) return origJson(body);
+    try {
+      const jsonStr = JSON.stringify(body);
+      if (jsonStr && jsonStr.length >= 1024) {
+        const compressed = zlib.gzipSync(Buffer.from(jsonStr, "utf8"), { level: zlib.constants.Z_BEST_SPEED });
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.setHeader("Content-Encoding", "gzip");
+        res.setHeader("Vary", "Accept-Encoding");
+        res.setHeader("Content-Length", String(compressed.length));
+        return res.send(compressed);
+      }
+    } catch {}
+    return origJson(body);
+  }) as any;
+  next();
+});
 
 // 4-company isolated database routing + request logger middleware
 // Supports explicit per-company routes (/api/company/:companyId/...) as well as X-Company-Id header and ?companyId=...

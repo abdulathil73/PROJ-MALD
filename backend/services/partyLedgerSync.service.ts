@@ -180,22 +180,219 @@ export async function deletePartyLedger(
 /**
  * Idempotently ensures every registered Customer in `customers` has a ledger under
  * SUNDRY DEBTORS and every registered Supplier in `suppliers` has a ledger under
- * SUNDRY CREDITORS. Does nothing when a company has 0 customers and 0 suppliers.
+ * SUNDRY CREDITORS. Batches reads and only writes missing/drifted rows (eliminates N+1 queries).
  */
 export async function syncAllPartyLedgers(client: Queryable = pool): Promise<void> {
-  const [custRes, suppRes] = await Promise.all([
-    client.query(`SELECT id, name FROM customers ORDER BY seq_order ASC`),
-    client.query(`SELECT id, name FROM suppliers ORDER BY seq_order ASC`),
-  ]);
+  const isPool = client === pool;
+  let custRows: any[] = [];
+  let suppRows: any[] = [];
+  let groupRows: any[] = [];
+  let ledgerRows: any[] = [];
 
-  const customers = custRes.rows.filter((r: any) => r?.id && String(r?.name || "").trim());
-  const suppliers = suppRes.rows.filter((r: any) => r?.id && String(r?.name || "").trim());
+  if (isPool) {
+    const [custRes, suppRes, gRes, lRes] = await Promise.all([
+      client.query(`SELECT id, name FROM customers ORDER BY seq_order ASC`),
+      client.query(`SELECT id, name FROM suppliers ORDER BY seq_order ASC`),
+      client.query(`SELECT id, name FROM account_groups ORDER BY seq_order ASC`),
+      client.query(`SELECT id, name, group_name, opening_balance, description, extra FROM account_ledgers ORDER BY seq_order ASC`),
+    ]);
+    custRows = custRes.rows || [];
+    suppRows = suppRes.rows || [];
+    groupRows = gRes.rows || [];
+    ledgerRows = lRes.rows || [];
+  } else {
+    custRows = (await client.query(`SELECT id, name FROM customers ORDER BY seq_order ASC`)).rows || [];
+    suppRows = (await client.query(`SELECT id, name FROM suppliers ORDER BY seq_order ASC`)).rows || [];
+    groupRows = (await client.query(`SELECT id, name FROM account_groups ORDER BY seq_order ASC`)).rows || [];
+    ledgerRows =
+      (await client.query(`SELECT id, name, group_name, opening_balance, description, extra FROM account_ledgers ORDER BY seq_order ASC`))
+        .rows || [];
+  }
+
+  const customers = custRows.filter((r: any) => r?.id && String(r?.name || "").trim());
+  const suppliers = suppRows.filter((r: any) => r?.id && String(r?.name || "").trim());
   if (customers.length === 0 && suppliers.length === 0) return;
 
+  const ensureGroupFromCache = async (partyType: "customer" | "supplier"): Promise<string> => {
+    const targetDefault = partyType === "customer" ? SUNDRY_DEBTORS_GROUP : SUNDRY_CREDITORS_GROUP;
+    const targetKey = normalizePartyLedgerKey(targetDefault);
+    const existing = groupRows.find((r: any) => normalizePartyLedgerKey(r.name) === targetKey);
+    if (existing?.name) return String(existing.name).trim();
+
+    const targetGroupType = partyType === "customer" ? "Asset" : "Liability";
+    const targetGroupId = partyType === "customer" ? "g_sundry_debtors" : "g_sundry_creditors";
+    const targetDescription =
+      partyType === "customer"
+        ? "Registered Customer Accounts (Receivables)"
+        : "Registered Supplier Accounts (Payables)";
+    await client.query(
+      `INSERT INTO account_groups (id, code, name, type, description, nature, extra)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        targetGroupId,
+        partyType === "customer" ? "SD" : "SC",
+        targetDefault,
+        targetGroupType,
+        targetDescription,
+        targetGroupType,
+        JSON.stringify({ autoCreated: true, partyGroup: partyType }),
+      ]
+    );
+    groupRows.push({ id: targetGroupId, name: targetDefault });
+    return targetDefault;
+  };
+
+  const debtorsGroup = customers.length > 0 ? await ensureGroupFromCache("customer") : SUNDRY_DEBTORS_GROUP;
+  const creditorsGroup = suppliers.length > 0 ? await ensureGroupFromCache("supplier") : SUNDRY_CREDITORS_GROUP;
+
+  // Build O(1) lookup indices over existing ledgers and keep them updated as we resolve collisions
+  const byId = new Map<string, any>();
+  const byGroupAndName = new Map<string, any>();
+  const byGroupAndPartyName = new Map<string, any>();
+  const nameToIds = new Map<string, Set<string>>();
+
+  const indexLedger = (l: any) => {
+    const lid = String(l.id);
+    byId.set(lid, l);
+    const gKey = normalizePartyLedgerKey(l.group_name);
+    const lNameNorm = String(l.name || "").trim().toLowerCase();
+    if (lNameNorm) {
+      byGroupAndName.set(`${gKey}::${lNameNorm}`, l);
+      let set = nameToIds.get(lNameNorm);
+      if (!set) {
+        set = new Set<string>();
+        nameToIds.set(lNameNorm, set);
+      }
+      set.add(lid);
+    }
+    const pNameNorm = String(l.extra?.partyName || "").trim().toLowerCase();
+    if (pNameNorm) {
+      byGroupAndPartyName.set(`${gKey}::${pNameNorm}`, l);
+    }
+  };
+
+  for (const l of ledgerRows) indexLedger(l);
+
+  const upserts: Array<{
+    id: string;
+    code: string;
+    name: string;
+    groupName: string;
+    openingBalance: number;
+    description: string;
+    extraJson: string;
+  }> = [];
+
+  const planParty = (partyType: "customer" | "supplier", partyId: string, partyName: string, groupName: string) => {
+    const ledgerId = buildPartyLedgerId(partyType, partyId);
+    const groupKey = normalizePartyLedgerKey(groupName);
+    const nameNorm = partyName.toLowerCase();
+    const existing =
+      byId.get(ledgerId) ||
+      byGroupAndName.get(`${groupKey}::${nameNorm}`) ||
+      byGroupAndPartyName.get(`${groupKey}::${nameNorm}`);
+
+    const targetId = existing ? String(existing.id) : ledgerId;
+    const conflictingIds = nameToIds.get(nameNorm);
+    const hasNameConflict = Boolean(
+      conflictingIds && (conflictingIds.size > 1 || (conflictingIds.size === 1 && !conflictingIds.has(targetId)))
+    );
+    const displayName = hasNameConflict
+      ? `${partyName}${partyType === "supplier" ? " (Supplier)" : " (Customer)"}`
+      : partyName;
+
+    const existingExtra = existing?.extra && typeof existing.extra === "object" ? existing.extra : {};
+    const nextExtra = {
+      ...existingExtra,
+      partyType,
+      partyId,
+      partyName,
+      autoLinked: true,
+    };
+    const description =
+      existing?.description ||
+      (partyType === "customer"
+        ? `Customer Ledger — ${partyName}`
+        : `Supplier Ledger — ${partyName}`);
+
+    // Skip write completely if existing ledger already matches in full
+    const unchanged =
+      Boolean(existing) &&
+      String(existing.name || "") === displayName &&
+      String(existing.group_name || "") === groupName &&
+      String(existing.description || "") === description &&
+      existingExtra.partyType === partyType &&
+      existingExtra.partyId === partyId &&
+      existingExtra.partyName === partyName &&
+      existingExtra.autoLinked === true;
+
+    const virtualRow = {
+      id: targetId,
+      name: displayName,
+      group_name: groupName,
+      opening_balance: Number(existing?.opening_balance || 0),
+      description,
+      extra: nextExtra,
+    };
+    indexLedger(virtualRow);
+
+    if (!unchanged) {
+      upserts.push({
+        id: targetId,
+        code: partyType === "customer" ? "CUST" : "SUPP",
+        name: displayName,
+        groupName,
+        openingBalance: Number(existing?.opening_balance || 0),
+        description,
+        extraJson: JSON.stringify(nextExtra),
+      });
+    }
+  };
+
   for (const c of customers) {
-    await upsertPartyLedger("customer", { id: String(c.id), name: String(c.name) }, client);
+    planParty("customer", String(c.id).trim(), String(c.name).trim(), debtorsGroup);
   }
   for (const s of suppliers) {
-    await upsertPartyLedger("supplier", { id: String(s.id), name: String(s.name) }, client);
+    planParty("supplier", String(s.id).trim(), String(s.name).trim(), creditorsGroup);
+  }
+
+  if (upserts.length === 0) return;
+
+  // Use multi-row bulk upsert on the live pool; fall back to single-row statements for lightweight mock clients
+  if (isPool && upserts.length > 1) {
+    const CHUNK = 150;
+    for (let start = 0; start < upserts.length; start += CHUNK) {
+      const chunk = upserts.slice(start, start + CHUNK);
+      const values: any[] = [];
+      const placeholders = chunk.map((u, idx) => {
+        const b = idx * 7;
+        values.push(u.id, u.code, u.name, u.groupName, u.openingBalance, u.description, u.extraJson);
+        return `($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7})`;
+      });
+      await client.query(
+        `INSERT INTO account_ledgers (id, code, name, group_name, opening_balance, description, extra)
+         VALUES ${placeholders.join(", ")}
+         ON CONFLICT (id) DO UPDATE SET
+           name = EXCLUDED.name,
+           group_name = EXCLUDED.group_name,
+           description = EXCLUDED.description,
+           extra = EXCLUDED.extra`,
+        values
+      );
+    }
+  } else {
+    for (const u of upserts) {
+      await client.query(
+        `INSERT INTO account_ledgers (id, code, name, group_name, opening_balance, description, extra)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (id) DO UPDATE SET
+           name = EXCLUDED.name,
+           group_name = EXCLUDED.group_name,
+           description = EXCLUDED.description,
+           extra = EXCLUDED.extra`,
+        [u.id, u.code, u.name, u.groupName, u.openingBalance, u.description, u.extraJson]
+      );
+    }
   }
 }

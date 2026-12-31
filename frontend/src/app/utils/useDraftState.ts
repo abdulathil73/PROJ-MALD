@@ -12,11 +12,23 @@ import { toast } from "sonner";
 
 const PREFIX = "rjgoc_draft:";
 
+// Module-level cache for draftOwner so rendering 18+ useDraftState hooks doesn't JSON.parse on every keystroke
+let cachedOwnerCompany = "";
+let cachedOwnerSessionRaw: string | null = null;
+let cachedOwnerValue = "default:anon";
+
 function draftOwner(): string {
   try {
     const company = localStorage.getItem("active_company_id") || "default";
-    const session = JSON.parse(localStorage.getItem("active_user_session") || "{}");
-    return `${company}:${session?.id || session?.username || "anon"}`;
+    const sessionRaw = localStorage.getItem("active_user_session");
+    if (company === cachedOwnerCompany && sessionRaw === cachedOwnerSessionRaw) {
+      return cachedOwnerValue;
+    }
+    const session = sessionRaw ? JSON.parse(sessionRaw) : {};
+    cachedOwnerCompany = company;
+    cachedOwnerSessionRaw = sessionRaw;
+    cachedOwnerValue = `${company}:${session?.id || session?.username || "anon"}`;
+    return cachedOwnerValue;
   } catch {
     return "default:anon";
   }
@@ -40,6 +52,8 @@ function strip<T>(value: T, omit?: string[]): T {
   return copy;
 }
 
+const DRAFT_WRITE_DEBOUNCE_MS = 280;
+
 export function useDraftState<T>(
   key: string,
   initial: T | (() => T),
@@ -48,11 +62,17 @@ export function useDraftState<T>(
   const omit = options?.omit;
   // paused: do not save (e.g. while an existing record is being edited, so its data never becomes a "new" draft).
   const paused = Boolean(options?.paused);
-  const initialRef = useRef<{ v: T } | null>(null);
+  const initialRef = useRef<{ v: T; json: string } | null>(null);
   if (initialRef.current === null) {
-    initialRef.current = { v: typeof initial === "function" ? (initial as () => T)() : initial };
+    const initVal = typeof initial === "function" ? (initial as () => T)() : initial;
+    let initJson = "";
+    try {
+      initJson = JSON.stringify(strip(initVal, omit));
+    } catch {}
+    initialRef.current = { v: initVal, json: initJson };
   }
   const initialValue = initialRef.current.v;
+  const initialJson = initialRef.current.json;
   const owner = draftOwner();
   const fullKey = useMemo(() => fullKeyFor(key, owner), [key, owner]);
 
@@ -68,24 +88,72 @@ export function useDraftState<T>(
 
   const [value, setValue] = useState<T>(() => load(fullKey));
   const loadedKey = useRef(fullKey);
+  const latestWriteRef = useRef<{ key: string; value: T; paused: boolean; omit?: string[]; initialJson: string }>({
+    key: fullKey,
+    value,
+    paused,
+    omit,
+    initialJson,
+  });
+  latestWriteRef.current = { key: fullKey, value, paused, omit, initialJson };
+
+  const persistNow = (target: { key: string; value: T; paused: boolean; omit?: string[]; initialJson: string }) => {
+    if (target.paused) return;
+    try {
+      const saved = JSON.stringify(strip(target.value, target.omit));
+      if (saved === target.initialJson) localStorage.removeItem(target.key);
+      else localStorage.setItem(target.key, saved);
+    } catch {
+      /* storage full or blocked: the form still works, it just isn't preserved */
+    }
+  };
+
+  const dirtyRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     // Company or user changed while the form is open: show that owner's draft instead.
     if (loadedKey.current !== fullKey) {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
       loadedKey.current = fullKey;
+      dirtyRef.current = false;
       setValue(load(fullKey));
       return;
     }
     if (paused) return;
-    try {
-      const saved = JSON.stringify(strip(value, omit));
-      if (saved === JSON.stringify(strip(initialValue, omit))) localStorage.removeItem(fullKey);
-      else localStorage.setItem(fullKey, saved);
-    } catch {
-      /* storage full or blocked: the form still works, it just isn't preserved */
-    }
+    dirtyRef.current = true;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      dirtyRef.current = false;
+      persistNow(latestWriteRef.current);
+    }, DRAFT_WRITE_DEBOUNCE_MS);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, fullKey, paused]);
+
+  // Flush any pending debounced draft on unmount or page unload so unsaved form data is never lost
+  useEffect(() => {
+    const flush = () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (dirtyRef.current) {
+        dirtyRef.current = false;
+        persistNow(latestWriteRef.current);
+      }
+    };
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
+      flush();
+    };
+  }, []);
 
   return [value, setValue];
 }

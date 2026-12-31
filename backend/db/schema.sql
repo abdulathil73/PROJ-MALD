@@ -318,16 +318,42 @@ CREATE TABLE IF NOT EXISTS costing_records (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance_records(date);
-CREATE INDEX IF NOT EXISTS idx_salary_month ON salary_sheets(month);
 CREATE INDEX IF NOT EXISTS idx_closing_stocks_date ON closing_stocks(date);
+CREATE INDEX IF NOT EXISTS idx_closing_stocks_date_godown_seq ON closing_stocks(date, LOWER(TRIM(godown_id)), seq_order DESC);
+CREATE INDEX IF NOT EXISTS idx_closing_stocks_history_sort ON closing_stocks(date DESC, posted_at DESC, seq_order DESC);
 CREATE INDEX IF NOT EXISTS idx_godowns_code ON godowns(code);
 
+CREATE INDEX IF NOT EXISTS idx_products_name_lower ON products(LOWER(TRIM(name)));
+CREATE INDEX IF NOT EXISTS idx_products_seq_order ON products(seq_order);
+CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
+
+CREATE INDEX IF NOT EXISTS idx_customers_name_lower ON customers(LOWER(TRIM(name)));
+CREATE INDEX IF NOT EXISTS idx_customers_seq_order ON customers(seq_order);
+CREATE INDEX IF NOT EXISTS idx_suppliers_name_lower ON suppliers(LOWER(TRIM(name)));
+CREATE INDEX IF NOT EXISTS idx_suppliers_seq_order ON suppliers(seq_order);
+
+CREATE INDEX IF NOT EXISTS idx_categories_name_lower ON categories(LOWER(TRIM(name)));
+CREATE INDEX IF NOT EXISTS idx_units_short_name_lower ON units(LOWER(TRIM(short_name)));
+CREATE INDEX IF NOT EXISTS idx_deleted_products_id_lower ON deleted_products(LOWER(TRIM(identifier)));
+
 CREATE INDEX IF NOT EXISTS idx_entries_date ON stock_entries(date);
+CREATE INDEX IF NOT EXISTS idx_entries_seq_order ON stock_entries(seq_order);
+CREATE INDEX IF NOT EXISTS idx_entries_type_subtype_date ON stock_entries(type, sub_type, date);
 CREATE INDEX IF NOT EXISTS idx_entries_invoice_no ON stock_entries(invoice_no);
+CREATE INDEX IF NOT EXISTS idx_entries_invoice_no_lower ON stock_entries(LOWER(TRIM(invoice_no)));
 CREATE INDEX IF NOT EXISTS idx_entries_sub_type ON stock_entries(sub_type);
 CREATE INDEX IF NOT EXISTS idx_entries_partner ON stock_entries(partner);
+CREATE INDEX IF NOT EXISTS idx_entries_partner_lower ON stock_entries(LOWER(TRIM(partner)));
+CREATE INDEX IF NOT EXISTS idx_entries_product_id ON stock_entries(product_id);
+CREATE INDEX IF NOT EXISTS idx_entries_billed_invoice_no ON stock_entries(LOWER(TRIM(billed_invoice_no))) WHERE billed_invoice_no IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_entries_open_credit ON stock_entries(LOWER(TRIM(partner)), seq_order) WHERE type = 'out' AND payment_type = 'credit' AND COALESCE(is_paid, FALSE) = FALSE;
 CREATE INDEX IF NOT EXISTS idx_items_entry_id ON invoice_items(entry_id);
+CREATE INDEX IF NOT EXISTS idx_vouchers_seq_order ON vouchers(seq_order);
+CREATE INDEX IF NOT EXISTS idx_vouchers_type_date_seq ON vouchers(type, date DESC, seq_order DESC);
+CREATE INDEX IF NOT EXISTS idx_spoilages_product_id ON spoilages(product_id);
+CREATE INDEX IF NOT EXISTS idx_users_username_lower ON users(LOWER(TRIM(username)));
+CREATE INDEX IF NOT EXISTS idx_account_ledgers_group ON account_ledgers(group_name);
+CREATE INDEX IF NOT EXISTS idx_account_ledgers_party ON account_ledgers((extra->>'partyType'), (extra->>'partyId')) WHERE extra ? 'partyId';
 CREATE INDEX IF NOT EXISTS idx_items_prod_godown ON invoice_items(product_id, godown);
 CREATE INDEX IF NOT EXISTS idx_payments_entry_id ON entry_payments(entry_id);
 
@@ -424,6 +450,7 @@ CREATE TABLE IF NOT EXISTS ai_chat_history (
 
 CREATE INDEX IF NOT EXISTS idx_ai_chat_history_created_at ON ai_chat_history(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_ai_chat_history_role ON ai_chat_history(role);
+CREATE INDEX IF NOT EXISTS idx_ai_chat_history_user_created ON ai_chat_history(user_id, created_at DESC, id DESC);
 
 -- Semantic Read-Only Views for Governed SQL Exploration & Executive Analytics
 CREATE OR REPLACE VIEW v_ai_stock_movements AS

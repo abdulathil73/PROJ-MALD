@@ -154,50 +154,65 @@ function InventoryPage({
   // Helper returning the relevant stock qty for the currently selected godown (or total stock for "all")
   const getScopedQty = (p: Product): number => getProductQtyInGodown(p, selectedGodown);
 
+  // Pre-compute category counts in a single O(P) pass instead of products.filter() per category chip on every render
+  const categoryCountMap = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of products || []) {
+      const key = String(p?.category || "").toLowerCase().trim();
+      if (key) counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  }, [products]);
+
   const filtered = useMemo(() =>{
-    return (products || [])
-      .filter(p =>{
-        if (!p || !p.name) return false;
-        const matchSearch = p.name.toLowerCase().includes(search.toLowerCase());
-        const matchCat = filterCat === "All"|| (p.category && p.category.toLowerCase().trim() === filterCat.toLowerCase().trim());
-        const matchGodown =
-          selectedGodown === "all" || includeZeroInGodown || getProductQtyInGodown(p, selectedGodown) > 0;
-        return matchSearch && matchCat && matchGodown;
-      })
-      .sort((a, b) => {
-        const qa = getProductQtyInGodown(a, selectedGodown);
-        const qb = getProductQtyInGodown(b, selectedGodown);
-        return qb - qa || a.name.localeCompare(b.name);
-      });
+    const searchLower = search.toLowerCase();
+    const filterCatLower = filterCat.toLowerCase().trim();
+    const withQty: Array<{ p: Product; qty: number }> = [];
+    for (const p of products || []) {
+      if (!p || !p.name) continue;
+      if (searchLower && !p.name.toLowerCase().includes(searchLower)) continue;
+      if (filterCat !== "All" && (!p.category || p.category.toLowerCase().trim() !== filterCatLower)) continue;
+      const qty = getProductQtyInGodown(p, selectedGodown);
+      if (selectedGodown !== "all" && !includeZeroInGodown && qty <= 0) continue;
+      withQty.push({ p, qty });
+    }
+    withQty.sort((a, b) => b.qty - a.qty || a.p.name.localeCompare(b.p.name));
+    return withQty.map((x) => x.p);
   }, [products, search, filterCat, selectedGodown, includeZeroInGodown]);
 
-  // Grand Total Stock Cost Value & Quantities (Linked Directly with Closing Stock)
-  const grandTotalCostValue = useMemo(() =>{
-    return (products || []).reduce((acc, p) =>acc + ((Number(p.stock) || 0) * (Number(p.buyPrice) || 0)), 0);
+  // Single-pass grand totals over products (replaces 3 separate reduce/filter passes)
+  const { grandTotalCostValue, grandTotalStockQty, totalStockedProductsAll } = useMemo(() => {
+    let cost = 0;
+    let qty = 0;
+    let stocked = 0;
+    for (const p of products || []) {
+      const st = Number(p?.stock) || 0;
+      qty += st;
+      cost += st * (Number(p?.buyPrice) || 0);
+      if (st > 0) stocked += 1;
+    }
+    return { grandTotalCostValue: cost, grandTotalStockQty: qty, totalStockedProductsAll: stocked };
   }, [products]);
 
-  const grandTotalStockQty = useMemo(() =>{
-    return (products || []).reduce((acc, p) =>acc + (Number(p.stock) || 0), 0);
-  }, [products]);
-
-  const totalStockedProductsAll = useMemo(() => {
-    return (products || []).filter((p) => (Number(p?.stock) || 0) > 0).length;
-  }, [products]);
-
-  const filteredCostValue = useMemo(() =>{
-    return (filtered || []).reduce((acc, p) =>acc + (getProductQtyInGodown(p, selectedGodown) * (Number(p.buyPrice) || 0)), 0);
+  // Single-pass filtered totals
+  const { filteredCostValue, filteredStockQty } = useMemo(() => {
+    let cost = 0;
+    let qty = 0;
+    for (const p of filtered) {
+      const q = getProductQtyInGodown(p, selectedGodown);
+      qty += q;
+      cost += q * (Number(p.buyPrice) || 0);
+    }
+    return { filteredCostValue: cost, filteredStockQty: qty };
   }, [filtered, selectedGodown]);
 
-  const filteredStockQty = useMemo(() =>{
-    return (filtered || []).reduce((acc, p) =>acc + getProductQtyInGodown(p, selectedGodown), 0);
-  }, [filtered, selectedGodown]);
-
-  // Per-godown totals across the currently filtered products (used for Godown Matrix sticky footer)
+  // Per-godown totals across the currently filtered products (only computed when Matrix view is active!)
   const filteredMatrixGodownTotals = useMemo(() => {
+    if (viewLayout !== "matrix") return [];
     return computeInventoryGodownSummaries(filtered, inventoryGodowns, (productId, gCode) =>
       heldStockSummary.getHeldQty(productId, gCode)
     );
-  }, [filtered, inventoryGodowns, heldStockSummary]);
+  }, [viewLayout, filtered, inventoryGodowns, heldStockSummary]);
 
   // Pre-index recorded batch expiry dates per product in O(N) so 370+ rows render smoothly
   const productExpiryMap = useMemo(() => {
@@ -783,8 +798,9 @@ function InventoryPage({
             All ({products.length})
           </button>
           {masterCategoriesList.map(cat =>{
-            const isSelected = filterCat.toLowerCase().trim() === cat.toLowerCase().trim();
-            const count = products.filter(p =>p.category && p.category.toLowerCase().trim() === cat.toLowerCase().trim()).length;
+            const catKey = cat.toLowerCase().trim();
+            const isSelected = filterCat.toLowerCase().trim() === catKey;
+            const count = categoryCountMap.get(catKey) || 0;
             return (
               <button
                 key={cat}

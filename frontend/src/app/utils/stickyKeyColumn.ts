@@ -75,7 +75,6 @@ function colourAlpha(c: string | undefined | null): number {
 /** Solid background for a sticky cell: the cell's own colour stacked on every see-through ancestor colour. */
 function solidBackground(cell: HTMLElement): string {
   const layers: string[] = [];
-  // The cell's own colour was saved before we painted it; read the rest of the chain live.
   let el: HTMLElement | null = cell.parentElement;
   const own = cell.dataset.rjOwnBg;
   if (own && colourAlpha(own) > 0) layers.push(own);
@@ -91,22 +90,22 @@ function solidBackground(cell: HTMLElement): string {
   return layers.map(c => `linear-gradient(${c},${c})`).concat("var(--card, #fff)").join(",");
 }
 
-function pinCell(cell: HTMLTableCellElement, isHead: boolean) {
-  if (!cell.classList.contains(CELL_CLASS)) {
-    // Remember the cell's own colour (before we paint over it) so tints set on the cell are kept.
-    cell.dataset.rjOwnBg = getComputedStyle(cell).backgroundColor;
-    cell.classList.add(CELL_CLASS);
-    if (isHead) cell.classList.add(HEAD_CLASS);
+const pinnedScrollContainers = new WeakSet<HTMLElement>();
+
+function registerScrollContainer(table: HTMLTableElement) {
+  let el = table.parentElement;
+  while (el && el !== document.body) {
+    const cls = el.className;
+    if (typeof cls === "string" && (cls.includes("overflow-x-auto") || cls.includes("overflow-auto"))) {
+      pinnedScrollContainers.add(el);
+      return;
+    }
+    el = el.parentElement;
   }
-  const row = cell.parentElement as HTMLElement | null;
-  // Repaint only when the row's look changed (e.g. a row tint or theme switch).
-  const signature = `${row?.className || ""}|${document.documentElement.className}`;
-  if (cell.dataset.rjSig === signature) return;
-  cell.dataset.rjSig = signature;
-  cell.style.background = solidBackground(cell);
+  if (table.parentElement) pinnedScrollContainers.add(table.parentElement);
 }
 
-function processTable(table: HTMLTableElement) {
+function processTable(table: HTMLTableElement, htmlClass: string) {
   if (table.hasAttribute("data-no-sticky-product")) return;
   const headRow =
     (table.tHead && table.tHead.rows[table.tHead.rows.length - 1]) ||
@@ -114,19 +113,88 @@ function processTable(table: HTMLTableElement) {
   if (!headRow) return;
   const col = findKeyColumn(headRow);
   if (col < 0) return;
+
+  registerScrollContainer(table);
+
+  // Batch reads & cache resolved background per (row.className, cell.className) to avoid O(N * depth) getComputedStyle layout thrash
+  const bgCache = new Map<string, string>();
+  const pendingWrites: Array<{ cell: HTMLTableCellElement; isHead: boolean; bg: string; sig: string }> = [];
+
+  const queueCell = (cell: HTMLTableCellElement, isHead: boolean) => {
+    const row = cell.parentElement as HTMLElement | null;
+    const isNew = !cell.classList.contains(CELL_CLASS);
+    const sig = `${row?.className || ""}|${htmlClass}`;
+    if (!isNew && cell.dataset.rjSig === sig) return;
+
+    const cacheKey = `${isHead ? "H" : "B"}|${row?.className || ""}|${cell.className}`;
+    let bg = bgCache.get(cacheKey);
+    if (bg === undefined) {
+      if (isNew) {
+        cell.dataset.rjOwnBg = getComputedStyle(cell).backgroundColor;
+      }
+      bg = solidBackground(cell);
+      bgCache.set(cacheKey, bg);
+    } else if (isNew) {
+      cell.dataset.rjOwnBg = "";
+    }
+    pendingWrites.push({ cell, isHead, bg, sig });
+  };
+
   const headCell = cellAtColumn(headRow, col);
-  if (headCell) pinCell(headCell, true);
+  if (headCell) queueCell(headCell, true);
   for (const body of Array.from(table.tBodies)) {
-    for (const row of Array.from(body.rows)) {
+    const rows = body.rows;
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r];
       if (row === headRow) continue;
       const cell = cellAtColumn(row, col);
-      if (cell) pinCell(cell, false);
+      if (cell) queueCell(cell, false);
     }
+  }
+
+  // Apply all style & class writes in one batch after reads
+  for (let i = 0; i < pendingWrites.length; i++) {
+    const w = pendingWrites[i];
+    if (!w.cell.classList.contains(CELL_CLASS)) {
+      w.cell.classList.add(CELL_CLASS);
+      if (w.isHead) w.cell.classList.add(HEAD_CLASS);
+    }
+    w.cell.dataset.rjSig = w.sig;
+    w.cell.style.background = w.bg;
   }
 }
 
 function scanAll() {
-  document.querySelectorAll("table").forEach(t => processTable(t as HTMLTableElement));
+  const htmlClass = document.documentElement.className;
+  const tables = document.querySelectorAll("table");
+  for (let i = 0; i < tables.length; i++) {
+    processTable(tables[i] as HTMLTableElement, htmlClass);
+  }
+}
+
+function mutationTouchesTable(mutations: MutationRecord[]): boolean {
+  for (let i = 0; i < mutations.length; i++) {
+    const m = mutations[i];
+    const target = m.target;
+    if (target instanceof HTMLElement) {
+      const tag = target.tagName;
+      if (tag === "TABLE" || tag === "TBODY" || tag === "THEAD" || tag === "TR" || tag === "TD" || tag === "TH") {
+        return true;
+      }
+    }
+    if (m.addedNodes && m.addedNodes.length > 0) {
+      for (let j = 0; j < m.addedNodes.length; j++) {
+        const n = m.addedNodes[j];
+        if (n instanceof HTMLElement) {
+          const tag = n.tagName;
+          if (tag === "TABLE" || tag === "TBODY" || tag === "THEAD" || tag === "TR" || n.querySelector?.("table")) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
 }
 
 let installed = false;
@@ -140,7 +208,7 @@ export function installStickyKeyColumns() {
   style.textContent = STYLE;
   document.head.appendChild(style);
 
-  // Re-scan after React renders, at most a few times a second.
+  // Re-scan after React renders ONLY when table structure changes (not on every input/button hover)
   let scheduled = false;
   const schedule = () => {
     if (scheduled) return;
@@ -148,27 +216,29 @@ export function installStickyKeyColumns() {
     setTimeout(() => {
       scheduled = false;
       requestAnimationFrame(scanAll);
-    }, 120);
+    }, 180);
   };
-  new MutationObserver(schedule).observe(document.body, {
+  new MutationObserver((mutations) => {
+    if (mutationTouchesTable(mutations)) schedule();
+  }).observe(document.body, {
     childList: true,
     subtree: true,
-    attributes: true,
-    attributeFilter: ["class"],
   });
   // Theme (dark mode) changes repaint the pinned cells.
   new MutationObserver(schedule).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
 
-  // Show a soft edge shadow only once the table has been scrolled sideways.
+  // Passive capture-phase scroll listener using O(1) WeakSet check (zero querySelector on scroll)
   document.addEventListener(
     "scroll",
     ev => {
       const el = ev.target as HTMLElement;
-      if (!el || !(el instanceof HTMLElement) || !el.querySelector(`.${CELL_CLASS}`)) return;
-      if (el.scrollLeft > 0) el.setAttribute("data-rj-scrolled-x", "");
-      else el.removeAttribute("data-rj-scrolled-x");
+      if (!el || !(el instanceof HTMLElement) || !pinnedScrollContainers.has(el)) return;
+      const scrolled = el.scrollLeft > 0;
+      const hadAttr = el.hasAttribute("data-rj-scrolled-x");
+      if (scrolled && !hadAttr) el.setAttribute("data-rj-scrolled-x", "");
+      else if (!scrolled && hadAttr) el.removeAttribute("data-rj-scrolled-x");
     },
-    true
+    { capture: true, passive: true }
   );
 
   schedule();

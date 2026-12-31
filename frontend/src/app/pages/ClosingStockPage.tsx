@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback, useDeferredValue } from "react";
 import {
   Calendar, Lock, CircleCheck, History, Boxes, RefreshCw, Warehouse, AlertTriangle, ChevronDown, ChevronUp, Plus, X, CornerDownLeft, Search
 } from "lucide-react";
@@ -30,6 +30,7 @@ import {
   getSystemStockForProduct,
   hasQtyExpressionOperator,
   normalizeExpiryDateList,
+  normalizeExpiryToISO,
   normalizePhysicalGodownCode,
   resolveAdditivePhysicalBatches,
   resolveClosingSavedExpiries,
@@ -166,6 +167,8 @@ function ClosingStockPage({
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [expiryFilter, setExpiryFilter] = useState<"all" | "expired" | "soon" | "with_expiry" | "no_expiry">("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [visibleRowLimit, setVisibleRowLimit] = useState<number>(60);
   const [activeTab, setActiveTab] = useState<"reconciliation" | "history">("reconciliation");
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
   const [showAllProductsInLogId, setShowAllProductsInLogId] = useState<Record<string, boolean>>({});
@@ -430,45 +433,151 @@ function ClosingStockPage({
     return rNorm === tNorm;
   };
 
-  const getTodayTransactions = (productId: string, godownId: string, dateStr: string) => {
-    let stockIn = 0;
-    let stockOut = 0;
-    const targetNorm = godownId === "all" ? "" : normalizePhysicalGodownCode(godownId);
+  // Reset incremental row limit when filters/godown/search change
+  useEffect(() => {
+    setVisibleRowLimit(60);
+  }, [activeCompanyId, selectedDate, selectedGodown, selectedCategory, expiryFilter, deferredSearchQuery]);
 
-    (entries || []).forEach((entry) => {
-      if (!entry || !isFinancialEntry(entry)) return;
+  // Single-pass O(E) index for selectedDate's financial inward/outward transactions per product & godown
+  const todayTxnIndex = useMemo(() => {
+    const map = new Map<string, { allIn: number; allOut: number; byGodown: Map<string, { in: number; out: number }> }>();
+    for (const entry of entries || []) {
+      if (!entry || !isFinancialEntry(entry)) continue;
       const entryDate = entry.date ? entry.date.split("T")[0] : "";
-      if (entryDate !== dateStr) return;
+      if (entryDate !== selectedDate) continue;
+      const isIn = entry.type === "in";
+      const isOut = entry.type === "out";
+      if (!isIn && !isOut) continue;
 
       const itemsList =
         entry.items && entry.items.length > 0
           ? entry.items
-          : [
-              {
-                productId: entry.productId,
-                quantity: entry.quantity || 0,
-                godown: entry.godown,
-              },
-            ];
+          : [{ productId: entry.productId, quantity: entry.quantity || 0, godown: entry.godown }];
 
-      itemsList.forEach((item: any) => {
-        if (item.productId !== productId) return;
-        if (targetNorm) {
-          const itemGodownNorm = normalizePhysicalGodownCode(item.godown || entry.godown);
-          if (itemGodownNorm && itemGodownNorm !== targetNorm) return;
-        }
-
+      for (const item of itemsList as any[]) {
+        const pid = item?.productId;
+        if (!pid) continue;
         const qty = Number(item.quantity) || 0;
-        if (entry.type === "in") {
-          stockIn += qty;
-        } else if (entry.type === "out") {
-          stockOut += qty;
+        if (qty === 0) continue;
+        let rec = map.get(pid);
+        if (!rec) {
+          rec = { allIn: 0, allOut: 0, byGodown: new Map() };
+          map.set(pid, rec);
         }
-      });
-    });
+        if (isIn) rec.allIn += qty;
+        else rec.allOut += qty;
 
-    return { stockIn, stockOut };
-  };
+        const gNorm = normalizePhysicalGodownCode(item.godown || entry.godown);
+        const gKey = gNorm || "";
+        let gRec = rec.byGodown.get(gKey);
+        if (!gRec) {
+          gRec = { in: 0, out: 0 };
+          rec.byGodown.set(gKey, gRec);
+        }
+        if (isIn) gRec.in += qty;
+        else gRec.out += qty;
+      }
+    }
+    return map;
+  }, [entries, selectedDate]);
+
+  const getTodayTransactions = useCallback(
+    (productId: string, godownId: string) => {
+      const rec = todayTxnIndex.get(productId);
+      if (!rec) return { stockIn: 0, stockOut: 0 };
+      if (!godownId || godownId === "all") {
+        return { stockIn: rec.allIn, stockOut: rec.allOut };
+      }
+      const targetNorm = normalizePhysicalGodownCode(godownId);
+      const exact = rec.byGodown.get(targetNorm);
+      const unassigned = rec.byGodown.get("");
+      return {
+        stockIn: (exact?.in || 0) + (unassigned?.in || 0),
+        stockOut: (exact?.out || 0) + (unassigned?.out || 0),
+      };
+    },
+    [todayTxnIndex]
+  );
+
+  // Single-pass O(E) index for cumulative physical_adjustment entries up to selectedDate
+  const physAdjIndex = useMemo(() => {
+    const map = new Map<string, Map<string, number>>();
+    for (const e of entries || []) {
+      if (!e) continue;
+      const sub = String(e.subType || "").toLowerCase();
+      const idStr = String(e.id || "").toLowerCase();
+      if (sub !== "physical_adjustment" && sub !== "physical_stock" && !idStr.startsWith("phys_adj_")) continue;
+      const eDate = e.date ? e.date.split("T")[0] : "";
+      if (selectedDate && eDate && eDate > selectedDate) continue;
+      const coeff = e.type === "in" ? 1 : -1;
+      const list =
+        Array.isArray(e.items) && e.items.length > 0
+          ? e.items
+          : e.productId
+          ? [{ productId: e.productId, godown: e.godown, quantity: e.quantity || 0 }]
+          : [];
+      for (const it of list as any[]) {
+        const pid = it?.productId;
+        if (!pid) continue;
+        const gNorm = normalizePhysicalGodownCode(it.godown || e.godown);
+        let prodMap = map.get(pid);
+        if (!prodMap) {
+          prodMap = new Map();
+          map.set(pid, prodMap);
+        }
+        prodMap.set(gNorm, (prodMap.get(gNorm) || 0) + (Number(it.quantity) || 0) * coeff);
+      }
+    }
+    return map;
+  }, [entries, selectedDate]);
+
+  // Single-pass O(E) index of recorded inward batch expiry dates per product & godown
+  const inwardBatchExpiryIndex = useMemo(() => {
+    const map = new Map<string, { any: Set<string>; byGodown: Map<string, Set<string>> }>();
+    const addDate = (pid: string, gNorm: string, iso: string) => {
+      if (!iso) return;
+      let rec = map.get(pid);
+      if (!rec) {
+        rec = { any: new Set(), byGodown: new Map() };
+        map.set(pid, rec);
+      }
+      rec.any.add(iso);
+      if (gNorm) {
+        let gSet = rec.byGodown.get(gNorm);
+        if (!gSet) {
+          gSet = new Set();
+          rec.byGodown.set(gNorm, gSet);
+        }
+        gSet.add(iso);
+      }
+    };
+
+    for (const e of entries || []) {
+      if (!e || e.type !== "in") continue;
+      const sub = String(e.subType || "").toLowerCase();
+      if (sub === "purchase_order" || sub === "quotation") continue;
+      const extraExpiries = Array.isArray((e as any).expiryDates) ? ((e as any).expiryDates as string[]) : [];
+
+      if (Array.isArray(e.items) && e.items.length > 0) {
+        for (const it of e.items) {
+          if (!it || !it.productId) continue;
+          const gNorm = normalizePhysicalGodownCode(it.godown || e.godown);
+          const itemDates = normalizeExpiryDateList([
+            it.expiryDate,
+            e.expiryDate,
+            ...(Array.isArray((it as any).expiryDates) ? (it as any).expiryDates : []),
+            ...extraExpiries,
+          ]);
+          for (const iso of itemDates) addDate(it.productId, gNorm, iso);
+        }
+      } else if (e.productId) {
+        const gNorm = normalizePhysicalGodownCode(e.godown);
+        const entryDates = normalizeExpiryDateList([e.expiryDate, ...extraExpiries]);
+        for (const iso of entryDates) addDate(e.productId, gNorm, iso);
+      }
+    }
+    return map;
+  }, [entries]);
 
   // System Stock index: strictly Purchase & Sales inward/outward movements up to selectedDate
   // (excludes direct Physical Stock adjustments so Physical stock vs System stock stays accurate)
@@ -477,90 +586,223 @@ function ClosingStockPage({
     [entries, selectedDate]
   );
 
-  const getOpeningStockForDate = (productId: string, godownId: string, targetDateStr: string): number => {
-    // In combined "All Godowns" view, sum each godown's opening balance when per-godown records exist for today
-    if (!godownId || godownId === "all") {
-      const sameDayPerGodown = closingRecords.filter(
-        (r) =>
-          r &&
-          r.date === targetDateStr &&
-          (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
-          r.godownId &&
-          r.godownId.toLowerCase() !== "all"
-      );
-      if (sameDayPerGodown.length > 0 && allGodowns.length > 0) {
-        return roundPhysicalQty(
-          allGodowns.reduce((sum, g) => sum + getOpeningStockForDate(productId, g.code, targetDateStr), 0)
-        );
+  // Single-pass O(R) index over closingRecords for O(1) opening stock, stored physical stock & saved expiry lookups
+  const closingRecordsIndex = useMemo(() => {
+    const prevDateStr = getPreviousDateStr(selectedDate);
+    const normRecGodown = (g?: string) =>
+      !g || g.toLowerCase() === "all" ? "all" : normalizePhysicalGodownCode(g);
+
+    const sameDayByGodown = new Map<string, Map<string, DailyClosingStockItem>>();
+    const prevDayByGodown = new Map<string, Map<string, DailyClosingStockItem>>();
+    const latestPriorPostedByGodown = new Map<string, Map<string, number>>();
+    // Saved expiries on selectedDate per product
+    const sameDayExpiryByProd = new Map<
+      string,
+      { exactByGodown: Map<string, Set<string>>; allGodown: Set<string>; specific: Set<string> }
+    >();
+    // Prior date records grouped by date descending for carry-forward expiries
+    const priorRecordsDesc: DailyClosingStockRecord[] = [];
+    let hasSameDayPerGodown = false;
+
+    for (const r of closingRecords || []) {
+      if (!r || !r.date || !Array.isArray(r.items)) continue;
+      if (
+        activeCompanyId &&
+        activeCompanyId !== "all" &&
+        r.companyId &&
+        r.companyId !== "all" &&
+        r.companyId !== activeCompanyId
+      ) {
+        continue;
+      }
+      const rg = normRecGodown(r.godownId);
+
+      if (r.date === selectedDate) {
+        if (rg !== "all") hasSameDayPerGodown = true;
+        let prodMap = sameDayByGodown.get(rg);
+        if (!prodMap) {
+          prodMap = new Map();
+          sameDayByGodown.set(rg, prodMap);
+        }
+        for (const it of r.items) {
+          if (!it?.productId) continue;
+          if (!prodMap.has(it.productId)) prodMap.set(it.productId, it);
+          const itemDates = normalizeExpiryDateList([
+            ...(Array.isArray(it.expiryDates) ? it.expiryDates : []),
+            it.expiryDate,
+          ]);
+          if (itemDates.length > 0) {
+            let expRec = sameDayExpiryByProd.get(it.productId);
+            if (!expRec) {
+              expRec = { exactByGodown: new Map(), allGodown: new Set(), specific: new Set() };
+              sameDayExpiryByProd.set(it.productId, expRec);
+            }
+            let gSet = expRec.exactByGodown.get(rg);
+            if (!gSet) {
+              gSet = new Set();
+              expRec.exactByGodown.set(rg, gSet);
+            }
+            for (const d of itemDates) {
+              gSet.add(d);
+              if (rg === "all") expRec.allGodown.add(d);
+              else expRec.specific.add(d);
+            }
+          }
+        }
+      } else if (r.date < selectedDate) {
+        priorRecordsDesc.push(r);
+        if (r.date === prevDateStr) {
+          let prodMap = prevDayByGodown.get(rg);
+          if (!prodMap) {
+            prodMap = new Map();
+            prevDayByGodown.set(rg, prodMap);
+          }
+          for (const it of r.items) {
+            if (it?.productId && !prodMap.has(it.productId)) {
+              prodMap.set(it.productId, it);
+            }
+          }
+        }
       }
     }
 
-    // 1. Today's saved/posted records (newest-first; checks across drafts & same-day postings so partial drafts never mask earlier posted items)
-    const sameDayRecords = closingRecords.filter(
-      (r) =>
-        r &&
-        r.date === targetDateStr &&
-        (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
-        matchesRecordGodown(r.godownId, godownId)
-    );
-    for (const sameDayRecord of sameDayRecords) {
-      if (!Array.isArray(sameDayRecord.items)) continue;
-      const sameDayItem = sameDayRecord.items.find((i) => i.productId === productId);
+    // Sort prior records newest-first once for O(1) lookup of most recent posted stock & carry-forward expiries
+    priorRecordsDesc.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+
+    // Precompute prior carry-forward expiries per (godownScope, productId) by date
+    const priorByDate = new Map<string, DailyClosingStockRecord[]>();
+    const priorDatesOrdered: string[] = [];
+    for (const r of priorRecordsDesc) {
+      let arr = priorByDate.get(r.date);
+      if (!arr) {
+        arr = [];
+        priorByDate.set(r.date, arr);
+        priorDatesOrdered.push(r.date);
+      }
+      arr.push(r);
+
+      const rg = normRecGodown(r.godownId);
+      let prodMap = latestPriorPostedByGodown.get(rg);
+      if (!prodMap) {
+        prodMap = new Map();
+        latestPriorPostedByGodown.set(rg, prodMap);
+      }
+      for (const it of r.items) {
+        if (
+          it?.productId &&
+          !prodMap.has(it.productId) &&
+          it.isDraft !== true &&
+          typeof it.physicalClosing === "number"
+        ) {
+          prodMap.set(it.productId, Math.max(0, roundPhysicalQty(it.physicalClosing)));
+        }
+      }
+    }
+
+    const targetGodownNorm =
+      !selectedGodown || selectedGodown === "all" ? "all" : normalizePhysicalGodownCode(selectedGodown);
+    const priorSavedExpiryByProd = new Map<string, string[]>();
+    for (const pDate of priorDatesOrdered) {
+      const dateRecs = priorByDate.get(pDate)!;
+      const perProd = new Map<string, { exact: string[]; allG: string[]; spec: string[] }>();
+      for (const r of dateRecs) {
+        const rg = normRecGodown(r.godownId);
+        for (const it of r.items) {
+          if (!it?.productId || priorSavedExpiryByProd.has(it.productId)) continue;
+          const itemDates = normalizeExpiryDateList([
+            ...(Array.isArray(it.expiryDates) ? it.expiryDates : []),
+            it.expiryDate,
+          ]);
+          if (itemDates.length === 0) continue;
+          let bucket = perProd.get(it.productId);
+          if (!bucket) {
+            bucket = { exact: [], allG: [], spec: [] };
+            perProd.set(it.productId, bucket);
+          }
+          if (rg === targetGodownNorm) bucket.exact.push(...itemDates);
+          if (rg === "all") bucket.allG.push(...itemDates);
+          else bucket.spec.push(...itemDates);
+        }
+      }
+      perProd.forEach((b, pid) => {
+        if (priorSavedExpiryByProd.has(pid)) return;
+        const exactSorted = normalizeExpiryDateList(b.exact);
+        const allGSorted = normalizeExpiryDateList(b.allG);
+        const specSorted = normalizeExpiryDateList(b.spec);
+        if (exactSorted.length > 0) priorSavedExpiryByProd.set(pid, exactSorted);
+        else if (targetGodownNorm === "all" && specSorted.length > 0) priorSavedExpiryByProd.set(pid, specSorted);
+        else if (targetGodownNorm !== "all" && allGSorted.length > 0) priorSavedExpiryByProd.set(pid, allGSorted);
+      });
+    }
+
+    return {
+      sameDayByGodown,
+      prevDayByGodown,
+      latestPriorPostedByGodown,
+      hasSameDayPerGodown,
+      sameDayExpiryByProd,
+      priorSavedExpiryByProd,
+    };
+  }, [closingRecords, activeCompanyId, selectedDate, selectedGodown]);
+
+  const effectiveProductsById = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const p of effectiveProducts || []) {
+      if (p?.id) map.set(p.id, p);
+    }
+    return map;
+  }, [effectiveProducts]);
+
+  const getOpeningStockForDate = useCallback(
+    (productId: string, godownId: string): number => {
+      if (!godownId || godownId === "all") {
+        if (closingRecordsIndex.hasSameDayPerGodown && allGodowns.length > 0) {
+          return roundPhysicalQty(
+            allGodowns.reduce((sum, g) => sum + getOpeningStockForDate(productId, g.code), 0)
+          );
+        }
+      }
+      const gKey = !godownId || godownId === "all" ? "all" : normalizePhysicalGodownCode(godownId);
+
+      // 1. Today's saved/posted records (O(1) map lookup)
+      const sameDayItem = closingRecordsIndex.sameDayByGodown.get(gKey)?.get(productId);
       if (sameDayItem) {
         return resolveSameDayItemOpeningStock(sameDayItem);
       }
-    }
 
-    // 2. Direct match for yesterday's posted closing snapshot (T - 1)
-    const prevDateStr = getPreviousDateStr(targetDateStr);
-    const prevRecord = closingRecords.find(
-      (r) =>
-        r &&
-        r.date === prevDateStr &&
-        (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
-        matchesRecordGodown(r.godownId, godownId)
-    );
-
-    if (prevRecord && Array.isArray(prevRecord.items)) {
-      const prevItem = prevRecord.items.find((i) => i.productId === productId);
+      // 2. Direct match for yesterday's posted closing snapshot (T - 1)
+      const prevItem = closingRecordsIndex.prevDayByGodown.get(gKey)?.get(productId);
       if (prevItem && !prevItem.isDraft && typeof prevItem.physicalClosing === "number") {
         return prevItem.physicalClosing;
       }
       if (prevItem && !prevItem.isDraft && typeof prevItem.expectedClosing === "number") {
         return prevItem.expectedClosing;
       }
-    }
 
-    // 3. Accounting Derivation from Live Stock
-    const prod = effectiveProducts.find((p) => p && p.id === productId);
-    if (!prod) return 0;
-    const currentStock = getProductStockForGodown(prod, godownId);
+      // 3. Accounting Derivation from Live Stock
+      const prod = effectiveProductsById.get(productId);
+      if (!prod) return 0;
+      const currentStock = getProductStockForGodown(prod, godownId);
+      const { stockIn, stockOut } = getTodayTransactions(productId, godownId);
+      return Math.max(0, currentStock - stockIn + stockOut);
+    },
+    [closingRecordsIndex, allGodowns, effectiveProductsById, getTodayTransactions]
+  );
 
-    const { stockIn, stockOut } = getTodayTransactions(productId, godownId, targetDateStr);
-    return Math.max(0, currentStock - stockIn + stockOut);
-  };
-
-  const getStoredPhysicalStockForDate = (productId: string, godownId: string, targetDateStr: string): number => {
-    if (!godownId || godownId === "all") {
-      if (allGodowns.length > 0) {
-        return roundPhysicalQty(
-          allGodowns.reduce((sum, g) => sum + getStoredPhysicalStockForDate(productId, g.code, targetDateStr), 0)
-        );
+  const getStoredPhysicalStockForDate = useCallback(
+    (productId: string, godownId: string): number => {
+      if (!godownId || godownId === "all") {
+        if (allGodowns.length > 0) {
+          return roundPhysicalQty(
+            allGodowns.reduce((sum, g) => sum + getStoredPhysicalStockForDate(productId, g.code), 0)
+          );
+        }
+        return 0;
       }
-      return 0;
-    }
+      const gKey = normalizePhysicalGodownCode(godownId);
 
-    // 1. Same-day closing records for this godown (newest-first)
-    const sameDayRecords = closingRecords.filter(
-      (r) =>
-        r &&
-        r.date === targetDateStr &&
-        (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
-        matchesRecordGodown(r.godownId, godownId)
-    );
-    for (const sameDayRecord of sameDayRecords) {
-      if (!Array.isArray(sameDayRecord.items)) continue;
-      const sameDayItem = sameDayRecord.items.find((i) => i.productId === productId);
+      // 1. Same-day closing records for this godown
+      const sameDayItem = closingRecordsIndex.sameDayByGodown.get(gKey)?.get(productId);
       if (sameDayItem) {
         if (sameDayItem.isDraft === true) {
           if (typeof sameDayItem.basePhysicalStock === "number") {
@@ -573,55 +815,19 @@ function ClosingStockPage({
           return Math.max(0, roundPhysicalQty(sameDayItem.physicalClosing));
         }
       }
-    }
 
-    // 2. Most recent posted record prior to targetDateStr (handles yesterday & skipped days)
-    const priorRecords = closingRecords
-      .filter(
-        (r) =>
-          r &&
-          r.date &&
-          r.date < targetDateStr &&
-          (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
-          matchesRecordGodown(r.godownId, godownId)
-      )
-      .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
-
-    for (const rec of priorRecords) {
-      if (!Array.isArray(rec.items)) continue;
-      const priorItem = rec.items.find((i) => i.productId === productId);
-      if (priorItem && priorItem.isDraft !== true && typeof priorItem.physicalClosing === "number") {
-        return Math.max(0, roundPhysicalQty(priorItem.physicalClosing));
+      // 2. Most recent posted record prior to selectedDate
+      const priorVal = closingRecordsIndex.latestPriorPostedByGodown.get(gKey)?.get(productId);
+      if (typeof priorVal === "number") {
+        return priorVal;
       }
-    }
 
-    // 3. Fallback: cumulative physical_adjustment stock entries for this product & godown up to targetDateStr
-    const targetNorm = normalizePhysicalGodownCode(godownId);
-    let physAdjNet = 0;
-    (entries || []).forEach((e) => {
-      if (!e) return;
-      const sub = String(e.subType || "").toLowerCase();
-      const idStr = String(e.id || "").toLowerCase();
-      if (sub !== "physical_adjustment" && sub !== "physical_stock" && !idStr.startsWith("phys_adj_")) return;
-      const eDate = e.date ? e.date.split("T")[0] : "";
-      if (targetDateStr && eDate && eDate > targetDateStr) return;
-      const coeff = e.type === "in" ? 1 : -1;
-      const list =
-        Array.isArray(e.items) && e.items.length > 0
-          ? e.items
-          : e.productId
-          ? [{ productId: e.productId, godown: e.godown, quantity: e.quantity || 0 }]
-          : [];
-      list.forEach((it: any) => {
-        if (it.productId !== productId) return;
-        const gNorm = normalizePhysicalGodownCode(it.godown || e.godown);
-        if (targetNorm && gNorm !== targetNorm) return;
-        physAdjNet += (Number(it.quantity) || 0) * coeff;
-      });
-    });
-
-    return Math.max(0, roundPhysicalQty(physAdjNet));
-  };
+      // 3. Fallback: cumulative physical_adjustment stock entries for this product & godown up to selectedDate
+      const physAdjNet = physAdjIndex.get(productId)?.get(gKey) || 0;
+      return Math.max(0, roundPhysicalQty(physAdjNet));
+    },
+    [closingRecordsIndex, allGodowns, physAdjIndex]
+  );
 
   // Inputs scoped by (companyId, date, godown, productId) and per-expiry batch index
   const [qtyOverrides, setQtyOverrides] = useState<
@@ -649,82 +855,87 @@ function ClosingStockPage({
   const fmtSignedQty = (n: number) =>
     Math.abs(n) < 0.001 ? "0" : n > 0 ? `+${fmtQty(n)}` : `-${fmtQty(Math.abs(n))}`;
 
-  const reconciliationItems = useMemo(() => {
-    const prevDateStr = getPreviousDateStr(selectedDate);
+  // Split base reconciliation items (independent of per-keystroke qtyOverrides / expiryInputs)
+  // so typing into one product row NEVER recalculates or re-sorts the other N-1 products.
+  const baseReconciliationEntries = useMemo(() => {
+    const gKey = !selectedGodown || selectedGodown === "all" ? "all" : normalizePhysicalGodownCode(selectedGodown);
+    const sameDayMap = closingRecordsIndex.sameDayByGodown.get(gKey);
+    const prevDayMap = closingRecordsIndex.prevDayByGodown.get(gKey);
 
-    const sameDayRecords = closingRecords.filter(
-      (r) =>
-        r &&
-        r.date === selectedDate &&
-        (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
-        matchesRecordGodown(r.godownId, selectedGodown)
-    );
-
-    const prevRecords = closingRecords.filter(
-      (r) =>
-        r &&
-        r.date === prevDateStr &&
-        (r.companyId === activeCompanyId || r.companyId === "all" || !r.companyId) &&
-        matchesRecordGodown(r.godownId, selectedGodown)
-    );
-
-    return (effectiveProducts || []).map((prod) => {
+    const rows = (effectiveProducts || []).map((prod) => {
       const pId = prod.id;
       const inputKey = `${activeCompanyId}::${selectedDate}::${selectedGodown}::${pId}`;
-      const opening = getOpeningStockForDate(pId, selectedGodown, selectedDate);
-      const { stockIn, stockOut } = getTodayTransactions(pId, selectedGodown, selectedDate);
+      const opening = getOpeningStockForDate(pId, selectedGodown);
+      const { stockIn, stockOut } = getTodayTransactions(pId, selectedGodown);
       const expected = opening + stockIn - stockOut;
-      // System stock = net inward/outward from Purchases & Sales only (excludes direct physical stock entries)
       const systemStock = getSystemStockForProduct(systemStockIndex, pId, selectedGodown);
 
-      const savedItem = sameDayRecords
-        .map((r) => r.items?.find((i) => i.productId === pId))
-        .find((hit) => Boolean(hit));
-      const prevItem = prevRecords
-        .map((r) => r.items?.find((i) => i.productId === pId))
-        .find((hit) => Boolean(hit));
+      const savedItem = sameDayMap?.get(pId);
+      const prevItem = prevDayMap?.get(pId);
 
       const packInfo = getProductPackXMultiplier(prod);
       const currentGodownStock = getProductStockForGodown(prod, selectedGodown);
-      const storedPhysicalStock = getStoredPhysicalStockForDate(pId, selectedGodown, selectedDate);
+      const storedPhysicalStock = getStoredPhysicalStockForDate(pId, selectedGodown);
 
-      const savedExpiryLookup = resolveClosingSavedExpiries({
-        closingRecords,
-        productId: pId,
-        selectedDate,
-        selectedGodown,
-        activeCompanyId,
-      });
+      // O(1) lookup for saved & carry-forward expiries
+      const sameDayExp = closingRecordsIndex.sameDayExpiryByProd.get(pId);
+      let savedExpiryDates: string[] = [];
+      let savedCrossGodownExpiries: string[] = [];
+      if (sameDayExp) {
+        const exactSorted = normalizeExpiryDateList(Array.from(sameDayExp.exactByGodown.get(gKey) || []));
+        const allGSorted = normalizeExpiryDateList(Array.from(sameDayExp.allGodown));
+        const specSorted = normalizeExpiryDateList(Array.from(sameDayExp.specific));
+        savedCrossGodownExpiries = normalizeExpiryDateList([...exactSorted, ...allGSorted, ...specSorted]);
+        if (exactSorted.length > 0) savedExpiryDates = exactSorted;
+        else if (gKey === "all" && specSorted.length > 0) savedExpiryDates = specSorted;
+        else if (gKey !== "all" && allGSorted.length > 0) savedExpiryDates = allGSorted;
+      }
+      const prevSavedExpiryDates = closingRecordsIndex.priorSavedExpiryByProd.get(pId) || [];
 
-      const hasManualExpiry = Object.prototype.hasOwnProperty.call(expiryInputs, inputKey);
-      const expiryInfo = resolveProductExpiryInfo({
-        productId: pId,
-        selectedGodown,
-        entries,
-        manualExpiryDates: expiryInputs[inputKey],
-        hasManualOverride: hasManualExpiry,
-        savedExpiryDate: savedExpiryLookup.savedExpiryDate || savedItem?.expiryDate,
-        savedExpiryDates:
-          savedExpiryLookup.savedExpiryDates.length > 0
-            ? savedExpiryLookup.savedExpiryDates
-            : savedItem?.expiryDates,
-        prevSavedExpiryDate: savedExpiryLookup.prevSavedExpiryDate || prevItem?.expiryDate,
-        prevSavedExpiryDates:
-          savedExpiryLookup.prevSavedExpiryDates.length > 0
-            ? savedExpiryLookup.prevSavedExpiryDates
-            : prevItem?.expiryDates,
-        extraBatchExpiries: savedExpiryLookup.savedCrossGodownExpiries,
-      });
+      // O(1) lookup for recorded inward batch expiries
+      const entryExpRec = inwardBatchExpiryIndex.get(pId);
+      const gSpecificSet = gKey !== "all" ? entryExpRec?.byGodown.get(gKey) : undefined;
+      const baseEntryBatchSet = new Set<string>(
+        gSpecificSet && gSpecificSet.size > 0
+          ? gSpecificSet
+          : entryExpRec
+          ? entryExpRec.any
+          : []
+      );
+      for (const d of savedCrossGodownExpiries) {
+        const iso = normalizeExpiryToISO(d);
+        if (iso) baseEntryBatchSet.add(iso);
+      }
+      const baseBatchExpiries = Array.from(baseEntryBatchSet).sort();
 
-      const resolvedBatches = resolveAdditivePhysicalBatches({
-        storedPhysicalStock,
-        packInfo,
-        displayExpirySlots: expiryInfo.displayExpirySlots,
-        hasManualExpiryOverride: hasManualExpiry,
-        batchQtyOverrides: qtyOverrides[inputKey],
-        savedItem,
-      });
-      const physical = resolvedBatches.totalPhysicalStock;
+      const savedList = normalizeExpiryDateList([
+        ...(savedExpiryDates.length > 0 ? savedExpiryDates : Array.isArray(savedItem?.expiryDates) ? savedItem.expiryDates : []),
+        savedExpiryDates[0] || savedItem?.expiryDate,
+      ]);
+      const prevList = normalizeExpiryDateList([
+        ...(prevSavedExpiryDates.length > 0 ? prevSavedExpiryDates : Array.isArray(prevItem?.expiryDates) ? prevItem.expiryDates : []),
+        prevSavedExpiryDates[0] || prevItem?.expiryDate,
+      ]);
+
+      let baseExpiryDate = "";
+      let baseExpiryDates: string[] = [];
+      let baseDisplaySlots: string[] = [""];
+      let baseMergedBatchExpiries = baseBatchExpiries;
+      if (savedList.length > 0) {
+        baseExpiryDate = savedList[0];
+        baseExpiryDates = savedList;
+        baseDisplaySlots = savedList;
+        baseMergedBatchExpiries = normalizeExpiryDateList([...baseBatchExpiries, ...savedList]);
+      } else if (baseBatchExpiries.length > 0) {
+        baseExpiryDate = baseBatchExpiries[0];
+        baseExpiryDates = baseBatchExpiries;
+        baseDisplaySlots = baseBatchExpiries;
+      } else if (prevList.length > 0) {
+        baseExpiryDate = prevList[0];
+        baseExpiryDates = prevList;
+        baseDisplaySlots = prevList;
+        baseMergedBatchExpiries = normalizeExpiryDateList([...baseBatchExpiries, ...prevList]);
+      }
 
       const godownBreakdownList = getProductGodownBreakdown(prod, allGodowns);
       const godownBreakdown: Record<string, number> = {};
@@ -733,21 +944,26 @@ function ClosingStockPage({
       });
 
       const pricePerUnit = Number(prod.buyPrice) || 0;
-      const consumption = Math.max(0, opening + stockIn - physical);
-      const consumptionVal = consumption * pricePerUnit;
-      const physicalVal = physical * pricePerUnit;
       const systemVal = systemStock * pricePerUnit;
-      // Variance = Physical stock - System stock (both Qty variance and Amount variance)
+
+      const defaultBatches = resolveAdditivePhysicalBatches({
+        storedPhysicalStock,
+        packInfo,
+        displayExpirySlots: baseDisplaySlots,
+        hasManualExpiryOverride: false,
+        batchQtyOverrides: undefined,
+        savedItem,
+      });
+      const physical = defaultBatches.totalPhysicalStock;
+      const defaultConsumption = Math.max(0, opening + stockIn - physical);
       const variance = roundPhysicalQty(physical - systemStock);
       const varianceVal = variance * pricePerUnit;
-      const isPendingPost = Boolean(
-        resolvedBatches.hasPendingEntry ||
-          (savedItem?.isDraft && (Number(savedItem.pendingAddQty) || 0) > 0) ||
-          hasManualExpiry
+      const defaultIsPendingPost = Boolean(
+        defaultBatches.hasPendingEntry || (savedItem?.isDraft && (Number(savedItem.pendingAddQty) || 0) > 0)
       );
-      const expiryStatus = getExpiryBadgeStatus(expiryInfo.expiryDate, selectedDate);
+      const defaultExpiryStatus = getExpiryBadgeStatus(baseExpiryDate, selectedDate);
 
-      return {
+      const defaultItem = {
         productId: pId,
         productName: prod.name,
         category: prod.category || "General",
@@ -756,14 +972,130 @@ function ClosingStockPage({
         stockIn,
         stockOut,
         expectedClosing: expected,
+        storedPhysicalStock: defaultBatches.storedPhysicalStock,
+        pendingAddQty: defaultBatches.totalPendingAddQty,
+        hasPendingQtyEntry: defaultBatches.hasPendingEntry,
+        currentGodownStock,
+        physicalClosing: physical,
+        physicalVal: physical * pricePerUnit,
+        systemStock,
+        systemVal,
+        batches: defaultBatches.batches,
+        enteredPhysicalQty: defaultBatches.totalEnteredPhysicalQty,
+        inputPhysicalQty: defaultBatches.hasPendingEntry ? defaultBatches.totalEnteredPhysicalQty : null,
+        unitQty: defaultBatches.totalInputUnitQty,
+        inputUnitQty: defaultBatches.hasPendingEntry ? defaultBatches.totalInputUnitQty : null,
+        isUnitQtyActive: defaultBatches.isUnitQtyActive,
+        packMultiplier: defaultBatches.packMultiplier,
+        packSpec: defaultBatches.packSpec,
+        consumption: defaultConsumption,
+        consumptionVal: defaultConsumption * pricePerUnit,
+        variance,
+        varianceVal,
+        pricePerUnit,
+        isPendingPost: defaultIsPendingPost,
+        expiryDate: baseExpiryDate,
+        expiryDates: baseExpiryDates,
+        displayExpirySlots: defaultBatches.batches.map((b) => b.expiryDate),
+        batchExpiries: baseMergedBatchExpiries,
+        expiryStatus: defaultExpiryStatus,
+        godownBreakdown,
+        godownBreakdownList,
+      };
+
+      return {
+        inputKey,
+        packInfo,
+        savedItem,
+        storedPhysicalStock,
+        baseDisplaySlots,
+        baseBatchExpiries,
+        baseExpiryDate,
+        baseExpiryDates,
+        baseMergedBatchExpiries,
+        defaultExpiryStatus,
+        defaultItem,
+        productNameLower: String(prod.name || "").toLowerCase(),
+      };
+    });
+
+    // Sort alphabetically ONCE here instead of re-sorting on every search/qty keystroke
+    rows.sort((a, b) =>
+      String(a.defaultItem.productName || "").localeCompare(String(b.defaultItem.productName || ""), undefined, {
+        numeric: true,
+        sensitivity: "base",
+      })
+    );
+    return rows;
+  }, [
+    effectiveProducts,
+    selectedDate,
+    selectedGodown,
+    activeCompanyId,
+    allGodowns,
+    systemStockIndex,
+    closingRecordsIndex,
+    inwardBatchExpiryIndex,
+    getOpeningStockForDate,
+    getTodayTransactions,
+    getStoredPhysicalStockForDate,
+  ]);
+
+  const reconciliationItems = useMemo(() => {
+    const hasAnyQtyOverride = Object.keys(qtyOverrides).length > 0;
+    const hasAnyExpiryInput = Object.keys(expiryInputs).length > 0;
+    if (!hasAnyQtyOverride && !hasAnyExpiryInput) {
+      return baseReconciliationEntries.map((entry) => entry.defaultItem);
+    }
+
+    return baseReconciliationEntries.map((entry) => {
+      const batchOverride = qtyOverrides[entry.inputKey];
+      const hasManualExpiry = Object.prototype.hasOwnProperty.call(expiryInputs, entry.inputKey);
+      if (batchOverride === undefined && !hasManualExpiry) {
+        return entry.defaultItem;
+      }
+
+      const d = entry.defaultItem;
+      let expiryDate = entry.baseExpiryDate;
+      let expiryDates = entry.baseExpiryDates;
+      let displaySlots = entry.baseDisplaySlots;
+      let batchExpiries = entry.baseMergedBatchExpiries;
+      let expiryStatus = entry.defaultExpiryStatus;
+
+      if (hasManualExpiry) {
+        const manualArr = expiryInputs[entry.inputKey];
+        const rawSlots = Array.isArray(manualArr) ? manualArr.map((x) => normalizeExpiryToISO(x)) : [""];
+        displaySlots = rawSlots.length > 0 ? rawSlots : [""];
+        expiryDates = normalizeExpiryDateList(rawSlots);
+        expiryDate = expiryDates[0] || "";
+        batchExpiries = normalizeExpiryDateList([...entry.baseBatchExpiries, ...expiryDates]);
+        expiryStatus = getExpiryBadgeStatus(expiryDate, selectedDate);
+      }
+
+      const resolvedBatches = resolveAdditivePhysicalBatches({
+        storedPhysicalStock: entry.storedPhysicalStock,
+        packInfo: entry.packInfo,
+        displayExpirySlots: displaySlots,
+        hasManualExpiryOverride: hasManualExpiry,
+        batchQtyOverrides: batchOverride,
+        savedItem: entry.savedItem,
+      });
+      const physical = resolvedBatches.totalPhysicalStock;
+      const consumption = Math.max(0, d.openingStock + d.stockIn - physical);
+      const variance = roundPhysicalQty(physical - d.systemStock);
+      const isPendingPost = Boolean(
+        resolvedBatches.hasPendingEntry ||
+          (entry.savedItem?.isDraft && (Number(entry.savedItem.pendingAddQty) || 0) > 0) ||
+          hasManualExpiry
+      );
+
+      return {
+        ...d,
         storedPhysicalStock: resolvedBatches.storedPhysicalStock,
         pendingAddQty: resolvedBatches.totalPendingAddQty,
         hasPendingQtyEntry: resolvedBatches.hasPendingEntry,
-        currentGodownStock,
         physicalClosing: physical,
-        physicalVal,
-        systemStock,
-        systemVal,
+        physicalVal: physical * d.pricePerUnit,
         batches: resolvedBatches.batches,
         enteredPhysicalQty: resolvedBatches.totalEnteredPhysicalQty,
         inputPhysicalQty: resolvedBatches.hasPendingEntry ? resolvedBatches.totalEnteredPhysicalQty : null,
@@ -773,86 +1105,103 @@ function ClosingStockPage({
         packMultiplier: resolvedBatches.packMultiplier,
         packSpec: resolvedBatches.packSpec,
         consumption,
-        consumptionVal,
+        consumptionVal: consumption * d.pricePerUnit,
         variance,
-        varianceVal,
-        pricePerUnit,
+        varianceVal: variance * d.pricePerUnit,
         isPendingPost,
-        expiryDate: expiryInfo.expiryDate,
-        expiryDates: expiryInfo.expiryDates,
+        expiryDate,
+        expiryDates,
         displayExpirySlots: resolvedBatches.batches.map((b) => b.expiryDate),
-        batchExpiries: expiryInfo.batchExpiries,
+        batchExpiries,
         expiryStatus,
-        godownBreakdown,
-        godownBreakdownList,
       };
     });
-  }, [
-    effectiveProducts,
-    entries,
-    selectedDate,
-    selectedGodown,
-    closingRecords,
-    qtyOverrides,
-    expiryInputs,
-    activeCompanyId,
-    allGodowns,
-    systemStockIndex,
-  ]);
+  }, [baseReconciliationEntries, qtyOverrides, expiryInputs, selectedDate]);
 
   // Categories are compared and shown in CAPS, so "Spices", "SPICES" and " spices " are the same category.
   const catKey = (c: string | undefined) => String(c || "").trim().toUpperCase();
 
-  const filteredItems = useMemo(() => {
-    return reconciliationItems
-      .filter((item) => {
-        const matchCat = selectedCategory === "all" || catKey(item.category) === selectedCategory;
-        const matchSearch =
-          !searchQuery || item.productName.toLowerCase().includes(searchQuery.toLowerCase());
-        const matchExpiry =
-          expiryFilter === "all"
-            ? true
-            : expiryFilter === "expired"
-            ? item.expiryStatus.status === "expired"
-            : expiryFilter === "soon"
-            ? item.expiryStatus.status === "soon" || item.expiryStatus.status === "expired"
-            : expiryFilter === "with_expiry"
-            ? Boolean(item.expiryDate)
-            : !item.expiryDate;
-        return matchCat && matchSearch && matchExpiry;
-      })
-      // Product items in alphabetical order (A→Z, numbers in natural order, case ignored).
-      .sort((a, b) =>
-        String(a.productName || "").localeCompare(String(b.productName || ""), undefined, {
-          numeric: true,
-          sensitivity: "base",
-        })
-      );
+  // Instant suggestions list for the fast-entry search dropdown (keeps Enter-selection instant)
+  const searchFilteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return reconciliationItems.filter((item) => {
+      if (selectedCategory !== "all" && catKey(item.category) !== selectedCategory) return false;
+      if (q && !item.productName.toLowerCase().includes(q)) return false;
+      if (expiryFilter === "expired") return item.expiryStatus.status === "expired";
+      if (expiryFilter === "soon") return item.expiryStatus.status === "soon" || item.expiryStatus.status === "expired";
+      if (expiryFilter === "with_expiry") return Boolean(item.expiryDate);
+      if (expiryFilter === "no_expiry") return !item.expiryDate;
+      return true;
+    });
   }, [reconciliationItems, selectedCategory, searchQuery, expiryFilter]);
 
+  // Deferred filtered list for the large reconciliation table (already pre-sorted A→Z in baseReconciliationEntries)
+  const filteredItems = useMemo(() => {
+    if (deferredSearchQuery === searchQuery) return searchFilteredItems;
+    const q = deferredSearchQuery.trim().toLowerCase();
+    return reconciliationItems.filter((item) => {
+      if (selectedCategory !== "all" && catKey(item.category) !== selectedCategory) return false;
+      if (q && !item.productName.toLowerCase().includes(q)) return false;
+      if (expiryFilter === "expired") return item.expiryStatus.status === "expired";
+      if (expiryFilter === "soon") return item.expiryStatus.status === "soon" || item.expiryStatus.status === "expired";
+      if (expiryFilter === "with_expiry") return Boolean(item.expiryDate);
+      if (expiryFilter === "no_expiry") return !item.expiryDate;
+      return true;
+    });
+  }, [reconciliationItems, selectedCategory, deferredSearchQuery, searchQuery, searchFilteredItems, expiryFilter]);
+
+  const visibleTableItems = useMemo(
+    () => (filteredItems.length > visibleRowLimit ? filteredItems.slice(0, visibleRowLimit) : filteredItems),
+    [filteredItems, visibleRowLimit]
+  );
+
+  // Single-pass summary aggregation (replaces 16 separate .reduce/.filter loops)
   const summaryMetrics = useMemo(() => {
-    const totalProds = filteredItems.length;
-    const totalOpeningQty = filteredItems.reduce((acc, i) => acc + (i.openingStock || 0), 0);
-    const totalOpeningVal = filteredItems.reduce((acc, i) => acc + (i.openingStock || 0) * i.pricePerUnit, 0);
-    const totalInQty = filteredItems.reduce((acc, i) => acc + (i.stockIn || 0), 0);
-    const totalInVal = filteredItems.reduce((acc, i) => acc + (i.stockIn || 0) * i.pricePerUnit, 0);
-    const totalOutQty = filteredItems.reduce((acc, i) => acc + (i.stockOut || 0), 0);
-    const totalExpectedQty = filteredItems.reduce((acc, i) => acc + (i.expectedClosing || 0), 0);
-    const totalPhysicalQty = filteredItems.reduce((acc, i) => acc + (i.physicalClosing || 0), 0);
-    const totalSystemQty = filteredItems.reduce((acc, i) => acc + (i.systemStock || 0), 0);
-    const totalEnteredPhysicalQty = filteredItems.reduce((acc, i) => acc + (i.enteredPhysicalQty || 0), 0);
-    const totalUnitQty = filteredItems.reduce((acc, i) => acc + (i.isUnitQtyActive ? i.unitQty || 0 : 0), 0);
-    const totalPhysicalVal = filteredItems.reduce((acc, i) => acc + i.physicalVal, 0);
-    const totalSystemVal = filteredItems.reduce((acc, i) => acc + i.systemVal, 0);
-    const netVarianceQty = roundPhysicalQty(totalPhysicalQty - totalSystemQty);
-    const netVarianceVal = totalPhysicalVal - totalSystemVal;
-    const totalDiscrepantCount = filteredItems.filter((i) => Math.abs(i.variance) > 0.001).length;
-    const pendingPostCount = reconciliationItems.filter((i) => i.isPendingPost).length;
-    const expiredCount = filteredItems.filter((i) => i.expiryStatus.status === "expired").length;
-    const expiringSoonCount = filteredItems.filter((i) => i.expiryStatus.status === "soon").length;
+    let totalOpeningQty = 0;
+    let totalOpeningVal = 0;
+    let totalInQty = 0;
+    let totalInVal = 0;
+    let totalOutQty = 0;
+    let totalExpectedQty = 0;
+    let totalPhysicalQty = 0;
+    let totalSystemQty = 0;
+    let totalEnteredPhysicalQty = 0;
+    let totalUnitQty = 0;
+    let totalPhysicalVal = 0;
+    let totalSystemVal = 0;
+    let totalDiscrepantCount = 0;
+    let expiredCount = 0;
+    let expiringSoonCount = 0;
+    let expirySetCount = 0;
+
+    for (const i of filteredItems) {
+      const opening = i.openingStock || 0;
+      const inQty = i.stockIn || 0;
+      totalOpeningQty += opening;
+      totalOpeningVal += opening * i.pricePerUnit;
+      totalInQty += inQty;
+      totalInVal += inQty * i.pricePerUnit;
+      totalOutQty += i.stockOut || 0;
+      totalExpectedQty += i.expectedClosing || 0;
+      totalPhysicalQty += i.physicalClosing || 0;
+      totalSystemQty += i.systemStock || 0;
+      totalEnteredPhysicalQty += i.enteredPhysicalQty || 0;
+      if (i.isUnitQtyActive) totalUnitQty += i.unitQty || 0;
+      totalPhysicalVal += i.physicalVal;
+      totalSystemVal += i.systemVal;
+      if (Math.abs(i.variance) > 0.001) totalDiscrepantCount += 1;
+      if (i.expiryStatus.status === "expired") expiredCount += 1;
+      else if (i.expiryStatus.status === "soon") expiringSoonCount += 1;
+      if (i.expiryDate) expirySetCount += 1;
+    }
+
+    let pendingPostCount = 0;
+    for (const i of reconciliationItems) {
+      if (i.isPendingPost) pendingPostCount += 1;
+    }
 
     return {
-      totalProds,
+      totalProds: filteredItems.length,
       totalOpeningQty,
       totalOpeningVal,
       totalInQty,
@@ -865,12 +1214,13 @@ function ClosingStockPage({
       totalUnitQty,
       totalPhysicalVal,
       totalSystemVal,
-      netVarianceQty,
-      netVarianceVal,
+      netVarianceQty: roundPhysicalQty(totalPhysicalQty - totalSystemQty),
+      netVarianceVal: totalPhysicalVal - totalSystemVal,
       totalDiscrepantCount,
       pendingPostCount,
       expiredCount,
       expiringSoonCount,
+      expirySetCount,
     };
   }, [filteredItems, reconciliationItems]);
 
@@ -938,7 +1288,7 @@ function ClosingStockPage({
   );
 
   const handleProductSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    const visibleCount = Math.min(filteredItems.length, 40);
+    const visibleCount = Math.min(searchFilteredItems.length, 40);
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (!showProductSuggestions) {
@@ -957,18 +1307,18 @@ function ClosingStockPage({
       }
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (filteredItems.length === 0) {
+      if (searchFilteredItems.length === 0) {
         toast.error("No matching product found.");
         return;
       }
       const exactHit =
         !showProductSuggestions && searchQuery.trim()
-          ? filteredItems.find(
+          ? searchFilteredItems.find(
               (it) => it.productName.toLowerCase() === searchQuery.trim().toLowerCase()
             )
           : undefined;
       const safeIdx = Math.min(productSuggestionIdx, Math.max(0, visibleCount - 1));
-      const chosen = exactHit || filteredItems[safeIdx] || filteredItems[0];
+      const chosen = exactHit || searchFilteredItems[safeIdx] || searchFilteredItems[0];
       if (chosen) {
         selectProductForEntry(chosen);
       }
@@ -1157,8 +1507,12 @@ function ClosingStockPage({
                     )
                 ),
               ]);
-              localStorage.setItem(`company_${activeCompanyId}_daily_closing_stocks`, JSON.stringify(nextRecords));
-              localStorage.setItem("daily_closing_stocks", JSON.stringify(nextRecords));
+              setTimeout(() => {
+                try {
+                  localStorage.setItem(`company_${activeCompanyId}_daily_closing_stocks`, JSON.stringify(nextRecords));
+                  localStorage.setItem("daily_closing_stocks", JSON.stringify(nextRecords));
+                } catch {}
+              }, 0);
               return nextRecords;
             });
           }
@@ -1945,14 +2299,14 @@ function ClosingStockPage({
                     </button>
                   )}
                 </div>
-                {showProductSuggestions && filteredItems.length > 0 && (
+                {showProductSuggestions && searchFilteredItems.length > 0 && (
                   <ul
                     ref={productDropdownListRef}
                     role="listbox"
                     className="absolute z-40 mt-1 left-0 right-0 sm:right-auto w-full sm:w-80 max-w-[calc(100vw-2rem)] max-h-64 overflow-y-auto overscroll-contain bg-card border border-border rounded-lg shadow-lg py-1 text-xs"
                   >
-                    {filteredItems.slice(0, 40).map((it, idx) => {
-                      const isHighlighted = idx === Math.min(productSuggestionIdx, Math.min(filteredItems.length, 40) - 1);
+                    {searchFilteredItems.slice(0, 40).map((it, idx) => {
+                      const isHighlighted = idx === Math.min(productSuggestionIdx, Math.min(searchFilteredItems.length, 40) - 1);
                       const godownStock =
                         selectedGodown === "all"
                           ? it.godownBreakdownList.reduce((s, g) => s + g.qty, 0)
@@ -2124,14 +2478,14 @@ function ClosingStockPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/70">
-                  {filteredItems.length === 0 ? (
+                  {visibleTableItems.length === 0 ? (
                     <tr>
                       <td colSpan={12} className="py-10 px-4 text-center text-muted-foreground text-xs">
                         No products match the selected filters. Adjust godown, category, expiry status, or search query.
                       </td>
                     </tr>
                   ) : (
-                    filteredItems.map((item) => {
+                    visibleTableItems.map((item) => {
                       const isMatched = Math.abs(item.variance) < 0.001;
                       const isSurplus = item.variance > 0.001;
                       const inputKey = makeInputKey(item.productId);
@@ -2810,6 +3164,32 @@ function ClosingStockPage({
                       );
                     })
                   )}
+                  {filteredItems.length > visibleTableItems.length && (
+                    <tr className="bg-secondary/30">
+                      <td colSpan={12} className="px-4 py-2.5 text-center text-xs text-muted-foreground">
+                        <div className="flex flex-wrap items-center justify-center gap-2.5">
+                          <span className="tabular-nums">
+                            Showing <strong className="text-foreground">{visibleTableItems.length}</strong> of{" "}
+                            <strong className="text-foreground">{filteredItems.length}</strong> products (use Search above for instant entry)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setVisibleRowLimit((n) => n + 100)}
+                            className="px-2.5 py-1 rounded-md border border-border bg-card hover:bg-secondary text-foreground font-medium cursor-pointer"
+                          >
+                            Show 100 more
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setVisibleRowLimit(filteredItems.length)}
+                            className="px-2.5 py-1 rounded-md border border-border bg-card hover:bg-secondary text-foreground font-medium cursor-pointer"
+                          >
+                            Show all ({filteredItems.length})
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
                 <tfoot className="bg-secondary border-t border-border font-semibold text-xs sticky bottom-0 z-10">
                   <tr>
@@ -2855,7 +3235,7 @@ function ClosingStockPage({
                         : "—"}
                     </td>
                     <td className="px-3 py-3 text-left text-[11px] font-medium text-muted-foreground tabular-nums">
-                      {filteredItems.filter((i) => Boolean(i.expiryDate)).length} / {filteredItems.length} set
+                      {summaryMetrics.expirySetCount} / {filteredItems.length} set
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums text-primary">
                       <div>{summaryMetrics.totalPhysicalQty.toLocaleString()}</div>

@@ -103,7 +103,13 @@ export function installEntryReady() {
   );
 
   // Watch for a success toast (sonner renders [data-sonner-toast][data-type="success"]).
+  // Fast-path exit when no form submission is armed to avoid scanning DOM mutations during normal typing.
   new MutationObserver(mutations => {
+    if (!armed) return;
+    if (Date.now() - armed.at > ARM_WINDOW_MS) {
+      armed = null;
+      return;
+    }
     for (const m of mutations) {
       for (const n of Array.from(m.addedNodes)) {
         if (!(n instanceof HTMLElement)) continue;

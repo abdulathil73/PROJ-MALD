@@ -1857,30 +1857,51 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
   }, [productId, availableGodownBatches]);
 
-  const suggestions = useMemo(() => {
+  // Pre-expand & pre-sort catalog ONCE per catalog/category change (never re-expands on productSearch keystrokes)
+  const expandedCatalogSuggestions = useMemo(() => {
     let rawList = products || [];
     if (selectedCategory && selectedCategory !== "ALL") {
-      rawList = rawList.filter(p => (p.category || "").toLowerCase() === selectedCategory.toLowerCase());
+      const catLower = selectedCategory.toLowerCase();
+      rawList = rawList.filter(p => (p.category || "").toLowerCase() === catLower);
     }
-    const expanded = expandProductsToPackingSuggestions(rawList, false);
+    return expandProductsToPackingSuggestions(rawList, false).sort((a, b) =>
+      (a.displayName || "").localeCompare(b.displayName || "")
+    );
+  }, [products, selectedCategory]);
 
+  const suggestions = useMemo(() => {
     const trimmed = productSearch.trim();
-    if (!trimmed || (activeProduct && (trimmed.toLowerCase() === activeProduct.name.toLowerCase() || expanded.some(item => item.product.id === activeProduct.id && item.displayName.toLowerCase() === trimmed.toLowerCase())))) {
-      return [...expanded].sort((a, b) => (a.displayName || "").localeCompare(b.displayName || ""));
+    const trimmedLower = trimmed.toLowerCase();
+    if (
+      !trimmed ||
+      (activeProduct &&
+        (trimmedLower === activeProduct.name.toLowerCase() ||
+          expandedCatalogSuggestions.some(
+            item => item.product.id === activeProduct.id && item.displayName.toLowerCase() === trimmedLower
+          )))
+    ) {
+      return expandedCatalogSuggestions;
     }
-    const q = trimmed.toLowerCase();
-    const startsWith = expanded.filter(item => item && item.displayName && item.displayName.toLowerCase().startsWith(q))
-                               .sort((a, b) => (a.displayName || "").localeCompare(b.displayName || ""));
-    const includes = expanded.filter(item => item && item.displayName && !item.displayName.toLowerCase().startsWith(q) && (
-      item.displayName.toLowerCase().includes(q) ||
-      item.product.name.toLowerCase().includes(q) ||
-      (item.product.category && item.product.category.toLowerCase().includes(q)) ||
-      (item.product.itemCode && item.product.itemCode.toLowerCase().includes(q)) ||
-      (item.product.unit && item.product.unit.toLowerCase().includes(q)) ||
-      (item.packingType && item.packingType.toLowerCase().includes(q))
-    )).sort((a, b) => (a.displayName || "").localeCompare(b.displayName || ""));
+    const startsWith: typeof expandedCatalogSuggestions = [];
+    const includes: typeof expandedCatalogSuggestions = [];
+    for (const item of expandedCatalogSuggestions) {
+      if (!item || !item.displayName) continue;
+      const dispLower = item.displayName.toLowerCase();
+      if (dispLower.startsWith(trimmedLower)) {
+        startsWith.push(item);
+      } else if (
+        dispLower.includes(trimmedLower) ||
+        item.product.name.toLowerCase().includes(trimmedLower) ||
+        (item.product.category && item.product.category.toLowerCase().includes(trimmedLower)) ||
+        (item.product.itemCode && item.product.itemCode.toLowerCase().includes(trimmedLower)) ||
+        (item.product.unit && item.product.unit.toLowerCase().includes(trimmedLower)) ||
+        (item.packingType && item.packingType.toLowerCase().includes(trimmedLower))
+      ) {
+        includes.push(item);
+      }
+    }
     return [...startsWith, ...includes];
-  }, [productSearch, products, selectedCategory, activeProduct]);
+  }, [productSearch, expandedCatalogSuggestions, activeProduct]);
 
   const activeProductHeldQty = useMemo(() => {
     if (!activeProduct || !godown) return 0;
@@ -4839,7 +4860,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 )}
                 {showSuggestions && productSearch.trim().length > 0 && suggestions.length > 0 && (
                   <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[55dvh] sm:max-h-[420px] overflow-y-auto overscroll-contain bg-card border-2 border-primary/35 rounded-lg shadow-2xl z-50 font-sans text-sm divide-y divide-border/50">
-                    {suggestions.map((item, idx) => (
+                    {suggestions.slice(0, 60).map((item, idx) => (
                       <button
                         key={item.id}
                         type="button"

@@ -1,12 +1,12 @@
 import { Router } from "express";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 
 const router = Router();
 
 type MasterFormType = "customer" | "supplier" | "user";
 
 const geminiApiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-const genAI = geminiApiKey ? new GoogleGenerativeAI(geminiApiKey) : null;
+const genAI = geminiApiKey ? new GoogleGenAI({ apiKey: geminiApiKey }) : null;
 
 const MODEL_CHAIN = [
   process.env.GEMINI_MODEL || "gemini-2.5-flash",
@@ -338,19 +338,19 @@ router.post("/parse", async (req, res) => {
       let lastErr: any = null;
       for (const modelName of MODEL_CHAIN) {
         try {
-          const model = genAI.getGenerativeModel({
-            model: modelName,
-            generationConfig: {
-              temperature: 0.1,
-              responseMimeType: "application/json",
-            },
-          });
           const result = await withTimeout(
-            model.generateContent(parts),
+            genAI.models.generateContent({
+              model: modelName,
+              contents: [{ role: "user", parts }],
+              config: {
+                temperature: 0.1,
+                responseMimeType: "application/json",
+              },
+            }),
             22_000,
             `Gemini ${modelName}`
           );
-          const rawText = result.response.text();
+          const rawText = result.text || "";
           const parsed = parseJsonResponse(rawText);
           const sanitized = sanitizeParsed(formType, parsed);
           return res.json({

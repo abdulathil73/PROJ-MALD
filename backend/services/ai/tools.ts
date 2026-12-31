@@ -4,7 +4,7 @@ import {
   Database,
   executeReadOnlyQuery,
   getGodownClimate,
-  computeStockFromEntries,
+  buildStockIndexFromEntries,
 } from "../../db/index.js";
 import { compactToolOutput } from "./contextManager.js";
 import {
@@ -214,6 +214,7 @@ export function buildGovernedErpTools(params: {
             })
           : uniqueGodownCodes;
 
+        const stockIndex = buildStockIndexFromEntries(entries, products);
         const enrichedProducts = products
           .filter((p) => {
             if (prodNeedle && !p.name.toLowerCase().includes(prodNeedle) && !p.id.toLowerCase().includes(prodNeedle)) {
@@ -226,12 +227,13 @@ export function buildGovernedErpTools(params: {
           })
           .map((p: any) => {
             const godownBreakdown: Record<string, number> = {};
+            const prodGodownMap = stockIndex.byProductGodown.get(p.id);
             let computedTotal = 0;
             for (const g of uniqueGodownCodes) {
               const gStock =
                 p.godownStocks && typeof p.godownStocks[g] === "number"
                   ? Number(p.godownStocks[g])
-                  : computeStockFromEntries(entries, p.id, g);
+                  : Number(prodGodownMap?.get(g) || 0);
               if (gStock !== 0) godownBreakdown[g] = Number(gStock.toFixed(2));
               computedTotal += gStock;
             }
