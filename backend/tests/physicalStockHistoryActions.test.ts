@@ -400,4 +400,19 @@ test("Physical Stock History UI, backend PUT route, and Live Sync classification
     pageSrc.includes("if (entryItems.length === 0)"),
     "handlePostClosingStock must prevent empty 0-item closing posts"
   );
+
+  // POST /closing-stocks must update the SAME (date, godown) posted entry in place instead of creating duplicates
+  const postIdx = routesSrc.indexOf('router.post("/closing-stocks",');
+  const itemIdx = routesSrc.indexOf('router.post("/closing-stocks/item"');
+  const postSlice = routesSrc.slice(postIdx, itemIdx);
+  assert.ok(
+    postSlice.includes("existingPostedRes") &&
+      postSlice.includes("UPDATE closing_stocks") &&
+      postSlice.includes("updatedInPlace = true"),
+    "POST /closing-stocks must merge & update an existing posted entry for the same (date, godown) in place"
+  );
+  assert.ok(
+    pageSrc.includes("saved?.updatedInPlace"),
+    "ClosingStockPage must confirm when an existing entry is updated in place"
+  );
 });

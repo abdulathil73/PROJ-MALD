@@ -1869,7 +1869,9 @@ function ClosingStockPage({
       setOptimisticGodownStocks({});
 
       toast.success(
-        `Posted to ${getGodownLabel(normalizedSelectedGodown)} for ${formatISOToDDMMYYYY(selectedDate) || selectedDate}. Entered qty added to stock & stored as Physical stock; inputs cleared & ready for next entry.`
+        saved?.updatedInPlace
+          ? `Updated existing ${getGodownLabel(normalizedSelectedGodown)} entry (${formatISOToDDMMYYYY(selectedDate) || selectedDate}) with the updated stock — inputs cleared & ready.`
+          : `Posted to ${getGodownLabel(normalizedSelectedGodown)} for ${formatISOToDDMMYYYY(selectedDate) || selectedDate}. Entered qty added to stock & stored as Physical stock; inputs cleared & ready for next entry.`
       );
       focusProductSearch();
     } catch (err: any) {
@@ -2153,9 +2155,11 @@ function ClosingStockPage({
 
       await Promise.resolve(onRefresh?.());
       toast.success(
-        `Completed & posted ${getGodownLabel(targetGodown)} (${entryItems.length} items, +${fmtQty(
-          totalAddedQty
-        )} qty) — stock synced to ${getGodownLabel(targetGodown)}.`
+        saved?.updatedInPlace
+          ? `Merged draft into existing ${getGodownLabel(targetGodown)} entry (${formatISOToDDMMYYYY(targetDate) || targetDate}) & synced stock to ${getGodownLabel(targetGodown)}.`
+          : `Completed & posted ${getGodownLabel(targetGodown)} (${entryItems.length} items, +${fmtQty(
+              totalAddedQty
+            )} qty) — stock synced to ${getGodownLabel(targetGodown)}.`
       );
       return true;
     } catch (err: any) {

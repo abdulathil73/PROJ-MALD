@@ -262,24 +262,50 @@ router.post("/closing-stocks", async (req, res) => {
         ? "all"
         : rawGodownId.replace(/^Godown\s+/i, "").trim().toUpperCase();
     if (!date) return res.status(400).json({ error: "Closing stock date is required." });
-    const id = makeId("closing", req.body?.id);
+    const requestedId = makeId("closing", req.body?.id);
     const items = Array.isArray(req.body?.items) ? req.body.items : [];
-    const entryItems = Array.isArray(req.body?.entryItems) ? req.body.entryItems : undefined;
-    const totalAddedQty = Number(req.body?.totalAddedQty || 0);
-    const totalAddedVal = Number(req.body?.totalAddedVal || 0);
+    const incomingEntryItems = Array.isArray(req.body?.entryItems) ? req.body.entryItems : undefined;
+    const incomingTotalAddedQty = Number(req.body?.totalAddedQty || 0);
+    const incomingTotalAddedVal = Number(req.body?.totalAddedVal || 0);
     const postedAt = String(req.body?.postedAt || new Date().toISOString());
     const postedBy = String(req.body?.postedBy || "Admin");
     const syncGodownStock = req.body?.syncGodownStock !== false;
 
-    const extraPayload: Record<string, any> = {
-      status: "posted",
-      ...(entryItems ? { entryItems, enteredCount: entryItems.length } : {}),
-      ...(totalAddedQty > 0 ? { totalAddedQty } : {}),
-      ...(totalAddedVal > 0 ? { totalAddedVal } : {}),
+    const round4 = (n: number) => Math.round((Number(n) || 0) * 10000) / 10000;
+    const resolveAdded = (it: any): number => {
+      if (!it) return 0;
+      if (typeof it.addedQty === "number" && it.addedQty > 0) return round4(it.addedQty);
+      if (typeof it.pendingAddQty === "number" && it.pendingAddQty > 0) return round4(it.pendingAddQty);
+      if (typeof it.unitQty === "number" && it.unitQty > 0) return round4(it.unitQty);
+      if (typeof it.enteredPhysicalQty === "number" && it.enteredPhysicalQty > 0) {
+        const mult = Number(it.packMultiplier) || 0;
+        return round4(mult > 0 ? it.enteredPhysicalQty * mult : it.enteredPhysicalQty);
+      }
+      return 0;
+    };
+    const collectExpiries = (it: any): string[] => {
+      const raw: string[] = [];
+      if (Array.isArray(it?.expiryDates)) raw.push(...it.expiryDates.map((d: any) => String(d || "").trim()));
+      if (it?.expiryDate) raw.push(String(it.expiryDate).trim());
+      if (Array.isArray(it?.expiryBatches)) {
+        for (const b of it.expiryBatches) {
+          if (b?.expiryDate) raw.push(String(b.expiryDate).trim());
+        }
+      }
+      return Array.from(new Set(raw.filter(Boolean))).sort();
     };
 
+    let finalId = requestedId;
+    let finalItems = items;
+    let finalExtraPayload: Record<string, any> = {
+      status: "posted",
+      ...(incomingEntryItems ? { entryItems: incomingEntryItems, enteredCount: incomingEntryItems.length } : {}),
+      ...(incomingTotalAddedQty > 0 ? { totalAddedQty: incomingTotalAddedQty } : {}),
+      ...(incomingTotalAddedVal > 0 ? { totalAddedVal: incomingTotalAddedVal } : {}),
+    };
     let syncedProducts: Array<{ productId: string; godown: string; stock: number; godownStocks: Record<string, number> }> = [];
-    let insertedSeqOrder = 0;
+    let finalSeqOrder = 0;
+    let updatedInPlace = false;
 
     await withTransaction(async (client) => {
       // Clear only unposted drafts for this (date, godown) — preserve all previously posted physical stock entries in history!
@@ -290,34 +316,170 @@ router.post("/closing-stocks", async (req, res) => {
            AND COALESCE(extra->>'status', '') = 'draft'`,
         [date, godownId]
       );
-      const ins = await client.query(
-        `INSERT INTO closing_stocks (id, date, godown_id, items, posted_at, posted_by, extra)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)
-         RETURNING seq_order`,
-        [id, date, godownId, JSON.stringify(items), postedAt, postedBy, JSON.stringify(extraPayload)]
-      );
-      insertedSeqOrder = Number(ins.rows?.[0]?.seq_order || 0);
 
-      if (syncGodownStock && godownId !== "all" && items.length > 0) {
+      // Check if a posted entry already exists for this exact (date, godown) so edits/additions
+      // update the SAME entry in place with the combined stock instead of creating a duplicate entry.
+      const existingPostedRes = await client.query(
+        `SELECT * FROM closing_stocks
+         WHERE date = $1
+           AND LOWER(TRIM(godown_id)) = LOWER(TRIM($2))
+           AND COALESCE(extra->>'status', 'posted') <> 'draft'
+         ORDER BY seq_order DESC
+         LIMIT 1`,
+        [date, godownId]
+      );
+
+      if (existingPostedRes.rows.length > 0) {
+        const existingRow = existingPostedRes.rows[0];
+        const existingExtra =
+          existingRow.extra && typeof existingRow.extra === "object" ? existingRow.extra : {};
+        const prevItems: any[] = Array.isArray(existingRow.items) ? existingRow.items : [];
+        const prevEntryItems: any[] =
+          Array.isArray(existingExtra.entryItems) && existingExtra.entryItems.length > 0
+            ? existingExtra.entryItems
+            : prevItems.filter((it) => resolveAdded(it) > 0);
+
+        const mergedEntryMap = new Map<string, any>();
+        for (const prevIt of prevEntryItems) {
+          if (prevIt?.productId) {
+            mergedEntryMap.set(prevIt.productId, { ...prevIt });
+          }
+        }
+
+        const newEntered =
+          Array.isArray(incomingEntryItems) && incomingEntryItems.length > 0
+            ? incomingEntryItems
+            : items.filter((it: any) => resolveAdded(it) > 0);
+
+        for (const newIt of newEntered) {
+          if (!newIt?.productId) continue;
+          const prevIt = mergedEntryMap.get(newIt.productId);
+          if (!prevIt) {
+            mergedEntryMap.set(newIt.productId, { ...newIt, isDraft: false });
+          } else {
+            const prevAdded = resolveAdded(prevIt);
+            const nextAdded = resolveAdded(newIt);
+            const combinedAdded = round4(prevAdded + nextAdded);
+            const mult = Number(newIt.packMultiplier ?? prevIt.packMultiplier ?? 0);
+            const prevPhy = Number(prevIt.enteredPhysicalQty || 0);
+            const nextPhy = Number(newIt.enteredPhysicalQty || 0);
+            const combinedPhy =
+              mult > 0
+                ? round4(prevPhy + nextPhy > 0 ? prevPhy + nextPhy : combinedAdded / mult)
+                : combinedAdded;
+            const combinedUnit = mult > 0 ? combinedAdded : undefined;
+            const mergedExpiries = Array.from(
+              new Set([...collectExpiries(prevIt), ...collectExpiries(newIt)])
+            ).sort();
+            const prevBatches = Array.isArray(prevIt.expiryBatches) ? prevIt.expiryBatches : [];
+            const nextBatches = Array.isArray(newIt.expiryBatches) ? newIt.expiryBatches : [];
+            const mergedBatches = [...prevBatches, ...nextBatches].filter(
+              (b) => b && (Boolean(b.expiryDate) || Number(b.effectiveQty) > 0)
+            );
+            mergedEntryMap.set(newIt.productId, {
+              ...prevIt,
+              ...newIt,
+              openingStock:
+                typeof prevIt.openingStock === "number" ? prevIt.openingStock : Number(newIt.openingStock || 0),
+              addedQty: combinedAdded,
+              enteredPhysicalQty: combinedPhy,
+              ...(mult > 0
+                ? {
+                    unitQty: combinedUnit,
+                    packMultiplier: mult,
+                    packSpec: newIt.packSpec || prevIt.packSpec,
+                  }
+                : { unitQty: undefined }),
+              expiryDate: mergedExpiries[0] || undefined,
+              expiryDates: mergedExpiries.length > 0 ? mergedExpiries : undefined,
+              expiryBatches: mergedBatches.length > 0 ? mergedBatches : undefined,
+              isDraft: false,
+            });
+          }
+        }
+
+        const mergedEntryItems = Array.from(mergedEntryMap.values());
+        const mergedTotalAddedQty = round4(
+          mergedEntryItems.reduce((sum, it) => sum + resolveAdded(it), 0)
+        );
+        const mergedTotalAddedVal = round4(
+          mergedEntryItems.reduce(
+            (sum, it) => sum + resolveAdded(it) * (Number(it.pricePerUnit) || 0),
+            0
+          )
+        );
+
+        // Reflect combined entered quantities & expiry lists on the full snapshot items array too
+        finalItems = items.map((it: any) => {
+          const merged = it?.productId ? mergedEntryMap.get(it.productId) : undefined;
+          if (!merged) return it;
+          return {
+            ...it,
+            enteredPhysicalQty: merged.enteredPhysicalQty,
+            ...(merged.packMultiplier
+              ? {
+                  unitQty: merged.unitQty,
+                  packMultiplier: merged.packMultiplier,
+                  packSpec: merged.packSpec,
+                }
+              : {}),
+            expiryDate: merged.expiryDate,
+            expiryDates: merged.expiryDates,
+            expiryBatches: merged.expiryBatches,
+          };
+        });
+
+        finalExtraPayload = {
+          ...existingExtra,
+          status: "posted",
+          entryItems: mergedEntryItems,
+          enteredCount: mergedEntryItems.length,
+          totalAddedQty: mergedTotalAddedQty,
+          totalAddedVal: mergedTotalAddedVal,
+          editedAt: postedAt,
+          editedBy: postedBy,
+        };
+        finalId = existingRow.id;
+        finalSeqOrder = Number(existingRow.seq_order || 0);
+        updatedInPlace = true;
+
+        await client.query(
+          `UPDATE closing_stocks
+           SET items = $2, posted_at = $3, posted_by = $4, extra = $5
+           WHERE id = $1`,
+          [finalId, JSON.stringify(finalItems), postedAt, postedBy, JSON.stringify(finalExtraPayload)]
+        );
+      } else {
+        const ins = await client.query(
+          `INSERT INTO closing_stocks (id, date, godown_id, items, posted_at, posted_by, extra)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)
+           RETURNING seq_order`,
+          [finalId, date, godownId, JSON.stringify(finalItems), postedAt, postedBy, JSON.stringify(finalExtraPayload)]
+        );
+        finalSeqOrder = Number(ins.rows?.[0]?.seq_order || 0);
+      }
+
+      if (syncGodownStock && godownId !== "all" && finalItems.length > 0) {
         syncedProducts = await Database.syncPhysicalStockItemsToGodown(client, {
           date,
           godownId,
-          items,
+          items: finalItems,
           onlyWhenChanged: true,
         });
       }
     });
 
-    res.status(201).json({
-      ...extraPayload,
-      id,
+    res.status(updatedInPlace ? 200 : 201).json({
+      ...finalExtraPayload,
+      id: finalId,
       date,
       companyId: getActiveCompanyId(),
       godownId,
-      items,
+      items: finalItems,
       postedAt,
       postedBy,
-      seqOrder: insertedSeqOrder,
+      seqOrder: finalSeqOrder,
+      updatedInPlace,
       syncedProducts,
     });
   } catch (err: any) {
