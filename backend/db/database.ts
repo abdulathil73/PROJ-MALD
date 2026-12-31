@@ -2574,5 +2574,219 @@ export class Database {
 
     return updatedProducts;
   }
+
+  /**
+   * Applies delta edits from Physical Stock History (quantity increases, decreases,
+   * item removals, additions, or expiry date updates on an already-posted closing record)
+   * atomically into `stock_entries` (`physical_adjustment`) and `products.godown_stocks` / `products.stock`.
+   * Never creates fake outward ("out") physical adjustments: if a date's physical_adjustment
+   * drops to <= 0, the adjustment row is cleanly removed.
+   */
+  static async applyPhysicalStockHistoryEdits(
+    client: pg.PoolClient,
+    params: {
+      date: string;
+      godownId: string;
+      changes: Array<{
+        productId: string;
+        productName?: string;
+        unit?: string;
+        qtyDelta: number;
+        pricePerUnit?: number;
+        expiryDate?: string;
+        expiryDates?: string[];
+        hasExpiryChange?: boolean;
+      }>;
+    }
+  ): Promise<Array<{ productId: string; godown: string; stock: number; godownStocks: Record<string, number> }>> {
+    const normalizeGodownKey = (raw?: string | null): string =>
+      String(raw ?? "").trim().replace(/^Godown\s+/i, "").trim().toUpperCase();
+
+    const targetGodown = normalizeGodownKey(params.godownId);
+    if (!targetGodown || targetGodown === "ALL") return [];
+
+    const actionable = (params.changes || []).filter(
+      (c) =>
+        c &&
+        c.productId &&
+        ((Number.isFinite(Number(c.qtyDelta)) && Math.abs(Number(c.qtyDelta)) > 1e-6) ||
+          Boolean(c.hasExpiryChange))
+    );
+    if (actionable.length === 0) return [];
+
+    await client.query(`SELECT pg_advisory_xact_lock(7301)`);
+
+    const round4 = (n: number) => Math.round(n * 10000) / 10000;
+    const makeAdjId = (productId: string) => `phys_adj_${params.date}_${targetGodown}_${productId}`;
+
+    const prodIds = Array.from(new Set(actionable.map((c) => c.productId)));
+    const prodRowsRes = await client.query(`SELECT * FROM products WHERE id = ANY($1::text[])`, [prodIds]);
+    const beforeEntries = await fetchEntriesWithChildren(client);
+    const prodById = new Map<string, Product>();
+    for (const r of prodRowsRes.rows) {
+      const p = rowToProduct(r);
+      prodById.set(p.id, p);
+    }
+
+    const beforeIndex = buildStockIndexFromEntries(beforeEntries, prodById);
+    const entryById = new Map<string, StockEntry>();
+    for (const e of beforeEntries) {
+      entryById.set(e.id, e);
+    }
+
+    const updatedProducts: Array<{ productId: string; godown: string; stock: number; godownStocks: Record<string, number> }> = [];
+
+    for (const change of actionable) {
+      const prod: any = prodById.get(change.productId);
+      if (!prod) continue;
+
+      const adjId = makeAdjId(change.productId);
+      const existingAdj = entryById.get(adjId);
+      let existingAdjQty = 0;
+      let existingExpiries: string[] = [];
+
+      if (existingAdj) {
+        const coeff = existingAdj.type === "out" ? -1 : 1;
+        if (Array.isArray(existingAdj.items) && existingAdj.items.length > 0) {
+          for (const it of existingAdj.items as any[]) {
+            existingAdjQty += (Number(it.quantity) || 0) * coeff;
+            if (it.expiryDate) existingExpiries.push(String(it.expiryDate));
+            if (Array.isArray(it.expiryDates)) {
+              existingExpiries.push(...it.expiryDates.map((d: any) => String(d || "")));
+            }
+          }
+        } else {
+          existingAdjQty = (Number(existingAdj.quantity) || 0) * coeff;
+        }
+        if (existingAdj.expiryDate) existingExpiries.push(String(existingAdj.expiryDate));
+        if (Array.isArray((existingAdj as any).expiryDates)) {
+          existingExpiries.push(...((existingAdj as any).expiryDates as any[]).map((d) => String(d || "")));
+        }
+      }
+      existingAdjQty = Math.max(0, round4(existingAdjQty));
+
+      const qtyDelta = Number.isFinite(Number(change.qtyDelta)) ? round4(Number(change.qtyDelta)) : 0;
+      const effectiveNewAdjQty = Math.max(0, round4(existingAdjQty + qtyDelta));
+      const appliedDelta = round4(effectiveNewAdjQty - existingAdjQty);
+
+      // Compute current effective godown stock (prefer ledger index when present, fallback to products.godown_stocks)
+      const prodGMap = beforeIndex.byProductGodown.get(change.productId);
+      let beforeEntriesNet = 0;
+      if (prodGMap) {
+        for (const [k, v] of prodGMap.entries()) {
+          if (normalizeGodownKey(k) === targetGodown) beforeEntriesNet += Number(v || 0);
+        }
+      }
+      const existingG: Record<string, number> =
+        prod.godownStocks && typeof prod.godownStocks === "object" ? prod.godownStocks : {};
+      let existingGodownQty = 0;
+      for (const [k, v] of Object.entries(existingG)) {
+        if (normalizeGodownKey(k) === targetGodown) existingGodownQty += Number(v || 0);
+      }
+
+      const baseGodownQty = beforeEntriesNet !== 0 ? beforeEntriesNet : existingGodownQty;
+      const nextGodownQty = Math.max(0, round4(baseGodownQty + appliedDelta));
+
+      // Remove existing same-day physical_adjustment row before inserting updated quantity (or leave removed if 0)
+      if (existingAdj) {
+        await client.query(`DELETE FROM stock_entries WHERE id = $1`, [adjId]);
+      }
+
+      const rawExpiries = change.hasExpiryChange
+        ? [
+            ...(Array.isArray(change.expiryDates) ? change.expiryDates : []),
+            ...(change.expiryDate ? [change.expiryDate] : []),
+          ]
+        : [
+            ...existingExpiries,
+            ...(Array.isArray(change.expiryDates) ? change.expiryDates : []),
+            ...(change.expiryDate ? [change.expiryDate] : []),
+          ];
+      const validExpiries = Array.from(
+        new Set(rawExpiries.map((d) => String(d || "").trim()).filter(Boolean))
+      ).sort();
+      const primaryExpiry = validExpiries[0] || undefined;
+
+      if (effectiveNewAdjQty > 1e-6) {
+        const unitCost = Number(change.pricePerUnit ?? prod.buyPrice ?? 0);
+        const adjEntry: StockEntry = {
+          id: adjId,
+          productId: change.productId,
+          godown: targetGodown,
+          type: "in",
+          quantity: effectiveNewAdjQty,
+          pricePerUnit: unitCost,
+          date: params.date,
+          expiryDate: primaryExpiry,
+          partner: "Physical Stock Reconciliation",
+          note: `Physical stock count (${targetGodown}: ${nextGodownQty} ${change.unit || prod.unit || ""}${
+            validExpiries.length > 0 ? ` | Exp: ${validExpiries.join(", ")}` : ""
+          })`,
+          subType: "physical_adjustment",
+          paymentType: "cash",
+          partnerAddress: "",
+          partnerPhone: "",
+          partnerGST: "",
+          gstPercent: 0,
+          subTotal: 0,
+          grandTotal: 0,
+          invoiceNo: `PHY-${params.date.replace(/-/g, "").slice(2)}-${targetGodown}`,
+          deliveryStatus: "delivered",
+          godownDeliveryStatus: { [targetGodown]: "delivered" },
+          productDeliveryStatus: {},
+          items: [
+            {
+              productId: change.productId,
+              godown: targetGodown,
+              quantity: effectiveNewAdjQty,
+              pricePerUnit: unitCost,
+              gstPercent: 0,
+              subTotal: 0,
+              grandTotal: 0,
+              expiryDate: primaryExpiry,
+              buyPrice: unitCost,
+              deliveryStatus: "delivered",
+              ...(validExpiries.length > 0 ? { expiryDates: validExpiries } : {}),
+            } as any,
+          ],
+          ...(validExpiries.length > 0 ? { expiryDates: validExpiries } : {}),
+        };
+        await insertEntryRow(client, adjEntry);
+      }
+
+      // Rebuild godown_stocks preserving other godowns and updating targetGodown
+      const nextGodownStocks: Record<string, number> = {};
+      for (const [k, v] of Object.entries(existingG)) {
+        if (normalizeGodownKey(k) === targetGodown) continue;
+        nextGodownStocks[k] = Number(v || 0);
+      }
+      if (prodGMap) {
+        for (const [k, v] of prodGMap.entries()) {
+          if (normalizeGodownKey(k) === targetGodown) continue;
+          if (Number(v || 0) !== 0) {
+            nextGodownStocks[k] = Number(v || 0);
+          }
+        }
+      }
+      nextGodownStocks[targetGodown] = nextGodownQty;
+      const totalStock = round4(
+        Object.values(nextGodownStocks).reduce((sum, val) => sum + Number(val || 0), 0)
+      );
+
+      await client.query(
+        `UPDATE products SET godown_stocks = $2, stock = $3 WHERE id = $1`,
+        [prod.id, JSON.stringify(nextGodownStocks), totalStock]
+      );
+
+      updatedProducts.push({
+        productId: prod.id,
+        godown: targetGodown,
+        stock: totalStock,
+        godownStocks: nextGodownStocks,
+      });
+    }
+
+    return updatedProducts;
+  }
 }
 

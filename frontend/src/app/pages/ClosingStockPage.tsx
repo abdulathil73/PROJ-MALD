@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import {
-  Calendar, Lock, CircleCheck, History, Boxes, RefreshCw, Warehouse, AlertTriangle, ChevronDown, ChevronUp, Plus, X, CornerDownLeft, Search
+  Calendar, Lock, CircleCheck, History, Boxes, RefreshCw, Warehouse, AlertTriangle, ChevronDown, ChevronUp, Plus, X, CornerDownLeft, Search, Pencil, FileSpreadsheet, Play, Download
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Product, StockEntry } from "../types";
@@ -12,9 +12,22 @@ import {
   getCompanyGodowns,
   getGodownDisplayName,
   getPreconfiguredCompanyGodowns,
+  PRECONFIGURED_COMPANIES,
 } from "../utils/appUtils";
 import { DDMMYYYYDateInput } from "../components/SharedWidgets";
 import { LIVE_SYNC_DOM_EVENT, type LiveSyncBatchDetail } from "../utils/liveSyncClient";
+import {
+  buildPhysicalStockHistoryXlsx,
+  buildPhysicalStockRecordXlsx,
+  extractEnteredItemsForRecord,
+  isPhysicalStockRecordDraft,
+  resolveItemAddedQty,
+  triggerXlsxDownload,
+} from "../utils/physicalStockExcel";
+import {
+  PhysicalStockEditModal,
+  type EditablePhysicalHistoryItemPayload,
+} from "../components/PhysicalStockEditModal";
 import {
   collectAllPhysicalStockGodowns,
   computeGodownOverviewMetrics,
@@ -116,6 +129,8 @@ interface DailyClosingStockRecord {
   totalAddedVal?: number;
   postedAt: string;
   postedBy: string;
+  editedAt?: string;
+  editedBy?: string;
   seqOrder?: number;
   status?: "draft" | "posted";
   sourceType?: "closing_record" | "stock_entry";
@@ -182,6 +197,29 @@ function ClosingStockPage({
   const [savingProductIds, setSavingProductIds] = useState<Record<string, boolean>>({});
   const [lastSavedProductId, setLastSavedProductId] = useState<string | null>(null);
   const [isPostingClosing, setIsPostingClosing] = useState(false);
+  const [editingHistoryRecord, setEditingHistoryRecord] = useState<DailyClosingStockRecord | null>(null);
+  const [isSavingHistoryEdit, setIsSavingHistoryEdit] = useState(false);
+  const [completingDraftId, setCompletingDraftId] = useState<string | null>(null);
+
+  const getActorDisplayName = () => {
+    try {
+      const raw = localStorage.getItem("active_user_session");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const label = String(parsed?.employeeName || parsed?.username || "").trim();
+        if (label) return label;
+      }
+    } catch {}
+    return "Merchant Admin";
+  };
+
+  const activeCompanyName = useMemo(() => {
+    if (!activeCompanyId || activeCompanyId === "all") return "RJ Group of Companies";
+    return (
+      PRECONFIGURED_COMPANIES.find((c) => c.id === activeCompanyId)?.name ||
+      "RJ Group of Companies"
+    );
+  }, [activeCompanyId]);
 
   // Fast keyboard-entry state & refs (Product -> Unit Qty -> Physical closing -> Expiry Date(s) -> Draft save & back to Product)
   const [showProductSuggestions, setShowProductSuggestions] = useState(false);
@@ -1347,7 +1385,7 @@ function ClosingStockPage({
       });
 
       const entryItems: PhysicalStockHistoryEntryItem[] = reconciliationItems
-        .filter((item) => item.pendingAddQty > 0 || item.hasPendingEntry)
+        .filter((item) => item.pendingAddQty > 0 || item.hasPendingQtyEntry)
         .map((item) => {
           const addedQty = Math.max(0, item.pendingAddQty);
           const nextPhysicalStock = roundPhysicalQty(item.storedPhysicalStock + addedQty);
@@ -1359,7 +1397,7 @@ function ClosingStockPage({
             productName: item.productName,
             category: item.category,
             unit: item.unit,
-            openingStock: item.opening,
+            openingStock: item.openingStock,
             addedQty,
             enteredPhysicalQty: item.inputPhysicalQty ?? 0,
             unitQty: item.isUnitQtyActive ? (item.inputUnitQty ?? undefined) : undefined,
@@ -1480,6 +1518,409 @@ function ClosingStockPage({
       toast.error(`Failed to post closing stock: ${err?.message || "Network error"}`);
     } finally {
       setIsPostingClosing(false);
+    }
+  };
+
+  // Switch back to Physical Stock tab pre-selected to a pending draft's exact (date, godown)
+  const handleResumeDraftRecord = (rec: DailyClosingStockRecord) => {
+    if (activeCompanyId === "all") {
+      toast.warning("Switch to a specific company branch to continue editing a draft.");
+      return;
+    }
+    const targetGodown = normalizePhysicalGodownCode(rec.godownId);
+    if (rec.date) setSelectedDate(rec.date);
+    if (targetGodown && targetGodown !== "ALL") setSelectedGodown(targetGodown);
+    setSelectedCategory("all");
+    setExpiryFilter("all");
+    setSearchQuery("");
+    setActiveTab("reconciliation");
+    toast.info(
+      `Resumed draft for ${getGodownLabel(targetGodown || rec.godownId)} (${
+        formatISOToDDMMYYYY(rec.date) || rec.date
+      }). Continue adding items or click Post closing to complete.`
+    );
+    requestAnimationFrame(() => {
+      productSearchRef.current?.focus();
+    });
+  };
+
+  // Complete & post a pending Draft directly from History (or after editing it in the Edit modal)
+  const handleCompleteDraftRecord = async (
+    rec: DailyClosingStockRecord,
+    overrideEnteredItems?: EditablePhysicalHistoryItemPayload[]
+  ): Promise<boolean> => {
+    if (activeCompanyId === "all") {
+      toast.warning("All Companies view is read-only. Switch to a specific company branch to complete this draft.");
+      return false;
+    }
+    const targetGodown = normalizePhysicalGodownCode(rec.godownId);
+    if (!targetGodown || targetGodown === "ALL") {
+      toast.warning("Cannot post a draft without a specific godown.");
+      return false;
+    }
+    if (completingDraftId) return false;
+
+    const targetDate = rec.date || selectedDate;
+    setCompletingDraftId(rec.id);
+
+    try {
+      await saveChainRef.current;
+
+      const sourceEntered = overrideEnteredItems ?? extractEnteredItemsForRecord(rec);
+      const draftByPid = new Map<string, any>();
+      for (const it of sourceEntered) {
+        if (it?.productId) draftByPid.set(it.productId, it);
+      }
+
+      if (draftByPid.size === 0) {
+        toast.warning("This draft has no items to post. Use Edit or Resume to add items first.");
+        return false;
+      }
+
+      const sysIndex = computeSystemStockIndex(entries, targetDate);
+      const actorName = getActorDisplayName();
+
+      const itemsToSave: DailyClosingStockItem[] = [];
+      const entryItems: PhysicalStockHistoryEntryItem[] = [];
+
+      for (const prod of effectiveProducts || []) {
+        if (!prod || !prod.id) continue;
+        const pId = prod.id;
+        const draftIt = draftByPid.get(pId);
+        const addedQty = draftIt ? Math.max(0, resolveItemAddedQty(draftIt)) : 0;
+        const storedPhysicalStock = getStoredPhysicalStockForDate(pId, targetGodown, targetDate);
+        const currentGodownStock = getProductStockForGodown(prod, targetGodown);
+        const nextPhysicalStock = roundPhysicalQty(storedPhysicalStock + addedQty);
+        const nextGodownStock = roundPhysicalQty(currentGodownStock + addedQty);
+        const { stockIn, stockOut } = getTodayTransactions(pId, targetGodown, targetDate);
+        const systemStock = getSystemStockForProduct(sysIndex, pId, targetGodown);
+        const pricePerUnit = Number(prod.buyPrice) || Number(draftIt?.pricePerUnit) || 0;
+        const variance = roundPhysicalQty(nextPhysicalStock - systemStock);
+        const varianceVal = roundPhysicalQty(variance * pricePerUnit);
+        const consumption = Math.max(0, storedPhysicalStock + stockIn - nextPhysicalStock);
+        const consumptionVal = consumption * pricePerUnit;
+
+        const breakdownList = getProductGodownBreakdown(prod, allGodowns);
+        const updatedBreakdown: Record<string, number> = {};
+        breakdownList.forEach((g) => {
+          updatedBreakdown[g.code] = g.qty;
+        });
+        updatedBreakdown[targetGodown] = nextGodownStock;
+
+        const packInfo = getProductPackXMultiplier(prod);
+        const mult =
+          (typeof draftIt?.packMultiplier === "number" && draftIt.packMultiplier > 0
+            ? draftIt.packMultiplier
+            : packInfo?.multiplier) ?? undefined;
+        const spec = draftIt?.packSpec || packInfo?.spec || undefined;
+
+        const savedExpiryLookup = resolveClosingSavedExpiries({
+          closingRecords,
+          productId: pId,
+          selectedDate: targetDate,
+          selectedGodown: targetGodown,
+          activeCompanyId,
+        });
+        const draftExpiries = draftIt
+          ? normalizeExpiryDateList([
+              ...(Array.isArray(draftIt.expiryDates) ? draftIt.expiryDates : []),
+              draftIt.expiryDate,
+              ...(Array.isArray(draftIt.expiryBatches)
+                ? draftIt.expiryBatches.map((b: any) => b?.expiryDate)
+                : []),
+            ])
+          : [];
+        const expiryInfo = resolveProductExpiryInfo({
+          productId: pId,
+          selectedGodown: targetGodown,
+          entries,
+          manualExpiryDates: draftExpiries.length > 0 ? draftExpiries : undefined,
+          hasManualOverride: draftExpiries.length > 0,
+          savedExpiryDate: savedExpiryLookup.savedExpiryDate,
+          savedExpiryDates: savedExpiryLookup.savedExpiryDates,
+          prevSavedExpiryDate: savedExpiryLookup.prevSavedExpiryDate,
+          prevSavedExpiryDates: savedExpiryLookup.prevSavedExpiryDates,
+          extraBatchExpiries: savedExpiryLookup.savedCrossGodownExpiries,
+        });
+
+        const enteredPhyQty = draftIt
+          ? typeof draftIt.enteredPhysicalQty === "number"
+            ? roundPhysicalQty(draftIt.enteredPhysicalQty)
+            : mult
+            ? roundPhysicalQty(addedQty / mult)
+            : addedQty
+          : 0;
+        const unitQtyVal =
+          draftIt && mult
+            ? typeof draftIt.unitQty === "number"
+              ? roundPhysicalQty(draftIt.unitQty)
+              : addedQty
+            : undefined;
+        const expiryBatches =
+          draftIt && Array.isArray(draftIt.expiryBatches) && draftIt.expiryBatches.length > 0
+            ? draftIt.expiryBatches
+            : undefined;
+
+        itemsToSave.push({
+          productId: pId,
+          productName: prod.name,
+          category: prod.category || "General",
+          unit: prod.unit || "KG",
+          openingStock: nextPhysicalStock,
+          stockIn,
+          stockOut,
+          expectedClosing: nextPhysicalStock + stockIn - stockOut,
+          basePhysicalStock: nextPhysicalStock,
+          pendingAddQty: 0,
+          physicalClosing: nextPhysicalStock,
+          targetGodownStock: nextGodownStock,
+          systemStock,
+          enteredPhysicalQty: enteredPhyQty,
+          unitQty: unitQtyVal,
+          packMultiplier: mult,
+          packSpec: spec,
+          consumption,
+          consumptionVal,
+          variance,
+          varianceVal,
+          pricePerUnit,
+          expiryDate: expiryInfo.expiryDate || undefined,
+          expiryDates: expiryInfo.expiryDates.length > 0 ? expiryInfo.expiryDates : undefined,
+          expiryBatches,
+          batchExpiries: expiryInfo.batchExpiries.length > 0 ? expiryInfo.batchExpiries : undefined,
+          godownBreakdown: updatedBreakdown,
+          isDraft: false,
+        });
+
+        if (draftIt && (addedQty > 0 || draftExpiries.length > 0)) {
+          entryItems.push({
+            productId: pId,
+            productName: prod.name,
+            category: prod.category || "General",
+            unit: prod.unit || "KG",
+            openingStock: storedPhysicalStock,
+            addedQty,
+            enteredPhysicalQty: enteredPhyQty,
+            unitQty: unitQtyVal,
+            packMultiplier: mult,
+            packSpec: spec,
+            physicalClosing: nextPhysicalStock,
+            systemStock,
+            variance,
+            varianceVal,
+            pricePerUnit,
+            expiryDate: expiryInfo.expiryDate || undefined,
+            expiryDates: expiryInfo.expiryDates.length > 0 ? expiryInfo.expiryDates : undefined,
+            expiryBatches,
+            godownBreakdown: updatedBreakdown,
+            isDraft: false,
+          });
+        }
+      }
+
+      const totalAddedQty = roundPhysicalQty(
+        entryItems.reduce((sum, it) => sum + (it.addedQty || 0), 0)
+      );
+      const totalAddedVal = roundPhysicalQty(
+        entryItems.reduce((sum, it) => sum + (it.addedQty || 0) * (Number(it.pricePerUnit) || 0), 0)
+      );
+
+      const newRecord: DailyClosingStockRecord = {
+        id: `closing-${targetDate}-${targetGodown}-${Date.now()}`,
+        date: targetDate,
+        companyId: activeCompanyId,
+        godownId: targetGodown,
+        items: itemsToSave,
+        entryItems,
+        enteredCount: entryItems.length,
+        totalAddedQty,
+        totalAddedVal,
+        postedAt: new Date().toISOString(),
+        postedBy: actorName,
+        status: "posted",
+      };
+
+      const res = await fetch("/api/features/closing-stocks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
+        body: JSON.stringify({
+          ...newRecord,
+          syncGodownStock: true,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(`Failed to complete & post draft: ${err?.error || res.statusText}`);
+        return false;
+      }
+      const saved = await res.json().catch(() => newRecord);
+
+      setClosingRecords((prev) => {
+        const updatedRecords = sortHistoryNewestFirst([
+          saved,
+          ...prev.filter(
+            (r) =>
+              r.id !== saved.id &&
+              r.id !== rec.id &&
+              !(
+                isPhysicalStockRecordDraft(r) &&
+                r.date === targetDate &&
+                matchesRecordGodown(r.godownId, targetGodown)
+              )
+          ),
+        ]);
+        localStorage.setItem(`company_${activeCompanyId}_daily_closing_stocks`, JSON.stringify(updatedRecords));
+        localStorage.setItem("daily_closing_stocks", JSON.stringify(updatedRecords));
+        return updatedRecords;
+      });
+
+      // Clear local draft overrides for this (company, date, godown)
+      const scopePrefix = `${activeCompanyId}::${targetDate}::${targetGodown}::`;
+      setQtyOverrides((prev) => {
+        const next: Record<string, Record<number, PhysicalClosingQtyOverride | null>> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(scopePrefix)) next[k] = v;
+        }
+        return next;
+      });
+      setExpiryInputs((prev) => {
+        const next: Record<string, string[]> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(scopePrefix)) next[k] = v;
+        }
+        return next;
+      });
+      lastPersistedSigRef.current = {};
+
+      await Promise.resolve(onRefresh?.());
+      toast.success(
+        `Completed & posted ${getGodownLabel(targetGodown)} (${entryItems.length} items, +${fmtQty(
+          totalAddedQty
+        )} qty) — stock synced to ${getGodownLabel(targetGodown)}.`
+      );
+      return true;
+    } catch (err: any) {
+      toast.error(`Failed to complete draft: ${err?.message || "Network error"}`);
+      return false;
+    } finally {
+      setCompletingDraftId(null);
+    }
+  };
+
+  // Save edits from the Physical Stock History Edit Modal (Draft OR Posted)
+  const handleSaveEditedHistoryRecord = async (
+    editedItems: EditablePhysicalHistoryItemPayload[],
+    options: { completeDraft: boolean }
+  ) => {
+    const rec = editingHistoryRecord;
+    if (!rec) return;
+    if (activeCompanyId === "all") {
+      toast.warning("All Companies view is read-only.");
+      return;
+    }
+
+    setIsSavingHistoryEdit(true);
+    try {
+      const recIsDraft = isPhysicalStockRecordDraft(rec);
+      if (recIsDraft && options.completeDraft) {
+        const ok = await handleCompleteDraftRecord(rec, editedItems);
+        if (ok) setEditingHistoryRecord(null);
+        return;
+      }
+
+      const actorName = getActorDisplayName();
+      const res = await fetch(`/api/features/closing-stocks/${encodeURIComponent(rec.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-Company-Id": activeCompanyId },
+        body: JSON.stringify({
+          entryItems: editedItems,
+          editedBy: actorName,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(`Failed to update entry: ${err?.error || res.statusText}`);
+        return;
+      }
+      const data = await res.json();
+      if (data?.record) {
+        setClosingRecords((prev) => {
+          const updatedRecords = sortHistoryNewestFirst([
+            data.record,
+            ...prev.filter((r) => r.id !== data.record.id),
+          ]);
+          localStorage.setItem(`company_${activeCompanyId}_daily_closing_stocks`, JSON.stringify(updatedRecords));
+          localStorage.setItem("daily_closing_stocks", JSON.stringify(updatedRecords));
+          return updatedRecords;
+        });
+      }
+
+      // Clear local draft input cache for that (date, godown) so edits reflect immediately
+      const targetGodown = normalizePhysicalGodownCode(rec.godownId);
+      const scopePrefix = `${activeCompanyId}::${rec.date}::${targetGodown}::`;
+      setQtyOverrides((prev) => {
+        const next: Record<string, Record<number, PhysicalClosingQtyOverride | null>> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(scopePrefix)) next[k] = v;
+        }
+        return next;
+      });
+      setExpiryInputs((prev) => {
+        const next: Record<string, string[]> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(scopePrefix)) next[k] = v;
+        }
+        return next;
+      });
+      lastPersistedSigRef.current = {};
+
+      if (!recIsDraft) {
+        await Promise.resolve(onRefresh?.());
+      }
+      setEditingHistoryRecord(null);
+      toast.success(
+        recIsDraft
+          ? `Saved draft edits for ${getGodownLabel(rec.godownId)} (${editedItems.length} items).`
+          : `Updated ${getGodownLabel(rec.godownId)} (${formatISOToDDMMYYYY(rec.date) || rec.date}) & synced live godown stock.`
+      );
+    } catch (err: any) {
+      toast.error(`Failed to save edits: ${err?.message || "Network error"}`);
+    } finally {
+      setIsSavingHistoryEdit(false);
+    }
+  };
+
+  // Download a single Physical Stock History record as a real Excel (.xlsx) workbook
+  const handleDownloadRecordExcel = (rec: DailyClosingStockRecord) => {
+    try {
+      const { bytes, filename } = buildPhysicalStockRecordXlsx(rec, {
+        companyName: activeCompanyName,
+        godownLabel: getGodownLabel(rec.godownId),
+        postedAtLabel: formatDateTimeDDMMYYYY(rec.postedAt),
+      });
+      triggerXlsxDownload(bytes, filename);
+      toast.success(`Downloaded Excel sheet: ${filename}`);
+    } catch (err: any) {
+      toast.error(`Excel export failed: ${err?.message || "Unknown error"}`);
+    }
+  };
+
+  // Download all currently filtered Physical Stock History entries as a multi-sheet Excel (.xlsx) workbook
+  const handleDownloadAllHistoryExcel = () => {
+    if (filteredPhysicalHistory.length === 0) {
+      toast.info("No physical stock history entries to export.");
+      return;
+    }
+    try {
+      const { bytes, filename } = buildPhysicalStockHistoryXlsx(filteredPhysicalHistory, {
+        companyName: activeCompanyName,
+        getGodownLabel,
+        formatPostedAt: (iso) => (iso ? formatDateTimeDDMMYYYY(iso) : ""),
+      });
+      triggerXlsxDownload(bytes, filename);
+      toast.success(`Downloaded Excel history (${filteredPhysicalHistory.length} entries): ${filename}`);
+    } catch (err: any) {
+      toast.error(`Excel export failed: ${err?.message || "Unknown error"}`);
     }
   };
 
@@ -2959,8 +3400,34 @@ function ClosingStockPage({
                           <span className="font-semibold text-primary">+{fmtQty(addedQtyTotal)} qty</span>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 tabular-nums">
+                      <div className="flex items-center gap-1.5 flex-wrap tabular-nums">
                         <span className="text-[11px] text-muted-foreground">{formatDateTimeDDMMYYYY(rec.postedAt)}</span>
+                        {isDraftRec && activeCompanyId !== "all" && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleResumeDraftRecord(rec);
+                              }}
+                              className="px-2 py-0.5 rounded text-[10px] font-semibold border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Play size={10} /> Resume
+                            </button>
+                            <button
+                              type="button"
+                              disabled={completingDraftId === rec.id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleCompleteDraftRecord(rec);
+                              }}
+                              className="px-2 py-0.5 rounded text-[10px] font-semibold bg-primary text-primary-foreground hover:opacity-95 disabled:opacity-60 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <CircleCheck size={10} />
+                              {completingDraftId === rec.id ? "Posting..." : "Complete & Post"}
+                            </button>
+                          </>
+                        )}
                         <span
                           className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
                             isDraftRec
@@ -3006,8 +3473,40 @@ function ClosingStockPage({
                   {opt.label}
                 </button>
               ))}
+              <button
+                type="button"
+                disabled={filteredPhysicalHistory.length === 0}
+                onClick={handleDownloadAllHistoryExcel}
+                title="Download all visible physical stock history entries as an Excel (.xlsx) workbook"
+                className="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 disabled:opacity-45 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <FileSpreadsheet size={13} />
+                <Download size={11} />
+                <span>Download Excel</span>
+              </button>
             </div>
           </div>
+
+          {/* Pending Drafts Action Banner */}
+          {(() => {
+            const pendingDrafts = filteredPhysicalHistory.filter((r) => isPhysicalStockRecordDraft(r));
+            if (pendingDrafts.length === 0) return null;
+            return (
+              <div className="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
+                  <AlertTriangle size={15} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>
+                    <strong className="font-semibold">
+                      {pendingDrafts.length} draft {pendingDrafts.length === 1 ? "entry is" : "entries are"} pending post
+                    </strong>{" "}
+                    ({pendingDrafts.map((d) => getGodownLabel(d.godownId)).join(", ")}). Click{" "}
+                    <strong className="font-semibold">Complete &amp; Post</strong> to sync stock to the godown, or{" "}
+                    <strong className="font-semibold">Resume Entry</strong> / <strong className="font-semibold">Edit</strong> to add or adjust items first.
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Search & Godown Filter Bar */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
@@ -3081,8 +3580,17 @@ function ClosingStockPage({
                             (Number(it.pricePerUnit) || 0),
                         0
                       );
+                const isDraftRec = isPhysicalStockRecordDraft(rec);
+                const canEditRec = activeCompanyId !== "all" && rec.sourceType !== "stock_entry";
                 return (
-                  <div key={rec.id} className="p-3.5 bg-secondary/35 border border-border rounded-lg space-y-2 text-xs">
+                  <div
+                    key={rec.id}
+                    className={`p-3.5 border rounded-lg space-y-2 text-xs ${
+                      isDraftRec
+                        ? "bg-amber-500/[0.04] border-amber-500/45"
+                        : "bg-secondary/35 border-border"
+                    }`}
+                  >
                     <div className="flex flex-wrap justify-between items-center gap-2 border-b border-border/70 pb-2">
                       <div className="flex items-center gap-2 font-semibold text-foreground tabular-nums flex-wrap">
                         <Calendar size={14} className="text-primary" />
@@ -3100,11 +3608,70 @@ function ClosingStockPage({
                             +{fmtQty(totalAddedQty)} added{totalAddedVal > 0 ? ` (${fmt(totalAddedVal)})` : ""}
                           </span>
                         )}
+                        {rec.editedAt && (
+                          <span
+                            className="text-[10px] font-medium px-1.5 py-0.5 bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/25 rounded"
+                            title={`Edited: ${formatDateTimeDDMMYYYY(rec.editedAt)}${rec.editedBy ? ` by ${rec.editedBy}` : ""}`}
+                          >
+                            Edited
+                          </span>
+                        )}
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-muted-foreground tabular-nums">
-                          Posted: {formatDateTimeDDMMYYYY(rec.postedAt)}{rec.postedBy ? ` · ${rec.postedBy}` : ""}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs text-muted-foreground tabular-nums mr-1">
+                          {isDraftRec ? "Saved" : "Posted"}: {formatDateTimeDDMMYYYY(rec.postedAt)}{rec.postedBy ? ` · ${rec.postedBy}` : ""}
                         </span>
+
+                        {isDraftRec && activeCompanyId !== "all" && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={completingDraftId === rec.id}
+                              onClick={() => void handleCompleteDraftRecord(rec)}
+                              title={`Complete this draft and add its stock to ${getGodownLabel(rec.godownId)}`}
+                              className="px-2.5 py-1 rounded bg-primary text-primary-foreground hover:opacity-95 disabled:opacity-60 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <CircleCheck size={12} />
+                              {completingDraftId === rec.id ? "Posting..." : "Complete & Post"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleResumeDraftRecord(rec)}
+                              title={`Open ${getGodownLabel(rec.godownId)} (${formatISOToDDMMYYYY(rec.date) || rec.date}) in Physical Stock tab to continue entering items`}
+                              className="px-2 py-1 rounded border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Play size={11} />
+                              Resume
+                            </button>
+                          </>
+                        )}
+
+                        {canEditRec && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingHistoryRecord(rec)}
+                            title={
+                              isDraftRec
+                                ? "Edit items, quantities, or expiry dates in this draft"
+                                : "Edit items, quantities, or expiry dates and update godown stock"
+                            }
+                            className="px-2 py-1 rounded border border-border bg-card hover:bg-secondary text-foreground text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Pencil size={11} className="text-primary" />
+                            Edit
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadRecordExcel(rec)}
+                          title={`Download ${getGodownLabel(rec.godownId)} (${formatISOToDDMMYYYY(rec.date) || rec.date}) as an Excel (.xlsx) sheet`}
+                          className="px-2 py-1 rounded border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <FileSpreadsheet size={12} />
+                          Excel
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => setExpandedLogId(isExpanded ? null : rec.id)}
@@ -3333,6 +3900,20 @@ function ClosingStockPage({
             </div>
           )}
         </div>
+      )}
+      {editingHistoryRecord && (
+        <PhysicalStockEditModal
+          record={editingHistoryRecord}
+          godownLabel={getGodownLabel(editingHistoryRecord.godownId)}
+          products={effectiveProducts}
+          isSubmitting={isSavingHistoryEdit || completingDraftId === editingHistoryRecord.id}
+          onClose={() => {
+            if (!isSavingHistoryEdit && !completingDraftId) {
+              setEditingHistoryRecord(null);
+            }
+          }}
+          onSaveEdits={handleSaveEditedHistoryRecord}
+        />
       )}
     </div>
   );
