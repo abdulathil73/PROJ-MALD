@@ -199,6 +199,9 @@ export interface StockEntry {
   pulledQuotationId?: string;
   holdStock?: boolean;
   quotationStatus?: "active" | "billed" | "cancelled";
+  /** Sales-only invoice pricing tier ("none" | "sister_concern" | "super_wholesale" | "restaurant" | "five_star_hotel"). */
+  priceTier?: "none" | "sister_concern" | "super_wholesale" | "restaurant" | "five_star_hotel";
+  priceTierPercent?: number;
   isCancelled?: boolean;
   cancelledAt?: string;
   billedInvoiceNo?: string;

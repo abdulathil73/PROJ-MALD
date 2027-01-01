@@ -27,10 +27,16 @@ import {
 } from "../components/SharedWidgets";
 import { getFirstCreatedLedgerName } from "../utils/masterLedgers";
 import {
+  SALES_PRICE_TIER_OPTIONS,
+  computeSalesTierRate,
   divideSalesPriceBy108,
   formatDividedSalesPrice,
+  getSalesPriceTierOption,
+  normalizeSalesPriceTier,
+  repriceSalesCartForTier,
   resolveMatchedProductSuggestion,
   resolveSalesLineBilling,
+  type SalesPriceTierId,
 } from "../utils/salesPriceUtils";
 import {
   computeSalesCartGrandTotal,
@@ -382,6 +388,34 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     return d.toISOString().split("T")[0];
   });
   const [note, setNote] = useDraftState(`${__draftScope}.note`, "");
+  // Sales-only invoice-level pricing tier (adds unique % onto Standard Buy Cost across all items in the invoice)
+  const supportsSalesPriceTier = transactionType === "billing" || transactionType === "quotation";
+  const [salesPriceTier, setSalesPriceTier] = useDraftState<SalesPriceTierId>(`${__draftScope}.salesPriceTier`, "none");
+  const activePriceTier: SalesPriceTierId = supportsSalesPriceTier ? normalizeSalesPriceTier(salesPriceTier) : "none";
+  const activePriceTierOption = useMemo(() => getSalesPriceTierOption(activePriceTier), [activePriceTier]);
+
+  const resolveNormalSalesRate = (prod: Product, selPacking?: string, fallbackRate?: number): number => {
+    const recRate = getProductRecordedSellPrice(prod, selPacking);
+    if (recRate > 0) return recRate;
+    if (typeof fallbackRate === "number" && fallbackRate > 0) return fallbackRate;
+    return Number(prod.sellPrice || 0);
+  };
+
+  const resolveRateForSalesProduct = (
+    prod: Product | null | undefined,
+    selPacking?: string,
+    fallbackNormalRate?: number,
+    tierOverride?: SalesPriceTierId
+  ) => {
+    const tier = tierOverride ?? activePriceTier;
+    const normalRate = prod ? resolveNormalSalesRate(prod, selPacking, fallbackNormalRate) : (fallbackNormalRate || 0);
+    return computeSalesTierRate({
+      product: prod,
+      packingType: selPacking,
+      tier,
+      normalRate,
+    });
+  };
 
   const salesHistoryEntries = useMemo(() => {
     const filtered = (entries || [])
@@ -621,7 +655,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         ? godown
         : (companyGodownsList[0] || "A");
       const qtyVal = Math.max(0.001, Number(it.quantity) || 1);
-      const rateVal = Math.max(0, Number(it.pricePerUnit) || (p ? Number(p.sellPrice || 0) : 0));
+      const baseRateVal = Math.max(0, Number(it.pricePerUnit) || (p ? Number(p.sellPrice || 0) : 0));
+      const itemPacking = it.packingType || (p ? p.unit : "Unit");
+      const tierResolved =
+        activePriceTier !== "none" && p
+          ? resolveRateForSalesProduct(p, itemPacking, baseRateVal)
+          : null;
+      const rateVal = tierResolved ? tierResolved.rate : baseRateVal;
       const gstPct =
         it.gstPercent !== undefined && it.gstPercent !== null && !Number.isNaN(Number(it.gstPercent))
           ? Math.max(0, Number(it.gstPercent))
@@ -629,12 +669,12 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           ? Math.max(0, Number(p.gstPercent))
           : 0;
       const subVal =
-        it.subTotal !== undefined && it.subTotal !== null && Number(it.subTotal) > 0
+        !tierResolved && it.subTotal !== undefined && it.subTotal !== null && Number(it.subTotal) > 0
           ? Number(it.subTotal)
           : Math.round(qtyVal * rateVal * 100) / 100;
       const taxVal = Math.round(((subVal * gstPct) / 100) * 100) / 100;
       const grandVal =
-        it.grandTotal !== undefined && it.grandTotal !== null && Number(it.grandTotal) > 0
+        !tierResolved && it.grandTotal !== undefined && it.grandTotal !== null && Number(it.grandTotal) > 0
           ? Number(it.grandTotal)
           : Math.round((subVal + taxVal) * 100) / 100;
 
@@ -643,7 +683,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         godown: chosenGodown,
         quantity: qtyVal,
         pricePerUnit: rateVal,
-        packingType: it.packingType || (p ? p.unit : "Unit"),
+        packingType: itemPacking,
         unit: it.unit || p?.unit || "kg",
         expiryDate: it.expiryDate || undefined,
         gstPercent: gstPct,
@@ -731,13 +771,20 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       return;
     }
 
+    const qtnTier = normalizeSalesPriceTier((qtn as any).priceTier);
+    const effectivePullTier: SalesPriceTierId = qtnTier !== "none" ? qtnTier : activePriceTier;
+    if (supportsSalesPriceTier && qtnTier !== "none") {
+      setSalesPriceTier(qtnTier);
+    }
+
     if (qtn.items && qtn.items.length > 0) {
       const updatedItems = qtn.items.map(it => {
         const prod = products.find(p => p && (p.id === it.productId || p.name.toLowerCase().trim() === (it.name || "").toLowerCase().trim()));
         let rateVal = (it.pricePerUnit && Number(it.pricePerUnit) > 0) ? Number(it.pricePerUnit) : 0;
-        if (rateVal === 0 && prod) {
-          const recRate = getProductRecordedSellPrice(prod, it.packingType);
-          rateVal = recRate > 0 ? recRate : Number(prod.sellPrice || 0);
+        if (effectivePullTier !== "none" && qtnTier === "none" && prod) {
+          rateVal = resolveRateForSalesProduct(prod, it.packingType, rateVal, effectivePullTier).rate;
+        } else if (rateVal === 0 && prod) {
+          rateVal = resolveRateForSalesProduct(prod, it.packingType, undefined, effectivePullTier).rate;
         }
 
         let gstVal = 0;
@@ -881,9 +928,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       const updatedItems = dNote.items.map(it => {
         const prod = products.find(p => p && (p.id === it.productId || p.name.toLowerCase().trim() === (it.name || "").toLowerCase().trim()));
         
-        // 1. Resolve Rate / Unit Price from product sell price or packing variant
+        // 1. Resolve Rate / Unit Price from active Sales Price Tier or normal product sell price
         let rateVal = (it.pricePerUnit && Number(it.pricePerUnit) > 0) ? Number(it.pricePerUnit) : 0;
-        if (rateVal === 0 && prod) {
+        if (activePriceTier !== "none" && prod) {
+          rateVal = resolveRateForSalesProduct(prod, it.packingType, rateVal).rate;
+        } else if (rateVal === 0 && prod) {
           const recRate = getProductRecordedSellPrice(prod, it.packingType);
           rateVal = recRate > 0 ? recRate : Number(prod.sellPrice || 0);
         }
@@ -1160,6 +1209,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     isCustomPriceConvertedRef.current = false;
     latestCustomPriceRef.current = { value: "", converted: false };
     setNote("");
+    setSalesPriceTier("none");
     setSalesPerson("");
     setSelectedCustomerId("");
     const resetToCashDefault = transactionType === "billing" && paymentType === "cash";
@@ -1227,6 +1277,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setCustomerViberNumber(existingViber);
 
     if (activeEditRecord.salesPerson) setSalesPerson(activeEditRecord.salesPerson);
+    if (supportsSalesPriceTier) {
+      setSalesPriceTier(normalizeSalesPriceTier((activeEditRecord as any).priceTier));
+    }
 
     const isQtn = activeEditRecord.subType === "quotation" || (activeEditRecord.invoiceNo && activeEditRecord.invoiceNo.startsWith("QTN"));
     const isDn = activeEditRecord.subType === "delivery_note" || (activeEditRecord.invoiceNo && (activeEditRecord.invoiceNo.startsWith("DN") || activeEditRecord.invoiceNo.startsWith("DEL")));
@@ -1591,6 +1644,42 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
   };
 
+  const handleChangeSalesPriceTier = (nextRaw: string) => {
+    const nextTier = normalizeSalesPriceTier(nextRaw);
+    const nextOpt = getSalesPriceTierOption(nextTier);
+    setSalesPriceTier(nextTier);
+
+    // Immediately update Rate box if a product is currently selected in the top scanner ribbon
+    if (activeProduct) {
+      const resolved = resolveRateForSalesProduct(activeProduct, packingType, undefined, nextTier);
+      setRate(String(resolved.rate));
+    }
+
+    // Immediately recalculate all items already in the cart for the entire invoice
+    if (cartItems.length > 0) {
+      const repriced = repriceSalesCartForTier({
+        cartItems,
+        products,
+        tier: nextTier,
+        getNormalRate: (prod, pt) => resolveNormalSalesRate(prod, pt),
+      });
+      setCartItems(repriced.items);
+      if (nextTier === "none") {
+        toast.info(`Pricing reset to Normal Sales Invoice — updated ${cartItems.length} item${cartItems.length === 1 ? "" : "s"}.`);
+      } else if (repriced.missingCostNames.length > 0) {
+        toast.warning(
+          `Applied ${nextOpt.label} on Standard Buy Cost (${cartItems.length} items). Note: ${repriced.missingCostNames.length} item(s) had no Standard Buy Cost so normal sell rate was kept.`
+        );
+      } else {
+        toast.success(
+          `Applied ${nextOpt.label} on Standard Buy Cost across all ${cartItems.length} invoice item${cartItems.length === 1 ? "" : "s"}.`
+        );
+      }
+    } else if (nextTier !== "none") {
+      toast.info(`Invoice pricing set to ${nextOpt.label} — all added items will use Standard Buy Cost + ${nextOpt.markupPercent}%.`);
+    }
+  };
+
   const handleSelectPackingType = (pt: string) => {
     setPackingType(pt);
     if (activeProduct) {
@@ -1604,7 +1693,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       } else if (pt === activeProduct.packing3 && activeProduct.price3) {
         ptPrice = Number(activeProduct.price3);
       }
-      if (ptPrice && !isNaN(ptPrice) && ptPrice > 0) {
+      if (activePriceTier !== "none") {
+        const tierRes = resolveRateForSalesProduct(activeProduct, pt, ptPrice);
+        if (tierRes.rate > 0) setRate(String(tierRes.rate));
+      } else if (ptPrice && !isNaN(ptPrice) && ptPrice > 0) {
         setRate(String(ptPrice));
       }
     }
@@ -1837,10 +1929,10 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       if (editingCartIdx !== null && cartItems[editingCartIdx]?.productId === productId) {
         return;
       }
-      const recRate = getProductRecordedSellPrice(activeProduct, packingType);
+      const tierAutoRes = resolveRateForSalesProduct(activeProduct, packingType);
       setRate(prev => {
         if (prev && Number(prev) > 0) return prev;
-        return recRate > 0 ? String(recRate) : (activeProduct.sellPrice ? String(activeProduct.sellPrice) : "0");
+        return tierAutoRes.rate > 0 ? String(tierAutoRes.rate) : "0";
       });
       if (activeProduct.gstPercent !== undefined && activeProduct.gstPercent !== null) {
         setGstPercent(Number(activeProduct.gstPercent));
@@ -2071,9 +2163,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     const prod = "product" in item ? item.product : item;
     const selPacking = "packingType" in item ? item.packingType : "";
     const calcSellRate = getProductRecordedSellPrice(prod, selPacking);
-    const recRate = ("rate" in item && item.rate && item.rate > 0)
+    const normalRate = ("rate" in item && item.rate && item.rate > 0)
       ? item.rate
       : (calcSellRate > 0 ? calcSellRate : (prod.sellPrice || 0));
+    const tierResolved = resolveRateForSalesProduct(prod, selPacking, normalRate);
+    const recRate = tierResolved.rate;
     const dispName = "displayName" in item ? item.displayName : prod.name;
 
     setProductId(prod.id);
@@ -2181,10 +2275,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           matched.product.gstPercent !== undefined && matched.product.gstPercent !== null
             ? Number(matched.product.gstPercent)
             : 0;
-        const recRate =
+        const normalMatchedRate =
           matched.rate && matched.rate > 0
             ? matched.rate
             : getProductRecordedSellPrice(matched.product, resolvedPacking);
+        const recRate = resolveRateForSalesProduct(
+          matched.product,
+          resolvedPacking,
+          normalMatchedRate
+        ).rate;
         if (!resolvedRateStr || Number(resolvedRateStr) <= 0) {
           resolvedRateStr = String(recRate || 0);
         }
@@ -2493,7 +2592,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
     if (updates.productId && updates.pricePerUnit === undefined) {
       const prod = products.find(p => p && p.id === updates.productId);
-      if (prod) item.pricePerUnit = prod.sellPrice;
+      if (prod) item.pricePerUnit = resolveRateForSalesProduct(prod, item.packingType).rate;
     }
 
     const subTotal = item.quantity * item.pricePerUnit;
@@ -2967,6 +3066,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       pulledQuotationId: pulledQtn?.id || undefined,
       holdStock: transactionType === "quotation" ? holdStock : undefined,
       quotationStatus: transactionType === "quotation" ? ("active" as const) : undefined,
+      ...(supportsSalesPriceTier && activePriceTier !== "none"
+        ? {
+            priceTier: activePriceTier,
+            priceTierPercent: activePriceTierOption.markupPercent,
+          }
+        : {
+            priceTier: undefined,
+            priceTierPercent: undefined,
+          }),
       deliveryNoteNo: deliveryNoteNoStr,
       subTotal: invoiceTotals.subTotal,
       grandTotal: invoiceTotals.grandTotal,
@@ -3318,7 +3426,20 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                           {formatDDMMYYYY(e.date)}
                         </td>
                         <td className="px-4 py-3 font-semibold text-foreground group-hover:text-primary">
-                          <div className="group-hover:underline">{e.partner || "Walk-in Customer"}</div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="group-hover:underline">{e.partner || "Walk-in Customer"}</span>
+                            {e.priceTier && e.priceTier !== "none" && (() => {
+                              const tOpt = getSalesPriceTierOption(e.priceTier);
+                              return (
+                                <span
+                                  className="px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 shrink-0"
+                                  title={`Invoice Price Tier: ${tOpt.label} on Standard Buy Cost`}
+                                >
+                                  {tOpt.shortLabel} +{tOpt.markupPercent}%
+                                </span>
+                              );
+                            })()}
+                          </div>
                           {(() => {
                             const matchedC = customers.find(c => c && c.name.toLowerCase().trim() === (e.partner || "").toLowerCase().trim());
                             const addr = (e.partnerAddress && e.partnerAddress !== "N/A" ? e.partnerAddress : "") || (matchedC?.address && matchedC.address !== "N/A" ? matchedC.address : "");
@@ -4757,6 +4878,38 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 </div>
               )}
 
+              {/* Invoice-level Sales Price Tier Dropdown (Sales ONLY: applies % markup onto Standard Buy Cost for all items in invoice) */}
+              {supportsSalesPriceTier && (
+                <div className="w-full sm:w-56 min-w-0">
+                  <div className="flex items-center justify-between gap-1 mb-0.5">
+                    <span className="text-[10px] tabular-nums text-indigo-700 dark:text-indigo-300 font-bold truncate">
+                      PRICE TIER (INVOICE)
+                    </span>
+                    {activePriceTier !== "none" && (
+                      <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/35 tabular-nums shrink-0">
+                        +{activePriceTierOption.markupPercent}% ON COST
+                      </span>
+                    )}
+                  </div>
+                  <Select
+                    aria-label="Invoice Price Tier"
+                    value={activePriceTier}
+                    onChange={(e) => handleChangeSalesPriceTier(e.target.value)}
+                    className={`w-full h-8 px-2.5 rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 transition-colors ${
+                      activePriceTier !== "none"
+                        ? "border-2 border-indigo-500/60 focus:ring-indigo-500/30 text-indigo-800 dark:text-indigo-200"
+                        : "border border-border focus:ring-primary/30"
+                    }`}
+                  >
+                    {SALES_PRICE_TIER_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              )}
+
               {/* Sales Reference / Remarks Input */}
               <div className="w-full sm:flex-1 sm:min-w-[200px] min-w-0">
                 <span className="block text-[10px] tabular-nums text-muted-foreground font-bold mb-0.5">SALES REFERENCE / REMARKS</span>
@@ -5041,7 +5194,17 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (
               <>
                 <div className="w-full xl:w-24 xl:shrink-0 min-w-0">
-                  <span className="block text-[10px] tabular-nums text-primary uppercase font-bold mb-0.5 truncate">RATE</span>
+                  <div className="flex items-center justify-between gap-1 mb-0.5">
+                    <span className="text-[10px] tabular-nums text-primary uppercase font-bold truncate">RATE</span>
+                    {activePriceTier !== "none" && (
+                      <span
+                        className="text-[8.5px] tabular-nums font-bold px-1 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 shrink-0"
+                        title={`${activePriceTierOption.label} added onto Standard Buy Cost`}
+                      >
+                        +{activePriceTierOption.markupPercent}%
+                      </span>
+                    )}
+                  </div>
                   <input
                     ref={rateInputRef}
                     type="number"
@@ -5686,7 +5849,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
           }
           if (notes) setNote(notes);
           if (items && items.length > 0) {
-            setCartItems(prev => [...prev, ...items]);
+            const finalIncoming =
+              activePriceTier !== "none"
+                ? repriceSalesCartForTier({
+                    cartItems: items,
+                    products,
+                    tier: activePriceTier,
+                    getNormalRate: (prod, pt) => resolveNormalSalesRate(prod, pt),
+                  }).items
+                : items;
+            setCartItems(prev => [...prev, ...finalIncoming]);
           }
           setIsPdfModalOpen(false);
           toast.success(`AI PDF Reader extracted & added ${items.length} item(s) to Sales Cart!`);
@@ -5748,7 +5920,16 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               setNote((prev) => (prev ? `${prev} | ${notes}` : notes));
             }
             if (items && items.length > 0) {
-              setCartItems((prev) => [...prev, ...items]);
+              const finalVoiceItems =
+                activePriceTier !== "none"
+                  ? repriceSalesCartForTier({
+                      cartItems: items,
+                      products,
+                      tier: activePriceTier,
+                      getNormalRate: (prod, pt) => resolveNormalSalesRate(prod, pt),
+                    }).items
+                  : items;
+              setCartItems((prev) => [...prev, ...finalVoiceItems]);
             }
             toast.success(`Added ${items.length} voice item(s) to ${pageTitle} cart!`);
           }}

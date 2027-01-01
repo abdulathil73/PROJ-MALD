@@ -1,4 +1,176 @@
+import type { InvoiceItem, Product } from "../types";
+import { getProductRecordedBuyPrice } from "../packingUtils";
+
 export const SALES_PRICE_DIVISOR = 1.08;
+
+export type SalesPriceTierId =
+  | "none"
+  | "sister_concern"
+  | "super_wholesale"
+  | "restaurant"
+  | "five_star_hotel";
+
+export interface SalesPriceTierOption {
+  id: SalesPriceTierId;
+  label: string;
+  shortLabel: string;
+  markupPercent: number;
+}
+
+export const SALES_PRICE_TIER_OPTIONS: readonly SalesPriceTierOption[] = [
+  { id: "none", label: "None (Normal Invoice)", shortLabel: "None", markupPercent: 0 },
+  { id: "sister_concern", label: "Sister Concern (+5%)", shortLabel: "Sister Concern", markupPercent: 5 },
+  { id: "super_wholesale", label: "Super Wholesale (+7%)", shortLabel: "Super Wholesale", markupPercent: 7 },
+  { id: "restaurant", label: "Restaurant (+10%)", shortLabel: "Restaurant", markupPercent: 10 },
+  { id: "five_star_hotel", label: "5 Star Hotel (+15%)", shortLabel: "5 Star Hotel", markupPercent: 15 },
+] as const;
+
+export function normalizeSalesPriceTier(raw?: string | null): SalesPriceTierId {
+  const s = String(raw ?? "").trim().toLowerCase();
+  if (s === "sister_concern" || s === "sister concern") return "sister_concern";
+  if (s === "super_wholesale" || s === "super wholesale") return "super_wholesale";
+  if (s === "restaurant" || s === "restaurent") return "restaurant";
+  if (
+    s === "five_star_hotel" ||
+    s === "5_star_hotel" ||
+    s === "5 star hotel" ||
+    s === "5 star restaurant" ||
+    s === "5 star restaurent"
+  ) {
+    return "five_star_hotel";
+  }
+  return "none";
+}
+
+export function getSalesPriceTierOption(tier?: string | null): SalesPriceTierOption {
+  const norm = normalizeSalesPriceTier(tier);
+  return SALES_PRICE_TIER_OPTIONS.find((o) => o.id === norm) || SALES_PRICE_TIER_OPTIONS[0];
+}
+
+/**
+ * Returns the product's Standard Buy Cost (SPC) adjusted for the selected packing type.
+ * Uses `product.buyPrice` (falling back to `product.standardPurchaseCost` if present).
+ */
+export function getProductStandardBuyCost(
+  product: (Pick<Product, "buyPrice" | "unit"> & { standardPurchaseCost?: number }) | null | undefined,
+  packingType?: string
+): number {
+  if (!product) return 0;
+  const baseBuy =
+    Number(product.buyPrice) > 0
+      ? Number(product.buyPrice)
+      : Number((product as any).standardPurchaseCost) > 0
+      ? Number((product as any).standardPurchaseCost)
+      : 0;
+  if (baseBuy <= 0) return 0;
+  const cost = getProductRecordedBuyPrice({ ...product, buyPrice: baseBuy }, packingType);
+  return Number.isFinite(cost) && cost > 0 ? Math.round(cost * 100) / 100 : 0;
+}
+
+/**
+ * Computes the unit selling rate for a product under the selected invoice-level Sales Price Tier:
+ * - "none": returns `normalRate` (standard selling price / packing selling price).
+ * - Other tiers: adds the tier's unique markup % onto the product's Standard Buy Cost
+ *   (e.g. Sister Concern +5%, Super Wholesale +7%, Restaurant +10%, 5 Star Hotel +15%).
+ *   If Standard Buy Cost is 0/missing, safely falls back to `normalRate`.
+ */
+export function computeSalesTierRate(params: {
+  product: (Pick<Product, "buyPrice" | "sellPrice" | "unit"> & { standardPurchaseCost?: number }) | null | undefined;
+  packingType?: string;
+  tier?: SalesPriceTierId | string | null;
+  normalRate?: number;
+}): {
+  rate: number;
+  standardBuyCost: number;
+  markupPercent: number;
+  usedTierMarkup: boolean;
+  missingBuyCost: boolean;
+} {
+  const tierOpt = getSalesPriceTierOption(params.tier);
+  const fallbackNormal =
+    typeof params.normalRate === "number" && Number.isFinite(params.normalRate) && params.normalRate >= 0
+      ? Math.round(params.normalRate * 100) / 100
+      : Math.round((Number(params.product?.sellPrice) || 0) * 100) / 100;
+
+  if (tierOpt.id === "none" || tierOpt.markupPercent <= 0) {
+    return {
+      rate: fallbackNormal,
+      standardBuyCost: getProductStandardBuyCost(params.product, params.packingType),
+      markupPercent: 0,
+      usedTierMarkup: false,
+      missingBuyCost: false,
+    };
+  }
+
+  const standardBuyCost = getProductStandardBuyCost(params.product, params.packingType);
+  if (standardBuyCost <= 0) {
+    return {
+      rate: fallbackNormal,
+      standardBuyCost: 0,
+      markupPercent: tierOpt.markupPercent,
+      usedTierMarkup: false,
+      missingBuyCost: true,
+    };
+  }
+
+  const markedUp = Math.round(standardBuyCost * (1 + tierOpt.markupPercent / 100) * 100) / 100;
+  return {
+    rate: markedUp,
+    standardBuyCost,
+    markupPercent: tierOpt.markupPercent,
+    usedTierMarkup: true,
+    missingBuyCost: false,
+  };
+}
+
+/**
+ * Reprices all items already in the Sales cart when the invoice-level Sales Price Tier changes.
+ */
+export function repriceSalesCartForTier(params: {
+  cartItems: InvoiceItem[];
+  products: Product[];
+  tier: SalesPriceTierId;
+  getNormalRate: (product: Product, packingType?: string) => number;
+}): {
+  items: InvoiceItem[];
+  updatedCount: number;
+  missingCostNames: string[];
+} {
+  const prodById = new Map((params.products || []).filter(Boolean).map((p) => [p.id, p]));
+  const missingCostNames: string[] = [];
+  let updatedCount = 0;
+
+  const items = (params.cartItems || []).map((item) => {
+    const prod = prodById.get(item.productId);
+    if (!prod) return item;
+    const normalRate = params.getNormalRate(prod, item.packingType);
+    const resolved = computeSalesTierRate({
+      product: prod,
+      packingType: item.packingType,
+      tier: params.tier,
+      normalRate: normalRate > 0 ? normalRate : Number(prod.sellPrice || item.pricePerUnit || 0),
+    });
+    if (resolved.missingBuyCost) {
+      missingCostNames.push(prod.name);
+    }
+    const qty = Number(item.quantity) || 0;
+    const gstPct = Number(item.gstPercent) || 0;
+    const subTotal = parseFloat((qty * resolved.rate).toFixed(4));
+    const tax = parseFloat((subTotal * (gstPct / 100)).toFixed(4));
+    const grandTotal = parseFloat((subTotal + tax).toFixed(4));
+    if (Math.abs((Number(item.pricePerUnit) || 0) - resolved.rate) > 1e-6) {
+      updatedCount += 1;
+    }
+    return {
+      ...item,
+      pricePerUnit: resolved.rate,
+      subTotal,
+      grandTotal,
+    };
+  });
+
+  return { items, updatedCount, missingCostNames };
+}
 
 /**
  * Divides an entered value in the optional Sales Billing "Price" input box by 1.08.
