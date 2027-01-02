@@ -53,11 +53,13 @@ export function getInvoiceDocumentFlags(invoice: StockEntry): InvoiceDocumentFla
     sub === "credit_note" ||
     sub === "sales_return" ||
     invNoUpper.startsWith("CRN") ||
-    invNoUpper.startsWith("CN-");
+    invNoUpper.startsWith("CN-") ||
+    /^CN\d/.test(invNoUpper);
   const isDebitNoteDoc =
     sub === "debit_note" ||
     sub === "purchase_return" ||
-    invNoUpper.startsWith("DRN");
+    invNoUpper.startsWith("DRN") ||
+    invNoUpper.startsWith("DBN");
   const isStockTransferDoc =
     sub === "stock_transfer" || invNoUpper.startsWith("TRF") || invNoUpper.startsWith("STF");
   const isBillingDoc =

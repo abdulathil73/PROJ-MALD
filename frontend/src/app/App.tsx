@@ -54,6 +54,10 @@ import {
   type LiveSyncResource,
   type LiveSyncStatus,
 } from "./utils/liveSyncClient";
+import {
+  computeNextSequentialDocNo,
+  computeNextSequentialEntryInvoiceNo,
+} from "./utils/invoiceNumberUtils";
 import LoginPage from "./pages/LoginPage";
 import {
   checkForNewAppBuild,
@@ -2841,14 +2845,10 @@ export default function App() {
       toast.error("🔒 Read-Only Mode: Billing and creating transactions are disabled in All Companies combined view. Please switch to a specific company branch.");
       return null;
     }
-    const invNo = ePayload.invoiceNo || (
-      ePayload.subType === "quotation" ? `QTN-${Date.now().toString().slice(-6)}` :
-      ePayload.subType === "logistics" ? `LOG-${Date.now().toString().slice(-6)}` :
-      ePayload.subType === "purchase_order" ? `PO-${Date.now().toString().slice(-6)}` :
-      (ePayload.subType === "grn" || ePayload.subType === "purchase-grn") ? `GRN-${Date.now().toString().slice(-6)}` :
-      (ePayload.subType === "debit_note" || ePayload.subType === "purchase_return") ? `DRN-${Date.now().toString().slice(-6)}` :
-      ePayload.type === "in" ? `PUR-${Date.now().toString().slice(-6)}` : `INV-${Date.now().toString().slice(-6)}`
-    );
+    const hasExplicitInvoiceNo = Boolean(ePayload.invoiceNo && String(ePayload.invoiceNo).trim());
+    let invNo = hasExplicitInvoiceNo
+      ? String(ePayload.invoiceNo).trim()
+      : computeNextSequentialEntryInvoiceNo(entries, ePayload);
     const computedSubTotal = getStockEntrySubTotal(ePayload);
     const computedGrandTotal = getStockEntryGrandTotal(ePayload);
     const newEntry: StockEntry = {
@@ -3117,7 +3117,35 @@ export default function App() {
       }
     }
 
+    // Persist primary entry to PostgreSQL first so concurrent saves receive race-free sequential
+    // document numbers (SL01, PUR01, QTN01, DN01, GRN01, PO01, CN01, DBN01, TRF01, LOG01).
+    const apiHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
+    try {
+      const primaryPayload: any = hasExplicitInvoiceNo
+        ? newEntry
+        : { ...newEntry, invoiceNo: undefined };
+      const primaryRes = await fetch("/api/entries", {
+        method: "POST",
+        headers: apiHeaders,
+        body: JSON.stringify(primaryPayload),
+      });
+      if (primaryRes.ok) {
+        const savedPrimary = await primaryRes.json().catch(() => null);
+        if (savedPrimary?.invoiceNo) {
+          invNo = String(savedPrimary.invoiceNo).trim();
+          newEntry.invoiceNo = invNo;
+        }
+      } else {
+        const errBody = await primaryRes.json().catch(() => ({}));
+        console.warn("Entry server save warning:", errBody?.error || primaryRes.status);
+        toast.error(`Database save warning for #${newEntry.invoiceNo}: ${errBody?.error || primaryRes.statusText}`);
+      }
+    } catch (e: any) {
+      console.warn("Entry server sync failed:", e);
+    }
+
     const newEntriesList = [newEntry];
+    const autoLinkedEntries: StockEntry[] = [];
 
     // Every Sales Bill MUST store a linked record in Delivery Note History starting as NOT DELIVERED
     if (newEntry.type === "out" && (newEntry.subType === "billing" || !newEntry.subType) && !newEntry.note?.includes("Auto-generated")) {
@@ -3138,6 +3166,7 @@ export default function App() {
           holdExpiresAt: newEntry.holdExpiresAt,
         };
         newEntriesList.push(dnEntry);
+        autoLinkedEntries.push(dnEntry);
       }
     }
 
@@ -3166,9 +3195,9 @@ export default function App() {
         const eId = (e.id || "").toLowerCase().trim();
 
         if (newEntry.poNo && e.poNo && e.poNo.toLowerCase().trim() === newEntry.poNo.toLowerCase().trim()) return true;
-        if (grnTarget && (eInv === grnTarget || eId === grnTarget || (grnClean && eClean === grnClean))) return true;
+        if (grnTarget && (eInv === grnTarget || eId === grnTarget || (grnClean.length >= 4 && eClean === grnClean))) return true;
         if (pulledGrnIdTarget && (eId === pulledGrnIdTarget || eInv === pulledGrnIdTarget)) return true;
-        if (noteGrnRef && (eInv === noteGrnRef || eId === noteGrnRef || (noteGrnClean && eClean === noteGrnClean))) return true;
+        if (noteGrnRef && (eInv === noteGrnRef || eId === noteGrnRef || (noteGrnClean.length >= 4 && eClean === noteGrnClean))) return true;
         return false;
       });
 
@@ -3189,16 +3218,17 @@ export default function App() {
           isBilled: true,
         };
         newEntriesList.push(grnEntry);
+        autoLinkedEntries.push(grnEntry);
       }
     }
 
     let existingEntries = [...entries];
     if (newEntry.quotationNo || newEntry.pulledQuotationId || newEntry.deliveryNoteNo || newEntry.grnNo || newEntry.poNo || newEntry.pulledGrnId || newEntry.pulledPoId || (newEntry as any).isFromGrn || newEntry.note?.match(/GRN/i)) {
       const dnTarget = (newEntry.deliveryNoteNo || "").toLowerCase().trim();
-      const dnClean = dnTarget.replace(/^(dn|inv|dln)-?/, "");
+      const dnClean = dnTarget.replace(/^(dn|inv|sl|dln)-?/, "");
       const rawGrnNo = (newEntry.grnNo || "").replace(/^#/, "").trim();
       const grnTarget = rawGrnNo.toLowerCase();
-      const grnClean = grnTarget.replace(/^(grn|bill|po)-?/, "");
+      const grnClean = grnTarget.replace(/^(grn|bill|pur|po)-?/, "");
       const poTarget = (newEntry.poNo || "").toLowerCase().trim();
       const poClean = poTarget.replace(/^(po|bill|grn)-?/, "");
       const pulledGrnIdTarget = (newEntry.pulledGrnId || "").replace(/^#/, "").toLowerCase().trim();
@@ -3206,15 +3236,20 @@ export default function App() {
 
       const noteGrnMatch = (newEntry.note || "").match(/(?:Goods Receipt Note|Goods Receive Note|GRN)\s*#?([A-Za-z0-9\/\-\.]+)/i);
       const noteGrnRef = noteGrnMatch ? noteGrnMatch[1].replace(/^#/, "").trim().toLowerCase() : "";
-      const noteGrnClean = noteGrnRef ? noteGrnRef.replace(/^(grn|bill|po)-?/, "") : "";
+      const noteGrnClean = noteGrnRef ? noteGrnRef.replace(/^(grn|bill|pur|po)-?/, "") : "";
 
       existingEntries = existingEntries.map(e => {
         if (!e) return e;
+        const eSub = String(e.subType || "").toLowerCase();
         const eInv = (e.invoiceNo || "").toLowerCase().trim();
-        const eClean = eInv.replace(/^(dn|inv|dln|grn|bill|po)-?/, "");
+        const eClean = eInv.replace(/^(dn|inv|sl|dln|grn|bill|pur|po)-?/, "");
         const eId = (e.id || "").toLowerCase().trim();
         const eShortGrn = eId ? `grn-${eId.slice(0, 6)}` : "";
         const eShortPo = eId ? `po-${eId.slice(0, 6)}` : "";
+
+        const eIsDn = e.type === "out" && (eSub === "delivery_note" || eSub === "sales-delivery" || eInv.startsWith("dn"));
+        const eIsGrn = e.type === "in" && (eSub === "grn" || eSub === "purchase-grn" || eSub === "purchase_grn" || eInv.startsWith("grn"));
+        const eIsPo = e.type === "in" && (eSub === "purchase_order" || eInv.startsWith("po"));
 
         const matchesQTN =
           newEntry.subType !== "quotation" &&
@@ -3222,28 +3257,28 @@ export default function App() {
           (matchesQuotationIdentifier(e, newEntry.pulledQuotationId) ||
             matchesQuotationIdentifier(e, newEntry.quotationNo));
 
-        const matchesDN = dnTarget && (
-          eInv === dnTarget || 
-          eId === dnTarget || 
-          (dnClean && eClean === dnClean) ||
-          (dnClean && eId.includes(dnClean))
+        const matchesDN = eIsDn && Boolean(dnTarget) && (
+          eInv === dnTarget ||
+          eId === dnTarget ||
+          (dnClean.length >= 4 && eClean === dnClean) ||
+          (dnClean.length >= 4 && eId.includes(dnClean))
         );
-        const matchesGRN = (grnTarget && (
-          eInv === grnTarget || 
-          eId === grnTarget || 
+        const matchesGRN = eIsGrn && ((grnTarget && (
+          eInv === grnTarget ||
+          eId === grnTarget ||
           (eShortGrn && eShortGrn === grnTarget) ||
-          (grnClean && eClean === grnClean) ||
-          (grnClean && eId.includes(grnClean))
+          (grnClean.length >= 4 && eClean === grnClean) ||
+          (grnClean.length >= 4 && eId.includes(grnClean))
         )) || (pulledGrnIdTarget && (eId === pulledGrnIdTarget || eInv === pulledGrnIdTarget || (eShortGrn && eShortGrn === pulledGrnIdTarget)))
-           || (noteGrnRef && (eInv === noteGrnRef || eId === noteGrnRef || (eShortGrn && eShortGrn === noteGrnRef) || (noteGrnClean && eClean === noteGrnClean)));
+           || (noteGrnRef && (eInv === noteGrnRef || eId === noteGrnRef || (eShortGrn && eShortGrn === noteGrnRef) || (noteGrnClean.length >= 4 && eClean === noteGrnClean))));
 
-        const matchesPO = (poTarget && (
+        const matchesPO = eIsPo && ((poTarget && (
           eInv === poTarget ||
           eId === poTarget ||
           (eShortPo && eShortPo === poTarget) ||
-          (poClean && eClean === poClean) ||
-          (poClean && eId.includes(poClean))
-        )) || (pulledPoIdTarget && (eId === pulledPoIdTarget || eInv === pulledPoIdTarget || (eShortPo && eShortPo === pulledPoIdTarget)));
+          (poClean.length >= 4 && eClean === poClean) ||
+          (poClean.length >= 4 && eId.includes(poClean))
+        )) || (pulledPoIdTarget && (eId === pulledPoIdTarget || eInv === pulledPoIdTarget || (eShortPo && eShortPo === pulledPoIdTarget))));
 
         if (matchesQTN) {
           return { ...e, isBilled: true, billedInvoiceNo: newEntry.invoiceNo, quotationStatus: "billed" as const };
@@ -3262,10 +3297,9 @@ export default function App() {
     setEntries(updatedEntries);
     localStorage.setItem(`company_${activeCompanyId}_stock_entries`, JSON.stringify(updatedEntries));
 
-    // Persist new entries to PostgreSQL database API and verify response
+    // Persist auto-generated DN/GRN and pulled source updates to PostgreSQL
     try {
-      const apiHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
-      for (const ent of newEntriesList) {
+      for (const ent of autoLinkedEntries) {
         const res = await fetch("/api/entries", {
           method: "POST",
           headers: apiHeaders,
@@ -3316,7 +3350,9 @@ export default function App() {
     const newRecord: SpoilageRecord = {
       ...spoilageData,
       id: `spoil_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      spoilageNo: spoilageData.spoilageNo || `SPL-${Date.now().toString().slice(-6)}`
+      spoilageNo:
+        spoilageData.spoilageNo ||
+        computeNextSequentialDocNo((spoilages || []).map((s) => s?.spoilageNo), "SPL"),
     };
 
     // Deduct spoiled stock from products in state & localStorage
@@ -4034,11 +4070,11 @@ export default function App() {
     if (sub === "logistics" || invUp.startsWith("LOG")) setPage("logistics");
     else if (sub === "quotation" || invUp.startsWith("QTN")) setPage("sales-quotation");
     else if (sub === "delivery_note" || sub === "sales-delivery" || invUp.startsWith("DN")) setPage("sales-delivery");
-    else if (sub === "stock_transfer") setPage("sales-transfer");
-    else if (sub === "credit_note" || invUp.startsWith("CRN")) setPage("sales-credit");
+    else if (sub === "stock_transfer" || invUp.startsWith("TRF")) setPage("sales-transfer");
+    else if (sub === "credit_note" || invUp.startsWith("CRN") || invUp.startsWith("CN-") || /^CN\d/.test(invUp)) setPage("sales-credit");
     else if (sub === "purchase_order" || invUp.startsWith("PO")) setPage("purchase-order");
     else if (sub === "grn" || sub === "purchase-grn" || sub === "purchase_grn" || invUp.startsWith("GRN")) setPage("purchase-grn");
-    else if (sub === "debit_note" || invUp.startsWith("DBN")) setPage("purchase-debit");
+    else if (sub === "debit_note" || invUp.startsWith("DBN") || invUp.startsWith("DRN")) setPage("purchase-debit");
     else if (entry.type === "out") setPage("sales-billing");
     else setPage("purchase-billing");
     toast.info(`Re-opened record #${entry.invoiceNo || entry.id.slice(0, 6)} for editing.`);
@@ -4497,6 +4533,41 @@ export default function App() {
     );
   }
 
+  const resolveDefaultPageForUser = (user: any): string => {
+    if (!user) return "dashboard";
+    if (
+      user.role === "Admin" ||
+      user.role === "Owner" ||
+      user.username === "admin" ||
+      (Array.isArray(user.allowedFeatures) && user.allowedFeatures.includes("*"))
+    ) {
+      return "dashboard";
+    }
+    const allowed: string[] = Array.isArray(user.allowedFeatures) ? user.allowedFeatures : [];
+    const perms = user.featurePermissions || {};
+    const hasKey = (k: string) =>
+      allowed.includes(k) || Boolean(perms[k]?.display || perms[k]?.edit || perms[k]?.delete);
+    if (hasKey("dashboard")) return "dashboard";
+    const candidates: Array<[string, string[]]> = [
+      ["sales-quotation", ["sales-quotation"]],
+      ["sales-billing", ["sales-billing", "sales", "sales-proforma", "sales-pos"]],
+      ["sales-delivery", ["sales-delivery"]],
+      ["sales-transfer", ["sales-transfer"]],
+      ["sales-credit", ["sales-credit", "sales-credit-note"]],
+      ["purchase-billing", ["purchase-billing", "purchase-bill", "purchase"]],
+      ["purchase-grn", ["purchase-grn"]],
+      ["purchase-order", ["purchase-order"]],
+      ["purchase-spoilage", ["purchase-spoilage", "inventory-spoilage"]],
+      ["inventory", ["inventory", "inventory-items"]],
+      ["closing-stock-entry", ["closing-stock-entry"]],
+      ["logistics", ["logistics"]],
+    ];
+    for (const [targetPage, keys] of candidates) {
+      if (keys.some(hasKey)) return targetPage;
+    }
+    return "dashboard";
+  };
+
   if (appState === "login") {
     return (
       <div className="w-full min-h-[100dvh] flex flex-col bg-[#FAF8F5] overflow-y-auto">
@@ -4505,9 +4576,10 @@ export default function App() {
           setCurrentUser(user);
           localStorage.setItem("active_user_session", JSON.stringify(user));
           if (user?.companyId) setActiveCompanyId(user.companyId);
-          pageRef.current = "dashboard";
-          setPageState("dashboard");
-          initializeWorkspaceHistory("dashboard");
+          const landingPage = resolveDefaultPageForUser(user);
+          pageRef.current = landingPage;
+          setPageState(landingPage);
+          initializeWorkspaceHistory(landingPage);
           setAppState("main");
         }} />
       </div>
@@ -4649,6 +4721,9 @@ export default function App() {
                 setCurrentUser(user);
                 localStorage.setItem("active_user_session", JSON.stringify(user));
                 if (user?.companyId) setActiveCompanyId(user.companyId);
+                const landingPage = resolveDefaultPageForUser(user);
+                pageRef.current = landingPage;
+                setPageState(landingPage);
                 setIsLoginModalOpen(false);
                 setAppState("main");
               }}

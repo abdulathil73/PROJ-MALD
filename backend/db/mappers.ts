@@ -584,7 +584,12 @@ export function isServerPostedSalesBillEntry(e?: StockEntry | null): boolean {
     inv.startsWith("DN") ||
     inv.startsWith("DLN") ||
     inv.startsWith("CRN") ||
+    inv.startsWith("CN-") ||
+    /^CN\d/.test(inv) ||
+    inv.startsWith("DBN") ||
+    inv.startsWith("DRN") ||
     inv.startsWith("TRN") ||
+    inv.startsWith("TRF") ||
     inv.startsWith("LOG")
   ) {
     return false;
@@ -602,6 +607,7 @@ export function isServerDeliveryNoteEntry(e?: StockEntry | null): boolean {
     sub === "delivery_note" ||
     sub === "sales-delivery" ||
     inv.startsWith("DN-") ||
+    /^DN\d/.test(inv) ||
     inv.startsWith("DLN-") ||
     String(e.id || "").toLowerCase().startsWith("entry_dn_")
   );

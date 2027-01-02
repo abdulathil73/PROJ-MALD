@@ -3,6 +3,10 @@ import { ALL_COMPANY_IDS, ensureSchema, getActiveCompanyId, initCompanyPools, po
 import { findDuplicateSupplierInvoice } from "../services/invoiceReader/invoiceValidator.service.js";
 import { deletePartyLedger, upsertPartyLedger } from "../services/partyLedgerSync.service.js";
 import {
+  computeNextSequentialDocNo,
+  computeNextSequentialEntryInvoiceNo,
+} from "../utils/invoiceNumberUtils.js";
+import {
   ALL_GODOWNS,
   PRODUCT_KNOWN_KEYS,
   CUSTOMER_KNOWN_KEYS,
@@ -104,7 +108,12 @@ function getServerEntryUnpaidCredit(entry: StockEntry): number {
     inv.startsWith("DN") ||
     inv.startsWith("DLN") ||
     inv.startsWith("CRN") ||
+    inv.startsWith("CN-") ||
+    /^CN\d/.test(inv) ||
+    inv.startsWith("DBN") ||
+    inv.startsWith("DRN") ||
     inv.startsWith("TRN") ||
+    inv.startsWith("TRF") ||
     inv.startsWith("LOG")
   ) {
     return 0;
@@ -1440,6 +1449,7 @@ export class Database {
           subLower === "sales-delivery" ||
           String(updated.id || "").toLowerCase().startsWith("entry_dn_") ||
           invNorm.startsWith("dn-") ||
+          /^dn\d/.test(invNorm) ||
           invNorm.startsWith("dln-");
         const isBillUpdated = !subLower || subLower === "billing" || subLower === "sales";
 
@@ -1512,7 +1522,8 @@ export class Database {
               eSub === "delivery_note" ||
               eSub === "sales-delivery" ||
               String(e.id || "").toLowerCase().startsWith("entry_dn_") ||
-              normRef(e.invoiceNo).startsWith("dn-");
+              normRef(e.invoiceNo).startsWith("dn-") ||
+              /^dn\d/.test(normRef(e.invoiceNo));
             if (!eIsDn) continue;
             const matchesDn =
               dnRefs.has(normRef(e.id)) ||
@@ -1548,7 +1559,8 @@ export class Database {
           subLower === "purchase-grn" ||
           subLower === "purchase_grn" ||
           String(updated.id || "").toLowerCase().startsWith("entry_grn_") ||
-          invNorm.startsWith("grn-");
+          invNorm.startsWith("grn-") ||
+          /^grn\d/.test(invNorm);
         const isPurBillUpdated = !subLower || subLower === "billing" || subLower === "purchase";
 
         if (isGrnUpdated) {
@@ -1608,7 +1620,8 @@ export class Database {
               eSub === "purchase-grn" ||
               eSub === "purchase_grn" ||
               String(e.id || "").toLowerCase().startsWith("entry_grn_") ||
-              normRef(e.invoiceNo).startsWith("grn-");
+              normRef(e.invoiceNo).startsWith("grn-") ||
+              /^grn\d/.test(normRef(e.invoiceNo));
             if (!eIsGrn) continue;
             const matchesGrn =
               grnRefs.has(normRef(e.id)) ||
@@ -1889,19 +1902,10 @@ export class Database {
         }
       }
 
-      let prefix = entryData.type === "in" ? "PUR" : "INV";
-      if (subTypeLower === "quotation") prefix = "QTN";
-      else if (subTypeLower === "delivery_note") prefix = "DLN";
-      else if (subTypeLower === "credit_note") prefix = "CRN";
-      else if (subTypeLower === "purchase_order") prefix = "PO";
-      else if (subTypeLower === "grn") prefix = "GRN";
-      else if (subTypeLower === "debit_note") prefix = "DBN";
-      else if (subTypeLower === "logistics") prefix = "LOG";
-
-      const dateStr = entryData.date.replace(/-/g, "").substring(2, 8);
-      const count =
-        entries.filter((e) => e.subType === entryData.subType || (e.type === entryData.type && !e.subType)).length + 1;
-      const invoiceNo = `${prefix}-${dateStr}-${String(count).padStart(4, "0")}`;
+      const invoiceNo = computeNextSequentialEntryInvoiceNo(entries, {
+        type: entryData.type,
+        subType: entryData.subType,
+      });
 
       const totalSub = items.length > 0 ? items.reduce((sum, i) => sum + Number(i.subTotal || 0), 0) : Number(entryData.subTotal || 0);
       const totalGrand = items.length > 0 ? items.reduce((sum, i) => sum + Number(i.grandTotal || 0), 0) : Number(entryData.grandTotal || 0);
@@ -2340,10 +2344,11 @@ export class Database {
     return withTransaction(async (client) => {
       await client.query(`SELECT pg_advisory_xact_lock(7303)`);
 
-      const { rows } = await client.query(`SELECT COUNT(*)::int AS cnt FROM spoilages`);
-      const count = rows[0].cnt + 1;
-      const dateStr = (spoilageData.date || new Date().toISOString().split("T")[0]).replace(/-/g, "").slice(2, 8);
-      const generatedNo = `SPL-${dateStr}-${String(count).padStart(4, "0")}`;
+      const { rows } = await client.query(`SELECT spoilage_no FROM spoilages`);
+      const generatedNo = computeNextSequentialDocNo(
+        rows.map((r: any) => r.spoilage_no),
+        "SPL"
+      );
 
       const newRecord: SpoilageRecord = {
         id: "spl_" + Math.random().toString(36).substring(2, 9),

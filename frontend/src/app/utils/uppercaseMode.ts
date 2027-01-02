@@ -54,7 +54,20 @@ export function convertElementValueToUppercase(
     // Some input types do not support selectionStart/End
   }
 
-  el.value = upper;
+  const proto =
+    typeof window !== "undefined"
+      ? el.tagName === "TEXTAREA"
+        ? window.HTMLTextAreaElement?.prototype
+        : window.HTMLInputElement?.prototype
+      : null;
+  const nativeSetter = proto ? Object.getOwnPropertyDescriptor(proto, "value")?.set : null;
+  if (nativeSetter) {
+    // Use the native prototype setter so React's instance value tracker (_valueTracker)
+    // is NOT prematurely updated before React's bubble-phase onChange fires.
+    nativeSetter.call(el, upper);
+  } else {
+    el.value = upper;
+  }
 
   if (start !== null && end !== null && typeof el.setSelectionRange === "function") {
     try {

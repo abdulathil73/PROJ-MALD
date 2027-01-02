@@ -150,7 +150,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
         if (e.note && e.note.toLowerCase().includes("auto-generated goods receipt note")) return false;
 
         // Reject Debit Notes / Returns
-        if (e.subType === "debit_note" || e.subType === "purchase_return" || (e.invoiceNo && (e.invoiceNo.startsWith("DN") || e.invoiceNo.startsWith("DRN")))) return false;
+        if (e.subType === "debit_note" || e.subType === "purchase_return" || (e.invoiceNo && (e.invoiceNo.startsWith("DN") || e.invoiceNo.startsWith("DRN") || e.invoiceNo.startsWith("DBN")))) return false;
 
         // Reject Stock Transfers & Physical Adjustments
         if (e.subType === "stock_transfer" || e.subType === "physical_stock" || e.subType === "physical_adjustment") return false;
@@ -179,7 +179,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
         return e.subType === "grn" || e.subType === "purchase-grn" || e.subType === "purchase_grn" || (!!e.invoiceNo && e.invoiceNo.startsWith("GRN"));
       } else if (transactionType === "debit_note") {
-        return e.subType === "debit_note" || e.subType === "purchase_return" || (!!e.invoiceNo && (e.invoiceNo.startsWith("DN") || e.invoiceNo.startsWith("DRN")));
+        return e.subType === "debit_note" || e.subType === "purchase_return" || (!!e.invoiceNo && (e.invoiceNo.startsWith("DN") || e.invoiceNo.startsWith("DRN") || e.invoiceNo.startsWith("DBN")));
       }
       return e.type === "in";
     }).filter(e => {
@@ -1293,6 +1293,14 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   // Global keyboard shortcuts listener
   useEffect(() => {
     const handleGlobalKeys = (e: KeyboardEvent) => {
+      if (
+        isPdfModalOpen ||
+        isModalOpen ||
+        isInvoiceOpen ||
+        Boolean(document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]'))
+      ) {
+        return;
+      }
       const k = (e.key || "").toLowerCase();
       const c = e.code || "";
       const activeEl = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
@@ -1331,7 +1339,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     };
     window.addEventListener("keydown", handleGlobalKeys);
     return () => window.removeEventListener("keydown", handleGlobalKeys);
-  }, [cartItems, selectedSupplierId, date, note, activeSupplier, paymentType]);
+  }, [cartItems, selectedSupplierId, date, note, activeSupplier, paymentType, isPdfModalOpen, isModalOpen, isInvoiceOpen]);
 
   const handleProductSearchChange = (val: string) => {
     setProductSearch(val);

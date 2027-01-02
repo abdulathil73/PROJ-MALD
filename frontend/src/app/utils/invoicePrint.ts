@@ -32,29 +32,12 @@ function escapeHtmlText(value: string): string {
 }
 
 /**
- * Builds a complete, standalone HTML5 print document that anchors `.print-area`
- * strictly to the top-left of either an A5 or A4 portrait sheet.
+ * Builds the shared A5/A4 top-anchored print CSS rules used by both the standalone
+ * HTML document builder and the synchronous direct-body print portal.
  */
-export function buildStandaloneInvoicePrintDocument(
-  options: StandaloneInvoicePrintOptions
-): string {
-  const isA4 = options.paperSize === "a4";
-  const stylesheets = (options.stylesheetHrefs || [])
-    .filter(Boolean)
-    .map((href) => `<link rel="stylesheet" href="${escapeHtmlAttr(href)}" />`)
-    .join("\n    ");
-
-  const workspaceAttrs = options.uppercaseMode
-    ? ' data-workspace="true" data-uppercase-mode="true"'
-    : ' data-workspace="true"';
-
-  return `<!DOCTYPE html>
-<html lang="en"${workspaceAttrs}>
-  <head>
-    <meta charset="UTF-8" />
-    <title>${escapeHtmlText(options.title || "Invoice")}</title>
-    ${stylesheets}
-    <style>
+export function buildInvoicePrintCssRules(paperSize: "a5" | "a4"): string {
+  const isA4 = paperSize === "a4";
+  return `
       @page {
         size: ${isA4 ? "A4 portrait" : "A5 portrait"};
         margin: ${isA4 ? "6mm 8mm 8mm 8mm" : "4mm 6mm 5mm 5mm"};
@@ -242,7 +225,32 @@ export function buildStandaloneInvoicePrintDocument(
       }
       .no-print {
         display: none !important;
-      }
+      }`;
+}
+
+/**
+ * Builds a complete, standalone HTML5 print document that anchors `.print-area`
+ * strictly to the top-left of either an A5 or A4 portrait sheet.
+ */
+export function buildStandaloneInvoicePrintDocument(
+  options: StandaloneInvoicePrintOptions
+): string {
+  const stylesheets = (options.stylesheetHrefs || [])
+    .filter(Boolean)
+    .map((href) => `<link rel="stylesheet" href="${escapeHtmlAttr(href)}" />`)
+    .join("\n    ");
+
+  const workspaceAttrs = options.uppercaseMode
+    ? ' data-workspace="true" data-uppercase-mode="true"'
+    : ' data-workspace="true"';
+
+  return `<!DOCTYPE html>
+<html lang="en"${workspaceAttrs}>
+  <head>
+    <meta charset="UTF-8" />
+    <title>${escapeHtmlText(options.title || "Invoice")}</title>
+    ${stylesheets}
+    <style>${buildInvoicePrintCssRules(options.paperSize)}
     </style>
   </head>
   <body>
@@ -252,9 +260,14 @@ export function buildStandaloneInvoicePrintDocument(
 }
 
 /**
- * Clones a `.print-area` DOM node into a clean hidden iframe, waits for images
- * (logo / PAID stamp) to load, and prints strictly from the top of the sheet.
- * Falls back to `window.print()` only if the browser blocks iframe creation.
+ * Mounts a clean direct-body print portal (`#rjgoc-direct-print-root`) containing ONLY the
+ * cloned `.print-area` and invokes `window.print()` synchronously inside the user click event.
+ *
+ * Why direct-body synchronous print instead of a hidden 0x0 opacity:0 iframe:
+ * - Works reliably on Microsoft Edge, Chrome, Firefox, Safari, iOS Safari, and Android Chrome
+ *   (hidden 0x0 iframes + async setTimeout print() are blocked or render blank on Edge/mobile!).
+ * - Zero modal backdrop, zero flex centering, zero external stylesheet re-fetching, and guaranteed
+ *   top-of-sheet anchoring for both A5 and A4 across single-page and long multi-page bills.
  */
 export function printInvoiceElementFromTop(
   printAreaEl: HTMLElement | null,
@@ -270,11 +283,27 @@ export function printInvoiceElementFromTop(
     return;
   }
 
+  const PORTAL_ID = "rjgoc-direct-print-root";
+  const STYLE_ID = "rjgoc-direct-print-style";
+  const BODY_CLASS = "rjgoc-direct-printing";
+
+  const removeExisting = () => {
+    try {
+      document.getElementById(PORTAL_ID)?.remove();
+      document.getElementById(STYLE_ID)?.remove();
+      document.body.classList.remove(BODY_CLASS);
+      document
+        .querySelectorAll('iframe[data-invoice-print-frame="true"]')
+        .forEach((f) => f.remove());
+    } catch {}
+  };
+
   try {
+    removeExisting();
+
     const clone = printAreaEl.cloneNode(true) as HTMLElement;
     clone.querySelectorAll(".no-print").forEach((el) => el.remove());
 
-    // Normalize every image src to an absolute URL so logo & Paid stamp load inside srcdoc/about:blank
     clone.querySelectorAll("img").forEach((img) => {
       const rawSrc = img.getAttribute("src");
       if (rawSrc && !rawSrc.startsWith("data:") && !rawSrc.startsWith("blob:")) {
@@ -284,128 +313,71 @@ export function printInvoiceElementFromTop(
       }
     });
 
-    const stylesheetHrefs: string[] = [];
-    document.querySelectorAll('link[rel="stylesheet"]').forEach((link) => {
-      const href = link.getAttribute("href");
-      if (!href) return;
-      try {
-        stylesheetHrefs.push(new URL(href, window.location.href).href);
-      } catch {
-        stylesheetHrefs.push(href);
+    const portal = document.createElement("div");
+    portal.id = PORTAL_ID;
+    portal.setAttribute("data-paper-size", options.paperSize);
+    portal.appendChild(clone);
+
+    const styleEl = document.createElement("style");
+    styleEl.id = STYLE_ID;
+    styleEl.textContent = `
+      @media screen {
+        #${PORTAL_ID} {
+          display: none !important;
+        }
       }
-    });
+      @media print {
+        ${buildInvoicePrintCssRules(options.paperSize)}
+        body.${BODY_CLASS} > *:not(#${PORTAL_ID}) {
+          display: none !important;
+        }
+        body.${BODY_CLASS} > #${PORTAL_ID} {
+          position: static !important;
+          top: 0 !important;
+          left: 0 !important;
+          display: block !important;
+          width: 100% !important;
+          max-width: 100% !important;
+          height: auto !important;
+          min-height: 0 !important;
+          max-height: none !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          overflow: visible !important;
+          background: #ffffff !important;
+        }
+      }
+    `;
 
-    const uppercaseMode =
-      document.documentElement.getAttribute("data-uppercase-mode") === "true";
+    // Append portal and style at the very end of body so our @page and print rules win the cascade
+    // immediately even when switching between A5 and A4 on the same click.
+    document.body.appendChild(portal);
+    document.body.appendChild(styleEl);
+    document.body.classList.add(BODY_CLASS);
 
-    const docHtml = buildStandaloneInvoicePrintDocument({
-      contentHtml: clone.outerHTML,
-      title: options.title,
-      paperSize: options.paperSize,
-      stylesheetHrefs,
-      uppercaseMode,
-    });
-
-    // Clean up any leftover print iframe from an earlier print call
-    document
-      .querySelectorAll('iframe[data-invoice-print-frame="true"]')
-      .forEach((f) => f.remove());
-
-    const iframe = document.createElement("iframe");
-    iframe.setAttribute("data-invoice-print-frame", "true");
-    iframe.setAttribute("aria-hidden", "true");
-    iframe.style.position = "fixed";
-    iframe.style.right = "0";
-    iframe.style.bottom = "0";
-    iframe.style.width = "0";
-    iframe.style.height = "0";
-    iframe.style.border = "0";
-    iframe.style.opacity = "0";
-    iframe.style.pointerEvents = "none";
-    document.body.appendChild(iframe);
-
-    const frameDoc = iframe.contentDocument || iframe.contentWindow?.document;
-    const frameWin = iframe.contentWindow;
-    if (!frameDoc || !frameWin) {
-      iframe.remove();
-      window.print();
-      return;
-    }
-
-    frameDoc.open();
-    frameDoc.write(docHtml);
-    frameDoc.close();
-
-    let printed = false;
+    let cleaned = false;
     const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
       document.title = prevTitle;
-      setTimeout(() => {
-        try {
-          iframe.remove();
-        } catch {}
-      }, 1000);
+      removeExisting();
     };
 
-    const triggerPrint = () => {
-      if (printed) return;
-      printed = true;
-      try {
-        frameWin.addEventListener("afterprint", cleanup, { once: true });
-      } catch {}
-      try {
-        frameWin.focus();
-        frameWin.print();
-      } catch {
-        iframe.remove();
-        window.print();
-      }
-      // Fallback cleanup in case afterprint doesn't fire on some browsers
-      setTimeout(() => {
-        try {
-          if (iframe.parentNode) iframe.remove();
-        } catch {}
-        document.title = prevTitle;
-      }, 60_000);
-    };
+    try {
+      window.addEventListener("afterprint", cleanup, { once: true });
+    } catch {}
 
-    // Wait for stylesheets + images inside iframe (with a safety timeout so print never hangs)
-    let startedWait = false;
-    const waitAndPrint = () => {
-      if (startedWait) return;
-      startedWait = true;
-      const imgs = Array.from(frameDoc.querySelectorAll("img"));
-      const pendingImgs = imgs.filter((im) => !im.complete);
-      const links = Array.from(frameDoc.querySelectorAll('link[rel="stylesheet"]')) as HTMLLinkElement[];
-      const pendingLinks = links.filter((lk) => !lk.sheet);
+    // Fallback cleanup in case a mobile browser does not fire afterprint
+    setTimeout(cleanup, 60_000);
 
-      if (pendingImgs.length === 0 && pendingLinks.length === 0) {
-        setTimeout(triggerPrint, 80);
-        return;
-      }
-
-      let remaining = pendingImgs.length + pendingLinks.length;
-      const onDone = () => {
-        remaining -= 1;
-        if (remaining <= 0) setTimeout(triggerPrint, 60);
-      };
-      pendingImgs.forEach((im) => {
-        im.addEventListener("load", onDone, { once: true });
-        im.addEventListener("error", onDone, { once: true });
-      });
-      pendingLinks.forEach((lk) => {
-        lk.addEventListener("load", onDone, { once: true });
-        lk.addEventListener("error", onDone, { once: true });
-      });
-      setTimeout(triggerPrint, 1600);
-    };
-
-    frameWin.addEventListener("load", waitAndPrint, { once: true });
-    if (frameDoc.readyState === "complete") {
-      setTimeout(waitAndPrint, 60);
-    } else {
-      setTimeout(waitAndPrint, 900);
-    }
+    // Invoke synchronously inside the user gesture so Edge, Safari, Chrome, and mobile never block print
+    try {
+      window.focus();
+    } catch {}
+    window.print();
   } catch {
+    removeExisting();
+    document.title = prevTitle;
     window.print();
   }
 }

@@ -17,6 +17,7 @@ import {
   sortHistoryNewestFirst,
   type HistoryRangeFilter,
 } from "../utils/historySortUtils";
+import { computeNextSequentialDocNo } from "../utils/invoiceNumberUtils";
 
 interface CartSpoilageItem {
   id: string;
@@ -84,7 +85,12 @@ function PurchaseSpoilagePage({
   }, [activeCompanyId]);
 
   // Form Meta Header
-  const [spoilageNo, setSpoilageNo] = useState(() => `SPL-${Date.now().toString().slice(-6)}`);
+  const [spoilageNo, setSpoilageNo] = useState(() =>
+    computeNextSequentialDocNo((spoilages || []).map((s) => s?.spoilageNo), "SPL")
+  );
+  useEffect(() => {
+    setSpoilageNo(computeNextSequentialDocNo((spoilages || []).map((s) => s?.spoilageNo), "SPL"));
+  }, [spoilages]);
   const [date, setDate] = useDraftState<string>(`${__draftScope}.date`, "");
   const [reason, setReason] = useDraftState(`${__draftScope}.reason`, "Moisture Damage & Rot");
   const [loggedBy, setLoggedBy] = useDraftState(`${__draftScope}.loggedBy`, "Warehouse Inspector");
@@ -324,7 +330,12 @@ function PurchaseSpoilagePage({
 
     if (rec) {
       setCartItems([]);
-      setSpoilageNo(`SPL-${Date.now().toString().slice(-6)}`);
+      setSpoilageNo(
+        computeNextSequentialDocNo(
+          [...(spoilages || []).map((s) => s?.spoilageNo), rec.spoilageNo],
+          "SPL"
+        )
+      );
       setNotes("");
       setProductId("");
       setProductSearch("");

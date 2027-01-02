@@ -92,14 +92,14 @@ export function getLinkedEntriesForPhotos(
 function getSourceLabel(entry: StockEntry): string {
   const sub = String(entry.subType || "").toLowerCase();
   const inv = String(entry.invoiceNo || "").toUpperCase();
-  if (sub === "delivery_note" || sub === "sales-delivery" || inv.startsWith("DN-") || inv.startsWith("DLN-")) {
+  if (sub === "delivery_note" || sub === "sales-delivery" || inv.startsWith("DN-") || /^DN\d/.test(inv) || inv.startsWith("DLN-")) {
     return "Delivery Note";
   }
-  if (sub === "grn" || sub === "purchase-grn" || sub === "purchase_grn" || inv.startsWith("GRN-")) {
+  if (sub === "grn" || sub === "purchase-grn" || sub === "purchase_grn" || inv.startsWith("GRN")) {
     return "GRN";
   }
-  if (sub === "quotation" || inv.startsWith("QTN-")) return "Sales Quotation";
-  if (sub === "purchase_order" || inv.startsWith("PO-")) return "Purchase Order";
+  if (sub === "quotation" || inv.startsWith("QTN")) return "Sales Quotation";
+  if (sub === "purchase_order" || inv.startsWith("PO")) return "Purchase Order";
   if (sub === "logistics" || inv.startsWith("LOG")) return "Logistics";
   return entry.type === "in" ? "Purchase Bill" : "Sales Invoice";
 }

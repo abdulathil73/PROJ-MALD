@@ -2059,6 +2059,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   // Global keyboard shortcuts listener
   useEffect(() => {
     const handleGlobalKeys = (e: KeyboardEvent) => {
+      if (
+        isOrderSlipScannerOpen ||
+        isPdfModalOpen ||
+        isModalOpen ||
+        isInvoiceOpen ||
+        Boolean(document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]'))
+      ) {
+        return;
+      }
       const k = (e.key || "").toLowerCase();
       const c = e.code || "";
       const activeEl = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
@@ -2102,7 +2111,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     };
     window.addEventListener("keydown", handleGlobalKeys);
     return () => window.removeEventListener("keydown", handleGlobalKeys);
-  }, [cartItems, selectedCustomerId, date, note, activeCustomer, paymentType]);
+  }, [cartItems, selectedCustomerId, date, note, activeCustomer, paymentType, isOrderSlipScannerOpen, isPdfModalOpen, isModalOpen, isInvoiceOpen]);
 
   const handleProductSearchChange = (val: string) => {
     setProductSearch(val);

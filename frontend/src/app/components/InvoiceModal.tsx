@@ -267,7 +267,7 @@ function InvoiceModal({
   };
 
   const modalContent = (
-    <div className="invoice-print-modal fixed inset-0 z-[110] bg-black/55 flex items-center justify-center p-3 overflow-y-auto print:static print:inset-auto print:block print:items-start print:justify-start print:h-auto print:min-h-0 print:m-0 print:p-0 print:bg-white print:overflow-visible">
+    <div className="invoice-print-modal fixed inset-0 z-[110] bg-black/55 flex items-center justify-center p-2 sm:p-3 overflow-hidden overscroll-contain print:static print:inset-auto print:block print:items-start print:justify-start print:h-auto print:min-h-0 print:m-0 print:p-0 print:bg-white print:overflow-visible">
       <style
         dangerouslySetInnerHTML={{
           __html: `
@@ -315,6 +315,8 @@ function InvoiceModal({
             display: block !important;
             width: 100% !important;
             max-width: none !important;
+            height: auto !important;
+            max-height: none !important;
             margin: 0 !important;
             padding: 0 !important;
             border: none !important;
@@ -322,6 +324,14 @@ function InvoiceModal({
             box-shadow: none !important;
             overflow: visible !important;
             background: #ffffff !important;
+          }
+          .invoice-print-scroll-body {
+            position: static !important;
+            display: block !important;
+            flex: none !important;
+            height: auto !important;
+            max-height: none !important;
+            overflow: visible !important;
           }
           .print-area {
             position: static !important;
@@ -470,8 +480,11 @@ function InvoiceModal({
         }}
       />
 
-      <div className="invoice-print-shell bg-card border border-border rounded-lg shadow-xl w-full max-w-2xl overflow-hidden my-2 font-sans print:m-0 print:p-0 print:border-0 print:rounded-none print:shadow-none print:max-w-none print:w-full">
-        <div className="px-4 py-3 border-b border-border bg-secondary/50 text-foreground flex flex-wrap justify-between items-center gap-2 no-print">
+      <div className="invoice-print-shell bg-card border border-border rounded-lg shadow-xl w-full max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-1.5rem)] flex flex-col overflow-hidden font-sans print:block print:m-0 print:p-0 print:border-0 print:rounded-none print:shadow-none print:max-w-none print:max-h-none print:h-auto print:w-full print:overflow-visible">
+        <div
+          data-testid="invoice-print-toolbar"
+          className="shrink-0 sticky top-0 z-20 px-4 py-3 border-b border-border bg-secondary/95 backdrop-blur-sm text-foreground flex flex-wrap justify-between items-center gap-2 no-print"
+        >
           <div className="flex items-center gap-2">
             <Printer size={16} className="text-primary" />
             <h3 className="font-semibold text-sm text-foreground">{documentHeading} Preview</h3>
@@ -668,6 +681,8 @@ function InvoiceModal({
           </div>
         </div>
 
+        {/* Scrollable Preview Body — keeps the Print toolbar permanently pinned at top even on long 50+ item bills */}
+        <div className="invoice-print-scroll-body flex-1 min-h-0 overflow-y-auto overscroll-contain bg-white print:flex-none print:overflow-visible print:h-auto print:max-h-none">
         {/* Printable A5 Default Invoice Canvas */}
         <div ref={printAreaRef} className="p-4 space-y-2.5 print-area bg-white text-slate-900 font-sans text-xs">
           <div className="text-center pb-2 border-b-2 border-slate-900">
@@ -973,6 +988,7 @@ function InvoiceModal({
             </div>
           </div>
         )}
+        </div>
       </div>
       {photoViewerIndex !== null && attachedPhotos.length > 0 && (
         <DeliveryPhotoViewerModal

@@ -53,6 +53,7 @@ function findLinkedDeliverySibling(e: StockEntry, allEntries?: StockEntry[]): St
           xs === "delivery_note" ||
           xs === "sales-delivery" ||
           xInv.startsWith("dn-") ||
+          /^dn\d/.test(xInv) ||
           xInv.startsWith("dln-");
         if (!isDn) return false;
         return (
@@ -76,7 +77,8 @@ function findLinkedDeliverySibling(e: StockEntry, allEntries?: StockEntry[]): St
           xs === "grn" ||
           xs === "purchase-grn" ||
           xs === "purchase_grn" ||
-          xInv.startsWith("grn-");
+          xInv.startsWith("grn-") ||
+          /^grn\d/.test(xInv);
         if (!isGrn) return false;
         return (
           (grnRef && (xInv === grnRef || normEntryRef(x.id) === grnRef)) ||

@@ -178,7 +178,7 @@ function parseViberInvoiceBulletRow(line: string): SalesOrderSlipExtractedItem |
 /** Build a sample Invoice or Quotation text block matching our exact print/Viber pattern. */
 export function getOrderSlipSamplePlaceholder(kind: "invoice" | "quotation" = "invoice"): string {
   const title = kind === "quotation" ? "SALES QUOTATION" : "TAX INVOICE";
-  const docNo = kind === "quotation" ? "QTN-584096" : "INV-779221";
+  const docNo = kind === "quotation" ? "QTN01" : "SL01";
   return [
     "Paste Tax Invoice, Sales Quotation, Viber message, or WhatsApp order list, e.g.:",
     `${title}`,
@@ -324,6 +324,76 @@ function parseSalesInvoiceTableRow(line: string): SalesOrderSlipExtractedItem | 
             totalRate: totalRate > 0 ? totalRate : round2(quantity * rate),
           };
         }
+      }
+    }
+  } else if (delimCells && delimCells.length >= 2 && delimCells.length <= 4) {
+    // Compact 2-, 3-, or 4-column rows copied from Excel / Google Sheets / Viber tables:
+    //   [Sr.No] | Product | [Packing] | Qty [Unit] | [Rate]
+    const cells =
+      /^\d+\.?$/.test(delimCells[0]) && delimCells.length >= 3 ? delimCells.slice(1) : delimCells;
+    if (cells.length === 2) {
+      const [c0, c1] = cells;
+      const c1Qty = splitQtyAndUnit(c1);
+      const c0Qty = splitQtyAndUnit(c0);
+      if (c0.length >= 2 && /^\d/.test(c1) && c1Qty.quantity > 0) {
+        return {
+          rawName: c0,
+          packingType: c1Qty.unit || undefined,
+          unit: c1Qty.unit || undefined,
+          quantity: c1Qty.quantity,
+          rate: 0,
+        };
+      }
+      if (c1.length >= 2 && /^\d/.test(c0) && c0Qty.quantity > 0) {
+        return {
+          rawName: c1,
+          packingType: c0Qty.unit || undefined,
+          unit: c0Qty.unit || undefined,
+          quantity: c0Qty.quantity,
+          rate: 0,
+        };
+      }
+    } else if (cells.length === 3) {
+      const [rawName, col2, col3] = cells;
+      if (rawName.length >= 2) {
+        if (/^\d/.test(col2) && NUM_TOKEN_RE.test(col3)) {
+          // Product | Qty [Unit] | Rate
+          const { quantity, unit } = splitQtyAndUnit(col2);
+          const rate = parseSlipAmount(col3);
+          return {
+            rawName,
+            packingType: unit || undefined,
+            unit: unit || undefined,
+            quantity: quantity > 0 ? quantity : 1,
+            rate,
+            totalRate: rate > 0 ? round2((quantity > 0 ? quantity : 1) * rate) : undefined,
+          };
+        }
+        if (/^\d/.test(col3)) {
+          // Product | Packing Type | Qty [Unit]
+          const { quantity, unit } = splitQtyAndUnit(col3);
+          return {
+            rawName,
+            packingType: col2 && col2 !== "-" && col2 !== "—" ? col2 : unit || undefined,
+            unit: unit || undefined,
+            quantity: quantity > 0 ? quantity : 1,
+            rate: 0,
+          };
+        }
+      }
+    } else if (cells.length === 4) {
+      const [rawName, packingType, qtyCell, rateOrTotalCell] = cells;
+      if (rawName.length >= 2 && /^\d/.test(qtyCell)) {
+        const { quantity, unit } = splitQtyAndUnit(qtyCell);
+        const amountVal = NUM_TOKEN_RE.test(rateOrTotalCell) ? parseSlipAmount(rateOrTotalCell) : 0;
+        return {
+          rawName,
+          packingType: packingType && packingType !== "-" && packingType !== "—" ? packingType : unit || undefined,
+          unit: unit || undefined,
+          quantity: quantity > 0 ? quantity : 1,
+          rate: amountVal,
+          totalRate: amountVal > 0 ? round2((quantity > 0 ? quantity : 1) * amountVal) : undefined,
+        };
       }
     }
   }
@@ -473,9 +543,9 @@ export function parseSalesOrderSlipText(rawText: string): SalesOrderSlipExtracte
       continue;
     }
 
-    // Inline Bill # / Invoice # / Quotation # (including Viber heading "*SALES QUOTATION #QTN-584096*" or "*TAX INVOICE #INV-123*")
+    // Inline Bill # / Invoice # / Quotation # (including Viber heading "*SALES QUOTATION #QTN01*" or "*TAX INVOICE #SL01*")
     const billMatch = line.match(
-      /\b(?:bill|invoice|inv|qtn|dn|sales\s*quotation|quotation|tax\s*invoice|sales\s*invoice|delivery\s*note)\s*#\s*[:\-]?\s*([A-Za-z0-9\-\/]+)/i
+      /\b(?:bill|invoice|inv|sl|pur|qtn|dn|sales\s*quotation|quotation|tax\s*invoice|sales\s*invoice|delivery\s*note)\s*#\s*[:\-]?\s*([A-Za-z0-9\-\/]+)/i
     );
     if (
       billMatch &&

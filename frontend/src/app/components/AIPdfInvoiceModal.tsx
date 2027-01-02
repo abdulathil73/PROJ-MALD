@@ -1200,6 +1200,34 @@ function AIPdfInvoiceModal({
   useEffect(() => {
     if (!isOpen) return;
     const onPaste = (e: ClipboardEvent) => {
+      const activeEl = document.activeElement as HTMLElement | null;
+      const inPasteTextarea = Boolean(pasteTextAreaRef.current && activeEl === pasteTextAreaRef.current);
+      const typingInOtherField =
+        !inPasteTextarea &&
+        Boolean(
+          activeEl &&
+            (activeEl.tagName === "INPUT" ||
+              activeEl.tagName === "TEXTAREA" ||
+              activeEl.tagName === "SELECT" ||
+              activeEl.isContentEditable)
+        );
+      if (typingInOtherField) return;
+
+      const plain = e.clipboardData?.getData("text/plain") || e.clipboardData?.getData("text") || "";
+
+      // Prioritize pasted text when in Paste Text mode or focused in the paste textarea
+      // (Excel/Word/Viber copy both text/plain and an image preview).
+      if (inputMode === "text" || inPasteTextarea) {
+        if (plain.trim()) {
+          if (inPasteTextarea) return;
+          e.preventDefault();
+          setPasteBoxCollapsed(false);
+          setPastedText(plain);
+          void handleExtractFromPastedText(plain);
+          return;
+        }
+      }
+
       const clipItems = e.clipboardData?.items;
       if (clipItems) {
         for (let i = 0; i < clipItems.length; i++) {
@@ -1215,21 +1243,13 @@ function AIPdfInvoiceModal({
           }
         }
       }
-      const activeEl = document.activeElement as HTMLElement | null;
-      const typingInField =
-        activeEl &&
-        (activeEl.tagName === "INPUT" ||
-          activeEl.tagName === "TEXTAREA" ||
-          activeEl.tagName === "SELECT" ||
-          activeEl.isContentEditable);
-      if (!typingInField) {
-        const plain = e.clipboardData?.getData("text/plain")?.trim();
-        if (plain) {
-          e.preventDefault();
-          setInputMode("text");
-          setPastedText(plain);
-          void handleExtractFromPastedText(plain);
-        }
+
+      if (plain.trim()) {
+        e.preventDefault();
+        setInputMode("text");
+        setPasteBoxCollapsed(false);
+        setPastedText(plain);
+        void handleExtractFromPastedText(plain);
       }
     };
     window.addEventListener("paste", onPaste);
@@ -1385,6 +1405,25 @@ function AIPdfInvoiceModal({
                     rows={items.length > 0 ? 3 : 4}
                     value={pastedText}
                     onChange={(e) => setPastedText(e.target.value)}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData?.getData("text/plain") || e.clipboardData?.getData("text") || "";
+                      if (!pasted.trim()) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const el = e.currentTarget;
+                      const start = typeof el.selectionStart === "number" ? el.selectionStart : pastedText.length;
+                      const end = typeof el.selectionEnd === "number" ? el.selectionEnd : pastedText.length;
+                      const isUpper =
+                        typeof document !== "undefined" &&
+                        document.documentElement.getAttribute("data-uppercase-mode") === "true";
+                      const normalizedPaste = isUpper ? pasted.toUpperCase() : pasted;
+                      const wasEmpty = !pastedText.trim();
+                      const nextVal = `${pastedText.slice(0, start)}${normalizedPaste}${pastedText.slice(end)}`;
+                      setPastedText(nextVal);
+                      if (wasEmpty && nextVal.trim()) {
+                        void handleExtractFromPastedText(nextVal);
+                      }
+                    }}
                     onKeyDown={(e) => {
                       if (
                         (e.key === "Enter" || e.code === "NumpadEnter") &&

@@ -187,6 +187,7 @@ export default function AIOrderSlipScannerModal({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
+  const latestPasteHandlerRef = useRef<(e: ClipboardEvent) => void>(() => {});
 
   const selectedCustomerObj = useMemo(
     () => customers.find((c) => c && c.id === selectedCustomerId) || null,
@@ -224,49 +225,93 @@ export default function AIOrderSlipScannerModal({
     }
   }, [isOpen, initialTab, transactionType]);
 
-  // Focus and Paste Listener for Ctrl+V (supports images, PDFs, and plain text Invoice / Quotation / Order Slip)
-  useEffect(() => {
-    if (!isOpen) return;
+  const extractPlainTextFromClipboard = (cd: DataTransfer | null | undefined): string => {
+    if (!cd) return "";
+    const direct = cd.getData("text/plain") || cd.getData("text") || "";
+    if (direct.trim()) return direct;
+    const html = cd.getData("text/html") || "";
+    if (html.trim() && typeof document !== "undefined") {
+      try {
+        const div = document.createElement("div");
+        div.innerHTML = html
+          .replace(/<\s*br\s*\/?>/gi, "\n")
+          .replace(/<\/\s*(?:p|div|li|tr|h[1-6])\s*>/gi, "\n")
+          .replace(/<\/\s*(?:td|th)\s*>/gi, "\t");
+        const text = (div.textContent || div.innerText || "").trim();
+        if (text) return text;
+      } catch {}
+    }
+    return "";
+  };
 
-    const handlePaste = (e: ClipboardEvent) => {
-      const clipboardItems = e.clipboardData?.items;
-      if (clipboardItems) {
-        for (let i = 0; i < clipboardItems.length; i++) {
-          const item = clipboardItems[i];
-          if (item.type.startsWith("image/") || item.type === "application/pdf") {
-            const file = item.getAsFile();
-            if (file) {
-              setActiveTab("image");
-              void processDocumentFile(file);
-              toast.success("Order slip pasted from clipboard!");
-              return;
-            }
+  // Focus and Paste Listener for Ctrl+V (supports plain text, Excel/Word/Viber rich text, images, and PDFs)
+  latestPasteHandlerRef.current = (e: ClipboardEvent) => {
+    if (!isOpen) return;
+    const activeEl = document.activeElement as HTMLElement | null;
+    const isInOrderTextarea = Boolean(textAreaRef.current && activeEl === textAreaRef.current);
+    const isTypingInOtherField =
+      !isInOrderTextarea &&
+      Boolean(
+        activeEl &&
+          (activeEl.tagName === "INPUT" ||
+            activeEl.tagName === "TEXTAREA" ||
+            activeEl.tagName === "SELECT" ||
+            activeEl.isContentEditable)
+      );
+
+    // Let normal editing inside other modal fields (customer search, rate, remarks, etc.) behave naturally
+    if (isTypingInOtherField) return;
+
+    const plainText = extractPlainTextFromClipboard(e.clipboardData);
+
+    // When Paste Text tab is active or the order textarea is focused, ALWAYS prioritize text over
+    // bitmap previews (Excel, Word, Viber, and WhatsApp attach BOTH text/plain AND image/png!).
+    if (activeTab === "text" || isInOrderTextarea) {
+      if (plainText.trim()) {
+        if (isInOrderTextarea) {
+          // Handled cleanly by the textarea's own onPaste handler (or native paste)
+          return;
+        }
+        e.preventDefault();
+        setPasteBoxCollapsed(false);
+        setOrderText(plainText);
+        void triggerTextScan(plainText);
+        return;
+      }
+    }
+
+    const clipboardItems = e.clipboardData?.items;
+    if (clipboardItems) {
+      for (let i = 0; i < clipboardItems.length; i++) {
+        const item = clipboardItems[i];
+        if (item.type.startsWith("image/") || item.type === "application/pdf") {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            setActiveTab("image");
+            void processDocumentFile(file);
+            toast.success("Order slip pasted from clipboard!");
+            return;
           }
         }
       }
+    }
 
-      const activeEl = document.activeElement as HTMLElement | null;
-      const isTypingInField =
-        activeEl &&
-        (activeEl.tagName === "INPUT" ||
-          activeEl.tagName === "TEXTAREA" ||
-          activeEl.tagName === "SELECT" ||
-          activeEl.isContentEditable);
+    if (plainText.trim()) {
+      e.preventDefault();
+      setActiveTab("text");
+      setPasteBoxCollapsed(false);
+      setOrderText(plainText);
+      void triggerTextScan(plainText);
+    }
+  };
 
-      if (!isTypingInField) {
-        const plainText = e.clipboardData?.getData("text/plain")?.trim();
-        if (plainText) {
-          e.preventDefault();
-          setActiveTab("text");
-          setOrderText(plainText);
-          void triggerTextScan(plainText);
-        }
-      }
-    };
-
-    window.addEventListener("paste", handlePaste);
-    return () => window.removeEventListener("paste", handlePaste);
-  }, [isOpen, products, customers, entries]);
+  useEffect(() => {
+    if (!isOpen) return;
+    const onWindowPaste = (e: ClipboardEvent) => latestPasteHandlerRef.current(e);
+    window.addEventListener("paste", onWindowPaste);
+    return () => window.removeEventListener("paste", onWindowPaste);
+  }, [isOpen]);
 
   // Keyboard shortcuts: Escape to close, Ctrl+Enter to Extract (when awaiting text) or Confirm & Load to Invoice
   useEffect(() => {
@@ -1722,6 +1767,25 @@ export default function AIOrderSlipScannerModal({
                     rows={items.length > 0 ? 3 : 5}
                     value={orderText}
                     onChange={(e) => setOrderText(e.target.value)}
+                    onPaste={(e) => {
+                      const pasted = extractPlainTextFromClipboard(e.clipboardData);
+                      if (!pasted.trim()) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const el = e.currentTarget;
+                      const start = typeof el.selectionStart === "number" ? el.selectionStart : orderText.length;
+                      const end = typeof el.selectionEnd === "number" ? el.selectionEnd : orderText.length;
+                      const isUpper =
+                        typeof document !== "undefined" &&
+                        document.documentElement.getAttribute("data-uppercase-mode") === "true";
+                      const normalizedPaste = isUpper ? pasted.toUpperCase() : pasted;
+                      const wasEmpty = !orderText.trim();
+                      const nextVal = `${orderText.slice(0, start)}${normalizedPaste}${orderText.slice(end)}`;
+                      setOrderText(nextVal);
+                      if (wasEmpty && nextVal.trim()) {
+                        void triggerTextScan(nextVal);
+                      }
+                    }}
                     onKeyDown={(e) => {
                       if (
                         (e.key === "Enter" || e.code === "NumpadEnter") &&
