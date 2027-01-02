@@ -11,6 +11,11 @@ import {
   isPhysicalStockRecordDraft,
   type PhysicalStockExportRecordLike,
 } from "../../frontend/src/app/utils/physicalStockExcel.ts";
+import {
+  buildEditableRowsForAllProducts,
+  buildPhysicalEditSavePayload,
+  filterEditablePhysicalRows,
+} from "../../frontend/src/app/components/PhysicalStockEditModal.tsx";
 
 /** Tiny ZIP STORE reader to verify real .xlsx structure, CRC-32, and XML entries */
 function parseZipEntries(bytes: Uint8Array): Map<string, string> {
@@ -414,5 +419,93 @@ test("Physical Stock History UI, backend PUT route, and Live Sync classification
   assert.ok(
     pageSrc.includes("saved?.updatedInPlace"),
     "ClosingStockPage must confirm when an existing entry is updated in place"
+  );
+});
+
+test("PhysicalStockEditModal includes ALL products (both already entered and not yet entered) for any godown without duplicating or writing 0-qty rows", () => {
+  const allProducts: any[] = [
+    { id: "p_fried", name: "FRIED GRAM DHAL-30X1KG", category: "DHAL", unit: "kg", buyPrice: 35.38 },
+    { id: "p_chana", name: "CHANA DHAL-30X1-IND", category: "DHAL", unit: "kg", buyPrice: 28 },
+    { id: "p_oil", name: "COOKING OIL-18LTR", category: "OIL", unit: "NOS", buyPrice: 620 },
+  ];
+
+  // Record for CSD where FRIED GRAM DHAL was ALREADY entered (9.7 kg), CHANA DHAL & COOKING OIL were NOT entered
+  const csdRecord: PhysicalStockExportRecordLike = {
+    id: "closing-2026-12-31-CSD-1",
+    date: "2026-12-31",
+    godownId: "CSD",
+    status: "posted",
+    entryItems: [
+      {
+        productId: "p_fried",
+        productName: "FRIED GRAM DHAL-30X1KG",
+        category: "DHAL",
+        unit: "kg",
+        addedQty: 9.7,
+        enteredPhysicalQty: 0.3233,
+        unitQty: 9.7,
+        packMultiplier: 30,
+        packSpec: "30X1KG",
+        pricePerUnit: 35.38,
+        expiryDate: "2027-03-27",
+        expiryBatches: [{ expiryDate: "2027-03-27", enteredPhysicalQty: 0.3233, unitQty: 9.7, effectiveQty: 9.7 }],
+      },
+    ],
+  };
+
+  const rows = buildEditableRowsForAllProducts(csdRecord, allProducts);
+  assert.equal(rows.length, 3, "All 3 products must appear in Edit modal (entered + unentered)");
+  assert.equal(rows[0].productId, "p_fried", "Already-entered item must appear first with its saved qty");
+  assert.equal(rows[0].batches[0].effectiveQty, 9.7);
+  assert.equal(rows[0].batches[0].expiryDate, "2027-03-27");
+
+  // Searching "dh" or "fried gram" returns BOTH entered (FRIED GRAM DHAL) AND un-entered (CHANA DHAL)
+  const dhMatches = filterEditablePhysicalRows(rows, "dh", "all");
+  assert.deepEqual(
+    dhMatches.map((r) => r.productId),
+    ["p_fried", "p_chana"],
+    'Searching "dh" must include FRIED GRAM DHAL even though it is already entered'
+  );
+
+  // Scope filters separate entered vs unentered cleanly
+  assert.deepEqual(
+    filterEditablePhysicalRows(rows, "", "entered").map((r) => r.productId),
+    ["p_fried"]
+  );
+  assert.deepEqual(
+    filterEditablePhysicalRows(rows, "", "unentered").map((r) => r.productId),
+    ["p_chana", "p_oil"]
+  );
+
+  // Save payload skips untouched 0-qty products so only entered/edited items are saved
+  const savePayload = buildPhysicalEditSavePayload(rows);
+  assert.equal(savePayload.length, 1);
+  assert.equal(savePayload[0].productId, "p_fried");
+  assert.equal(savePayload[0].addedQty, 9.7);
+
+  // Record for CGD where FRIED GRAM DHAL was NOT entered yet -> still appears and can be edited/added
+  const cgdRecord: PhysicalStockExportRecordLike = {
+    id: "closing-2026-12-31-CGD-1",
+    date: "2026-12-31",
+    godownId: "CGD",
+    status: "posted",
+    entryItems: [
+      {
+        productId: "p_oil",
+        productName: "COOKING OIL-18LTR",
+        category: "OIL",
+        unit: "NOS",
+        addedQty: 5,
+        enteredPhysicalQty: 5,
+        pricePerUnit: 620,
+      },
+    ],
+  };
+  const cgdRows = buildEditableRowsForAllProducts(cgdRecord, allProducts);
+  assert.equal(cgdRows.length, 3);
+  assert.equal(
+    filterEditablePhysicalRows(cgdRows, "fried gram", "all").length,
+    1,
+    "FRIED GRAM DHAL must appear in CGD edit modal even when not previously entered"
   );
 });
