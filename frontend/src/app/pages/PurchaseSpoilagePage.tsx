@@ -573,6 +573,7 @@ function PurchaseSpoilagePage({
                   Primary Spoilage Cause <span className="text-red-500">*</span>
                 </label>
                 <Select
+                  openOnlyOnType
                   value={reason}
                   ref={reasonRef}
                   onKeyDown={e => {
@@ -681,6 +682,7 @@ function PurchaseSpoilagePage({
 
                 <div className="flex items-center gap-3 w-full md:w-auto min-w-0">
                   <Select
+                    openOnlyOnType
                     value={godown}
                     ref={godownRef}
                     onKeyDown={e => {
@@ -688,7 +690,6 @@ function PurchaseSpoilagePage({
                         e.preventDefault();
                         e.stopPropagation();
                         try { (e.nativeEvent as any).stopImmediatePropagation(); } catch (err) {}
-                        setShowSuggestions(true);
                         setTimeout(() => productSearchRef.current?.focus(), 0);
                       }
                     }}
@@ -749,30 +750,27 @@ function PurchaseSpoilagePage({
                     placeholder={`Search ${productsInGodown.length} products in Godown ${godown}...`}
                     value={productSearch}
                     onChange={e => {
-                      setProductSearch(e.target.value);
-                      setShowSuggestions(true);
+                      const val = e.target.value;
+                      setProductSearch(val);
+                      setShowSuggestions(val.trim().length > 0);
+                      setSuggestionIdx(0);
                       if (productId) setProductId("");
                     }}
                     ref={productSearchRef}
-                    onClick={() => setShowSuggestions(true)}
+                    onFocus={e => e.target.select()}
                     onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
                     onKeyDown={e => {
                       const key = e.key;
                       if (key === "ArrowDown") {
                         e.preventDefault();
-                        if (!showSuggestions) {
-                          setShowSuggestions(true);
-                          setSuggestionIdx(0);
-                        } else {
+                        if (showSuggestions && productSearch.trim().length > 0) {
                           setSuggestionIdx(prev => Math.min(filteredProducts.length - 1, prev + 1));
                         }
                         return;
                       }
                       if (key === "ArrowUp") {
                         e.preventDefault();
-                        if (!showSuggestions) {
-                          setShowSuggestions(true);
-                        } else {
+                        if (showSuggestions && productSearch.trim().length > 0) {
                           setSuggestionIdx(prev => Math.max(0, prev - 1));
                         }
                         return;
@@ -786,7 +784,7 @@ function PurchaseSpoilagePage({
                         e.preventDefault();
                         e.stopPropagation();
                         try { (e.nativeEvent as any).stopImmediatePropagation(); } catch (err) {}
-                        if (showSuggestions && filteredProducts.length > 0) {
+                        if (showSuggestions && productSearch.trim().length > 0 && filteredProducts.length > 0) {
                           const sel = filteredProducts[suggestionIdx] || filteredProducts[0];
                           handleSelectProduct(sel);
                           setShowSuggestions(false);
@@ -803,7 +801,7 @@ function PurchaseSpoilagePage({
                 </div>
 
                 {/* Dropdown Suggestions */}
-                {showSuggestions && filteredProducts.length > 0 && (
+                {showSuggestions && productSearch.trim().length > 0 && filteredProducts.length > 0 && (
                   <div className="absolute z-40 left-0 mt-1.5 w-full sm:min-w-[460px] max-w-[calc(100vw-2rem)] bg-card border-2 border-primary/35 rounded-lg shadow-2xl max-h-[360px] overflow-y-auto divide-y divide-border">
                     <div className="px-4 py-2 bg-secondary/50 text-[11px] font-bold text-muted-foreground flex items-center justify-between">
                       <span>Products in Godown {godown}</span>
@@ -1081,6 +1079,7 @@ function PurchaseSpoilagePage({
             </div>
 
             <Select
+              openOnlyOnType
               value={historyGodownFilter}
               onChange={e => setHistoryGodownFilter(e.target.value)}
               className="px-3 py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold"

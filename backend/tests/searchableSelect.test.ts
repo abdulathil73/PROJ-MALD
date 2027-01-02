@@ -7,6 +7,7 @@ import React from "react";
 import {
   extractSelectOptions,
   filterAndRankOptions,
+  shouldOpenDropdownOnTrigger,
   splitSelectContainerClasses,
   stepInlineTypeahead,
 } from "../../frontend/src/app/components/SearchableSelect.tsx";
@@ -228,5 +229,110 @@ test("Select/SearchableSelect never auto-open dropdowns on programmatic focus an
     salesSrc.includes("sourceGodownInputRef.current"),
     true,
     "Stock Transfer must focus SOURCE GODOWN (FROM) first"
+  );
+});
+
+test("shouldOpenDropdownOnTrigger enforces type-only opening when openOnlyOnType is enabled", () => {
+  // Default (openOnlyOnType = false): click, arrow, clear, and input all open normally
+  assert.equal(shouldOpenDropdownOnTrigger("click", false), true);
+  assert.equal(shouldOpenDropdownOnTrigger("arrow", false), true);
+  assert.equal(shouldOpenDropdownOnTrigger("clear", false), true);
+  assert.equal(shouldOpenDropdownOnTrigger("input", false, ""), true);
+  assert.equal(shouldOpenDropdownOnTrigger("input", false, "a"), true);
+
+  // Purchase type-only mode (openOnlyOnType = true): ONLY non-empty typed input opens the dropdown
+  assert.equal(shouldOpenDropdownOnTrigger("click", true), false);
+  assert.equal(shouldOpenDropdownOnTrigger("arrow", true), false);
+  assert.equal(shouldOpenDropdownOnTrigger("clear", true), false);
+  assert.equal(shouldOpenDropdownOnTrigger("input", true, ""), false);
+  assert.equal(shouldOpenDropdownOnTrigger("input", true, "   "), false);
+  assert.equal(shouldOpenDropdownOnTrigger("input", true, "r"), true);
+  assert.equal(shouldOpenDropdownOnTrigger("input", true, "CGD"), true);
+});
+
+test("All dropdowns across Purchase features (PO, GRN, Billing, Debit Note, Spoilage, Purchase PDF Reader) open ONLY when user types", () => {
+  const purchaseSrc = fs.readFileSync(
+    path.resolve("frontend/src/app/pages/PurchasePage.tsx"),
+    "utf8"
+  );
+
+  // Zero unconditional setShow*Suggestions(true) calls in PurchasePage
+  const unconditionalOpens = purchaseSrc.match(/setShow\w*Suggestions\(true\)/g) || [];
+  assert.deepEqual(
+    unconditionalOpens,
+    [],
+    "PurchasePage must never open any suggestion dropdown unconditionally (on focus, click, arrow, or validation)"
+  );
+
+  // Every <Select> in PurchasePage must pass openOnlyOnType
+  const purchaseSelectTags = purchaseSrc.match(/<Select\b[\s\S]*?>/g) || [];
+  assert.equal(purchaseSelectTags.length, 5, "Expected 5 <Select> components in PurchasePage");
+  for (const tag of purchaseSelectTags) {
+    assert.equal(
+      /\bopenOnlyOnType\b/.test(tag),
+      true,
+      `PurchasePage <Select> missing openOnlyOnType: ${tag.slice(0, 120)}`
+    );
+  }
+
+  // Every custom suggestion list in PurchasePage must require non-empty typed query
+  assert.equal(
+    purchaseSrc.includes("showSupplierSuggestions && supplierSearch.trim().length > 0 && supplierSuggestions.length > 0"),
+    true,
+    "Supplier suggestions in PurchasePage must require non-empty typed search"
+  );
+  assert.equal(
+    purchaseSrc.includes("showPurchasePersonSuggestions && purchasePerson.trim().length > 0 && filteredPurchasePersonsList.length > 0"),
+    true,
+    "Purchase staff suggestions in PurchasePage must require non-empty typed search"
+  );
+  assert.equal(
+    purchaseSrc.includes("showSuggestions && productSearch.trim().length > 0 && suggestions.length > 0"),
+    true,
+    "Product suggestions in PurchasePage must require non-empty typed search"
+  );
+  assert.equal(
+    purchaseSrc.includes('showGodownSuggestions && String(godown || "").trim().length > 0 && filteredGodowns.length > 0'),
+    true,
+    "Godown suggestions in PurchasePage must require non-empty typed search"
+  );
+
+  // PurchaseSpoilagePage checks
+  const spoilageSrc = fs.readFileSync(
+    path.resolve("frontend/src/app/pages/PurchaseSpoilagePage.tsx"),
+    "utf8"
+  );
+  assert.deepEqual(
+    spoilageSrc.match(/setShowSuggestions\(true\)/g) || [],
+    [],
+    "PurchaseSpoilagePage must never open product suggestions unconditionally"
+  );
+  const spoilageSelectTags = spoilageSrc.match(/<Select\b[\s\S]*?>/g) || [];
+  assert.equal(spoilageSelectTags.length, 3, "Expected 3 <Select> components in PurchaseSpoilagePage");
+  for (const tag of spoilageSelectTags) {
+    assert.equal(
+      /\bopenOnlyOnType\b/.test(tag),
+      true,
+      `PurchaseSpoilagePage <Select> missing openOnlyOnType: ${tag.slice(0, 120)}`
+    );
+  }
+  assert.equal(
+    spoilageSrc.includes("showSuggestions && productSearch.trim().length > 0 && filteredProducts.length > 0"),
+    true,
+    "Product suggestions in PurchaseSpoilagePage must require non-empty typed search"
+  );
+
+  // Purchase mode in AIPdfInvoiceModal checks
+  const pdfSrc = fs.readFileSync(
+    path.resolve("frontend/src/app/components/AIPdfInvoiceModal.tsx"),
+    "utf8"
+  );
+  const pdfSelectTags = pdfSrc.match(/<Select\b[\s\S]*?>/g) || [];
+  // 1 Sales-only Customer Select + 8 Purchase-aware Selects (Supplier + 7 shared Selects with openOnlyOnType={!isSalesMode})
+  const purchaseAwarePdfSelects = pdfSelectTags.filter((tag) => /\bopenOnlyOnType\b/.test(tag));
+  assert.equal(
+    purchaseAwarePdfSelects.length,
+    8,
+    "All 8 Purchase-mode <Select> fields in AIPdfInvoiceModal must pass openOnlyOnType"
   );
 });

@@ -4,6 +4,17 @@ import { X } from "lucide-react";
 
 const MAX_RENDERED_DROPDOWN_OPTIONS = 120;
 
+export function shouldOpenDropdownOnTrigger(
+  trigger: "click" | "arrow" | "clear" | "input",
+  openOnlyOnType: boolean,
+  nextValue = ""
+): boolean {
+  if (trigger === "input") {
+    return openOnlyOnType ? nextValue.trim().length > 0 : true;
+  }
+  return !openOnlyOnType;
+}
+
 export interface SelectOptionItem {
   value: string;
   label: string;
@@ -186,6 +197,7 @@ const SearchableSelect = memo(function SearchableSelect({
   title,
   inputRef,
   onKeyDown: externalKeyDown,
+  openOnlyOnType = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -200,6 +212,7 @@ const SearchableSelect = memo(function SearchableSelect({
   title?: string;
   inputRef?: React.Ref<HTMLInputElement>;
   onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  openOnlyOnType?: boolean;
 }) {
   const normalizedOptions = useMemo<SelectOptionItem[]>(
     () =>
@@ -270,16 +283,18 @@ const SearchableSelect = memo(function SearchableSelect({
     el?.scrollIntoView({ block: "nearest" });
   }, [active, open]);
 
+  const isDropdownOpen = open && (!openOnlyOnType || query.trim().length > 0);
+
   const adaptiveMinWidth = useMemo(() => {
-    if (!open) return 200;
+    if (!isDropdownOpen) return 200;
     let maxLen = 0;
     for (const o of normalizedOptions) {
       if (o.label.length > maxLen) maxLen = o.label.length;
     }
     return maxLen >= 28 ? 380 : maxLen >= 18 ? 260 : 200;
-  }, [open, normalizedOptions]);
+  }, [isDropdownOpen, normalizedOptions]);
 
-  const dropdownStyle = usePortalDropdownPosition(open, wrapRef, adaptiveMinWidth);
+  const dropdownStyle = usePortalDropdownPosition(isDropdownOpen, wrapRef, adaptiveMinWidth);
 
   const pick = (opt: SelectOptionItem) => {
     if (opt.disabled) return;
@@ -295,8 +310,8 @@ const SearchableSelect = memo(function SearchableSelect({
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (!open) {
-        setOpen(true);
+      if (!isDropdownOpen) {
+        if (shouldOpenDropdownOnTrigger("arrow", openOnlyOnType)) setOpen(true);
       } else {
         setActive((i) => Math.min(i + 1, Math.max(0, visibleMatches.length - 1)));
       }
@@ -304,8 +319,8 @@ const SearchableSelect = memo(function SearchableSelect({
     }
     if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (!open) {
-        setOpen(true);
+      if (!isDropdownOpen) {
+        if (shouldOpenDropdownOnTrigger("arrow", openOnlyOnType)) setOpen(true);
       } else {
         setActive((i) => Math.max(i - 1, 0));
       }
@@ -350,7 +365,7 @@ const SearchableSelect = memo(function SearchableSelect({
   };
 
   return (
-    <div ref={wrapRef} className={`relative ${className}`} {...(open ? { "data-own-escape": "" } : {})}>
+    <div ref={wrapRef} className={`relative ${className}`} {...(isDropdownOpen ? { "data-own-escape": "" } : {})}>
       <input
         ref={innerInputRef}
         type="text"
@@ -358,8 +373,9 @@ const SearchableSelect = memo(function SearchableSelect({
         disabled={disabled}
         value={query}
         onChange={(e) => {
-          setQuery(e.target.value);
-          setOpen(true);
+          const nextVal = e.target.value;
+          setQuery(nextVal);
+          setOpen(shouldOpenDropdownOnTrigger("input", openOnlyOnType, nextVal));
         }}
         onFocus={(e) => {
           if (disabled) return;
@@ -373,7 +389,7 @@ const SearchableSelect = memo(function SearchableSelect({
           }
         }}
         onClick={() => {
-          if (!disabled) setOpen(true);
+          if (!disabled && shouldOpenDropdownOnTrigger("click", openOnlyOnType)) setOpen(true);
         }}
         onBlur={(e) => {
           if (interactingWithListRef.current) return;
@@ -399,7 +415,7 @@ const SearchableSelect = memo(function SearchableSelect({
         aria-label={ariaLabel}
         title={title}
         role="combobox"
-        aria-expanded={open}
+        aria-expanded={isDropdownOpen}
         aria-autocomplete="list"
         className={`w-full pl-3 ${value || query ? "pr-7" : "pr-3"} py-1.5 border border-border rounded-lg bg-input-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-ring font-sans ${inputClassName}`}
       />
@@ -412,7 +428,7 @@ const SearchableSelect = memo(function SearchableSelect({
             onClick={() => {
               onChange("");
               setQuery("");
-              setOpen(true);
+              setOpen(shouldOpenDropdownOnTrigger("clear", openOnlyOnType));
               innerInputRef.current?.focus();
             }}
             className="p-0.5 rounded hover:bg-secondary hover:text-foreground cursor-pointer"
@@ -423,7 +439,7 @@ const SearchableSelect = memo(function SearchableSelect({
           </button>
         </div>
       )}
-      {open &&
+      {isDropdownOpen &&
         dropdownStyle &&
         typeof document !== "undefined" &&
         createPortal(
@@ -501,6 +517,8 @@ export interface DropInSelectProps
   onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
   placeholder?: string;
   options?: SelectOptionItem[];
+  /** When true, the dropdown only opens while the user is actively typing non-empty text (never on focus, click, or arrow press on an untouched field). */
+  openOnlyOnType?: boolean;
 }
 
 /**
@@ -526,6 +544,7 @@ export const Select = memo(forwardRef<any, DropInSelectProps>(function Select(
     onFocus,
     onBlur,
     onClick,
+    openOnlyOnType = false,
     ...restProps
   },
   forwardedRef
@@ -605,16 +624,18 @@ export const Select = memo(forwardRef<any, DropInSelectProps>(function Select(
     el?.scrollIntoView({ block: "nearest" });
   }, [active, open]);
 
+  const isDropdownOpen = open && (!openOnlyOnType || query.trim().length > 0);
+
   const adaptiveMinWidth = useMemo(() => {
-    if (!open) return 190;
+    if (!isDropdownOpen) return 190;
     let maxLen = 0;
     for (const o of options) {
       if (o.label.length > maxLen) maxLen = o.label.length;
     }
     return maxLen >= 28 ? 380 : maxLen >= 18 ? 260 : 190;
-  }, [open, options]);
+  }, [isDropdownOpen, options]);
 
-  const dropdownStyle = usePortalDropdownPosition(open, wrapRef, adaptiveMinWidth);
+  const dropdownStyle = usePortalDropdownPosition(isDropdownOpen, wrapRef, adaptiveMinWidth);
 
   const emitChange = (nextVal: string, nextLabel: string) => {
     interactingWithListRef.current = false;
@@ -638,8 +659,8 @@ export const Select = memo(forwardRef<any, DropInSelectProps>(function Select(
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (!open) {
-        setOpen(true);
+      if (!isDropdownOpen) {
+        if (shouldOpenDropdownOnTrigger("arrow", openOnlyOnType)) setOpen(true);
       } else {
         setActive((i) => Math.min(i + 1, Math.max(0, visibleMatches.length - 1)));
       }
@@ -647,8 +668,8 @@ export const Select = memo(forwardRef<any, DropInSelectProps>(function Select(
     }
     if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (!open) {
-        setOpen(true);
+      if (!isDropdownOpen) {
+        if (shouldOpenDropdownOnTrigger("arrow", openOnlyOnType)) setOpen(true);
       } else {
         setActive((i) => Math.max(i - 1, 0));
       }
@@ -707,7 +728,7 @@ export const Select = memo(forwardRef<any, DropInSelectProps>(function Select(
     <div
       ref={wrapRef}
       className={`relative ${wrapperClasses}`}
-      {...(open ? { "data-own-escape": "" } : {})}
+      {...(isDropdownOpen ? { "data-own-escape": "" } : {})}
     >
       <input
         {...dataAttrs}
@@ -720,8 +741,9 @@ export const Select = memo(forwardRef<any, DropInSelectProps>(function Select(
         required={required}
         value={query}
         onChange={(e) => {
-          setQuery(e.target.value);
-          setOpen(true);
+          const nextVal = e.target.value;
+          setQuery(nextVal);
+          setOpen(shouldOpenDropdownOnTrigger("input", openOnlyOnType, nextVal));
         }}
         onFocus={(e) => {
           if (disabled) return;
@@ -736,7 +758,7 @@ export const Select = memo(forwardRef<any, DropInSelectProps>(function Select(
           }
         }}
         onClick={(e) => {
-          if (!disabled) setOpen(true);
+          if (!disabled && shouldOpenDropdownOnTrigger("click", openOnlyOnType)) setOpen(true);
           (onClick as any)?.(e);
         }}
         onBlur={(e) => {
@@ -764,11 +786,11 @@ export const Select = memo(forwardRef<any, DropInSelectProps>(function Select(
         title={title || selectedLabel}
         aria-label={ariaLabel || title || effectivePlaceholder}
         role="combobox"
-        aria-expanded={open}
+        aria-expanded={isDropdownOpen}
         aria-autocomplete="list"
         className={`w-full ${inputClasses}`}
       />
-      {open &&
+      {isDropdownOpen &&
         dropdownStyle &&
         typeof document !== "undefined" &&
         createPortal(

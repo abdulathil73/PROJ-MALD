@@ -1659,6 +1659,7 @@ function AIPdfInvoiceModal({
                       </Select>
                     ) : (
                       <Select
+                        openOnlyOnType
                         value={selectedPartyId}
                         onChange={(e) => {
                           setSelectedPartyId(e.target.value);
@@ -1712,6 +1713,7 @@ function AIPdfInvoiceModal({
                       PAYMENT MODE
                     </label>
                     <Select
+                      openOnlyOnType={!isSalesMode}
                       value={paymentType}
                       onChange={(e) => setPaymentType(e.target.value as any)}
                       className="w-full h-8 px-2 rounded-lg bg-input-background border border-border text-xs font-bold"
@@ -1729,6 +1731,7 @@ function AIPdfInvoiceModal({
                       CURR
                     </label>
                     <Select
+                      openOnlyOnType={!isSalesMode}
                       value={activeCurrency}
                       onChange={(e) => updateHeaderField("currency", e.target.value || "MVR")}
                       className="w-full h-8 px-1.5 rounded-lg bg-input-background border border-border text-xs font-bold"
@@ -1814,6 +1817,7 @@ function AIPdfInvoiceModal({
                       Godown:
                     </span>
                     <Select
+                      openOnlyOnType={!isSalesMode}
                       value={bulkGodown || companyGodowns[0] || ""}
                       onChange={(e) => applyGodownToAllLines(e.target.value)}
                       className="px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-[11px] font-bold min-w-[115px]"
@@ -1909,6 +1913,7 @@ function AIPdfInvoiceModal({
                             {/* PRODUCT DESCRIPTION (Extra-Wide Space!) */}
                             <td className="px-2 py-1.5 min-w-[340px] lg:min-w-[400px] xl:min-w-[460px] align-top">
                               <Select
+                                openOnlyOnType={!isSalesMode}
                                 data-pdf-product-row={idx}
                                 value={it.matchedProductId || ""}
                                 onChange={(e) => {
@@ -1964,6 +1969,7 @@ function AIPdfInvoiceModal({
                             {/* PACKING (Matches exact Invoice order right after Product!) */}
                             <td className="px-2 py-1.5 align-top">
                               <Select
+                                openOnlyOnType={!isSalesMode}
                                 value={it.packingType || ""}
                                 onChange={(e) => updateLineItem(idx, { packingType: e.target.value })}
                                 className="w-full px-1.5 py-1.5 rounded-lg border border-border bg-input-background text-xs font-semibold"
@@ -1980,6 +1986,7 @@ function AIPdfInvoiceModal({
                             {/* GODOWN (Matches exact Invoice order right after Packing!) */}
                             <td className="px-2 py-1.5 align-top">
                               <Select
+                                openOnlyOnType={!isSalesMode}
                                 value={it.godown || companyGodowns[0]}
                                 onChange={(e) => updateLineItem(idx, { godown: e.target.value })}
                                 className="w-full px-1.5 py-1.5 rounded-lg border border-border bg-secondary/40 text-xs font-bold"
@@ -2063,6 +2070,7 @@ function AIPdfInvoiceModal({
                             {/* GST % (Matches exact Invoice GST % selector!) */}
                             <td className="px-2 py-1.5 text-center align-top">
                               <Select
+                                openOnlyOnType={!isSalesMode}
                                 aria-label={`GST % for ${it.productName || `line ${idx + 1}`}`}
                                 value={String(Number(it.gstPercent ?? 0))}
                                 onChange={(e) =>

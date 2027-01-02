@@ -794,12 +794,10 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     const list = ["ALL", ...masterCategories];
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (!showCategorySuggestions) setShowCategorySuggestions(true);
-      else setCategorySuggestionIdx(prev => Math.min(list.length - 1, prev + 1));
+      if (showCategorySuggestions) setCategorySuggestionIdx(prev => Math.min(list.length - 1, prev + 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (!showCategorySuggestions) setShowCategorySuggestions(true);
-      else setCategorySuggestionIdx(prev => Math.max(0, prev - 1));
+      if (showCategorySuggestions) setCategorySuggestionIdx(prev => Math.max(0, prev - 1));
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (showCategorySuggestions && list.length > 0) {
@@ -816,12 +814,10 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const handleUnitKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (!showUnitSuggestions) setShowUnitSuggestions(true);
-      else setUnitSuggestionIdx(prev => Math.min(masterUnits.length - 1, prev + 1));
+      if (showUnitSuggestions) setUnitSuggestionIdx(prev => Math.min(masterUnits.length - 1, prev + 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (!showUnitSuggestions) setShowUnitSuggestions(true);
-      else setUnitSuggestionIdx(prev => Math.max(0, prev - 1));
+      if (showUnitSuggestions) setUnitSuggestionIdx(prev => Math.max(0, prev - 1));
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (showUnitSuggestions && masterUnits.length > 0) {
@@ -841,12 +837,10 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const handleGstKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (!showGstSuggestions) setShowGstSuggestions(true);
-      else setGstSuggestionIdx(prev => Math.min(gstRatesList.length - 1, prev + 1));
+      if (showGstSuggestions) setGstSuggestionIdx(prev => Math.min(gstRatesList.length - 1, prev + 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (!showGstSuggestions) setShowGstSuggestions(true);
-      else setGstSuggestionIdx(prev => Math.max(0, prev - 1));
+      if (showGstSuggestions) setGstSuggestionIdx(prev => Math.max(0, prev - 1));
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (showGstSuggestions && gstRatesList.length > 0) {
@@ -903,18 +897,12 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const handlePackingTypeKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (!showPackingSuggestions) {
-        setShowPackingSuggestions(true);
-        setPackingSuggestionIdx(0);
-      } else if (filteredPackingTypes.length > 0) {
+      if (showPackingSuggestions && filteredPackingTypes.length > 0) {
         setPackingSuggestionIdx(prev => Math.min(filteredPackingTypes.length - 1, prev + 1));
       }
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (!showPackingSuggestions) {
-        setShowPackingSuggestions(true);
-        setPackingSuggestionIdx(Math.max(0, filteredPackingTypes.length - 1));
-      } else if (filteredPackingTypes.length > 0) {
+      if (showPackingSuggestions && filteredPackingTypes.length > 0) {
         setPackingSuggestionIdx(prev => Math.max(0, prev - 1));
       }
     } else if (e.key === "Enter") {
@@ -988,23 +976,17 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     const options = filteredGodowns.length > 0 ? filteredGodowns : availableGodowns;
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (!showGodownSuggestions) {
-        setShowGodownSuggestions(true);
-        setGodownSuggestionIdx(0);
-      } else {
+      if (showGodownSuggestions && options.length > 0) {
         setGodownSuggestionIdx(prev => Math.min(Math.max(0, options.length - 1), prev + 1));
       }
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (!showGodownSuggestions) {
-        setShowGodownSuggestions(true);
-        setGodownSuggestionIdx(Math.max(0, options.length - 1));
-      } else {
+      if (showGodownSuggestions && options.length > 0) {
         setGodownSuggestionIdx(prev => Math.max(0, prev - 1));
       }
     } else if (isPlainEnter(e)) {
       e.preventDefault();
-      if (options.length > 0) {
+      if (showGodownSuggestions && options.length > 0) {
         const selected = options[godownSuggestionIdx] || options[0];
         if (selected) setGodown(selected);
       }
@@ -1028,23 +1010,17 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const handleSupplierSearchKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (!showSupplierSuggestions) {
-        setShowSupplierSuggestions(true);
-        setSupplierSuggestionIdx(0);
-      } else {
+      if (showSupplierSuggestions && supplierSearch.trim().length > 0) {
         setSupplierSuggestionIdx(prev => Math.min(supplierSuggestions.length, prev + 1));
       }
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (!showSupplierSuggestions) {
-        setShowSupplierSuggestions(true);
-        setSupplierSuggestionIdx(Math.max(0, supplierSuggestions.length - 1));
-      } else {
+      if (showSupplierSuggestions && supplierSearch.trim().length > 0) {
         setSupplierSuggestionIdx(prev => Math.max(0, prev - 1));
       }
     } else if (isPlainEnter(e)) {
       e.preventDefault();
-      if (showSupplierSuggestions && supplierSuggestions.length > 0) {
+      if (showSupplierSuggestions && supplierSearch.trim().length > 0 && supplierSuggestions.length > 0) {
         if (supplierSuggestionIdx === supplierSuggestions.length) {
           setIsModalOpen(true);
           setShowSupplierSuggestions(false);
@@ -1055,7 +1031,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       } else if (activeSupplier) {
         setShowSupplierSuggestions(false);
         dateInputRef.current?.focus();
-      } else if (supplierSuggestions.length > 0) {
+      } else if (supplierSearch.trim() && supplierSuggestions.length > 0) {
         const selected = supplierSuggestions[supplierSuggestionIdx] || supplierSuggestions[0];
         if (selected) handleSelectSupplier(selected);
       } else if (supplierSearch.trim()) {
@@ -1352,25 +1328,19 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const handleProductSearchKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (!showSuggestions) {
-        setShowSuggestions(true);
-        setSuggestionIdx(0);
-      } else if (suggestions.length > 0) {
+      if (showSuggestions && productSearch.trim().length > 0 && suggestions.length > 0) {
         const nextIdx = Math.min(suggestions.length - 1, suggestionIdx + 1);
         setSuggestionIdx(nextIdx);
       }
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (!showSuggestions) {
-        setShowSuggestions(true);
-        setSuggestionIdx(suggestions.length - 1);
-      } else if (suggestions.length > 0) {
+      if (showSuggestions && productSearch.trim().length > 0 && suggestions.length > 0) {
         const nextIdx = Math.max(0, suggestionIdx - 1);
         setSuggestionIdx(nextIdx);
       }
     } else if (isPlainEnter(e)) {
       e.preventDefault();
-      if (suggestions.length > 0 && (showSuggestions || (!productId && productSearch.trim().length > 0))) {
+      if (suggestions.length > 0 && productSearch.trim().length > 0 && (showSuggestions || !productId)) {
         const selected = suggestions[suggestionIdx] || suggestions[0];
         handleSelectSuggestion(selected);
       } else {
@@ -1380,10 +1350,6 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       }
     } else if (e.key === "Escape") {
       setShowSuggestions(false);
-    } else if (e.key === "Backspace" || e.key === "Delete") {
-      if (!showSuggestions && (e.target as HTMLInputElement).value.length > 1) {
-        setShowSuggestions(true);
-      }
     }
   };
 
@@ -1473,10 +1439,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     
     if (!selectedSupplierId && !supplierSearch.trim()) {
       toast.error("Please select or enter Supplier Name first!");
-      if (partnerInputRef.current) {
-        partnerInputRef.current.focus();
-        setShowSupplierSuggestions(true);
-      }
+      partnerInputRef.current?.focus();
       return;
     }
 
@@ -1511,7 +1474,6 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     if (!matchedGodown) {
       toast.error("Please select a Godown!");
       godownInputRef.current?.focus();
-      setShowGodownSuggestions(true);
       return;
     }
     if (!quantity || Number(quantity) <= 0) {
@@ -2711,7 +2673,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       onChange={e => {
                         const val = e.target.value;
                         setSupplierSearch(val);
-                        setShowSupplierSuggestions(true);
+                        setShowSupplierSuggestions(val.trim().length > 0);
                         setSupplierSuggestionIdx(0);
                         if (val.trim()) {
                           const q = val.trim().toLowerCase();
@@ -2730,18 +2692,15 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           setSelectedSupplierId("");
                         }
                       }}
-                      onFocus={() => {
-                        if (!suppressPartnerOpenOnFocusRef.current) {
-                          setShowSupplierSuggestions(true);
-                        }
+                      onFocus={e => {
+                        e.target.select();
                       }}
-                      onClick={() => setShowSupplierSuggestions(true)}
                       onBlur={() => setTimeout(() => setShowSupplierSuggestions(false), 200)}
                       onKeyDown={handleSupplierSearchKeyDown}
                       placeholder="Search or enter Supplier vendor name..."
                       className="w-full h-9 px-3 border border-border rounded-lg bg-input-background text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-sm"
                     />
-                    {showSupplierSuggestions && supplierSuggestions.length > 0 && (
+                    {showSupplierSuggestions && supplierSearch.trim().length > 0 && supplierSuggestions.length > 0 && (
                       <div className="absolute left-0 right-0 sm:right-auto mt-1.5 w-full sm:min-w-[360px] md:min-w-[440px] max-w-[calc(100vw-2rem)] max-h-72 overflow-y-auto bg-popover dark:bg-secondary border-2 border-rose-500/50 rounded-lg shadow-2xl z-30 font-sans text-xs divide-y divide-border/60">
                         {supplierSuggestions.map((s, idx) => (
                           <button
@@ -2865,29 +2824,27 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                     type="text"
                     value={purchasePerson}
                     onChange={e => {
-                      setPurchasePerson(e.target.value);
-                      setShowPurchasePersonSuggestions(true);
+                      const val = e.target.value;
+                      setPurchasePerson(val);
+                      setShowPurchasePersonSuggestions(val.trim().length > 0);
                       setPurchasePersonSuggestionIdx(0);
                     }}
-                    onFocus={() => setShowPurchasePersonSuggestions(true)}
+                    onFocus={e => e.target.select()}
                     onBlur={() => setTimeout(() => setShowPurchasePersonSuggestions(false), 200)}
                     onKeyDown={e => {
                       if (e.key === "ArrowDown") {
                         e.preventDefault();
-                        if (!showPurchasePersonSuggestions) {
-                          setShowPurchasePersonSuggestions(true);
-                          setPurchasePersonSuggestionIdx(0);
-                        } else {
+                        if (showPurchasePersonSuggestions && purchasePerson.trim().length > 0) {
                           setPurchasePersonSuggestionIdx(prev => Math.min(filteredPurchasePersonsList.length - 1, prev + 1));
                         }
                       } else if (e.key === "ArrowUp") {
                         e.preventDefault();
-                        if (showPurchasePersonSuggestions) {
+                        if (showPurchasePersonSuggestions && purchasePerson.trim().length > 0) {
                           setPurchasePersonSuggestionIdx(prev => Math.max(0, prev - 1));
                         }
                       } else if (isPlainEnter(e)) {
                         e.preventDefault();
-                        if (showPurchasePersonSuggestions && filteredPurchasePersonsList.length > 0) {
+                        if (showPurchasePersonSuggestions && purchasePerson.trim().length > 0 && filteredPurchasePersonsList.length > 0) {
                           const selected = filteredPurchasePersonsList[purchasePersonSuggestionIdx] || filteredPurchasePersonsList[0];
                           if (selected) setPurchasePerson(selected.name);
                           setShowPurchasePersonSuggestions(false);
@@ -2904,7 +2861,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   />
 
                   {/* Dropdown list popup for user selection */}
-                  {showPurchasePersonSuggestions && filteredPurchasePersonsList.length > 0 && (
+                  {showPurchasePersonSuggestions && purchasePerson.trim().length > 0 && filteredPurchasePersonsList.length > 0 && (
                     <div className="absolute left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-popover dark:bg-secondary border border-border rounded-lg shadow-xl z-30 font-sans text-xs divide-y divide-border/50">
                       {filteredPurchasePersonsList.map((u, idx) => {
                         const isHighlighted = idx === purchasePersonSuggestionIdx;
@@ -3071,6 +3028,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       )}
                     </div>
                     <Select
+                      openOnlyOnType
                       value={selectedPullPoId}
                       onChange={e => handlePullPo(e.target.value)}
                       className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
@@ -3112,6 +3070,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                       )}
                     </div>
                     <Select
+                      openOnlyOnType
                       value={selectedPullGrnId}
                       onChange={e => handlePullGrn(e.target.value)}
                       className="w-full px-2 py-1 border border-teal-500/30 rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
@@ -3162,13 +3121,13 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   value={productSearch}
                   autoComplete="off"
                   onChange={e => handleProductSearchChange(e.target.value)}
-                  onFocus={e => { setShowSuggestions(true); e.target.select(); }}
+                  onFocus={e => e.target.select()}
                   onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
                   onKeyDown={handleProductSearchKeyDown}
                   placeholder="Scan barcode or type item name..."
                   className="w-full px-3 py-1.5 min-h-[34px] border-2 border-rose-500/35 focus:border-rose-500 rounded-lg bg-input-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/30 font-bold shadow-sm"
                 />
-                {showSuggestions && suggestions.length > 0 && (
+                {showSuggestions && productSearch.trim().length > 0 && suggestions.length > 0 && (
                   <div className="absolute left-0 mt-1.5 w-full sm:min-w-[480px] md:min-w-[560px] max-w-[calc(100vw-2rem)] max-h-[380px] overflow-y-auto bg-card border-2 border-rose-500/35 rounded-lg shadow-2xl z-40 font-sans text-sm divide-y divide-border/50">
                     {suggestions.slice(0, 60).map((item, idx) => (
                       <button
@@ -3206,11 +3165,10 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   onChange={e => {
                     const val = e.target.value;
                     setGodown(val as Godown);
-                    setShowGodownSuggestions(true);
+                    setShowGodownSuggestions(val.trim().length > 0);
                     setGodownSuggestionIdx(0);
                   }}
                   onFocus={e => {
-                    setShowGodownSuggestions(true);
                     const cleaned = String(godown || "").replace(/^godown\s*/i, "").trim().toLowerCase();
                     const curIdx = availableGodowns.findIndex(g => g.toLowerCase() === cleaned);
                     setGodownSuggestionIdx(curIdx >= 0 ? curIdx : 0);
@@ -3222,7 +3180,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   className="w-full px-2 py-1.5 h-[34px] border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-xs"
                 />
 
-                {showGodownSuggestions && filteredGodowns.length > 0 && (
+                {showGodownSuggestions && String(godown || "").trim().length > 0 && filteredGodowns.length > 0 && (
                   <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-card border border-border rounded-lg shadow-2xl z-30 tabular-nums text-xs divide-y divide-border/40 min-w-[200px]">
                     {filteredGodowns.map((g, idx) => {
                       const gTitle = g.toLowerCase().startsWith("godown") ? g : `Godown ${g}`;
@@ -3474,6 +3432,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           </td>
                           <td className="px-2 py-1 min-w-[220px]">
                             <Select
+                              openOnlyOnType
                               value={effectiveProductId}
                               title={prod ? `${prod.name} (${prod.category})` : fallbackProductLabel}
                               options={rowProductOptions}
@@ -3483,6 +3442,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           </td>
                           <td className="px-2 py-1 text-center">
                             <Select
+                              openOnlyOnType
                               value={item.godown}
                               options={rowGodownOptions}
                               onChange={e => handleUpdateCartItem(idx, { godown: e.target.value as Godown })}
@@ -3576,6 +3536,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                           {transactionType !== "grn" && (
                             <td className="px-2 py-1 text-center">
                               <Select
+                                openOnlyOnType
                                 value={item.gstPercent !== undefined && item.gstPercent !== null ? item.gstPercent : (prod?.gstPercent ?? 0)}
                                 onChange={e => handleUpdateCartItem(idx, { gstPercent: Number(e.target.value) })}
                                 className="bg-transparent tabular-nums font-bold text-xs text-primary border border-transparent hover:border-border rounded px-1 py-0.5 cursor-pointer focus:outline-none"
