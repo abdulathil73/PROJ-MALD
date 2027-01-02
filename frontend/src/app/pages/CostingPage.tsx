@@ -11,7 +11,8 @@ import {
   buildCostingAccountTransferVouchers,
   computeInwardCostingSummary,
   computeInvoiceValueInUsd,
-  getPayableLedgers,
+  getCostingPayableAccountOptions,
+  getPayableGroupCandidates,
   getShipmentExpenseLedgers,
   getSupplierAccountOptions,
   matchPdfItemToCreatedProduct,
@@ -19,7 +20,7 @@ import {
   resolveCostingPurchaseDebitAccount,
   type CostingLineItem,
 } from "../utils/costingUtils";
-import { useMasterLedgers } from "../utils/masterLedgers";
+import { notifyMasterLedgersUpdated, useMasterLedgers } from "../utils/masterLedgers";
 import SearchableSelect, { Select, type SelectOptionItem } from "../components/SearchableSelect";
 
 // ─── Costing Engine Cockpit (Costing Inward & Costing Outward) ──────────────────
@@ -80,16 +81,26 @@ function CostingPage({
   const [billNotes, setBillNotes] = useDraftState<string>(`${__draftScope}.billNotes`, "");
 
   // Shipment Expenses ledgers created in Master Data under the "Shipment Expenses" group (zero hardcoded defaults)
-  const { ledgers: masterLedgers, groups: masterGroups } = useMasterLedgers(activeCompanyId);
+  const {
+    ledgers: masterLedgers,
+    groups: masterGroups,
+    loading: masterLedgersLoading,
+  } = useMasterLedgers(activeCompanyId);
   const shipmentExpenseLedgers = useMemo(
     () => getShipmentExpenseLedgers(masterLedgers, masterGroups),
     [masterLedgers, masterGroups]
   );
 
-  // Created Payable Account ledgers in Master Data (e.g., under PAYABLE / Current Liabilities group)
-  const payableLedgers = useMemo(
-    () => getPayableLedgers(masterLedgers, masterGroups),
-    [masterLedgers, masterGroups]
+  // All created Payable Accounts selectable in Costing & Margins
+  // (SHIPMENT PAYABLE, PAYABLE, Liability groups, SUNDRY CREDITORS MVR/USD vendors, and GST PAYABLE)
+  const costingPayableOptions = useMemo(
+    () => getCostingPayableAccountOptions(masterLedgers, masterGroups, suppliers),
+    [masterLedgers, masterGroups, suppliers]
+  );
+
+  const payableGroupCandidates = useMemo(
+    () => getPayableGroupCandidates(masterGroups),
+    [masterGroups]
   );
 
   // Created Supplier Accounts (SUNDRY CREDITORS ledgers & Suppliers master)
@@ -111,13 +122,16 @@ function CostingPage({
 
   const payableSelectOptions = useMemo<SelectOptionItem[]>(
     () =>
-      payableLedgers.map((l) => ({
-        value: l.name,
-        label: l.name,
-        group: l.group || l.groupName || "PAYABLE",
-        keywords: `${l.name} ${l.group || l.groupName || ""}`.trim(),
+      costingPayableOptions.map((opt) => ({
+        value: opt.ledgerName,
+        label: opt.ledgerName,
+        group:
+          opt.category === "creditor" && opt.currency
+            ? `${opt.currency} · ${opt.groupName}`
+            : opt.groupName,
+        keywords: opt.keywords,
       })),
-    [payableLedgers]
+    [costingPayableOptions]
   );
 
   const purchaseDebitAccount = useMemo(
@@ -129,6 +143,13 @@ function CostingPage({
   const [selectedFeeName, setSelectedFeeName] = useDraftState<string>(`${__draftScope}.selectedFeeName`, "");
   const [inputFeeAmountMvr, setInputFeeAmountMvr] = useDraftState<string>(`${__draftScope}.inputFeeAmountMvr`, "");
   const [selectedPayableAccount, setSelectedPayableAccount] = useDraftState<string>(`${__draftScope}.selectedPayableAccount`, "");
+  const [inputFeePayableAccount, setInputFeePayableAccount] = useState<string>("");
+
+  // Inline Quick-Create Payable Ledger state (lets users create a ledger under SHIPMENT PAYABLE / PAYABLE without leaving Costing)
+  const [isQuickCreatePayableOpen, setIsQuickCreatePayableOpen] = useState<boolean>(false);
+  const [newPayableLedgerName, setNewPayableLedgerName] = useState<string>("");
+  const [newPayableLedgerGroup, setNewPayableLedgerGroup] = useState<string>("");
+  const [isSavingPayableLedger, setIsSavingPayableLedger] = useState<boolean>(false);
 
   // Account Transfer options & posting guard
   const [transferInvoiceToSupplier, setTransferInvoiceToSupplier] = useDraftState<boolean>(`${__draftScope}.transferInvoiceToSupplier`, true);
@@ -162,19 +183,36 @@ function CostingPage({
     }
   }, [shipmentExpenseLedgers, selectedFeeName, setSelectedFeeName]);
 
-  // Keep selectedPayableAccount aligned strictly to created Payable ledgers
+  // Keep selectedPayableAccount aligned to valid created Payable Accounts without forcing a wrong default (e.g. GST PAYABLE)
+  // and without snapping back when the user clears the selector to pick another account.
   useEffect(() => {
-    if (payableLedgers.length === 0) {
-      if (selectedPayableAccount !== "") setSelectedPayableAccount("");
+    const currentVal = String(selectedPayableAccount || "").trim();
+    if (!currentVal) return;
+    if (costingPayableOptions.length === 0) {
+      if (!masterLedgersLoading) setSelectedPayableAccount("");
       return;
     }
-    const stillValid = payableLedgers.some(
-      (l) => l.name.toLowerCase() === String(selectedPayableAccount || "").trim().toLowerCase()
+    const matched = costingPayableOptions.find(
+      (opt) => opt.ledgerName.toLowerCase() === currentVal.toLowerCase()
     );
-    if (!stillValid) {
-      setSelectedPayableAccount(payableLedgers[0].name);
+    if (!matched) {
+      setSelectedPayableAccount("");
+    } else if (matched.ledgerName !== currentVal) {
+      setSelectedPayableAccount(matched.ledgerName);
     }
-  }, [payableLedgers, selectedPayableAccount, setSelectedPayableAccount]);
+  }, [costingPayableOptions, masterLedgersLoading, selectedPayableAccount, setSelectedPayableAccount]);
+
+  // Default parent group for inline Quick-Create Payable Ledger (SHIPMENT PAYABLE -> PAYABLE)
+  useEffect(() => {
+    const preferred = payableGroupCandidates[0] || "SHIPMENT PAYABLE";
+    if (
+      !newPayableLedgerGroup ||
+      (payableGroupCandidates.length > 0 &&
+        !payableGroupCandidates.some((g) => g.toLowerCase() === newPayableLedgerGroup.toLowerCase()))
+    ) {
+      setNewPayableLedgerGroup(preferred);
+    }
+  }, [payableGroupCandidates, newPayableLedgerGroup]);
 
   // Normalize any existing supplierName text (e.g. from legacy draft) to its exact created Supplier Account ledger name
   useEffect(() => {
@@ -547,6 +585,82 @@ function CostingPage({
     toast.info("Cleared all product item rows.");
   };
 
+  // Quick-create a new Payable Ledger in Master Data directly from Costing & Margins
+  const handleQuickCreatePayableLedger = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const cleanName = newPayableLedgerName.trim();
+    if (!cleanName) {
+      toast.error("Please enter a Payable Account ledger name.");
+      return;
+    }
+    const activeComp =
+      activeCompanyId ||
+      (typeof localStorage !== "undefined" ? localStorage.getItem("active_company_id") : null) ||
+      "city_sales";
+    if (activeComp === "all") {
+      toast.error("Read-Only Mode: Switch to a specific company branch before creating a Payable Account.");
+      return;
+    }
+    const targetGroup = (newPayableLedgerGroup || payableGroupCandidates[0] || "SHIPMENT PAYABLE").trim();
+    const headers = { "Content-Type": "application/json", "X-Company-Id": activeComp };
+
+    setIsSavingPayableLedger(true);
+    try {
+      const groupExists = masterGroups.some(
+        (g) => g.name.trim().toLowerCase() === targetGroup.toLowerCase()
+      );
+      if (!groupExists) {
+        const hasPayableParent = masterGroups.some(
+          (g) => g.name.trim().toLowerCase() === "payable"
+        );
+        const groupRes = await fetch("/api/master/groups", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            id: `g_${Date.now()}`,
+            name: targetGroup,
+            type: targetGroup.toLowerCase() === "shipment payable" && hasPayableParent ? "PAYABLE" : "Liability",
+            description: "Payable accounts for shipment & operational expenses",
+          }),
+        });
+        if (!groupRes.ok) {
+          const err = await groupRes.json().catch(() => ({}));
+          throw new Error(err?.error || `Failed to create group ${targetGroup}`);
+        }
+      }
+
+      const ledgerRes = await fetch("/api/master/ledgers", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          id: `l_${Date.now()}`,
+          code: "",
+          name: cleanName,
+          group: targetGroup,
+          openingBalance: 0,
+          description: "Created from Costing & Margins",
+        }),
+      });
+      if (!ledgerRes.ok) {
+        const err = await ledgerRes.json().catch(() => ({}));
+        throw new Error(err?.error || "Failed to save payable ledger");
+      }
+      const saved = await ledgerRes.json();
+      const savedName = String(saved?.name || cleanName).trim();
+
+      notifyMasterLedgersUpdated(activeComp);
+      setSelectedPayableAccount(savedName);
+      setInputFeePayableAccount(savedName);
+      setNewPayableLedgerName("");
+      setIsQuickCreatePayableOpen(false);
+      toast.success(`Created Payable Account "${savedName}" under ${targetGroup} and selected it!`);
+    } catch (err: any) {
+      toast.error(`Could not create Payable Account: ${err?.message || "Unknown error"}`);
+    } finally {
+      setIsSavingPayableLedger(false);
+    }
+  };
+
   // Landed Fee Row Handlers (strictly from created ledgers under "Shipment Expenses" group)
   const handleAddFeeToLedger = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -564,13 +678,14 @@ function CostingPage({
     }
 
     const newId = `fee-${Date.now()}`;
-    const defaultPayable = selectedPayableAccount || payableLedgers[0]?.name || "";
+    const chosenPayable = String(inputFeePayableAccount || selectedPayableAccount || "").trim();
     setFeeRows((prev) => [
       ...prev,
-      { id: newId, name: matchedLedger.name, amountMvr: amt, payableAccount: defaultPayable },
+      { id: newId, name: matchedLedger.name, amountMvr: amt, payableAccount: chosenPayable },
     ]);
     toast.success(`Added "${matchedLedger.name}" (MVR ${amt.toLocaleString("en-US")}) to Costing Ledger!`);
     setInputFeeAmountMvr("");
+    setInputFeePayableAccount("");
   };
 
   const handleUpdateFeeRow = (id: string, field: "name" | "amountMvr" | "payableAccount", value: any) => {
@@ -1929,55 +2044,135 @@ function CostingPage({
               </div>
 
               {/* Created Payable Account (MVR) Selector for Expenses Transfer */}
-              {payableLedgers.length === 0 ? (
-                <div className="p-3.5 bg-amber-500/10 border border-amber-500/25 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <div className="text-xs font-bold text-foreground">
-                      No Created Payable Account Found in Master Data
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Create a ledger under your <strong>PAYABLE</strong> group in Master Data so shipment expenses can transfer to it in MVR.
-                    </p>
+              <div className="p-3.5 bg-blue-500/5 border border-blue-500/25 rounded-lg space-y-3">
+                {masterLedgersLoading && costingPayableOptions.length === 0 ? (
+                  <div className="text-xs text-muted-foreground font-medium">
+                    Loading created Payable Accounts from Master Data...
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setPage("master-accounts-ledger")}
-                    className="px-3.5 py-2 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs font-bold shrink-0 cursor-pointer transition-colors"
-                  >
-                    + Create Payable Account
-                  </button>
-                </div>
-              ) : (
-                <div className="p-3.5 bg-blue-500/5 border border-blue-500/25 rounded-lg flex flex-col md:flex-row md:items-end justify-between gap-3">
-                  <div className="flex-1 min-w-[220px]">
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-[10px] tabular-nums text-blue-700 dark:text-blue-300 uppercase font-bold">
-                        Created Payable Account for Expenses (MVR)
-                      </label>
+                ) : costingPayableOptions.length === 0 ? (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-bold text-foreground">
+                        No Created Payable Account Found in Master Data
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Create a ledger under <strong>SHIPMENT PAYABLE</strong> or <strong>PAYABLE</strong> so shipment expenses can transfer to it in MVR.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setIsQuickCreatePayableOpen((v) => !v)}
+                        className="px-3.5 py-2 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors"
+                      >
+                        + Create Payable Account
+                      </button>
                       <button
                         type="button"
                         onClick={() => setPage("master-accounts-ledger")}
-                        className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                        className="px-3 py-2 bg-card hover:bg-secondary border border-border text-foreground rounded-lg text-xs font-semibold cursor-pointer transition-colors"
                       >
-                        + Create Payable Ledger
+                        Master Ledgers
                       </button>
                     </div>
-                    <SearchableSelect
-                      value={selectedPayableAccount}
-                      onChange={setSelectedPayableAccount}
-                      options={payableSelectOptions}
-                      placeholder="Select created Payable Account (MVR)..."
-                      emptyText="No payable ledgers match"
-                      ariaLabel="Select Created Payable Account for MVR Expenses"
-                      allowCustom={false}
-                      inputClassName="py-2 text-xs font-bold bg-card"
-                    />
                   </div>
-                  <div className="text-[11px] text-muted-foreground md:max-w-xs leading-snug">
-                    Each MVR expense below debits its <strong>Shipment Expense</strong> ledger and credits this created <strong>Payable Account</strong> in MVR.
+                ) : (
+                  <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+                    <div className="flex-1 min-w-[240px]">
+                      <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
+                        <label className="block text-[10px] tabular-nums text-blue-700 dark:text-blue-300 uppercase font-bold">
+                          Default Created Payable Account for Expenses (MVR) · {costingPayableOptions.length} Available
+                        </label>
+                        <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setIsQuickCreatePayableOpen((v) => !v)}
+                            className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                          >
+                            {isQuickCreatePayableOpen ? "Cancel" : "+ Quick Create Payable Ledger"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPage("master-accounts-ledger")}
+                            className="text-[10px] font-semibold text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
+                          >
+                            Master Ledgers
+                          </button>
+                        </div>
+                      </div>
+                      <SearchableSelect
+                        value={selectedPayableAccount}
+                        onChange={setSelectedPayableAccount}
+                        options={payableSelectOptions}
+                        placeholder={`Choose from ${costingPayableOptions.length} created Payable Accounts (MVR)...`}
+                        emptyText="No created payable account matches"
+                        ariaLabel="Select Created Payable Account for MVR Expenses"
+                        allowCustom={false}
+                        inputClassName="py-2 text-xs font-bold bg-card"
+                      />
+                    </div>
+                    <div className="text-[11px] text-muted-foreground md:max-w-xs leading-snug">
+                      Choose from created <strong>SHIPMENT PAYABLE</strong>, <strong>PAYABLE</strong>, or <strong>SUNDRY CREDITORS</strong> accounts. You can also assign a different Payable Account per expense row below.
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+
+                {isQuickCreatePayableOpen && (
+                  <form
+                    onSubmit={handleQuickCreatePayableLedger}
+                    className="pt-3 border-t border-blue-500/20 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end"
+                  >
+                    <div className="md:col-span-5">
+                      <label className="block text-[10px] uppercase font-bold text-muted-foreground mb-1">
+                        New Payable Ledger Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={newPayableLedgerName}
+                        onChange={(e) => setNewPayableLedgerName(e.target.value)}
+                        placeholder="e.g. PORT CLEARING PAYABLE"
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-card text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
+                      />
+                    </div>
+                    <div className="md:col-span-4">
+                      <label className="block text-[10px] uppercase font-bold text-muted-foreground mb-1">
+                        Parent Payable Group
+                      </label>
+                      <Select
+                        value={newPayableLedgerGroup || payableGroupCandidates[0] || "SHIPMENT PAYABLE"}
+                        onChange={(e) => setNewPayableLedgerGroup(e.target.value)}
+                        className="w-full px-3 py-1.5 border border-border rounded-lg bg-card text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary/30"
+                      >
+                        {(payableGroupCandidates.length > 0
+                          ? payableGroupCandidates
+                          : ["SHIPMENT PAYABLE", "PAYABLE"]
+                        ).map((grpName) => (
+                          <option key={grpName} value={grpName}>
+                            {grpName}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div className="md:col-span-3 flex items-center gap-2">
+                      <button
+                        type="submit"
+                        disabled={isSavingPayableLedger}
+                        className="flex-1 py-1.5 px-3 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors"
+                      >
+                        {isSavingPayableLedger ? "Saving..." : "Save Ledger"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsQuickCreatePayableOpen(false)}
+                        className="py-1.5 px-2.5 bg-secondary hover:bg-secondary/80 border border-border text-foreground rounded-lg text-xs font-semibold cursor-pointer"
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
 
               {/* Single Master Control Input Row (strictly Shipment Expenses ledgers) */}
               {shipmentExpenseLedgers.length === 0 ? (
@@ -2006,7 +2201,7 @@ function CostingPage({
 
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
                     {/* Select Shipment Expense Ledger Dropdown */}
-                    <div className="md:col-span-5">
+                    <div className="md:col-span-4">
                       <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">
                         Shipment Expense Ledger
                       </label>
@@ -2023,13 +2218,34 @@ function CostingPage({
                       </Select>
                     </div>
 
-                    {/* Fee Price in MVR Input */}
-                    <div className="md:col-span-5">
+                    {/* Select Created Payable Account (MVR) for this Expense */}
+                    <div className="md:col-span-4">
                       <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">
-                        Expense Amount (MVR)
+                        Payable Account (MVR)
+                      </label>
+                      <SearchableSelect
+                        value={inputFeePayableAccount || selectedPayableAccount}
+                        onChange={setInputFeePayableAccount}
+                        options={payableSelectOptions}
+                        placeholder={
+                          payableSelectOptions.length === 0
+                            ? "Create Payable Account above"
+                            : "Choose created Payable Account..."
+                        }
+                        emptyText="No created payable account matches"
+                        ariaLabel="Select Payable Account for Shipment Expense"
+                        allowCustom={false}
+                        inputClassName="py-2 text-xs font-bold bg-card shadow-sm"
+                      />
+                    </div>
+
+                    {/* Fee Price in MVR Input */}
+                    <div className="md:col-span-2">
+                      <label className="block text-[10px] tabular-nums text-muted-foreground mb-1 uppercase font-bold">
+                        Amount (MVR)
                       </label>
                       <div className="relative">
-                        <span className="absolute left-3 top-2.5 text-xs tabular-nums text-muted-foreground font-bold">MVR</span>
+                        <span className="absolute left-2.5 top-2.5 text-[11px] tabular-nums text-muted-foreground font-bold">MVR</span>
                         <input
                           type="number"
                           step="0.01"
@@ -2042,7 +2258,7 @@ function CostingPage({
                               handleAddFeeToLedger(e);
                             }
                           }}
-                          className="w-full pl-12 pr-3 py-2 border border-border rounded-lg bg-card text-foreground text-xs tabular-nums font-extrabold focus:outline-none focus:ring-2 focus:ring-primary/30 text-right shadow-sm"
+                          className="w-full pl-11 pr-2.5 py-2 border border-border rounded-lg bg-card text-foreground text-xs tabular-nums font-extrabold focus:outline-none focus:ring-2 focus:ring-primary/30 text-right shadow-sm"
                         />
                       </div>
                     </div>
@@ -2074,7 +2290,7 @@ function CostingPage({
                         <tr>
                           <th className="p-2.5 w-10 text-center">#</th>
                           <th className="p-2.5 min-w-[160px]">Expense Ledger</th>
-                          <th className="p-2.5 min-w-[180px]">Payable Account (MVR)</th>
+                          <th className="p-2.5 min-w-[220px]">Payable Account (MVR)</th>
                           <th className="p-2.5 text-right w-36">Amount (MVR)</th>
                           <th className="p-2.5 text-right w-24">% Base</th>
                           <th className="p-2.5 w-12 text-center">Del</th>
@@ -2095,20 +2311,20 @@ function CostingPage({
                                   className="w-full bg-input-background border border-border focus:border-primary focus:bg-card px-2 py-1 rounded-lg font-semibold text-xs text-foreground focus:outline-none"
                                 />
                               </td>
-                              <td className="p-2.5">
-                                {payableLedgers.length > 0 ? (
-                                  <Select
+                              <td className="p-2.5 min-w-[220px]">
+                                {payableSelectOptions.length > 0 ? (
+                                  <SearchableSelect
                                     value={rowPayable}
-                                    onChange={(e) => handleUpdateFeeRow(fee.id, "payableAccount", e.target.value)}
-                                    className="w-full px-2 py-1 border border-border rounded-lg bg-input-background text-foreground text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-primary"
-                                  >
-                                    <option value="">-- Select Payable Account --</option>
-                                    {payableLedgers.map((pl) => (
-                                      <option key={pl.id} value={pl.name}>
-                                        {pl.name}
-                                      </option>
-                                    ))}
-                                  </Select>
+                                    onChange={(val) => handleUpdateFeeRow(fee.id, "payableAccount", val)}
+                                    options={payableSelectOptions}
+                                    placeholder="Choose created Payable Account..."
+                                    emptyText="No payable account matches"
+                                    ariaLabel={`Select Payable Account for ${fee.name}`}
+                                    allowCustom={false}
+                                    inputClassName={`py-1 text-xs font-semibold ${
+                                      !rowPayable ? "border-amber-500 ring-1 ring-amber-500/30" : ""
+                                    }`}
+                                  />
                                 ) : (
                                   <span className="text-[11px] text-amber-600 font-semibold">Create Payable Ledger</span>
                                 )}
@@ -2228,20 +2444,26 @@ function CostingPage({
                     <div className="pl-6 space-y-1">
                       <div className="flex justify-between gap-2">
                         <span className="text-muted-foreground">Payable Account:</span>
-                        <span className={`font-bold truncate ${selectedPayableAccount ? "text-foreground" : "text-amber-600"}`}>
-                          {(() => {
-                            const uniqueTargets = Array.from(
-                              new Set(
-                                feeRows
-                                  .filter((f) => Number(f.amountMvr) > 0)
-                                  .map((f) => (f.payableAccount || selectedPayableAccount || "").trim())
-                                  .filter(Boolean)
-                              )
-                            );
-                            if (uniqueTargets.length > 1) return `${uniqueTargets.length} Payable Accounts`;
-                            return uniqueTargets[0] || selectedPayableAccount || "Select Payable Account";
-                          })()}
-                        </span>
+                        {(() => {
+                          const uniqueTargets = Array.from(
+                            new Set(
+                              feeRows
+                                .filter((f) => Number(f.amountMvr) > 0)
+                                .map((f) => (f.payableAccount || selectedPayableAccount || "").trim())
+                                .filter(Boolean)
+                            )
+                          );
+                          const displayLabel =
+                            uniqueTargets.length > 1
+                              ? `${uniqueTargets.length} Payable Accounts`
+                              : uniqueTargets[0] || selectedPayableAccount || "Select Payable Account";
+                          const hasTarget = uniqueTargets.length > 0 || Boolean(selectedPayableAccount);
+                          return (
+                            <span className={`font-bold truncate ${hasTarget ? "text-foreground" : "text-amber-600"}`}>
+                              {displayLabel}
+                            </span>
+                          );
+                        })()}
                       </div>
                       <div className="flex justify-between gap-2 font-mono">
                         <span className="text-muted-foreground">Total Expenses:</span>

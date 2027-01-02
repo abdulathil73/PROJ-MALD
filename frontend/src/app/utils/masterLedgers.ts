@@ -335,8 +335,26 @@ export function getLedgerBalanceType(
   }
 
   const groupName = String(ledger.group || ledger.groupName || "").trim();
-  const matchedGroup = groups.find((g) => g.name.toLowerCase() === groupName.toLowerCase());
-  const explicitGroupType = `${matchedGroup?.type || ""} ${matchedGroup?.nature || ""}`.toLowerCase();
+  // Walk parent group chain so nested sub-groups (e.g. SHIPMENT PAYABLE -> PAYABLE -> Liability)
+  // inherit their ancestor's Dr/Cr classification cleanly.
+  const visitedGroups = new Set<string>();
+  let curGroupKey = groupName.toLowerCase();
+  let explicitGroupType = "";
+  let depth = 0;
+  while (curGroupKey && !visitedGroups.has(curGroupKey) && depth < 8) {
+    visitedGroups.add(curGroupKey);
+    depth += 1;
+    const matchedGroup = groups.find((g) => g.name.toLowerCase() === curGroupKey);
+    if (!matchedGroup) break;
+    const stepText = `${matchedGroup.type || ""} ${matchedGroup.nature || ""}`.trim();
+    explicitGroupType = `${explicitGroupType} ${stepText}`.trim().toLowerCase();
+    const nextParent = String(matchedGroup.type || "").trim().toLowerCase();
+    if (nextParent && groups.some((g) => g.name.toLowerCase() === nextParent)) {
+      curGroupKey = nextParent;
+    } else {
+      break;
+    }
+  }
   if (/(asset|expense)/i.test(explicitGroupType)) {
     return "Dr";
   }
@@ -344,7 +362,7 @@ export function getLedgerBalanceType(
     return "Cr";
   }
 
-  const typeText = `${groupName} ${ledger.name || ""}`.toLowerCase();
+  const typeText = `${groupName} ${explicitGroupType} ${ledger.name || ""}`.toLowerCase();
   if (/(liability|liabilities|equity|capital|income|revenue|creditor|payable|sales)/i.test(typeText)) {
     return "Cr";
   }
@@ -1116,9 +1134,7 @@ export function computeMasterGroupReport(params: {
   for (const g of groups) {
     const key = g.name.toLowerCase();
     if (!groupMap.has(key)) {
-      const bType = /(liability|liabilities|equity|capital|income|revenue)/i.test(`${g.type || ""} ${g.nature || ""} ${g.name}`)
-        ? "Cr"
-        : "Dr";
+      const bType = getLedgerBalanceType({ name: g.name, group: g.name }, groups);
       groupMap.set(key, {
         groupName: g.name,
         groupType: g.type || "Asset",

@@ -1624,7 +1624,10 @@ export default function MasterConsoleView({
         const res = await fetch("/api/master/groups", { method: "POST", headers: masterHeaders, body: JSON.stringify(newGroup) });
         if (!res.ok) { const e = await res.json().catch(() => ({})); toast.error(`Failed to save group: ${e?.error || res.statusText}`); return; }
         const saved = await res.json();
-        setGroups(prev => [...prev, saved]);
+        const nextGroups = [...groups, saved];
+        setGroups(nextGroups);
+        setStoredScoped("master_groups", nextGroups);
+        notifyMasterLedgersUpdated(activeCompanyId);
         toast.success(`Group "${saved.name}" saved to PostgreSQL!`);
         setGroupForm({ code: "", name: "", type: "Asset", description: "" });
       } else if (effectiveSubPage === "master-accounts-ledger") {
@@ -1632,7 +1635,10 @@ export default function MasterConsoleView({
         const res = await fetch("/api/master/ledgers", { method: "POST", headers: masterHeaders, body: JSON.stringify(newLedger) });
         if (!res.ok) { const e = await res.json().catch(() => ({})); toast.error(`Failed to save ledger: ${e?.error || res.statusText}`); return; }
         const saved = await res.json();
-        setLedgers(prev => [...prev, saved]);
+        const nextLedgers = [...ledgers, saved];
+        setLedgers(nextLedgers);
+        setStoredScoped("master_ledgers", nextLedgers);
+        notifyMasterLedgersUpdated(activeCompanyId);
         toast.success(`Ledger "${saved.name}" saved to PostgreSQL!`);
         setLedgerForm({ code: "", name: "", group: groups[0]?.name || "", openingBalance: 0, description: "" });
       } else if (effectiveSubPage === "master-accounts-customer") {
@@ -1837,6 +1843,7 @@ export default function MasterConsoleView({
         const nextGroups = groups.map(x => x.id === selectedId ? saved : x);
         setGroups(nextGroups);
         setStoredScoped("master_groups", nextGroups);
+        notifyMasterLedgersUpdated(activeCompanyId);
         toast.success(`Group "${saved.name}" updated in PostgreSQL.`);
         setGroupForm({ code: "", name: "", type: "Asset", description: "" });
       } else if (effectiveSubPage === "master-accounts-ledger") {
@@ -2069,11 +2076,17 @@ export default function MasterConsoleView({
     const delHeaders = { "X-Company-Id": activeCompanyId };
     if (effectiveSubPage === "master-accounts-groups") {
       await fetch(`/api/master/groups/${encodeURIComponent(selectedId)}`, { method: "DELETE", headers: delHeaders }).catch(() => {});
-      setGroups(prev => prev.filter(x => x.id !== selectedId));
+      const nextGroups = groups.filter(x => x.id !== selectedId);
+      setGroups(nextGroups);
+      setStoredScoped("master_groups", nextGroups);
+      notifyMasterLedgersUpdated(activeCompanyId);
       toast.success("Group removed from PostgreSQL.");
     } else if (effectiveSubPage === "master-accounts-ledger") {
       await fetch(`/api/master/ledgers/${encodeURIComponent(selectedId)}`, { method: "DELETE", headers: delHeaders }).catch(() => {});
-      setLedgers(prev => prev.filter(x => x.id !== selectedId));
+      const nextLedgers = ledgers.filter(x => x.id !== selectedId);
+      setLedgers(nextLedgers);
+      setStoredScoped("master_ledgers", nextLedgers);
+      notifyMasterLedgersUpdated(activeCompanyId);
       toast.success("Ledger account erased from PostgreSQL.");
     } else if (effectiveSubPage === "master-accounts-customer") {
       if (onDeleteCustomer) {

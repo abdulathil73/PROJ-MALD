@@ -7,6 +7,8 @@ import {
   buildCostingAccountTransferVouchers,
   computeInwardCostingSummary,
   computeInvoiceValueInUsd,
+  getCostingPayableAccountOptions,
+  getPayableGroupCandidates,
   getPayableLedgers,
   getSupplierAccountOptions,
   matchSupplierNameToAccount,
@@ -337,4 +339,160 @@ test("vouchers.routes.ts preserves USD metadata on journal vouchers and restrict
     routeSrc.includes('const isSettlementVoucher = type === "payment" || type === "receipt"'),
     "vouchers.routes.ts must only call applyPaymentToEntryByRef for payment/receipt vouchers"
   );
+});
+
+test("getPayableLedgers walks nested SHIPMENT PAYABLE -> PAYABLE -> Liability parent groups and includes user-reassigned payable ledgers", () => {
+  const nestedGroups: MasterGroupRecord[] = [
+    { id: "g_pay", name: "PAYABLE", type: "Liability" },
+    { id: "g_ship_pay", name: "SHIPMENT PAYABLE", type: "PAYABLE" },
+    { id: "g_agents", name: "PORT CLEARING AGENTS", type: "SHIPMENT PAYABLE" },
+    { id: "g_cred", name: "SUNDRY CREDITORS", type: "Liability" },
+    { id: "g_debt", name: "SUNDRY DEBTORS", type: "Asset" },
+    { id: "g_dir", name: "DIRECT EXPENSES", type: "Expense" },
+    { id: "g_ship_exp", name: "SHIPMENT EXPENSES", type: "DIRECT EXPENSES" },
+  ];
+  const ledgers: MasterLedgerRecord[] = [
+    { id: "l_gst", name: "GST PAYABLE", group: "PAYABLE" },
+    { id: "l_gen", name: "UTILITIES PAYABLE", group: "PAYABLE" },
+    { id: "l_port_agent", name: "MALE PORT CLEARANCE", group: "PORT CLEARING AGENTS" },
+    {
+      id: "l_supp_moved",
+      name: "MALDIVES PORT LIMITED",
+      group: "SHIPMENT PAYABLE",
+      partyType: "supplier",
+      partyId: "supp_mpl",
+      partyName: "MALDIVES PORT LIMITED",
+    },
+    {
+      id: "l_supp_cred",
+      name: "AKJ PLUS GENERAL TRADING LLC",
+      group: "SUNDRY CREDITORS",
+      partyType: "supplier",
+      partyId: "supp_akj",
+      partyName: "AKJ PLUS GENERAL TRADING LLC",
+    },
+    { id: "l_customs_exp", name: "CUSTOMS CHARGES", group: "SHIPMENT EXPENSES" },
+  ];
+
+  const payables = getPayableLedgers(ledgers, nestedGroups);
+  assert.deepEqual(
+    payables.map((l) => l.name),
+    ["MALDIVES PORT LIMITED", "MALE PORT CLEARANCE", "UTILITIES PAYABLE", "GST PAYABLE"]
+  );
+  assert.deepEqual(getPayableGroupCandidates(nestedGroups), [
+    "SHIPMENT PAYABLE",
+    "PAYABLE",
+    "PORT CLEARING AGENTS",
+    "SUNDRY CREDITORS",
+  ]);
+});
+
+test("getCostingPayableAccountOptions surfaces SHIPMENT PAYABLE, PAYABLE, MVR & USD SUNDRY CREDITORS, and GST PAYABLE last (never empty or GST-only)", () => {
+  const citySalesGroups: MasterGroupRecord[] = [
+    { id: "g1", name: "BANK ACCOUNTS", type: "Asset" },
+    { id: "g2", name: "CASH ACCOUNT", type: "Asset" },
+    { id: "g3", name: "DIRECT EXPENSES", type: "Expense" },
+    { id: "g4", name: "PAYABLE", type: "Liability" },
+    { id: "g5", name: "RECIVABLE", type: "Asset" },
+    { id: "g6", name: "SHIPMENT EXPENSES", type: "DIRECT EXPENSES" },
+    { id: "g7", name: "SHIPMENT PAYABLE", type: "PAYABLE" },
+    { id: "g8", name: "SUNDRY CREDITORS", type: "Liability" },
+    { id: "g9", name: "SUNDRY DEBTORS", type: "Asset" },
+  ];
+  const citySalesLedgers: MasterLedgerRecord[] = [
+    { id: "l_bml", name: "BANK OF MALDIVES-MVR", group: "BANK ACCOUNTS" },
+    { id: "l_cash", name: "SALES CASH", group: "CASH ACCOUNT" },
+    { id: "l_gst", name: "GST PAYABLE", group: "PAYABLE" },
+    { id: "l_ship_p", name: "PORT CHARGES PAYABLE", group: "SHIPMENT PAYABLE" },
+    { id: "l_exp", name: "CUSTOMS CHARGES", group: "SHIPMENT EXPENSES" },
+    { id: "l_cust", name: "L L CAFE", group: "SUNDRY DEBTORS", partyType: "customer", partyName: "L L CAFE" },
+    { id: "l_s1", name: "AKJ PLUS GENERAL TRADING LLC", group: "SUNDRY CREDITORS", partyType: "supplier", partyId: "s1", partyName: "AKJ PLUS GENERAL TRADING LLC" },
+    { id: "l_s2", name: "MALDIVES CUSTOMS SERVICE", group: "SUNDRY CREDITORS", partyType: "supplier", partyId: "s2", partyName: "MALDIVES CUSTOMS SERVICE" },
+    { id: "l_s3", name: "MALDIVES PORT LIMITED", group: "SUNDRY CREDITORS", partyType: "supplier", partyId: "s3", partyName: "MALDIVES PORT LIMITED" },
+    { id: "l_s4", name: "MIDSEA SHIPPING LINE COMPANY", group: "SUNDRY CREDITORS", partyType: "supplier", partyId: "s4", partyName: "MIDSEA SHIPPING LINE COMPANY" },
+  ];
+  const citySalesSuppliers: any[] = [
+    { id: "s1", name: "AKJ PLUS GENERAL TRADING LLC", currency: "USD" },
+    { id: "s2", name: "MALDIVES CUSTOMS SERVICE", currency: "MVR" },
+    { id: "s3", name: "MALDIVES PORT LIMITED", currency: "MVR" },
+    { id: "s4", name: "MIDSEA SHIPPING LINE COMPANY", currency: "MVR" },
+  ];
+
+  const options = getCostingPayableAccountOptions(citySalesLedgers, citySalesGroups, citySalesSuppliers);
+  assert.deepEqual(
+    options.map((o) => o.ledgerName),
+    [
+      "PORT CHARGES PAYABLE",
+      "MALDIVES CUSTOMS SERVICE",
+      "MALDIVES PORT LIMITED",
+      "MIDSEA SHIPPING LINE COMPANY",
+      "AKJ PLUS GENERAL TRADING LLC",
+      "GST PAYABLE",
+    ]
+  );
+  assert.equal(options[0].category, "shipment_payable");
+  assert.equal(options[1].category, "creditor");
+  assert.equal(options[1].currency, "MVR");
+  assert.equal(options[4].currency, "USD");
+  assert.equal(options[5].category, "gst_payable");
+
+  // Even when SHIPMENT PAYABLE has 0 ledgers (only GST PAYABLE + SUNDRY CREDITORS), all MVR/USD creditors remain selectable ahead of GST PAYABLE
+  const withoutShipPayable = getCostingPayableAccountOptions(
+    citySalesLedgers.filter((l) => l.id !== "l_ship_p"),
+    citySalesGroups,
+    citySalesSuppliers
+  );
+  assert.equal(withoutShipPayable[0].ledgerName, "MALDIVES CUSTOMS SERVICE");
+  assert.equal(withoutShipPayable[withoutShipPayable.length - 1].ledgerName, "GST PAYABLE");
+
+  // Zero hardcoded defaults when nothing is created
+  assert.deepEqual(getCostingPayableAccountOptions([], citySalesGroups, []), []);
+
+  // Verify MVR expense transfer to a selected SUNDRY CREDITORS vendor (e.g. MALDIVES CUSTOMS SERVICE) posts accurately in MVR
+  const plan = buildCostingAccountTransferVouchers({
+    date: "2027-01-02",
+    costingRef: "COST-901001",
+    supplierAccount: "AKJ PLUS GENERAL TRADING LLC",
+    selectedCurrency: "USD",
+    baseForeignValue: 1000,
+    basePurchaseMvr: 15420,
+    usdToMvrRate: 15.42,
+    feeRows: [
+      { id: "f1", name: "CUSTOMS CHARGES", amountMvr: 4200, payableAccount: "MALDIVES CUSTOMS SERVICE" },
+      { id: "f2", name: "WHARFAGE&HANDLING CHARGES", amountMvr: 1800, payableAccount: "MALDIVES PORT LIMITED" },
+    ],
+    defaultPayableAccount: "",
+  });
+  assert.deepEqual(plan.missingPayableExpenses, []);
+  assert.equal(plan.expensesMvrTotal, 6000);
+  assert.equal(plan.vouchers.length, 3);
+  assert.equal(plan.vouchers[1].creditAccount, "MALDIVES CUSTOMS SERVICE");
+  assert.equal(plan.vouchers[1].currency, "MVR");
+  assert.equal(plan.vouchers[2].creditAccount, "MALDIVES PORT LIMITED");
+  assert.equal(plan.vouchers[2].currency, "MVR");
+
+  const persisted = plan.vouchers.map((p, idx) =>
+    rowToVoucher({
+      id: `vc_${idx}`,
+      voucher_no: `JRN-270102-000${idx + 1}`,
+      type: p.type,
+      date: p.date,
+      debit_account: p.debitAccount,
+      credit_account: p.creditAccount,
+      amount: p.amount,
+      mode: p.mode,
+      reference_no: p.referenceNo,
+      narration: p.narration,
+      extra: pickExtra({ id: `vc_${idx}`, ...p }, VOUCHER_KNOWN_KEYS),
+    })
+  );
+  const customsStmt = computeMasterLedgerStatement({
+    ledger: citySalesLedgers.find((l) => l.name === "MALDIVES CUSTOMS SERVICE"),
+    groups: citySalesGroups,
+    entries: [],
+    vouchers: persisted,
+  });
+  assert.equal(customsStmt.balanceType, "Cr");
+  assert.equal(customsStmt.hasUsdTransactions, false);
+  assert.equal(customsStmt.closingBalance, 4200);
 });

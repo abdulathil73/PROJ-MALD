@@ -23,6 +23,19 @@ export interface CostingFeeRow {
   payableAccount?: string;
 }
 
+export interface CostingPayableAccountOption {
+  /** Exact Master Ledger name (e.g. "PORT CLEARING PAYABLE" or "MALDIVES PORT LIMITED") */
+  ledgerName: string;
+  /** Master Account Group name (e.g. "SHIPMENT PAYABLE", "PAYABLE", "SUNDRY CREDITORS") */
+  groupName: string;
+  /** Priority tier for Costing & Margins payable dropdown ordering */
+  category: "shipment_payable" | "payable" | "creditor" | "gst_payable";
+  /** Optional currency tag (e.g. "MVR" or "USD") for creditor accounts */
+  currency?: string;
+  /** Search keywords for instant type-to-filter */
+  keywords: string;
+}
+
 export interface SupplierAccountOption {
   /** Exact Master Ledger name (e.g. "AKJ PLUS GENERAL TRADING LLC" or "F&B EVENING STORE PVT LTD (Supplier)") */
   ledgerName: string;
@@ -158,8 +171,64 @@ export function matchPdfItemToCreatedProduct(
   return { matchedProduct: null, score: Number(bestScore.toFixed(3)) };
 }
 
+function buildGroupMetaMap(groups: MasterGroupRecord[] = []): Map<string, MasterGroupRecord> {
+  const map = new Map<string, MasterGroupRecord>();
+  for (const g of groups || []) {
+    if (!g || !g.name) continue;
+    map.set(g.name.trim().toLowerCase(), g);
+    if (g.id) map.set(String(g.id).trim().toLowerCase(), g);
+    if (g.code) map.set(String(g.code).trim().toLowerCase(), g);
+  }
+  return map;
+}
+
 /**
- * Returns ONLY the user-created Account Ledgers belonging to the "Shipment Expenses" group.
+ * Walks a group's parent chain (because sub-groups like "SHIPMENT PAYABLE" store their
+ * parent group name in `group.type`, e.g. `type: "PAYABLE"` -> `PAYABLE.type: "Liability"`).
+ */
+function resolveGroupChain(
+  groupVal: string,
+  groupMetaByKey: Map<string, MasterGroupRecord>
+): {
+  names: string[];
+  types: string[];
+  directGroup: MasterGroupRecord | undefined;
+} {
+  const names: string[] = [];
+  const types: string[] = [];
+  const visited = new Set<string>();
+  let curKey = String(groupVal || "").trim().toLowerCase();
+  const directGroup = curKey ? groupMetaByKey.get(curKey) : undefined;
+
+  if (groupVal.trim()) {
+    names.push(groupVal.trim());
+  }
+
+  let depth = 0;
+  while (curKey && !visited.has(curKey) && depth < 8) {
+    visited.add(curKey);
+    depth += 1;
+    const grp = groupMetaByKey.get(curKey);
+    if (!grp) break;
+    if (grp.name && !names.some((n) => n.toLowerCase() === grp.name.trim().toLowerCase())) {
+      names.push(grp.name.trim());
+    }
+    if (grp.type) types.push(String(grp.type).trim());
+    if (grp.nature) types.push(String(grp.nature).trim());
+    const nextParentKey = String(grp.type || "").trim().toLowerCase();
+    if (nextParentKey && groupMetaByKey.has(nextParentKey)) {
+      curKey = nextParentKey;
+    } else {
+      break;
+    }
+  }
+
+  return { names, types, directGroup };
+}
+
+/**
+ * Returns ONLY the user-created Account Ledgers belonging to the "Shipment Expenses" group
+ * (including any sub-group created under "Shipment Expenses").
  * Zero hardcoded / pre-seeded expense categories.
  */
 export function getShipmentExpenseLedgers(
@@ -171,11 +240,15 @@ export function getShipmentExpenseLedgers(
     return key === "shipment expenses" || key === "shipment expense";
   };
 
+  const groupMetaByKey = buildGroupMetaMap(groups);
   const shipmentGroupIds = new Set<string>();
   for (const g of groups || []) {
-    if (g && isShipmentExpenseGroupName(g.name)) {
+    if (!g) continue;
+    const chain = resolveGroupChain(g.name, groupMetaByKey);
+    if (chain.names.some((n) => isShipmentExpenseGroupName(n)) || chain.types.some((t) => isShipmentExpenseGroupName(t))) {
       if (g.id) shipmentGroupIds.add(String(g.id).trim().toLowerCase());
       if (g.code) shipmentGroupIds.add(String(g.code).trim().toLowerCase());
+      if (g.name) shipmentGroupIds.add(String(g.name).trim().toLowerCase());
     }
   }
 
@@ -289,9 +362,10 @@ function roundCost2(n: number): number {
 }
 
 /**
- * Returns ONLY user-created Payable / Current Liability ledgers from Master Data
- * (e.g., ledgers created under the "PAYABLE" group, Accounts Payable, Expenses Payable,
- * or Liability groups). Excludes Bank/Cash, Sundry Debtors, Sundry Creditors (Suppliers),
+ * Returns ONLY user-created dedicated Payable / Current Liability ledgers from Master Data
+ * (e.g., ledgers created under "SHIPMENT PAYABLE", "PAYABLE", sub-groups under "PAYABLE",
+ * Accounts Payable, Expenses Payable, or Liability groups).
+ * Excludes Bank/Cash, Sundry Debtors, Sundry Creditors (unless explicitly moved to a Payable group),
  * and Shipment Expenses. Zero hardcoded defaults.
  */
 export function getPayableLedgers(
@@ -302,13 +376,7 @@ export function getPayableLedgers(
     getShipmentExpenseLedgers(ledgers, groups).map((l) => l.name.trim().toLowerCase())
   );
 
-  const groupMetaByKey = new Map<string, MasterGroupRecord>();
-  for (const g of groups || []) {
-    if (!g || !g.name) continue;
-    groupMetaByKey.set(g.name.trim().toLowerCase(), g);
-    if (g.id) groupMetaByKey.set(String(g.id).trim().toLowerCase(), g);
-    if (g.code) groupMetaByKey.set(String(g.code).trim().toLowerCase(), g);
-  }
+  const groupMetaByKey = buildGroupMetaMap(groups);
 
   const seen = new Set<string>();
   const matched: MasterLedgerRecord[] = [];
@@ -321,23 +389,32 @@ export function getPayableLedgers(
     if (shipmentExpenseNames.has(nameLower)) continue;
     if (isBankOrCashLedgerRecord(l)) continue;
 
-    const role = resolveConnectedLedgerRole(l, groups);
-    if (role === "sundry_debtor" || role === "sundry_creditor") continue;
-    if (l.partyType === "customer" || l.partyType === "supplier") continue;
-
     const groupVal = String(l.group ?? l.groupName ?? "").trim();
-    const groupLower = groupVal.toLowerCase();
-    const matchedGroup = groupMetaByKey.get(groupLower);
-    const groupTypeText = `${matchedGroup?.type || ""} ${matchedGroup?.nature || ""}`.toLowerCase();
-    const groupNameText = `${matchedGroup?.name || groupVal}`.toLowerCase();
+    const chain = resolveGroupChain(groupVal, groupMetaByKey);
+    const directGroupText = `${chain.directGroup?.name || groupVal}`.toLowerCase();
+    const fullGroupNamesText = chain.names.join(" ").toLowerCase();
+    const fullGroupTypesText = chain.types.join(" ").toLowerCase();
 
-    if (/\b(sundry\s*creditors?|sundry\s*debtors?|receivable|recivable)\b/i.test(groupNameText)) {
+    if (/\b(sundry\s*creditors?|sundry\s*debtors?|receivable|recivable)\b/i.test(directGroupText)) {
       continue;
     }
 
-    const isPayableGroup =
-      /\b(payable|payables|liabilit|accrued)\b/i.test(groupNameText) ||
-      /\bliabilit/i.test(groupTypeText);
+    const isExplicitPayableGroup =
+      /\b(payable|payables|accrued)\b/i.test(fullGroupNamesText) ||
+      /\b(payable|payables|accrued)\b/i.test(fullGroupTypesText);
+    const isLiabilityGroup =
+      /\bliabilit/i.test(fullGroupNamesText) || /\bliabilit/i.test(fullGroupTypesText);
+    const isPayableGroup = isExplicitPayableGroup || isLiabilityGroup;
+
+    // Exclude auto-linked customer/supplier party ledgers unless the user explicitly placed them in a Payable group
+    const role = resolveConnectedLedgerRole(l, groups);
+    if (!isExplicitPayableGroup) {
+      if (role === "sundry_debtor" || role === "sundry_creditor") continue;
+      if (l.partyType === "customer" || l.partyType === "supplier") continue;
+    } else if (role === "sundry_debtor" || l.partyType === "customer") {
+      continue;
+    }
+
     const isPayableName = /\bpayable\b/i.test(nameLower);
 
     if (!isPayableGroup && !isPayableName) continue;
@@ -346,13 +423,148 @@ export function getPayableLedgers(
     matched.push(l);
   }
 
-  // Sort dedicated expense/general payable accounts first; place GST PAYABLE after them
+  // Sort SHIPMENT PAYABLE first, then other dedicated payable accounts, then GST PAYABLE last
+  const rankLedger = (l: MasterLedgerRecord): number => {
+    if (resolveConnectedLedgerRole(l, groups) === "gst_payable") return 2;
+    const gVal = String(l.group ?? l.groupName ?? "").trim();
+    const chain = resolveGroupChain(gVal, groupMetaByKey);
+    if (chain.names.some((n) => /\bshipment\s*payable\b/i.test(n))) return 0;
+    return 1;
+  };
+
   return matched.sort((a, b) => {
-    const aIsGst = resolveConnectedLedgerRole(a, groups) === "gst_payable" ? 1 : 0;
-    const bIsGst = resolveConnectedLedgerRole(b, groups) === "gst_payable" ? 1 : 0;
-    if (aIsGst !== bIsGst) return aIsGst - bIsGst;
+    const ra = rankLedger(a);
+    const rb = rankLedger(b);
+    if (ra !== rb) return ra - rb;
     return a.name.localeCompare(b.name);
   });
+}
+
+/**
+ * Returns ALL created Payable Account options selectable in Costing & Margins for MVR
+ * shipment expense transfers:
+ * 1. Dedicated ledgers under SHIPMENT PAYABLE (and its sub-groups)
+ * 2. Dedicated ledgers under PAYABLE / Liability groups (excluding GST PAYABLE)
+ * 3. Created Creditor / Vendor Payable accounts under SUNDRY CREDITORS (MVR vendors first, then USD/other)
+ * 4. GST PAYABLE (last, so it is never forced as the default for shipment charges)
+ *
+ * Strictly excludes Bank/Cash, Sundry Debtors (Customers), Receivable, and Shipment Expenses.
+ * Zero hardcoded defaults.
+ */
+export function getCostingPayableAccountOptions(
+  ledgers: MasterLedgerRecord[] = [],
+  groups: MasterGroupRecord[] = [],
+  suppliers: Supplier[] = []
+): CostingPayableAccountOption[] {
+  const groupMetaByKey = buildGroupMetaMap(groups);
+  const seen = new Set<string>();
+  const options: CostingPayableAccountOption[] = [];
+
+  // 1. Dedicated Payable ledgers (SHIPMENT PAYABLE, PAYABLE, Liabilities, GST PAYABLE)
+  const dedicatedPayables = getPayableLedgers(ledgers, groups);
+  for (const l of dedicatedPayables) {
+    const name = l.name.trim();
+    const key = name.toLowerCase();
+    if (!name || seen.has(key)) continue;
+    seen.add(key);
+
+    const groupName = String(l.group || l.groupName || "PAYABLE").trim() || "PAYABLE";
+    const chain = resolveGroupChain(groupName, groupMetaByKey);
+    const isGst = resolveConnectedLedgerRole(l, groups) === "gst_payable";
+    const isShipmentPayable = chain.names.some((n) => /\bshipment\s*payable\b/i.test(n));
+    const category: CostingPayableAccountOption["category"] = isGst
+      ? "gst_payable"
+      : isShipmentPayable
+      ? "shipment_payable"
+      : "payable";
+
+    options.push({
+      ledgerName: name,
+      groupName,
+      category,
+      keywords: `${name} ${groupName} ${chain.names.join(" ")} payable mvr`.trim(),
+    });
+  }
+
+  // 2. Created Creditor / Vendor Payable accounts (SUNDRY CREDITORS)
+  const creditorOptions = getSupplierAccountOptions(suppliers, ledgers, groups);
+  for (const c of creditorOptions) {
+    const name = c.ledgerName.trim();
+    const key = name.toLowerCase();
+    if (!name || seen.has(key)) continue;
+    seen.add(key);
+
+    const curr = String(c.currency || "").trim().toUpperCase() || undefined;
+    options.push({
+      ledgerName: name,
+      groupName: c.groupName || "SUNDRY CREDITORS",
+      category: "creditor",
+      currency: curr,
+      keywords: `${name} ${c.supplierName} ${c.groupName || "SUNDRY CREDITORS"} ${curr || ""} payable creditor vendor`.trim(),
+    });
+  }
+
+  const tierOrder: Record<CostingPayableAccountOption["category"], number> = {
+    shipment_payable: 0,
+    payable: 1,
+    creditor: 2,
+    gst_payable: 3,
+  };
+
+  return options.sort((a, b) => {
+    const ta = tierOrder[a.category];
+    const tb = tierOrder[b.category];
+    if (ta !== tb) return ta - tb;
+    if (a.category === "creditor" && b.category === "creditor") {
+      // Surface MVR local port/customs/shipping creditors ahead of USD overseas suppliers for MVR expenses
+      const aMvr = a.currency === "MVR" ? 0 : 1;
+      const bMvr = b.currency === "MVR" ? 0 : 1;
+      if (aMvr !== bMvr) return aMvr - bMvr;
+    }
+    return a.ledgerName.localeCompare(b.ledgerName);
+  });
+}
+
+/**
+ * Returns user-created Payable / Liability account group names suitable as Parent Group
+ * when quick-creating a new Payable Ledger (prioritizing SHIPMENT PAYABLE, then PAYABLE).
+ */
+export function getPayableGroupCandidates(groups: MasterGroupRecord[] = []): string[] {
+  const groupMetaByKey = buildGroupMetaMap(groups);
+  const found: Array<{ name: string; rank: number }> = [];
+  const seen = new Set<string>();
+
+  for (const g of groups || []) {
+    if (!g || !g.name) continue;
+    const name = g.name.trim();
+    const key = name.toLowerCase();
+    if (!name || seen.has(key)) continue;
+    if (/\b(sundry\s*debtors?|receivable|recivable|bank|cash|expense)\b/i.test(key)) continue;
+
+    const chain = resolveGroupChain(name, groupMetaByKey);
+    const fullNames = chain.names.join(" ").toLowerCase();
+    const fullTypes = chain.types.join(" ").toLowerCase();
+    const isPayableOrLiability =
+      /\b(payables?|liabilit(?:y|ies)|accrued|creditors?)\b/i.test(fullNames) ||
+      /\b(payables?|liabilit(?:y|ies)|accrued)\b/i.test(fullTypes);
+    if (!isPayableOrLiability) continue;
+
+    seen.add(key);
+    const rank = /\bshipment\s*payable\b/i.test(key)
+      ? 0
+      : /^payables?$/i.test(key)
+      ? 1
+      : /\bpayable\b/i.test(key)
+      ? 2
+      : /\bsundry\s*creditors?\b/i.test(key)
+      ? 4
+      : 3;
+    found.push({ name, rank });
+  }
+
+  return found
+    .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.name.localeCompare(b.name)))
+    .map((x) => x.name);
 }
 
 /**

@@ -202,7 +202,36 @@ router.put("/ledgers/:id", async (req, res) => {
     const name = String(req.body?.name || "").trim();
     if (!name) return res.status(400).json({ error: "Ledger name is required." });
     const { id: _id, code = "", group = "", group_name = "", openingBalance = 0, description = "", ...extra } = req.body || {};
-    const grp = String(group || group_name || "");
+    const grp = String(group || group_name || "").trim();
+
+    // Preserve existing party metadata (partyType/partyId/partyName/autoLinked) and mark customGroup
+    // when the user explicitly reassigns a party ledger to another group (e.g. SHIPMENT PAYABLE / PAYABLE).
+    const existingRes = await pool.query(`SELECT group_name, extra FROM account_ledgers WHERE id = $1`, [id]);
+    const existingRow = existingRes.rows[0];
+    const existingExtra =
+      existingRow?.extra && typeof existingRow.extra === "object" ? existingRow.extra : {};
+    const mergedExtra: Record<string, any> = {
+      ...existingExtra,
+      ...extra,
+    };
+    const isPartyLedger =
+      id.startsWith("l_supp_") ||
+      id.startsWith("l_cust_") ||
+      mergedExtra.partyType === "supplier" ||
+      mergedExtra.partyType === "customer";
+    if (isPartyLedger && grp) {
+      const defaultPartyGroup =
+        mergedExtra.partyType === "customer" || id.startsWith("l_cust_")
+          ? "sundry debtors"
+          : "sundry creditors";
+      const grpLower = grp.toLowerCase();
+      if (grpLower !== defaultPartyGroup) {
+        mergedExtra.customGroup = true;
+      } else {
+        delete mergedExtra.customGroup;
+      }
+    }
+
     const { rows } = await pool.query(
       `INSERT INTO account_ledgers (id, code, name, group_name, opening_balance, description, extra)
        VALUES ($1,$2,$3,$4,$5,$6,$7)
@@ -210,7 +239,7 @@ router.put("/ledgers/:id", async (req, res) => {
          code = EXCLUDED.code, name = EXCLUDED.name, group_name = EXCLUDED.group_name,
          opening_balance = EXCLUDED.opening_balance, description = EXCLUDED.description, extra = EXCLUDED.extra
        RETURNING *`,
-      [id, String(code), name, grp, Number(openingBalance || 0), String(description), JSON.stringify(extra)]
+      [id, String(code), name, grp, Number(openingBalance || 0), String(description), JSON.stringify(mergedExtra)]
     );
     res.json(rowToLedger(rows[0]));
   } catch (err: any) {

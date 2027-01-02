@@ -417,9 +417,27 @@ describe("All 9 Feature <-> Ledger Connections", () => {
     assert.equal(ledgersTable.find((l) => l.id === buildPartyLedgerId("supplier", "s1"))?.name, "F&B EVENING STORE PVT LTD (Supplier)");
     assert.equal(ledgersTable.find((l) => l.id === buildPartyLedgerId("supplier", "s2"))?.group_name, SUNDRY_CREDITORS_GROUP);
 
-    // Rename supplier
+    // Custom user group reassignment (e.g. moving a supplier ledger to SHIPMENT PAYABLE) MUST be preserved across syncAllPartyLedgers & upsertPartyLedger
+    const s2Row = ledgersTable.find((l) => l.id === buildPartyLedgerId("supplier", "s2"));
+    assert.ok(s2Row);
+    s2Row.group_name = "SHIPMENT PAYABLE";
+    s2Row.extra = { ...s2Row.extra, customGroup: true };
+
+    await syncAllPartyLedgers(mockClient);
+    assert.equal(
+      ledgersTable.find((l) => l.id === buildPartyLedgerId("supplier", "s2"))?.group_name,
+      "SHIPMENT PAYABLE",
+      "syncAllPartyLedgers must preserve customGroup reassigned by the user"
+    );
+
+    // Rename supplier (still preserves customGroup)
     await upsertPartyLedger("supplier", { id: "s2", name: "MWI TRADERS PVT LTD", oldName: "MWI TRADERS" }, mockClient);
     assert.equal(ledgersTable.find((l) => l.id === buildPartyLedgerId("supplier", "s2"))?.name, "MWI TRADERS PVT LTD");
+    assert.equal(
+      ledgersTable.find((l) => l.id === buildPartyLedgerId("supplier", "s2"))?.group_name,
+      "SHIPMENT PAYABLE",
+      "upsertPartyLedger must preserve customGroup reassigned by the user"
+    );
 
     // Delete supplier
     await deletePartyLedger("supplier", "s2", mockClient);

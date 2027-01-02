@@ -125,6 +125,10 @@ export async function upsertPartyLedger(
   const displayName = resolveLedgerDisplayName(partyName, partyType, targetId, allLedgers);
   const existingExtra =
     bySameGroupName?.extra && typeof bySameGroupName.extra === "object" ? bySameGroupName.extra : {};
+  // Preserve any custom group explicitly chosen by the user in Account Ledgers (e.g., SHIPMENT PAYABLE / PAYABLE)
+  const existingGroupTrim = String(bySameGroupName?.group_name || "").trim();
+  const effectiveGroupName =
+    existingExtra.customGroup === true && existingGroupTrim ? existingGroupTrim : groupName;
   const nextExtra = {
     ...existingExtra,
     partyType,
@@ -150,7 +154,7 @@ export async function upsertPartyLedger(
       targetId,
       partyType === "customer" ? "CUST" : "SUPP",
       displayName,
-      groupName,
+      effectiveGroupName,
       Number(bySameGroupName?.opening_balance || 0),
       description,
       JSON.stringify(nextExtra),
@@ -303,6 +307,10 @@ export async function syncAllPartyLedgers(client: Queryable = pool): Promise<voi
       : partyName;
 
     const existingExtra = existing?.extra && typeof existing.extra === "object" ? existing.extra : {};
+    // Preserve custom group assignment if the user manually moved this ledger (e.g., to SHIPMENT PAYABLE / PAYABLE)
+    const existingGroupTrim = String(existing?.group_name || "").trim();
+    const effectiveGroupName =
+      existingExtra.customGroup === true && existingGroupTrim ? existingGroupTrim : groupName;
     const nextExtra = {
       ...existingExtra,
       partyType,
@@ -320,7 +328,7 @@ export async function syncAllPartyLedgers(client: Queryable = pool): Promise<voi
     const unchanged =
       Boolean(existing) &&
       String(existing.name || "") === displayName &&
-      String(existing.group_name || "") === groupName &&
+      String(existing.group_name || "") === effectiveGroupName &&
       String(existing.description || "") === description &&
       existingExtra.partyType === partyType &&
       existingExtra.partyId === partyId &&
@@ -330,7 +338,7 @@ export async function syncAllPartyLedgers(client: Queryable = pool): Promise<voi
     const virtualRow = {
       id: targetId,
       name: displayName,
-      group_name: groupName,
+      group_name: effectiveGroupName,
       opening_balance: Number(existing?.opening_balance || 0),
       description,
       extra: nextExtra,
@@ -342,7 +350,7 @@ export async function syncAllPartyLedgers(client: Queryable = pool): Promise<voi
         id: targetId,
         code: partyType === "customer" ? "CUST" : "SUPP",
         name: displayName,
-        groupName,
+        groupName: effectiveGroupName,
         openingBalance: Number(existing?.opening_balance || 0),
         description,
         extraJson: JSON.stringify(nextExtra),
