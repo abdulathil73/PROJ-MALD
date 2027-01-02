@@ -27,6 +27,13 @@ import {
 } from "../utils/purchaseGrnUtils";
 import { Select } from "../components/SearchableSelect";
 import {
+  deriveUnitRateFromSubTotal,
+  formatEditableRateValue,
+  parseEditableAmountInput,
+  recalculateLineFromGrandTotal,
+  reconcileCartToTargetGrandTotal,
+} from "../utils/billingTotalEditUtils";
+import {
   HISTORY_RANGE_OPTIONS,
   filterHistoryByRange,
   formatHistoryTime,
@@ -580,6 +587,9 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const [submitting, setSubmitting] = useState(false);
   // Double-click cart row editing state (active across PO, GRN, Purchase Billing, Debit Note)
   const [editingCartIdx, setEditingCartIdx] = useState<number | null>(null);
+  const [editingTopTotalRaw, setEditingTopTotalRaw] = useState<string | null>(null);
+  const [editingLineTotal, setEditingLineTotal] = useState<{ idx: number; raw: string } | null>(null);
+  const [editingGrandTotalRaw, setEditingGrandTotalRaw] = useState<string | null>(null);
 
   // Split payment state
   const [isSplitPayment, setIsSplitPayment] = useDraftState(`${__draftScope}.isSplitPayment`, false);
@@ -1523,6 +1533,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     setGodown(companyGodownsList[0] || "");
     setQuantity("");
     setRate("");
+    setEditingTopTotalRaw(null);
     setItemExpiryDate("");
     setPackingType("");
     setShowSuggestions(false);
@@ -1543,6 +1554,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       ? (item.packingType ? `${prod.name} (${item.packingType})` : prod.name)
       : (item.productName || "");
     setEditingCartIdx(idx);
+    setEditingTopTotalRaw(null);
+    setEditingLineTotal(null);
     setProductId(prod?.id || item.productId || "");
     setProductSearch(displayLabel);
     setPackingType(item.packingType || "");
@@ -1567,11 +1580,13 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
 
   const handleCancelEditCartRow = () => {
     setEditingCartIdx(null);
+    setEditingTopTotalRaw(null);
     setProductId("");
     setProductSearch("");
     setGodown(companyGodownsList[0] || "");
     setQuantity("");
     setRate("");
+    setEditingTopTotalRaw(null);
     setItemExpiryDate("");
     setPackingType("");
     setShowSuggestions(false);
@@ -1612,6 +1627,49 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       copy[index] = item;
       return copy;
     });
+  };
+
+  const handleUpdateCartItemTotal = (index: number, rawTotal: string) => {
+    const parsed = parseEditableAmountInput(rawTotal);
+    setEditingLineTotal(null);
+    if (parsed === null) return;
+    setCartItems(prev => {
+      if (!prev[index]) return prev;
+      const copy = [...prev];
+      copy[index] = recalculateLineFromGrandTotal({
+        item: copy[index],
+        targetGrandTotal: parsed,
+      });
+      return copy;
+    });
+  };
+
+  const handleCommitTopLineTotal = (rawTotal: string) => {
+    const parsed = parseEditableAmountInput(rawTotal);
+    setEditingTopTotalRaw(null);
+    if (parsed === null) return;
+    const derived = deriveUnitRateFromSubTotal({
+      quantity: Number(quantity) > 0 ? quantity : 1,
+      targetSubTotal: parsed,
+    });
+    if (derived === null) return;
+    if (!quantity || Number(quantity) <= 0) {
+      setQuantity("1");
+    }
+    setRate(formatEditableRateValue(derived));
+  };
+
+  const handleCommitInvoiceGrandTotal = (rawTotal: string) => {
+    const parsed = parseEditableAmountInput(rawTotal);
+    setEditingGrandTotalRaw(null);
+    if (parsed === null || cartItems.length === 0) return;
+    setCartItems(prev =>
+      reconcileCartToTargetGrandTotal({
+        cartItems: prev,
+        targetGrandTotal: parsed,
+      })
+    );
+    toast.success(`Total amount updated to ${purchaseCurrency === "USD" ? "$" : "MVR "}${fmtAmount(parsed)}`);
   };
 
   const invoiceTotals = useMemo(() => {
@@ -3275,19 +3333,59 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                     className="w-full px-2 py-1.5 h-[34px] border border-border rounded-lg bg-input-background text-foreground text-xs tabular-nums font-bold"
                   />
                 </div>
-                {/* Total Rate */}
-                <div className="w-full xl:w-24 xl:shrink-0 min-w-0">
-                  <label className="block text-[10px] tabular-nums text-primary mb-0.5 uppercase font-bold truncate">Total Rate ({purchaseCurrency})</label>
-                  <input
-                    type="text"
-                    readOnly
-                    tabIndex={-1}
-                    value={((Number(quantity) || 0) * (Number(rate) || 0)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    placeholder="0.00"
-                    className="w-full px-2 py-1.5 h-[34px] border border-primary/25 rounded-lg bg-primary/10 text-primary text-xs tabular-nums font-bold text-right cursor-default shadow-inner"
-                    title="Total Rate = Quantity × Buy Rate"
-                  />
-                </div>
+                {/* Total Rate (editable — typing Total automatically back-calculates Buy Rate) */}
+                {(() => {
+                  const topLineTotal = (Number(quantity) || 0) * (Number(rate) || 0);
+                  return (
+                    <div className="w-full xl:w-24 xl:shrink-0 min-w-0">
+                      <label className="block text-[10px] tabular-nums text-primary mb-0.5 uppercase font-bold truncate">Total Rate ({purchaseCurrency})</label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label={`Line Total Amount (${purchaseCurrency})`}
+                        value={
+                          editingTopTotalRaw !== null
+                            ? editingTopTotalRaw
+                            : topLineTotal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                        }
+                        onFocus={(e) => {
+                          setEditingTopTotalRaw(topLineTotal > 0 ? String(Number(topLineTotal.toFixed(2))) : "");
+                          setTimeout(() => e.target.select(), 0);
+                        }}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setEditingTopTotalRaw(raw);
+                          const parsed = parseEditableAmountInput(raw);
+                          if (parsed !== null && Number(quantity) > 0) {
+                            const derived = deriveUnitRateFromSubTotal({ quantity, targetSubTotal: parsed });
+                            if (derived !== null) {
+                              setRate(formatEditableRateValue(derived));
+                            }
+                          }
+                        }}
+                        onBlur={() => {
+                          if (editingTopTotalRaw !== null) handleCommitTopLineTotal(editingTopTotalRaw);
+                        }}
+                        onKeyDown={(e) => {
+                          if (isPlainEnter(e)) {
+                            e.preventDefault();
+                            if (editingTopTotalRaw !== null) handleCommitTopLineTotal(editingTopTotalRaw);
+                            if (itemExpiryDateInputRef.current) {
+                              itemExpiryDateInputRef.current.focus();
+                            } else {
+                              handleAddItem();
+                            }
+                          } else if (e.key === "Escape") {
+                            setEditingTopTotalRaw(null);
+                          }
+                        }}
+                        placeholder="0.00"
+                        className="w-full px-2 py-1.5 h-[34px] border border-primary/35 focus:border-primary rounded-lg bg-primary/10 focus:bg-input-background text-primary text-xs tabular-nums font-bold text-right shadow-inner focus:outline-none focus:ring-2 focus:ring-primary/25"
+                        title="Editable Total Amount — type a total to automatically update Buy Rate"
+                      />
+                    </div>
+                  );
+                })()}
               </>
             )}
 
@@ -3551,8 +3649,40 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                             </td>
                           )}
                           {transactionType !== "grn" && (
-                            <td className="px-2 py-1 text-right font-mono font-bold text-foreground">
-                              {fmtAmount(item.grandTotal)}
+                            <td className="px-2 py-1 text-right font-mono font-bold text-foreground whitespace-nowrap">
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                data-purchase-cart-total={idx}
+                                aria-label={`Edit total for ${fallbackProductLabel}`}
+                                value={
+                                  editingLineTotal?.idx === idx
+                                    ? editingLineTotal.raw
+                                    : fmtAmount(item.grandTotal)
+                                }
+                                onDoubleClick={(e) => e.stopPropagation()}
+                                onFocus={(e) => {
+                                  setEditingLineTotal({ idx, raw: Number(item.grandTotal || 0).toFixed(2) });
+                                  setTimeout(() => e.target.select(), 0);
+                                }}
+                                onChange={(e) => setEditingLineTotal({ idx, raw: e.target.value })}
+                                onBlur={() => {
+                                  if (editingLineTotal?.idx === idx) {
+                                    handleUpdateCartItemTotal(idx, editingLineTotal.raw);
+                                  }
+                                }}
+                                onKeyDown={(e) => {
+                                  if (isPlainEnter(e)) {
+                                    e.preventDefault();
+                                    handleUpdateCartItemTotal(idx, editingLineTotal?.idx === idx ? editingLineTotal.raw : String(item.grandTotal || 0));
+                                    (e.currentTarget as HTMLInputElement).blur();
+                                  } else if (e.key === "Escape") {
+                                    setEditingLineTotal(null);
+                                  }
+                                }}
+                                className="w-24 px-1.5 py-0.5 text-right tabular-nums font-bold text-foreground bg-secondary/35 border border-border/70 hover:border-rose-500/50 focus:bg-background focus:border-rose-500 rounded text-xs focus:outline-none focus:ring-1 focus:ring-rose-500/30"
+                                title="Click to edit line Total Amount (auto-adjusts Buy Rate)"
+                              />
                             </td>
                           )}
                           <td className="px-2 py-1 text-center whitespace-nowrap">
@@ -3609,11 +3739,56 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                   {transactionType === "grn" ? "TOTAL RECEIVED QTY" : `NET GRAND TOTAL (${purchaseCurrency})`}
                 </span>
                 <div className="flex items-baseline gap-2">
-                  <span className="text-xl font-extrabold font-mono text-rose-600 dark:text-rose-400 tracking-tight">
-                    {transactionType === "grn"
-                      ? `${formatStockQty(cartItems.reduce((s, i) => s + (Number(i.quantity) || 0), 0), 3)} Units`
-                      : fmt(invoiceTotals.grandTotal)}
-                  </span>
+                  {transactionType === "grn" ? (
+                    <span className="text-xl font-extrabold font-mono text-rose-600 dark:text-rose-400 tracking-tight">
+                      {`${formatStockQty(cartItems.reduce((s, i) => s + (Number(i.quantity) || 0), 0), 3)} Units`}
+                    </span>
+                  ) : (
+                    <div className="inline-flex items-center gap-1">
+                      <span className="text-sm font-extrabold font-mono text-rose-600/80 dark:text-rose-400/80">
+                        {purchaseCurrency === "USD" ? "$" : "MVR"}
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        data-purchase-grand-total-input
+                        disabled={cartItems.length === 0}
+                        aria-label={`Edit Net Grand Total (${purchaseCurrency})`}
+                        value={
+                          editingGrandTotalRaw !== null
+                            ? editingGrandTotalRaw
+                            : fmtAmount(invoiceTotals.grandTotal)
+                        }
+                        onFocus={(e) => {
+                          setEditingGrandTotalRaw(Number(invoiceTotals.grandTotal || 0).toFixed(2));
+                          setTimeout(() => e.target.select(), 0);
+                        }}
+                        onChange={(e) => setEditingGrandTotalRaw(e.target.value)}
+                        onBlur={() => {
+                          if (editingGrandTotalRaw !== null) {
+                            handleCommitInvoiceGrandTotal(editingGrandTotalRaw);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (isPlainEnter(e)) {
+                            e.preventDefault();
+                            if (editingGrandTotalRaw !== null) {
+                              handleCommitInvoiceGrandTotal(editingGrandTotalRaw);
+                            }
+                            (e.currentTarget as HTMLInputElement).blur();
+                          } else if (e.key === "Escape") {
+                            setEditingGrandTotalRaw(null);
+                          }
+                        }}
+                        title={
+                          cartItems.length > 0
+                            ? "Click to edit Net Grand Total directly (reconciles line amounts automatically)"
+                            : "Add items first to edit Net Grand Total"
+                        }
+                        className="w-32 px-2 py-0.5 text-right text-lg font-extrabold font-mono text-rose-600 dark:text-rose-400 tracking-tight bg-rose-500/5 border border-rose-500/30 hover:border-rose-500/60 focus:bg-input-background focus:border-rose-500 rounded-md focus:outline-none focus:ring-2 focus:ring-rose-500/25 disabled:opacity-70 disabled:border-transparent disabled:bg-transparent disabled:cursor-default"
+                      />
+                    </div>
+                  )}
                   {transactionType !== "grn" && purchaseCurrency === "USD" && (
                     <span className="text-xs tabular-nums font-bold text-muted-foreground">
                       (≈ MVR {(invoiceTotals.grandTotal * usdToMvrRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})

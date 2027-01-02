@@ -87,6 +87,13 @@ import {
   resolveFreshDeliveryNoteForConversion,
   resolveFreshQuotationForConversion,
 } from "../utils/salesConversionUtils";
+import {
+  deriveUnitRateFromSubTotal,
+  formatEditableRateValue,
+  parseEditableAmountInput,
+  recalculateLineFromGrandTotal,
+  reconcileCartToTargetGrandTotal,
+} from "../utils/billingTotalEditUtils";
 
 function SalesPage({ products = [], customers = [], suppliers = [], entries = [], users, activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, onSalesCashLockChange, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateFinalDeliveryStatus, onUpdateStockTransferStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
@@ -1089,6 +1096,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   );
   // Double-click cart row editing state (active across Quotation, Billing, Delivery Note, Stock Transfer, Credit Note)
   const [editingCartIdx, setEditingCartIdx] = useState<number | null>(null);
+  const [editingTopTotalRaw, setEditingTopTotalRaw] = useState<string | null>(null);
+  const [editingLineTotal, setEditingLineTotal] = useState<{ idx: number; raw: string } | null>(null);
+  const [editingGrandTotalRaw, setEditingGrandTotalRaw] = useState<string | null>(null);
   const skipAutoBatchResetRef = useRef(false);
   const isCashSalesBilling = isCashSalesBillingMode(transactionType, paymentType);
 
@@ -1206,11 +1216,15 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setEditingEntryId("");
     setEditingInvoiceNo("");
     setEditingCartIdx(null);
+    setEditingTopTotalRaw(null);
+    setEditingLineTotal(null);
+    setEditingGrandTotalRaw(null);
     setCartItems([]);
     setProductId("");
     setProductSearch("");
     setQuantity("");
     setRate("");
+    setEditingTopTotalRaw(null);
     setCustomPrice("");
     setIsCustomPriceConverted(false);
     isCustomPriceConvertedRef.current = false;
@@ -1271,6 +1285,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setProductSearch("");
     setQuantity("");
     setRate("");
+    setEditingTopTotalRaw(null);
     setCustomPrice("");
     setIsCustomPriceConverted(false);
     isCustomPriceConvertedRef.current = false;
@@ -2484,6 +2499,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
     setQuantity("");
     setRate("");
+    setEditingTopTotalRaw(null);
     setCustomPrice("");
     setIsCustomPriceConverted(false);
     isCustomPriceConvertedRef.current = false;
@@ -2518,6 +2534,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
       : ((item as any).productName || "");
     skipAutoBatchResetRef.current = true;
     setEditingCartIdx(idx);
+    setEditingTopTotalRaw(null);
+    setEditingLineTotal(null);
     setProductId(item.productId || "");
     setProductSearch(displayLabel);
     setPackingType(item.packingType || "");
@@ -2547,12 +2565,14 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   const handleCancelEditCartRow = () => {
     setEditingCartIdx(null);
+    setEditingTopTotalRaw(null);
     setProductId("");
     setProductSearch("");
     if (transactionType !== "stock_transfer") setGodown("");
     setGodownSearch("");
     setQuantity("");
     setRate("");
+    setEditingTopTotalRaw(null);
     setCustomPrice("");
     setIsCustomPriceConverted(false);
     isCustomPriceConvertedRef.current = false;
@@ -2607,6 +2627,88 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
 
     setCartItems(copy);
+  };
+
+  const handleUpdateCartItemTotal = (index: number, rawTotal: string) => {
+    const parsed = parseEditableAmountInput(rawTotal);
+    setEditingLineTotal(null);
+    if (parsed === null || !cartItems[index]) return;
+    const copy = [...cartItems];
+    copy[index] = recalculateLineFromGrandTotal({
+      item: copy[index],
+      targetGrandTotal: parsed,
+    });
+
+    if (transactionType === "billing" && paymentType === "credit") {
+      const projectedGrandTotal = computeSalesCartGrandTotal(copy, discountVal, discountType);
+      const creditCheck = evaluateCustomerCreditLimit({
+        customer: activeCustomer,
+        partnerName: billingCustomerFilterName,
+        entries,
+        activeCompanyId,
+        excludeEntryId: editingEntryId || undefined,
+        proposedCreditAmount: projectedGrandTotal,
+      });
+      if (creditCheck.exceeded) {
+        setCreditLimitPopup(creditCheck);
+        toast.error(creditCheck.message, { id: "sales-credit-limit-exceeded" });
+        return;
+      }
+    }
+
+    setCartItems(copy);
+  };
+
+  const handleCommitTopLineTotal = (rawTotal: string) => {
+    const parsed = parseEditableAmountInput(rawTotal);
+    setEditingTopTotalRaw(null);
+    if (parsed === null) return;
+    const derived = deriveUnitRateFromSubTotal({
+      quantity: Number(quantity) > 0 ? quantity : 1,
+      targetSubTotal: parsed,
+    });
+    if (derived === null) return;
+    if (!quantity || Number(quantity) <= 0) {
+      setQuantity("1");
+    }
+    setRate(formatEditableRateValue(derived));
+    setCustomPrice("");
+    setIsCustomPriceConverted(false);
+    isCustomPriceConvertedRef.current = false;
+    latestCustomPriceRef.current = { value: "", converted: false };
+  };
+
+  const handleCommitInvoiceGrandTotal = (rawTotal: string) => {
+    const parsed = parseEditableAmountInput(rawTotal);
+    setEditingGrandTotalRaw(null);
+    if (parsed === null || cartItems.length === 0) return;
+
+    const reconciled = reconcileCartToTargetGrandTotal({
+      cartItems,
+      targetGrandTotal: parsed,
+    });
+
+    if (transactionType === "billing" && paymentType === "credit") {
+      const projectedGrandTotal = reconciled.reduce((s, it) => s + Number(it.grandTotal || 0), 0);
+      const creditCheck = evaluateCustomerCreditLimit({
+        customer: activeCustomer,
+        partnerName: billingCustomerFilterName,
+        entries,
+        activeCompanyId,
+        excludeEntryId: editingEntryId || undefined,
+        proposedCreditAmount: projectedGrandTotal,
+      });
+      if (creditCheck.exceeded) {
+        setCreditLimitPopup(creditCheck);
+        toast.error(creditCheck.message, { id: "sales-credit-limit-exceeded" });
+        return;
+      }
+    }
+
+    setDiscountVal("");
+    setDiscountType("flat");
+    setCartItems(reconciled);
+    toast.success(`Total amount updated to MVR ${fmtAmount(parsed)}`);
   };
 
   const invoiceTotals = useMemo(() => {
@@ -5309,7 +5411,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                   />
                 </div>
 
-                {/* Total Rate (Qty × Effective Price or Fixed Rate) */}
+                {/* Total Rate (editable — typing Total automatically back-calculates Rate) */}
                 {(() => {
                   const linePreview = resolveSalesLineBilling({
                     quantity,
@@ -5323,16 +5425,47 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                       <span className="block text-[10px] tabular-nums text-primary uppercase font-bold mb-0.5 truncate">TOTAL</span>
                       <input
                         type="text"
-                        readOnly
-                        tabIndex={-1}
-                        value={linePreview.subTotal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        placeholder="0.00"
-                        className="w-full px-2 py-1.5 h-[34px] border border-primary/25 rounded-lg bg-primary/10 text-primary text-sm font-mono font-extrabold cursor-default text-right shadow-inner"
-                        title={
-                          linePreview.usedCustomPrice
-                            ? `Total = Quantity × Price (${fmtAmount(linePreview.effectiveUnitRate)}) | + ${gstPercent}% GST in Grand Total (${fmtAmount(linePreview.grandTotal)})`
-                            : "Total Rate = Quantity × Fixed Rate"
+                        inputMode="decimal"
+                        aria-label="Line Total Amount"
+                        value={
+                          editingTopTotalRaw !== null
+                            ? editingTopTotalRaw
+                            : linePreview.subTotal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                         }
+                        onFocus={(e) => {
+                          setEditingTopTotalRaw(linePreview.subTotal > 0 ? String(Number(linePreview.subTotal.toFixed(2))) : "");
+                          setTimeout(() => e.target.select(), 0);
+                        }}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setEditingTopTotalRaw(raw);
+                          const parsed = parseEditableAmountInput(raw);
+                          if (parsed !== null && Number(quantity) > 0) {
+                            const derived = deriveUnitRateFromSubTotal({ quantity, targetSubTotal: parsed });
+                            if (derived !== null) {
+                              setRate(formatEditableRateValue(derived));
+                              setCustomPrice("");
+                              setIsCustomPriceConverted(false);
+                              isCustomPriceConvertedRef.current = false;
+                              latestCustomPriceRef.current = { value: "", converted: false };
+                            }
+                          }
+                        }}
+                        onBlur={() => {
+                          if (editingTopTotalRaw !== null) handleCommitTopLineTotal(editingTopTotalRaw);
+                        }}
+                        onKeyDown={(e) => {
+                          if ((e.key === "Enter" || e.code === "NumpadEnter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                            e.preventDefault();
+                            if (editingTopTotalRaw !== null) handleCommitTopLineTotal(editingTopTotalRaw);
+                            handleAddItem();
+                          } else if (e.key === "Escape") {
+                            setEditingTopTotalRaw(null);
+                          }
+                        }}
+                        placeholder="0.00"
+                        className="w-full px-2 py-1.5 h-[34px] border border-primary/35 focus:border-primary rounded-lg bg-primary/10 focus:bg-input-background text-primary text-sm font-mono font-extrabold text-right shadow-inner focus:outline-none focus:ring-2 focus:ring-primary/25"
+                        title="Editable Total Amount — type a total to automatically update Unit Rate"
                       />
                     </div>
                   );
@@ -5515,9 +5648,38 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                               <span className="block text-[9px] uppercase font-bold text-muted-foreground mb-0.5">
                                 Total ({item.gstPercent ?? prod?.gstPercent ?? 0}% GST)
                               </span>
-                              <div className="font-mono font-extrabold text-primary text-sm py-1">
-                                MVR {fmtAmount(item.grandTotal)}
-                              </div>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                aria-label={`Edit total for ${prod?.name || (item as any).productName || `line ${idx + 1}`}`}
+                                value={
+                                  editingLineTotal?.idx === idx
+                                    ? editingLineTotal.raw
+                                    : fmtAmount(item.grandTotal)
+                                }
+                                onDoubleClick={(e) => e.stopPropagation()}
+                                onFocus={(e) => {
+                                  setEditingLineTotal({ idx, raw: Number(item.grandTotal || 0).toFixed(2) });
+                                  setTimeout(() => e.target.select(), 0);
+                                }}
+                                onChange={(e) => setEditingLineTotal({ idx, raw: e.target.value })}
+                                onBlur={() => {
+                                  if (editingLineTotal?.idx === idx) {
+                                    handleUpdateCartItemTotal(idx, editingLineTotal.raw);
+                                  }
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    handleUpdateCartItemTotal(idx, editingLineTotal?.idx === idx ? editingLineTotal.raw : String(item.grandTotal || 0));
+                                    (e.currentTarget as HTMLInputElement).blur();
+                                  } else if (e.key === "Escape") {
+                                    setEditingLineTotal(null);
+                                  }
+                                }}
+                                className="w-full px-2 py-1.5 text-right font-mono font-extrabold text-primary bg-primary/5 border border-primary/30 focus:bg-background focus:border-primary rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                                title="Edit line total amount (automatically recalculates Rate)"
+                              />
                             </div>
                           </>
                         )}
@@ -5660,7 +5822,44 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             />
                           </td>
                           {transactionType !== "delivery_note" && transactionType !== "stock_transfer" && (
-                            <td className="px-2 py-1 text-right font-bold text-primary text-xs whitespace-nowrap">MVR {fmtAmount(item.grandTotal)}</td>
+                            <td className="px-2 py-1 text-right font-bold text-primary text-xs whitespace-nowrap">
+                              <div className="inline-flex items-center justify-end gap-1">
+                                <span className="text-[10px] text-primary/70 font-semibold">MVR</span>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  data-sales-cart-total={idx}
+                                  aria-label={`Edit total for ${prod?.name || (item as any).productName || `line ${idx + 1}`}`}
+                                  value={
+                                    editingLineTotal?.idx === idx
+                                      ? editingLineTotal.raw
+                                      : fmtAmount(item.grandTotal)
+                                  }
+                                  onDoubleClick={(e) => e.stopPropagation()}
+                                  onFocus={(e) => {
+                                    setEditingLineTotal({ idx, raw: Number(item.grandTotal || 0).toFixed(2) });
+                                    setTimeout(() => e.target.select(), 0);
+                                  }}
+                                  onChange={(e) => setEditingLineTotal({ idx, raw: e.target.value })}
+                                  onBlur={() => {
+                                    if (editingLineTotal?.idx === idx) {
+                                      handleUpdateCartItemTotal(idx, editingLineTotal.raw);
+                                    }
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      handleUpdateCartItemTotal(idx, editingLineTotal?.idx === idx ? editingLineTotal.raw : String(item.grandTotal || 0));
+                                      (e.currentTarget as HTMLInputElement).blur();
+                                    } else if (e.key === "Escape") {
+                                      setEditingLineTotal(null);
+                                    }
+                                  }}
+                                  className="w-24 px-1.5 py-0.5 text-right tabular-nums font-extrabold text-primary bg-primary/5 border border-primary/25 hover:border-primary/50 focus:bg-background focus:border-primary rounded text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                                  title="Click to edit line Total Amount (auto-adjusts Unit Rate)"
+                                />
+                              </div>
+                            </td>
                           )}
                           <td className="px-2 py-1 text-center whitespace-nowrap">
                             <div className="inline-flex items-center gap-0.5">
@@ -5761,16 +5960,59 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                 </>
               )}
               
-              {/* Grand Total / Total Qty Display */}
+              {/* Grand Total / Total Qty Display (editable Total Amount in billing) */}
               <div className="w-full sm:w-auto pt-1 sm:pt-0 border-t sm:border-t-0 sm:border-l border-border sm:pl-4">
                 <span className="text-[9.5px] tabular-nums text-primary uppercase font-extrabold block">
                   {transactionType === "stock_transfer" ? "TOTAL TRANSFER QTY" : transactionType === "delivery_note" ? "TOTAL DISPATCH QTY" : "NET GRAND TOTAL"}
                 </span>
-                <span className="text-xl font-extrabold font-mono text-primary tracking-tight">
-                  {transactionType === "stock_transfer" || transactionType === "delivery_note"
-                    ? `${cartItems.reduce((s, i) => s + i.quantity, 0)} Units`
-                    : `MVR ${fmtAmount(invoiceTotals.grandTotal)}`}
-                </span>
+                {transactionType === "stock_transfer" || transactionType === "delivery_note" ? (
+                  <span className="text-xl font-extrabold font-mono text-primary tracking-tight">
+                    {`${cartItems.reduce((s, i) => s + i.quantity, 0)} Units`}
+                  </span>
+                ) : (
+                  <div className="inline-flex items-center gap-1">
+                    <span className="text-sm font-extrabold font-mono text-primary/80">MVR</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      data-sales-grand-total-input
+                      disabled={cartItems.length === 0}
+                      aria-label="Edit Net Grand Total"
+                      value={
+                        editingGrandTotalRaw !== null
+                          ? editingGrandTotalRaw
+                          : fmtAmount(invoiceTotals.grandTotal)
+                      }
+                      onFocus={(e) => {
+                        setEditingGrandTotalRaw(Number(invoiceTotals.grandTotal || 0).toFixed(2));
+                        setTimeout(() => e.target.select(), 0);
+                      }}
+                      onChange={(e) => setEditingGrandTotalRaw(e.target.value)}
+                      onBlur={() => {
+                        if (editingGrandTotalRaw !== null) {
+                          handleCommitInvoiceGrandTotal(editingGrandTotalRaw);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          if (editingGrandTotalRaw !== null) {
+                            handleCommitInvoiceGrandTotal(editingGrandTotalRaw);
+                          }
+                          (e.currentTarget as HTMLInputElement).blur();
+                        } else if (e.key === "Escape") {
+                          setEditingGrandTotalRaw(null);
+                        }
+                      }}
+                      title={
+                        cartItems.length > 0
+                          ? "Click to edit Net Grand Total directly (reconciles line amounts automatically)"
+                          : "Add items first to edit Net Grand Total"
+                      }
+                      className="w-32 px-2 py-0.5 text-right text-lg font-extrabold font-mono text-primary tracking-tight bg-primary/5 border border-primary/30 hover:border-primary/60 focus:bg-input-background focus:border-primary rounded-md focus:outline-none focus:ring-2 focus:ring-primary/25 disabled:opacity-70 disabled:border-transparent disabled:bg-transparent disabled:cursor-default"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
