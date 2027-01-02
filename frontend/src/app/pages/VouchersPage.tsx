@@ -20,6 +20,7 @@ import { Select } from "../components/SearchableSelect";
 import {
   HISTORY_RANGE_OPTIONS,
   filterHistoryByRange,
+  formatHistoryTime,
   sortHistoryNewestFirst,
   type HistoryRangeFilter,
 } from "../utils/historySortUtils";
@@ -945,7 +946,7 @@ function VouchersPage({
           <table className="w-full text-left text-xs">
             <thead className="bg-secondary/95 backdrop-blur text-muted-foreground tabular-nums font-bold uppercase text-[10px] border-b border-border/60 sticky top-0 z-10">
               <tr>
-                <th className="px-3.5 py-2.5">Date</th>
+                <th className="px-3.5 py-2.5">Date &amp; Time</th>
                 <th className="px-3.5 py-2.5">Voucher #</th>
                 <th className="px-3.5 py-2.5">Type</th>
                 <th className="px-3.5 py-2.5">Debit Account (Dr)</th>
@@ -967,7 +968,14 @@ function VouchersPage({
                   const usdInfo = getVoucherUsdDisplayInfo(v);
                   return (
                     <tr key={v.id || i} className="hover:bg-secondary/30 transition-colors">
-                      <td className="px-3.5 py-2 whitespace-nowrap font-mono">{formatDDMMYYYY(v.date)}</td>
+                      <td className="px-3.5 py-2 whitespace-nowrap font-mono">
+                        <div>{formatDDMMYYYY(v.date)}</div>
+                        {formatHistoryTime(v) && (
+                          <div className="text-[10.5px] font-semibold text-muted-foreground tabular-nums mt-0.5">
+                            {formatHistoryTime(v)}
+                          </div>
+                        )}
+                      </td>
                       <td className="px-3.5 py-2 font-mono font-bold text-primary whitespace-nowrap">{v.voucherNo}</td>
                       <td className="px-3.5 py-2 whitespace-nowrap">
                         <span className={`px-2 py-0.5 rounded text-[10px] tabular-nums font-bold uppercase ${

@@ -2851,12 +2851,14 @@ export default function App() {
       : computeNextSequentialEntryInvoiceNo(entries, ePayload);
     const computedSubTotal = getStockEntrySubTotal(ePayload);
     const computedGrandTotal = getStockEntryGrandTotal(ePayload);
+    const nowIso = new Date().toISOString();
     const newEntry: StockEntry = {
       ...ePayload,
       subTotal: computedSubTotal,
       grandTotal: computedGrandTotal,
       id: `entry_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      invoiceNo: invNo
+      invoiceNo: invNo,
+      createdAt: ePayload.createdAt || nowIso,
     };
 
     const isDirectSalesBill =
@@ -3135,6 +3137,9 @@ export default function App() {
           invNo = String(savedPrimary.invoiceNo).trim();
           newEntry.invoiceNo = invNo;
         }
+        if (savedPrimary?.createdAt) {
+          newEntry.createdAt = savedPrimary.createdAt;
+        }
       } else {
         const errBody = await primaryRes.json().catch(() => ({}));
         console.warn("Entry server save warning:", errBody?.error || primaryRes.status);
@@ -3353,6 +3358,7 @@ export default function App() {
       spoilageNo:
         spoilageData.spoilageNo ||
         computeNextSequentialDocNo((spoilages || []).map((s) => s?.spoilageNo), "SPL"),
+      createdAt: spoilageData.createdAt || new Date().toISOString(),
     };
 
     // Deduct spoiled stock from products in state & localStorage

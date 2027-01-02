@@ -84,6 +84,33 @@ export function extractHistoryTimestampMs(item: HistorySortableRecord | null | u
 }
 
 /**
+ * Format the exact billing / posting time (e.g. "09:45 AM") from a history record's
+ * `postedAt`, `createdAt`, `updatedAt`, or embedded epoch-ms ID. Returns "" if unavailable.
+ */
+export function formatHistoryTime(
+  item: HistorySortableRecord | null | undefined,
+  options?: { timeZone?: string }
+): string {
+  const ms = extractHistoryTimestampMs(item);
+  if (!ms) return "";
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+      ...(options?.timeZone ? { timeZone: options.timeZone } : {}),
+    }).format(d);
+  } catch {
+    const h = d.getHours();
+    const ampm = h >= 12 ? "PM" : "AM";
+    const h12 = h % 12 || 12;
+    return `${String(h12).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} ${ampm}`;
+  }
+}
+
+/**
  * Extract a numeric suffix from a document number (e.g. `INV-1042` -> 1042) as a secondary tie-breaker
  * when records share identical date, timestamp, and sequence.
  */

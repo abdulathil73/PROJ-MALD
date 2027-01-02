@@ -14,6 +14,7 @@ import { Select } from "../components/SearchableSelect";
 import {
   HISTORY_RANGE_OPTIONS,
   filterHistoryByRange,
+  formatHistoryTime,
   sortHistoryNewestFirst,
   type HistoryRangeFilter,
 } from "../utils/historySortUtils";
@@ -1115,7 +1116,7 @@ function PurchaseSpoilagePage({
               <thead className="sticky top-0 z-10 bg-secondary/95 backdrop-blur">
                 <tr className="border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
                   <th className="p-3">Ref No</th>
-                  <th className="p-3">Date</th>
+                  <th className="p-3">Date &amp; Time</th>
                   <th className="p-3">Products Logged</th>
                   <th className="p-3 text-center">Godown Hub</th>
                   <th className="p-3 text-right">Total Qty Spoiled</th>
@@ -1135,7 +1136,14 @@ function PurchaseSpoilagePage({
                   filteredHistory.map((s, idx) => (
                     <tr key={s.id || idx} className="hover:bg-secondary/20 transition-colors">
                       <td className="p-3 font-bold text-red-600">{s.spoilageNo}</td>
-                      <td className="p-3 text-muted-foreground">{formatDDMMYYYY(s.date)}</td>
+                      <td className="p-3 text-muted-foreground whitespace-nowrap font-mono">
+                        <div>{formatDDMMYYYY(s.date)}</div>
+                        {formatHistoryTime(s) && (
+                          <div className="text-[10.5px] font-semibold text-foreground/75 tabular-nums mt-0.5">
+                            {formatHistoryTime(s)}
+                          </div>
+                        )}
+                      </td>
                       <td className="p-3 font-semibold text-foreground">
                         {s.productName}
                         {s.items && s.items.length > 0 && (

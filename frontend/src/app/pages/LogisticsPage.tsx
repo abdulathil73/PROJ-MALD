@@ -18,6 +18,7 @@ import { Select } from "../components/SearchableSelect";
 import {
   HISTORY_RANGE_OPTIONS,
   filterHistoryByRange,
+  formatHistoryTime,
   sortHistoryNewestFirst,
   type HistoryRangeFilter,
 } from "../utils/historySortUtils";
@@ -1220,7 +1221,7 @@ function LogisticsPage({
               <thead className="bg-secondary/95 backdrop-blur text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border sticky top-0 z-10">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Logistics Ref #</th>
-                  <th className="px-4 py-3 font-semibold">Purchase Date</th>
+                  <th className="px-4 py-3 font-semibold">Purchase Date &amp; Time</th>
                   <th className="px-4 py-3 font-semibold">ETA</th>
                   <th className="px-4 py-3 font-semibold">Supplier Account</th>
                   <th className="px-4 py-3 font-semibold text-left">Items / Products</th>
@@ -1261,7 +1262,14 @@ function LogisticsPage({
                         <td className="px-4 py-3 font-mono font-bold text-rose-600 dark:text-rose-400">
                           {!isReadOnlyAll && ""}#{e.invoiceNo || `LOG-${e.id.slice(0, 6)}`}
                         </td>
-                        <td className="px-4 py-3 font-mono text-muted-foreground">{formatDDMMYYYY(e.date)}</td>
+                        <td className="px-4 py-3 font-mono text-muted-foreground whitespace-nowrap">
+                          <div>{formatDDMMYYYY(e.date)}</div>
+                          {formatHistoryTime(e) && (
+                            <div className="text-[10.5px] font-semibold text-foreground/75 tabular-nums mt-0.5">
+                              {formatHistoryTime(e)}
+                            </div>
+                          )}
+                        </td>
                         <td className="px-4 py-3 font-mono">
                           <div className="flex flex-col gap-1">
                             <span className="font-bold text-foreground">

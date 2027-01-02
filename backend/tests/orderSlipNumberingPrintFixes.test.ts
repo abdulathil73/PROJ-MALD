@@ -19,6 +19,7 @@ import { parseSalesOrderSlipText } from "../../frontend/src/app/utils/orderSlipU
 import { convertElementValueToUppercase } from "../../frontend/src/app/utils/uppercaseMode.ts";
 import { getInvoiceDocumentFlags, getInvoiceDocumentTitle } from "../../frontend/src/app/utils/invoiceSealUtils.ts";
 import { buildInvoicePrintCssRules, printInvoiceElementFromTop } from "../../frontend/src/app/utils/invoicePrint.ts";
+import { formatHistoryTime } from "../../frontend/src/app/utils/historySortUtils.ts";
 import InvoiceModal from "../../frontend/src/app/components/InvoiceModal.tsx";
 import type { Product, StockEntry } from "../../frontend/src/app/types.ts";
 
@@ -415,4 +416,83 @@ test("5. Long bill InvoiceModal pins Print toolbar at top & direct-body synchron
   // Verify App.tsx lands staff users without dashboard permission (like Sujith) on their permitted Sales page
   const appSrc = fs.readFileSync(path.join(process.cwd(), "frontend/src/app/App.tsx"), "utf8");
   assert.ok(appSrc.includes("resolveDefaultPageForUser"), "App must auto-route staff without dashboard access to their permitted page");
+});
+
+test("6. History tables display exact billing time alongside date across Sales, Purchase, Logistics, Vouchers, and Spoilage", async () => {
+  // Formats ISO createdAt cleanly in 12-hour AM/PM time
+  assert.equal(
+    formatHistoryTime({ createdAt: "2027-01-02T04:45:00.000Z" }, { timeZone: "Indian/Maldives" }),
+    "09:45 AM"
+  );
+  assert.equal(
+    formatHistoryTime({ createdAt: "2027-01-02T14:30:00.000Z" }, { timeZone: "Indian/Maldives" }),
+    "07:30 PM"
+  );
+  // Falls back cleanly to embedded epoch-ms ID when createdAt is absent
+  const epochMs = Date.parse("2027-01-02T06:15:00.000Z");
+  assert.equal(
+    formatHistoryTime({ id: `entry_${epochMs}_abcd` }, { timeZone: "Indian/Maldives" }),
+    "11:15 AM"
+  );
+  assert.equal(formatHistoryTime({ id: "plain_id_no_ts" }), "");
+
+  // Ensure SalesPage history view renders Billing Date & Time + formatted time
+  if (typeof (globalThis as any).localStorage === "undefined") {
+    const mem = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
+      setItem: (k: string, v: string) => mem.set(k, String(v)),
+      removeItem: (k: string) => mem.delete(k),
+      clear: () => mem.clear(),
+      get length() { return mem.size; },
+      key: (i: number) => Array.from(mem.keys())[i] ?? null,
+    };
+    (globalThis as any).localStorage = storage;
+    (globalThis as any).sessionStorage = storage;
+  }
+  const SalesPage = (await import("../../frontend/src/app/pages/SalesPage.tsx")).default;
+  const sampleEntry: StockEntry = {
+    id: "entry_time_1",
+    invoiceNo: "SL01",
+    type: "out",
+    subType: "billing",
+    date: "2027-01-02",
+    createdAt: "2027-01-02T04:45:00.000Z",
+    partner: "CASH",
+    paymentType: "cash",
+    subTotal: 450,
+    grandTotal: 450,
+    items: [],
+  };
+  const salesHistHtml = renderToStaticMarkup(
+    React.createElement(SalesPage, {
+      products: [],
+      customers: [],
+      suppliers: [],
+      entries: [sampleEntry],
+      users: [],
+      activeCompanyId: "city_sales",
+      onAddEntry: async () => null,
+      onAddCustomer: async () => null,
+      isInvoiceOpen: false,
+      paymentType: "cash",
+      setPaymentType: () => {},
+      transactionType: "billing",
+      viewMode: "history",
+    })
+  );
+  assert.ok(salesHistHtml.includes("Billing Date &amp; Time"), "Sales history header must say Billing Date & Time");
+  assert.ok(salesHistHtml.includes(formatHistoryTime(sampleEntry)), "Sales history row must display billing time");
+
+  // Confirm all 5 history pages wire formatHistoryTime
+  for (const rel of [
+    "frontend/src/app/pages/SalesPage.tsx",
+    "frontend/src/app/pages/PurchasePage.tsx",
+    "frontend/src/app/pages/LogisticsPage.tsx",
+    "frontend/src/app/pages/VouchersPage.tsx",
+    "frontend/src/app/pages/PurchaseSpoilagePage.tsx",
+  ]) {
+    const src = fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+    assert.ok(src.includes("formatHistoryTime("), `${rel} must render formatHistoryTime()`);
+  }
 });

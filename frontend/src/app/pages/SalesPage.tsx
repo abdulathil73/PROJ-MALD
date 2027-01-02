@@ -78,6 +78,7 @@ import { Select } from "../components/SearchableSelect";
 import {
   HISTORY_RANGE_OPTIONS,
   filterHistoryByRange,
+  formatHistoryTime,
   sortHistoryNewestFirst,
   type HistoryRangeFilter,
 } from "../utils/historySortUtils";
@@ -3286,7 +3287,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               <thead className="bg-secondary/95 backdrop-blur text-muted-foreground tabular-nums text-[10px] uppercase border-b border-border sticky top-0 z-10">
                 <tr>
                   <th className="px-4 py-3 font-semibold">{transactionType === "stock_transfer" ? "Transfer #" : "Invoice #"}</th>
-                  <th className="px-4 py-3 font-semibold">{transactionType === "stock_transfer" ? "Transfer Date" : "Billing Date"}</th>
+                  <th className="px-4 py-3 font-semibold">{transactionType === "stock_transfer" ? "Transfer Date & Time" : "Billing Date & Time"}</th>
                   <th className="px-4 py-3 font-semibold">{transactionType === "stock_transfer" ? "Transfer Route" : "Customer Account"}</th>
                   <th className="px-4 py-3 font-semibold">Reference</th>
                   <th className="px-4 py-3 font-semibold text-left">Items / Products</th>
@@ -3431,8 +3432,13 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                             #{transactionType === "delivery_note" ? dnFormattedNo : (e.invoiceNo || `INV-${e.id.slice(0, 6)}`)}
                           </button>
                         </td>
-                        <td className="px-4 py-3 font-mono text-muted-foreground group-hover:text-foreground">
-                          {formatDDMMYYYY(e.date)}
+                        <td className="px-4 py-3 font-mono text-muted-foreground group-hover:text-foreground whitespace-nowrap">
+                          <div>{formatDDMMYYYY(e.date)}</div>
+                          {formatHistoryTime(e) && (
+                            <div className="text-[10.5px] font-semibold text-foreground/75 tabular-nums mt-0.5">
+                              {formatHistoryTime(e)}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3 font-semibold text-foreground group-hover:text-primary">
                           <div className="flex items-center gap-1.5 flex-wrap">
