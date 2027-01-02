@@ -60,6 +60,10 @@ import {
 } from "./utils/invoiceNumberUtils";
 import LoginPage from "./pages/LoginPage";
 import {
+  resolveFreshDeliveryNoteForConversion,
+  resolveFreshQuotationForConversion,
+} from "./utils/salesConversionUtils";
+import {
   checkForNewAppBuild,
   consumeRecoveryState,
   isAppUpdateAvailable,
@@ -234,7 +238,7 @@ export default function App() {
     }
   };
 
-  const initialRecoveryRef = useRef<{ page: string; appState: "intro" | "login" | "main" } | null | undefined>(undefined);
+  const initialRecoveryRef = useRef<{ page: string; appState: "intro" | "login" | "main"; pendingEditRecord?: unknown } | null | undefined>(undefined);
   if (initialRecoveryRef.current === undefined) {
     const recovered = consumeRecoveryState();
     let hasValidSession = false;
@@ -250,6 +254,7 @@ export default function App() {
   }
   const initialAppState: "intro" | "login" | "main" = initialRecoveryRef.current?.appState || "intro";
   const initialPage = initialRecoveryRef.current?.page || "dashboard";
+  const initialPendingEditRecord = initialRecoveryRef.current?.pendingEditRecord ?? null;
 
   const [appState, setAppState] = useState<"intro" | "login" | "main">(initialAppState);
   const appStateRef = useRef(appState);
@@ -291,6 +296,16 @@ export default function App() {
   const isSignOutPromptOpenRef = useRef(isSignOutPromptOpen);
   isSignOutPromptOpenRef.current = isSignOutPromptOpen;
   const signOutCancelBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const [activeEditRecord, setActiveEditRecordState] = useState<any>(initialPendingEditRecord);
+  const activeEditRecordRef = useRef<any>(activeEditRecord);
+  activeEditRecordRef.current = activeEditRecord;
+  const setActiveEditRecord = useCallback((next: any) => {
+    const resolved = typeof next === "function" ? next(activeEditRecordRef.current) : next;
+    activeEditRecordRef.current = resolved ?? null;
+    setRecoveryNavigationContext({ pendingEditRecord: resolved ?? null });
+    setActiveEditRecordState(resolved ?? null);
+  }, []);
 
   const [page, setPageState] = useState(initialPage);
   const pageRef = useRef(page);
@@ -364,8 +379,18 @@ export default function App() {
     const target = resolved || "dashboard";
     if (target === prevPage) return;
 
-    setRecoveryNavigationContext({ page: target, appState: appStateRef.current });
-    if (isAppUpdateAvailable() && triggerChunkRecoveryReload({ targetPage: target })) {
+    setRecoveryNavigationContext({
+      page: target,
+      appState: appStateRef.current,
+      pendingEditRecord: activeEditRecordRef.current,
+    });
+    if (
+      isAppUpdateAvailable() &&
+      triggerChunkRecoveryReload({
+        targetPage: target,
+        pendingEditRecord: activeEditRecordRef.current,
+      })
+    ) {
       return;
     }
 
@@ -574,7 +599,6 @@ export default function App() {
 
   const [activeInvoice, setActiveInvoice] = useState<any>(null);
   const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
-  const [activeEditRecord, setActiveEditRecord] = useState<any>(null);
 
   const sidebarOpenRef = useRef(sidebarOpen);
   sidebarOpenRef.current = sidebarOpen;
@@ -4751,34 +4775,49 @@ export default function App() {
             entries={entries}
             activeCompanyId={activeCompanyId}
             onConvertQuotationToBill={(qtn) => {
-              setActiveEditRecord(qtn);
-              setPage("sales-billing");
+              const freshQtn = resolveFreshQuotationForConversion(qtn, entries);
+              setActiveEditRecord(freshQtn);
+              setSalesViewMode("new");
               setIsInvoiceOpen(false);
-              const qRef = qtn.invoiceNo || `QTN-${qtn.id?.slice(0, 6) || ""}`;
+              setPage("sales-billing");
+              const qRef = freshQtn.invoiceNo || `QTN-${freshQtn.id?.slice(0, 6) || ""}`;
               toast.success(`Loaded Quotation #${qRef} into Sales Billing.`);
             }}
             onConvertDeliveryNoteToBill={(dNote) => {
+              const freshDn = resolveFreshDeliveryNoteForConversion(dNote, entries);
+              setActiveEditRecord(freshDn);
+              setSalesViewMode("new");
+              setIsInvoiceOpen(false);
               setPage("sales-billing");
-              toast.success(`Navigated to Sales Billing for Delivery Note #${dNote.invoiceNo || dNote.id.slice(0, 6)}`);
+              toast.success(`Loaded Delivery Note #${freshDn.invoiceNo || freshDn.id?.slice(0, 6) || ""} into Sales Billing.`);
             }}
             onConvertGrnToPurchaseBill={(grn) => {
+              setActiveEditRecord(grn);
+              setPurchaseViewMode("new");
+              setIsInvoiceOpen(false);
               setPage("purchase-billing");
-              toast.success(`Navigated to Purchase Billing for GRN #${grn.invoiceNo || grn.id.slice(0, 6)}`);
+              toast.success(`Loaded GRN #${grn.invoiceNo || grn.id?.slice(0, 6) || ""} into Purchase Billing.`);
             }}
             onConvertPoToPurchaseBill={(po) => {
               setActiveEditRecord(po);
+              setPurchaseViewMode("new");
+              setIsInvoiceOpen(false);
               setPage("purchase-billing");
-              toast.success(`Navigated to Purchase Billing for PO #${po.invoiceNo || po.id.slice(0, 6)}`);
+              toast.success(`Loaded PO #${po.invoiceNo || po.id?.slice(0, 6) || ""} into Purchase Billing.`);
             }}
             onConvertPoToGrn={(po) => {
               setActiveEditRecord(po);
+              setPurchaseViewMode("new");
+              setIsInvoiceOpen(false);
               setPage("purchase-grn");
-              toast.success(`Navigated to Goods Receive Note (GRN) for PO #${po.invoiceNo || po.id.slice(0, 6)}`);
+              toast.success(`Loaded PO #${po.invoiceNo || po.id?.slice(0, 6) || ""} into Goods Receive Note (GRN).`);
             }}
             onConvertLogisticsToPurchaseBill={(logInv) => {
               setActiveEditRecord({ ...logInv, subType: "billing" });
+              setPurchaseViewMode("new");
+              setIsInvoiceOpen(false);
               setPage("purchase-billing");
-              toast.success(`Loaded Logistics #${logInv.invoiceNo || logInv.id.slice(0, 6)} into Purchase Billing!`);
+              toast.success(`Loaded Logistics #${logInv.invoiceNo || logInv.id?.slice(0, 6) || ""} into Purchase Billing!`);
             }}
           />
         </Suspense>

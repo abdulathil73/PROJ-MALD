@@ -187,11 +187,17 @@ export function clearDraft(scope: string) {
  * Tell the user once, when a form opens, that unsaved work was restored.
  * Call it BEFORE the form's useDraftState hooks so it sees the drafts as they were on arrival.
  */
-export function useDraftRestoredNotice(scope: string, label: string, fields?: string[]) {
+export function useDraftRestoredNotice(scope: string, label: string, fields?: string[], suppress = false) {
   const had = useRef<boolean | null>(null);
   // With `fields`, only those (typed by the user) count; fields the page fills in by itself do not.
-  if (had.current === null) had.current = fields?.length ? fields.some((f) => hasDraft(`${scope}.${f}`.replace(/\.$/, ""), true)) : hasDraft(scope);
+  if (had.current === null) {
+    had.current = suppress
+      ? false
+      : fields?.length
+        ? fields.some((f) => hasDraft(`${scope}.${f}`.replace(/\.$/, ""), true))
+        : hasDraft(scope);
+  }
   useEffect(() => {
-    if (had.current) toast.info(`Unsaved ${label} restored. Save it, or clear the form to discard it.`, { duration: 6000 });
+    if (had.current && !suppress) toast.info(`Unsaved ${label} restored. Save it, or clear the form to discard it.`, { duration: 6000 });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 }

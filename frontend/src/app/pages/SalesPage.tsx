@@ -82,6 +82,11 @@ import {
   sortHistoryNewestFirst,
   type HistoryRangeFilter,
 } from "../utils/historySortUtils";
+import {
+  buildSalesFormHydrationFromRecord,
+  resolveFreshDeliveryNoteForConversion,
+  resolveFreshQuotationForConversion,
+} from "../utils/salesConversionUtils";
 
 function SalesPage({ products = [], customers = [], suppliers = [], entries = [], users, activeCompanyId = "fb_evening", onAddEntry, onUpdateEntry, onDeleteEntry, onCancelQuotation, onAddCustomer, isInvoiceOpen, paymentType, setPaymentType, onSalesCashLockChange, setPage, darkMode, setDarkMode, transactionType = "billing", onViewInvoice, activeEditRecord, setActiveEditRecord, onUpdateDeliveryStatus, onUpdateFinalDeliveryStatus, onUpdateStockTransferStatus, onUpdateDeliveryPhoto, viewMode: controlledViewMode, setViewMode: setControlledViewMode }: {
   activeCompanyId?: string;
@@ -115,7 +120,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 }) {
   // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
   const __draftScope = `sales.${activeCompanyId}.${transactionType}`;
-  useDraftRestoredNotice(__draftScope, "bill");
+  useDraftRestoredNotice(__draftScope, "bill", undefined, Boolean(activeEditRecord));
   const activeCompany = useMemo(() => {
     return PRECONFIGURED_COMPANIES.find(c => c && c.id === activeCompanyId) || PRECONFIGURED_COMPANIES[0];
   }, [activeCompanyId]);
@@ -614,6 +619,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
         id: "",
         type: "out",
         subType: targetMode,
+        __targetTransactionType: targetMode,
         date: data.date || date,
         partner: resolvedPartnerName,
         partnerPhone: data.customer?.phone || data.customerPhone || "",
@@ -1210,6 +1216,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     isCustomPriceConvertedRef.current = false;
     latestCustomPriceRef.current = { value: "", converted: false };
     setNote("");
+    setDiscountVal("");
+    setDiscountType("flat");
     setSalesPriceTier("none");
     setSalesPerson("");
     setSelectedCustomerId("");
@@ -1235,120 +1243,89 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     handleStartNewRef.current = handleStartNew;
   });
 
-  // Synchronize clicked activeEditRecord into input fields & cart items
+  // Synchronize clicked activeEditRecord (edit-in-place or Quotation/DN/Order-Slip conversion) into input fields & cart items
   useEffect(() => {
     if (!activeEditRecord) return;
-    const isMatchingType = activeEditRecord.type === "out" || (transactionType === "credit_note" && activeEditRecord.type === "in");
-    if (!isMatchingType) return;
+    const getLocalToday = () => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
 
-    if (activeEditRecord.items && activeEditRecord.items.length > 0) {
-      setCartItems(activeEditRecord.items.map(it => ({
-        ...it,
-        godown: (!it.godown || it.godown === "1" || it.godown === "Godown 1") ? (companyGodownsList[0] || "A") : it.godown
-      })));
-    } else if (activeEditRecord.productId && activeEditRecord.quantity) {
-      const prod = products.find(p => p && p.id === activeEditRecord.productId);
-      const subVal = (activeEditRecord.quantity || 0) * (activeEditRecord.pricePerUnit || prod?.sellPrice || 100);
-      setCartItems([{
-        productId: activeEditRecord.productId,
-        godown: (!activeEditRecord.godown || activeEditRecord.godown === "1" || activeEditRecord.godown === "Godown 1") ? (companyGodownsList[0] || "A") : activeEditRecord.godown,
-        quantity: activeEditRecord.quantity,
-        pricePerUnit: activeEditRecord.pricePerUnit || prod?.sellPrice || 100,
-        gstPercent: activeEditRecord.gstPercent || 12,
-        subTotal: subVal,
-        grandTotal: activeEditRecord.grandTotal || subVal * 1.12,
-      }]);
+    const hydrated = buildSalesFormHydrationFromRecord({
+      record: activeEditRecord,
+      transactionType,
+      products,
+      customers,
+      companyGodownsList,
+      todayIso: getLocalToday(),
+    });
+    if (!hydrated.shouldApply) return;
+
+    if (hydrated.cartItems.length > 0) {
+      setCartItems(hydrated.cartItems);
     }
+
+    // Clear any leftover half-typed line item or row-edit state from a previous draft
+    setEditingCartIdx(null);
+    setProductId("");
+    setProductSearch("");
+    setQuantity("");
+    setRate("");
+    setCustomPrice("");
+    setIsCustomPriceConverted(false);
+    isCustomPriceConvertedRef.current = false;
+    latestCustomPriceRef.current = { value: "", converted: false };
 
     setIsAutoDefaultCashCustomer(false);
     userClearedCustomerRef.current = false;
-    const matchedCust = customers.find(c => c.name.toLowerCase().trim() === (activeEditRecord.partner || "").toLowerCase().trim());
-    if (matchedCust) {
-      setSelectedCustomerId(matchedCust.id);
-      setCustomerSearch(matchedCust.name);
-    } else if (activeEditRecord.partner) {
-      setCustomerSearch(activeEditRecord.partner);
-    }
-    const existingViber =
-      (activeEditRecord as any).partnerViberNumber ||
-      (activeEditRecord.partnerPhone && activeEditRecord.partnerPhone !== "N/A" ? activeEditRecord.partnerPhone : "") ||
-      matchedCust?.viberNumber ||
-      matchedCust?.phone ||
-      "";
-    setCustomerViberNumber(existingViber);
-
-    if (activeEditRecord.salesPerson) setSalesPerson(activeEditRecord.salesPerson);
+    setSelectedCustomerId(hydrated.selectedCustomerId);
+    setCustomerSearch(hydrated.customerSearch);
+    setCustomerViberNumber(hydrated.customerViberNumber);
+    setSalesPerson(hydrated.salesPerson);
     if (supportsSalesPriceTier) {
-      setSalesPriceTier(normalizeSalesPriceTier((activeEditRecord as any).priceTier));
+      setSalesPriceTier(hydrated.salesPriceTier);
     }
+    setDiscountVal(hydrated.discountVal);
+    setDiscountType(hydrated.discountType);
 
-    const isQtn = activeEditRecord.subType === "quotation" || (activeEditRecord.invoiceNo && activeEditRecord.invoiceNo.startsWith("QTN"));
-    const isDn = activeEditRecord.subType === "delivery_note" || (activeEditRecord.invoiceNo && (activeEditRecord.invoiceNo.startsWith("DN") || activeEditRecord.invoiceNo.startsWith("DEL")));
+    if (hydrated.date) setDate(hydrated.date);
+    if (hydrated.dueDate) setDueDate(hydrated.dueDate);
 
-    if (transactionType === "billing" && (isQtn || isDn)) {
-      const getLocalToday = () => {
-        const d = new Date();
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      };
-      setDate(getLocalToday());
-    } else if (activeEditRecord.date) {
-      setDate(activeEditRecord.date);
+    if (hydrated.paymentType) {
+      setPaymentType(hydrated.paymentType);
     }
-
-    if (transactionType === "billing" && !isQtn && !isDn) {
-      const hydrated = hydrateCashBillingPaymentState(activeEditRecord);
-      setPaymentType(hydrated.billingMode);
+    if (hydrated.resetCashManualEdit) {
       setCashManuallyEdited(false);
-      setSplitPaymentInputs(hydrated.splitInputs);
-    } else if (activeEditRecord.paymentType) {
-      setPaymentType(activeEditRecord.paymentType === "credit" ? "credit" : "cash");
     }
-    const refStr = activeEditRecord.invoiceNo || (activeEditRecord.id ? `INV-${activeEditRecord.id.slice(0, 6)}` : "");
-    if (transactionType === "quotation" && isQtn) {
+    if (hydrated.splitInputs) {
+      setSplitPaymentInputs(hydrated.splitInputs);
+    }
+
+    if (transactionType === "quotation" && hydrated.isQuotation) {
       setHoldStock(Boolean(activeEditRecord.holdStock));
     }
-    if ((transactionType === "billing" || transactionType === "delivery_note") && isQtn) {
-      setEditingEntryId("");
-      setEditingInvoiceNo("");
-      setSelectedPullQuotationId(activeEditRecord.id || activeEditRecord.invoiceNo);
-      setSelectedPullDeliveryNoteId("");
-      setSelectedPullDeliveryNoteNo("");
-      setNote(
-        transactionType === "delivery_note"
-          ? `Dispatched from Quotation #${refStr}`
-          : `Converted from Quotation #${refStr}`
-      );
-    } else if (transactionType === "billing" && isDn) {
-      setEditingEntryId("");
-      setEditingInvoiceNo("");
-      setSelectedPullDeliveryNoteId(activeEditRecord.id);
-      setSelectedPullDeliveryNoteNo(activeEditRecord.invoiceNo || "");
-      setSelectedPullQuotationId("");
-      setNote(`Converted from Delivery Note #${refStr}`);
-    } else {
-      // Editing an existing record in-place: preserve its exact id, invoiceNo, and linked references
-      setEditingEntryId(activeEditRecord.id || "");
-      setEditingInvoiceNo(activeEditRecord.invoiceNo || refStr);
-      if (activeEditRecord.dueDate) setDueDate(activeEditRecord.dueDate);
-      setSelectedPullQuotationId((activeEditRecord as any).pulledQuotationId || activeEditRecord.quotationNo || "");
-      setSelectedPullDeliveryNoteId("");
-      setSelectedPullDeliveryNoteNo(activeEditRecord.deliveryNoteNo || "");
-      if (transactionType === "stock_transfer") {
-        if ((activeEditRecord as any).fromGodown) setGodown((activeEditRecord as any).fromGodown);
-        if ((activeEditRecord as any).targetGodown) setTransferToGodown((activeEditRecord as any).targetGodown);
-      }
-      setNote(activeEditRecord.note || "");
-    }
 
+    setEditingEntryId(hydrated.editingEntryId);
+    setEditingInvoiceNo(hydrated.editingInvoiceNo);
+    setSelectedPullQuotationId(hydrated.selectedPullQuotationId);
+    setSelectedPullDeliveryNoteId(hydrated.selectedPullDeliveryNoteId);
+    setSelectedPullDeliveryNoteNo(hydrated.selectedPullDeliveryNoteNo);
+    if (transactionType === "stock_transfer") {
+      if (hydrated.fromGodown) setGodown(hydrated.fromGodown as Godown);
+      if (hydrated.targetGodown) setTransferToGodown(hydrated.targetGodown);
+    }
+    setNote(hydrated.note);
     setViewMode("new");
 
-    // Immediately clear activeEditRecord so it does not persist to other features or subsequent navigations
+    // Clear activeEditRecord after applying so it does not persist to unrelated future navigations.
+    // Always clean up the timer on unmount/re-run so a previous page can never wipe a fresh handoff.
     if (setActiveEditRecord) {
-      setTimeout(() => {
+      const clearTimer = setTimeout(() => {
         setActiveEditRecord(null);
       }, 50);
+      return () => clearTimeout(clearTimer);
     }
-  }, [activeEditRecord]);
+  }, [activeEditRecord, transactionType]);
 
   // Active details
   const activeCustomer = useMemo(() => {
@@ -1478,6 +1455,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
 
   // If the user clears or switches to a different customer in Billing or Delivery Note, clear any pulled quotation/DN belonging to another customer
   useEffect(() => {
+    if (activeEditRecord) return;
     if (transactionType !== "billing" && transactionType !== "delivery_note") return;
     if (!billingCustomerKey) {
       if (selectedPullQuotationId) setSelectedPullQuotationId("");
@@ -3086,6 +3064,17 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             priceTierPercent: undefined,
           }),
       deliveryNoteNo: deliveryNoteNoStr,
+      ...(invoiceTotals.discountAmount > 0 && discountVal.trim()
+        ? {
+            discountVal: discountVal.trim(),
+            discountType: discountType === "percent" || discountVal.includes("%") ? ("percent" as const) : ("flat" as const),
+            discountAmount: invoiceTotals.discountAmount,
+          }
+        : {
+            discountVal: undefined,
+            discountType: undefined,
+            discountAmount: undefined,
+          }),
       subTotal: invoiceTotals.subTotal,
       grandTotal: invoiceTotals.grandTotal,
     };
@@ -3362,6 +3351,17 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                           ""
                       );
                       setSalesPerson(e.salesPerson || "");
+                      if (supportsSalesPriceTier) {
+                        setSalesPriceTier(normalizeSalesPriceTier((e as any).priceTier));
+                      }
+                      const rawEditDiscount =
+                        (e as any).discountVal !== undefined && (e as any).discountVal !== null
+                          ? String((e as any).discountVal).trim()
+                          : "";
+                      setDiscountVal(rawEditDiscount);
+                      setDiscountType(
+                        (e as any).discountType === "percent" || rawEditDiscount.includes("%") ? "percent" : "flat"
+                      );
                       if (e.date) setDate(e.date);
                       if (e.dueDate) setDueDate(e.dueDate);
                       if (transactionType === "billing") {
@@ -3373,7 +3373,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         setPaymentType(e.paymentType === "credit" ? "credit" : "cash");
                       }
                       if (transactionType === "quotation") {
-                        setHoldStock((e as any).holdStock !== false);
+                        setHoldStock(Boolean((e as any).holdStock));
                       }
                       if (transactionType === "stock_transfer") {
                         if ((e as any).fromGodown) setGodown((e as any).fromGodown);
@@ -3921,7 +3921,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                   type="button"
                                   onClick={(ev) => {
                                     ev.stopPropagation();
-                                    if (setActiveEditRecord) setActiveEditRecord(e);
+                                    if (setActiveEditRecord) setActiveEditRecord(resolveFreshQuotationForConversion(e, entries));
                                     if (setPage) setPage("sales-billing");
                                     toast.success(`Loaded Quotation #${e.invoiceNo || e.id.slice(0, 6)} into Sales Billing`);
                                   }}
@@ -3951,7 +3951,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                                 type="button"
                                 onClick={(ev) => {
                                   ev.stopPropagation();
-                                  if (setActiveEditRecord) setActiveEditRecord(e);
+                                  if (setActiveEditRecord) setActiveEditRecord(resolveFreshDeliveryNoteForConversion(e, entries));
                                   if (setPage) setPage("sales-billing");
                                   toast.success(`Loaded Delivery Note #${dnFormattedNo || e.invoiceNo || e.id.slice(0, 6)} into Sales Billing`);
                                 }}

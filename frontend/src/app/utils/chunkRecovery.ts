@@ -6,6 +6,7 @@ export interface PendingRecoveryState {
   page: string;
   appState: RecoveryAppState;
   savedAt: number;
+  pendingEditRecord?: unknown;
 }
 
 export const CHUNK_RELOAD_GUARD_KEY = "rjgoc_chunk_reload_guard";
@@ -32,6 +33,7 @@ const CHUNK_ERROR_PATTERNS: RegExp[] = [
 let updateAvailable = false;
 let currentActivePage = "dashboard";
 let currentAppState: RecoveryAppState = "intro";
+let currentPendingEditRecord: unknown = null;
 let buildCheckInFlight: Promise<boolean> | null = null;
 const updateListeners = new Set<() => void>();
 
@@ -47,12 +49,16 @@ function getSafeSessionStorage(): Storage | null {
 export function setRecoveryNavigationContext(ctx: {
   page?: string;
   appState?: RecoveryAppState;
+  pendingEditRecord?: unknown;
 }): void {
   if (typeof ctx.page === "string" && ctx.page.trim()) {
     currentActivePage = ctx.page.trim();
   }
   if (ctx.appState) {
     currentAppState = ctx.appState;
+  }
+  if ("pendingEditRecord" in ctx) {
+    currentPendingEditRecord = ctx.pendingEditRecord ?? null;
   }
 }
 
@@ -148,8 +154,27 @@ export function markAutoReloadAttempt(
   }
 }
 
+function stripOversizedPhotosForStorage(record: unknown): unknown {
+  if (!record || typeof record !== "object") return record;
+  try {
+    const copy: any = { ...(record as any) };
+    if (Array.isArray(copy.items)) {
+      copy.items = copy.items.map((it: any) => {
+        if (!it || typeof it !== "object") return it;
+        const { deliveryPhoto: _p, ...rest } = it;
+        return rest;
+      });
+    }
+    delete copy.deliveryPhoto;
+    delete copy.deliveryPhotos;
+    return copy;
+  } catch {
+    return record;
+  }
+}
+
 export function saveRecoveryState(
-  state: { page: string; appState: RecoveryAppState },
+  state: { page: string; appState: RecoveryAppState; pendingEditRecord?: unknown },
   storage: Pick<Storage, "setItem"> | null = getSafeSessionStorage(),
   now = Date.now()
 ): void {
@@ -159,10 +184,21 @@ export function saveRecoveryState(
       page: state.page || "dashboard",
       appState: state.appState || "intro",
       savedAt: now,
+      ...(state.pendingEditRecord ? { pendingEditRecord: stripOversizedPhotosForStorage(state.pendingEditRecord) } : {}),
     };
     storage.setItem(PENDING_RECOVERY_STATE_KEY, JSON.stringify(payload));
   } catch {
-    /* ignore storage quota errors */
+    // Fallback without pendingEditRecord if storage quota is tight
+    try {
+      const minimal: PendingRecoveryState = {
+        page: state.page || "dashboard",
+        appState: state.appState || "intro",
+        savedAt: now,
+      };
+      storage.setItem(PENDING_RECOVERY_STATE_KEY, JSON.stringify(minimal));
+    } catch {
+      /* ignore storage quota errors */
+    }
   }
 }
 
@@ -191,6 +227,9 @@ export function consumeRecoveryState(
       page: parsed.page.trim(),
       appState: validState,
       savedAt,
+      ...(parsed.pendingEditRecord !== undefined && parsed.pendingEditRecord !== null
+        ? { pendingEditRecord: parsed.pendingEditRecord }
+        : {}),
     };
   } catch {
     return null;
@@ -199,6 +238,7 @@ export function consumeRecoveryState(
 
 export function triggerChunkRecoveryReload(options?: {
   targetPage?: string;
+  pendingEditRecord?: unknown;
   force?: boolean;
   now?: number;
   storage?: Storage | null;
@@ -214,7 +254,17 @@ export function triggerChunkRecoveryReload(options?: {
   }
 
   const targetPage = (options?.targetPage || currentActivePage || "dashboard").trim();
-  saveRecoveryState({ page: targetPage, appState: currentAppState }, storage, now);
+  const pendingEditRecord =
+    options?.pendingEditRecord !== undefined ? options.pendingEditRecord : currentPendingEditRecord;
+  saveRecoveryState(
+    {
+      page: targetPage,
+      appState: currentAppState,
+      ...(pendingEditRecord ? { pendingEditRecord } : {}),
+    },
+    storage,
+    now
+  );
   markAutoReloadAttempt(storage, now);
 
   const href =
@@ -318,6 +368,7 @@ export function resetBuildUpdateStateForTests(): void {
   updateAvailable = false;
   currentActivePage = "dashboard";
   currentAppState = "intro";
+  currentPendingEditRecord = null;
   buildCheckInFlight = null;
   updateListeners.clear();
 }
