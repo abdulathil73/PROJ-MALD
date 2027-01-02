@@ -389,9 +389,13 @@ function InvoiceModal({
             max-height: ${isA4Paper ? "54px" : "42px"} !important;
           }
           .print-area .invoice-seal-paid {
-            width: ${isA4Paper ? "76px" : "62px"} !important;
-            height: ${isA4Paper ? "76px" : "62px"} !important;
-            max-height: ${isA4Paper ? "76px" : "62px"} !important;
+            width: ${isA4Paper ? "88px" : "74px"} !important;
+            height: ${isA4Paper ? "88px" : "74px"} !important;
+            max-height: ${isA4Paper ? "88px" : "74px"} !important;
+            border: none !important;
+            outline: none !important;
+            box-shadow: none !important;
+            transform: none !important;
           }
           .print-area .invoice-seal-delivered {
             width: ${isA4Paper ? "138px" : "116px"} !important;
@@ -927,7 +931,9 @@ function InvoiceModal({
                 <PaymentStamp
                   paid
                   companyId={postedCompanyId}
-                  size={64}
+                  companyName={companyName}
+                  variant="print"
+                  size={76}
                   title="Paid"
                   className="invoice-seal-paid"
                 />

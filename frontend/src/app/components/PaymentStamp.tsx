@@ -1,55 +1,56 @@
 import React, { useId } from "react";
+import {
+  CITY_SALES_PAID_STAMP_DATA_URL,
+  CITY_SALES_PAID_STAMP_PRINT_DATA_URL,
+} from "../assets/stamps/citySalesPaidStampDataUrl";
 
 /**
- * Company rubber stamps (transparent PNG, ink only). Add more as <companyId>: new URL(...).
- * new URL(..., import.meta.url) lets Vite bundle the image while Node (page smoke tests) just sees a URL.
+ * Company rubber stamps embedded as synchronous Base64 Data URLs so they render
+ * and print reliably across Chrome, Edge, Safari, mobile, PDF, and monochrome laser
+ * printers with zero external network fetch or decode race.
  */
 const PAID_STAMP_IMAGES: Record<string, string> = {
-  city_sales: new URL("../assets/stamps/city_sales-paid.png", import.meta.url).href,
+  city_sales: CITY_SALES_PAID_STAMP_DATA_URL,
 };
 
-const paidStampDataUrlCache = new Map<string, string | null>();
+const PAID_STAMP_PRINT_IMAGES: Record<string, string> = {
+  city_sales: CITY_SALES_PAID_STAMP_PRINT_DATA_URL,
+};
 
-export function getPaidStampImageUrl(companyId?: string | null): string | null {
+function resolvePaidStampKey(companyId?: string | null, companyName?: string | null): string | null {
   const id = String(companyId || "").trim().toLowerCase();
-  if (!id || id === "all") return null;
-  return PAID_STAMP_IMAGES[id] || null;
+  if (id && id !== "all") {
+    if (PAID_STAMP_IMAGES[id]) return id;
+    if (id.replace(/[\s-]+/g, "_") === "city_sales" || id === "citysales") return "city_sales";
+  }
+  const nameLower = String(companyName || "").trim().toLowerCase();
+  if (nameLower.includes("city sales")) return "city_sales";
+  return null;
+}
+
+export function getPaidStampImageUrl(
+  companyId?: string | null,
+  options?: { forPrint?: boolean; companyName?: string | null }
+): string | null {
+  const key = resolvePaidStampKey(companyId, options?.companyName);
+  if (!key) return null;
+  if (options?.forPrint && PAID_STAMP_PRINT_IMAGES[key]) {
+    return PAID_STAMP_PRINT_IMAGES[key];
+  }
+  return PAID_STAMP_IMAGES[key] || null;
 }
 
 /**
- * Loads the company's PAID PNG stamp as a base64 data URL (cached per companyId)
- * for embedding into jsPDF invoice documents. Returns null cleanly in Node/SSR.
+ * Returns the company's official PAID PNG stamp as an embedded Base64 data URL
+ * for jsPDF invoice documents (synchronous & offline-safe — never fails on fetch).
  */
-export async function loadPaidStampDataUrl(companyId?: string | null): Promise<string | null> {
-  const id = String(companyId || "").trim().toLowerCase();
-  if (!id || id === "all") return null;
-  if (paidStampDataUrlCache.has(id)) {
-    return paidStampDataUrlCache.get(id) ?? null;
-  }
-  const url = PAID_STAMP_IMAGES[id];
-  if (!url || typeof fetch === "undefined" || typeof FileReader === "undefined") {
-    return null;
-  }
-  try {
-    const res = await fetch(url);
-    const type = res.headers.get("content-type") || "";
-    if (!res.ok || !type.startsWith("image/")) {
-      paidStampDataUrlCache.set(id, null);
-      return null;
-    }
-    const blob = await res.blob();
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-    paidStampDataUrlCache.set(id, dataUrl);
-    return dataUrl;
-  } catch {
-    paidStampDataUrlCache.set(id, null);
-    return null;
-  }
+export async function loadPaidStampDataUrl(
+  companyId?: string | null,
+  companyName?: string | null
+): Promise<string | null> {
+  const key = resolvePaidStampKey(companyId, companyName);
+  if (!key) return null;
+  return PAID_STAMP_PRINT_IMAGES[key] || PAID_STAMP_IMAGES[key] || null;
 }
 
 /**
@@ -61,27 +62,41 @@ export default function PaymentStamp({
   size = 56,
   title,
   companyId,
+  companyName,
+  variant = "default",
   className = "",
 }: {
   paid: boolean;
   size?: number;
   title?: string;
   companyId?: string;
+  companyName?: string;
+  variant?: "default" | "print";
   className?: string;
 }) {
   if (!paid) return <span className="sr-only">{title || "Not paid"}</span>;
-  const image = companyId ? PAID_STAMP_IMAGES[companyId] : undefined;
+  const key = resolvePaidStampKey(companyId, companyName);
+  const isPrintVariant = variant === "print";
+  const image = key
+    ? (isPrintVariant ? PAID_STAMP_PRINT_IMAGES[key] || PAID_STAMP_IMAGES[key] : PAID_STAMP_IMAGES[key])
+    : undefined;
   if (image) {
     return (
       <img
         src={image}
         width={size}
         height={size}
+        loading="eager"
+        decoding="sync"
         alt={title || "Paid"}
         title={title || "Paid"}
         draggable={false}
-        className={`inline-block align-middle select-none object-contain ${className}`.trim()}
-        style={{ transform: "rotate(-8deg)" }}
+        className={`inline-block align-middle select-none object-contain border-0 outline-none ${className}`.trim()}
+        style={
+          isPrintVariant
+            ? { border: "none", outline: "none", boxShadow: "none" }
+            : { transform: "rotate(-8deg)", border: "none", outline: "none" }
+        }
       />
     );
   }

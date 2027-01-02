@@ -274,7 +274,14 @@ test("5. Grand Total and Total Rate show MVR only once in InvoiceModal and build
   assert.ok(!pdfText.includes("Total Rate (MVR):"), "PDF must not duplicate MVR in Total Rate label");
   assert.ok(pdfText.includes("PAYMENT: TRANSFER"));
   assert.ok(pdfText.includes("DELIVERED"));
-  assert.ok(pdfText.includes("PAID"));
+  assert.ok(
+    pdfText.includes("/I0 Do") || pdfText.includes("PAID"),
+    "City Sales PDF must embed the official City Sales Paid seal image (or fallback PAID stamp)"
+  );
+  assert.ok(
+    pdfText.includes("/I0 Do"),
+    "City Sales paid PDF must embed the official City Sales Paid seal PNG image XObject"
+  );
 });
 
 test("6. A4 mode prints strictly from top of A4 page (no A5 centering) and builds native A4 PDF", async () => {
@@ -878,4 +885,66 @@ test("14. DeliveryItemsTable provides Camera + Gallery attach, Expiry Date, scre
     assert.ok(!stream.includes("GRAND TOTAL:"), `${label} PDF must NOT include GRAND TOTAL amount`);
     assert.ok(!stream.includes("(RATE)"), `${label} PDF must NOT include RATE column`);
   }
+});
+
+test("14. City Sales Paid seal prints as synchronous opaque base64 PNG (never empty rotated square box)", async () => {
+  const { default: PaymentStamp, loadPaidStampDataUrl } = await import(
+    "../../frontend/src/app/components/PaymentStamp.tsx"
+  );
+  const { CITY_SALES_PAID_STAMP_PRINT_DATA_URL } = await import(
+    "../../frontend/src/app/assets/stamps/citySalesPaidStampDataUrl.ts"
+  );
+
+  // 1. Print seal PNG is a valid opaque RGB PNG (colorType === 2, zero alpha channel)
+  assert.ok(CITY_SALES_PAID_STAMP_PRINT_DATA_URL.startsWith("data:image/png;base64,"));
+  const pngBuf = Buffer.from(CITY_SALES_PAID_STAMP_PRINT_DATA_URL.replace("data:image/png;base64,", ""), "base64");
+  assert.equal(pngBuf.slice(0, 8).toString("hex"), "89504e470d0a1a0a", "Print seal must be a valid PNG");
+  assert.equal(pngBuf[25], 2, "Print seal must be opaque RGB (colorType=2) so Windows laser printers never draw an empty alpha square");
+
+  // 2. loadPaidStampDataUrl resolves synchronously for both companyId and companyName fallback
+  const byId = await loadPaidStampDataUrl("city_sales");
+  const byUpper = await loadPaidStampDataUrl("CITY_SALES");
+  const byName = await loadPaidStampDataUrl("", "City Sales Pvt Ltd");
+  assert.equal(byId, CITY_SALES_PAID_STAMP_PRINT_DATA_URL);
+  assert.equal(byUpper, CITY_SALES_PAID_STAMP_PRINT_DATA_URL);
+  assert.equal(byName, CITY_SALES_PAID_STAMP_PRINT_DATA_URL);
+
+  // 3. PaymentStamp variant="print" renders inlined data URL with sync decoding and zero CSS rotation box
+  const stampHtml = renderToStaticMarkup(
+    React.createElement(PaymentStamp, {
+      paid: true,
+      companyId: "city_sales",
+      companyName: "City Sales Pvt Ltd",
+      variant: "print",
+      size: 76,
+      className: "invoice-seal-paid",
+    })
+  );
+  assert.ok(stampHtml.includes("data:image/png;base64,"), "Paid seal must embed synchronous base64 PNG data URL");
+  assert.ok(stampHtml.includes('decoding="sync"'), "Paid seal must decode synchronously before print");
+  assert.ok(!stampHtml.includes("rotate(-8deg)"), "Print variant must bake tilt into pixels instead of CSS rotate() to avoid bounding-box borders");
+
+  // 4. InvoiceModal renders the inlined City Sales Paid seal on paid City Sales bills
+  const paidBill = makeBaseInvoice({
+    id: "sl29_paid_seal",
+    invoiceNo: "SL29",
+    paymentType: "cash",
+    isPaid: true,
+    paidAmount: 509.5,
+  });
+  const modalHtml = renderInvoiceHtml(paidBill);
+  assert.ok(
+    modalHtml.includes(CITY_SALES_PAID_STAMP_PRINT_DATA_URL.slice(0, 64)),
+    "InvoiceModal must render the inlined opaque City Sales Paid seal data URL"
+  );
+
+  // 5. invoicePrint.ts must not hide the print portal with display:none on screen (which skips image decoding in Edge)
+  const fsMod = await import("node:fs");
+  const pathMod = await import("node:path");
+  const printEngineSrc = fsMod.readFileSync(
+    pathMod.resolve("frontend/src/app/utils/invoicePrint.ts"),
+    "utf8"
+  );
+  assert.ok(!printEngineSrc.includes("#${PORTAL_ID} {\n          display: none"), "Print portal must not use display:none on screen");
+  assert.ok(printEngineSrc.includes("canvas.toDataURL(\"image/png\")"), "Print engine must synchronously inline loaded external images via canvas");
 });

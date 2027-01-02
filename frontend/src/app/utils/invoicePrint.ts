@@ -131,9 +131,13 @@ export function buildInvoicePrintCssRules(paperSize: "a5" | "a4"): string {
         margin-top: 0 !important;
       }
       .print-area .invoice-seal-paid {
-        width: ${isA4 ? "76px" : "62px"} !important;
-        height: ${isA4 ? "76px" : "62px"} !important;
-        max-height: ${isA4 ? "76px" : "62px"} !important;
+        width: ${isA4 ? "88px" : "74px"} !important;
+        height: ${isA4 ? "88px" : "74px"} !important;
+        max-height: ${isA4 ? "88px" : "74px"} !important;
+        border: none !important;
+        outline: none !important;
+        box-shadow: none !important;
+        transform: none !important;
       }
       .print-area .invoice-seal-delivered {
         width: ${isA4 ? "138px" : "116px"} !important;
@@ -302,16 +306,56 @@ export function printInvoiceElementFromTop(
     removeExisting();
 
     const clone = printAreaEl.cloneNode(true) as HTMLElement;
-    clone.querySelectorAll(".no-print").forEach((el) => el.remove());
+    const origImgs =
+      typeof printAreaEl.querySelectorAll === "function"
+        ? Array.from(printAreaEl.querySelectorAll("img"))
+        : [];
+    const clonedImgs =
+      typeof clone.querySelectorAll === "function"
+        ? Array.from(clone.querySelectorAll("img"))
+        : [];
 
-    clone.querySelectorAll("img").forEach((img) => {
-      const rawSrc = img.getAttribute("src");
-      if (rawSrc && !rawSrc.startsWith("data:") && !rawSrc.startsWith("blob:")) {
+    // Preserve already-decoded image data on the print clone BEFORE calling window.print().
+    // Never reset `src` on an inlined `data:` image (e.g. City Sales Paid seal), and synchronously
+    // snapshot already-loaded external images (e.g. company logo) onto an opaque white canvas so
+    // Edge/Chrome never print an undecoded placeholder box.
+    clonedImgs.forEach((img, idx) => {
+      try {
+        img.loading = "eager";
+        img.decoding = "sync";
+      } catch {}
+      const rawSrc = img.getAttribute("src") || "";
+      if (!rawSrc || rawSrc.startsWith("data:") || rawSrc.startsWith("blob:")) {
+        return;
+      }
+      const origImg = origImgs[idx];
+      if (origImg && origImg.complete && origImg.naturalWidth > 0 && origImg.naturalHeight > 0) {
         try {
-          img.setAttribute("src", new URL(rawSrc, window.location.href).href);
+          const canvas = document.createElement("canvas");
+          canvas.width = origImg.naturalWidth;
+          canvas.height = origImg.naturalHeight;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(origImg, 0, 0);
+            const dataUrl = canvas.toDataURL("image/png");
+            if (dataUrl && dataUrl.startsWith("data:image/")) {
+              img.setAttribute("src", dataUrl);
+              return;
+            }
+          }
         } catch {}
       }
+      try {
+        const absUrl = new URL(rawSrc, window.location.href).href;
+        if (absUrl !== rawSrc) {
+          img.setAttribute("src", absUrl);
+        }
+      } catch {}
     });
+
+    clone.querySelectorAll(".no-print").forEach((el) => el.remove());
 
     const portal = document.createElement("div");
     portal.id = PORTAL_ID;
@@ -323,7 +367,14 @@ export function printInvoiceElementFromTop(
     styleEl.textContent = `
       @media screen {
         #${PORTAL_ID} {
-          display: none !important;
+          position: fixed !important;
+          left: -99999px !important;
+          top: 0 !important;
+          width: 1px !important;
+          height: 1px !important;
+          overflow: hidden !important;
+          opacity: 0 !important;
+          pointer-events: none !important;
         }
       }
       @media print {

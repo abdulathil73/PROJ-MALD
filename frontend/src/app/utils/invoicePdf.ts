@@ -90,7 +90,7 @@ export async function buildInvoicePdf(
   const doc = new jsPDF({ orientation: "p", unit: "mm", format: pdfFormat });
   const [companyLogo, paidStampDataUrl] = await Promise.all([
     loadCompanyLogoDataUrl(postedCompanyId),
-    sealStatus.isPaid ? loadPaidStampDataUrl(postedCompanyId) : Promise.resolve(null),
+    sealStatus.isPaid ? loadPaidStampDataUrl(postedCompanyId, companyName) : Promise.resolve(null),
   ]);
 
   const pageW = isA4 ? 210 : 148;
