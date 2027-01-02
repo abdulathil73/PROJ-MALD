@@ -165,8 +165,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
         // Reject Debit Notes / Returns
         if (e.subType === "debit_note" || e.subType === "purchase_return" || (e.invoiceNo && (e.invoiceNo.startsWith("DN") || e.invoiceNo.startsWith("DRN") || e.invoiceNo.startsWith("DBN")))) return false;
 
-        // Reject Stock Transfers & Physical Adjustments
-        if (e.subType === "stock_transfer" || e.subType === "physical_stock" || e.subType === "physical_adjustment") return false;
+        // Reject Stock Transfers, Physical Adjustments & Inward Costing Stock Syncs
+        if (e.subType === "stock_transfer" || e.subType === "physical_stock" || e.subType === "physical_adjustment" || e.subType === "costing_inward") return false;
 
         return true;
       } else if (transactionType === "purchase_order") {

@@ -3,14 +3,23 @@ import { Package, Warehouse, ArrowDownToLine, ArrowUpFromLine, SlidersHorizontal
 import { toast } from "sonner";
 import type { Category, Product, Supplier, StockEntry, Voucher } from "../types";
 import {
-  setupPdfWorker, PRECONFIGURED_COMPANIES, fmtAmount, getBaseProductName, formatDDMMYYYY
+  setupPdfWorker,
+  PRECONFIGURED_COMPANIES,
+  fmtAmount,
+  getBaseProductName,
+  formatDDMMYYYY,
+  getCompanyGodowns,
+  getGodownDisplayName,
+  getPreconfiguredCompanyGodowns,
 } from "../utils/appUtils";
 import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import {
   allocateInwardCostToItems,
   buildCostingAccountTransferVouchers,
+  buildCostingInventoryEntryPayload,
   computeInwardCostingSummary,
   computeInvoiceValueInUsd,
+  findSyncedCostingInventoryEntry,
   getCostingPayableAccountOptions,
   getPayableGroupCandidates,
   getShipmentExpenseLedgers,
@@ -151,6 +160,25 @@ function CostingPage({
   const [newPayableLedgerGroup, setNewPayableLedgerGroup] = useState<string>("");
   const [isSavingPayableLedger, setIsSavingPayableLedger] = useState<boolean>(false);
 
+  // Receiving Godown & Inventory Stock Sync state
+  const [serverGodowns, setServerGodowns] = useState<Array<{ id?: string; code?: string; name?: string }>>([]);
+  const [receivingGodown, setReceivingGodown] = useDraftState<string>(`${__draftScope}.receivingGodown`, "");
+  const [syncItemsToInventory, setSyncItemsToInventory] = useDraftState<boolean>(`${__draftScope}.syncItemsToInventory`, true);
+  const [isSyncingInventory, setIsSyncingInventory] = useState<boolean>(false);
+  const [lastInventorySyncRecord, setLastInventorySyncRecord] = useState<{
+    signature: string;
+    costingRef: string;
+    godowns: string[];
+    totalUnits: number;
+    itemCount: number;
+  } | null>(null);
+
+  // Saved Costing History (loaded from PostgreSQL /api/features/costing so previously saved sheets like COST-285166 can also sync to Inventory)
+  const [savedCostingRecords, setSavedCostingRecords] = useState<any[]>([]);
+  const [loadingCostingHistory, setLoadingCostingHistory] = useState<boolean>(false);
+  const [historyGodownByRecId, setHistoryGodownByRecId] = useState<Record<string, string>>({});
+  const [syncingHistoryRecId, setSyncingHistoryRecId] = useState<string | null>(null);
+
   // Account Transfer options & posting guard
   const [transferInvoiceToSupplier, setTransferInvoiceToSupplier] = useDraftState<boolean>(`${__draftScope}.transferInvoiceToSupplier`, true);
   const [transferExpensesToPayable, setTransferExpensesToPayable] = useDraftState<boolean>(`${__draftScope}.transferExpensesToPayable`, true);
@@ -165,6 +193,76 @@ function CostingPage({
     supplierUsd: number;
     expensesMvr: number;
   } | null>(null);
+
+  // Load branch godowns & saved costing history
+  useEffect(() => {
+    let cancelled = false;
+    const compId =
+      activeCompanyId ||
+      (typeof localStorage !== "undefined" ? localStorage.getItem("active_company_id") : null) ||
+      "city_sales";
+    if (typeof fetch !== "function" || compId === "all") {
+      setServerGodowns([]);
+      setSavedCostingRecords([]);
+      return;
+    }
+
+    const loadGodownsAndHistory = async () => {
+      setLoadingCostingHistory(true);
+      try {
+        const [gRes, cRes] = await Promise.all([
+          fetch("/api/master/godowns", { headers: { "X-Company-Id": compId }, cache: "no-store" }).catch(() => null),
+          fetch("/api/features/costing", { headers: { "X-Company-Id": compId }, cache: "no-store" }).catch(() => null),
+        ]);
+        if (!cancelled && gRes && gRes.ok) {
+          const rows = await gRes.json().catch(() => []);
+          if (Array.isArray(rows)) setServerGodowns(rows);
+        }
+        if (!cancelled && cRes && cRes.ok) {
+          const rows = await cRes.json().catch(() => []);
+          if (Array.isArray(rows)) setSavedCostingRecords(rows);
+        }
+      } finally {
+        if (!cancelled) setLoadingCostingHistory(false);
+      }
+    };
+    void loadGodownsAndHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCompanyId]);
+
+  const availableGodownOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{ code: string; label: string }> = [];
+    const compForLabel = activeCompanyId && activeCompanyId !== "all" ? activeCompanyId : undefined;
+    const addCode = (rawCode?: string | null, rawName?: string | null) => {
+      const code = String(rawCode || "").replace(/^Godown\s+/i, "").trim().toUpperCase();
+      if (!code || code === "ALL" || seen.has(code)) return;
+      seen.add(code);
+      const displayName =
+        String(rawName || "").trim() || getGodownDisplayName(compForLabel, code) || `Godown ${code}`;
+      const label = displayName.toUpperCase().includes(code)
+        ? displayName
+        : `${code} — ${displayName}`;
+      list.push({ code, label });
+    };
+    for (const g of serverGodowns || []) addCode(g?.code, g?.name);
+    for (const code of getCompanyGodowns(compForLabel) || []) addCode(code);
+    for (const code of getPreconfiguredCompanyGodowns(compForLabel) || []) addCode(code);
+    return list;
+  }, [serverGodowns, activeCompanyId]);
+
+  // Keep receivingGodown defaulted to a valid godown of the active company
+  useEffect(() => {
+    if (availableGodownOptions.length === 0) return;
+    const cur = String(receivingGodown || "").trim().toUpperCase();
+    if (!cur || !availableGodownOptions.some((g) => g.code === cur)) {
+      setReceivingGodown(availableGodownOptions[0].code);
+    } else if (cur !== receivingGodown) {
+      setReceivingGodown(cur);
+    }
+  }, [availableGodownOptions, receivingGodown, setReceivingGodown]);
 
   // Inward Landed Fee Rows
   const [feeRows, setFeeRows] = useDraftState<InwardFeeItem[]>(`${__draftScope}.feeRows`, []);
@@ -359,6 +457,30 @@ function CostingPage({
   const isCurrentTransferPosted =
     Boolean(lastTransferredRecord) && lastTransferredRecord?.signature === currentTransferSignature;
 
+  const currentInventorySyncSignature = useMemo(() => {
+    const itemSig = parsedItems
+      .map(
+        (i) =>
+          `${i.productId || i.name.trim().toLowerCase()}:${Number(i.quantity || 0)}:${(i.godown || receivingGodown || "").trim().toUpperCase()}:${Number(i.totalUsd || 0).toFixed(2)}`
+      )
+      .join("|");
+    return [
+      supplierName.trim().toLowerCase(),
+      billNotes.trim().toLowerCase(),
+      receivingGodown.trim().toUpperCase(),
+      grandLandedCostMvr.toFixed(2),
+      itemSig,
+    ].join("::");
+  }, [parsedItems, supplierName, billNotes, receivingGodown, grandLandedCostMvr]);
+
+  const isCurrentInventorySynced =
+    Boolean(lastInventorySyncRecord) && lastInventorySyncRecord?.signature === currentInventorySyncSignature;
+
+  const totalCostingItemUnits = useMemo(
+    () => parsedItems.reduce((acc, i) => acc + Math.max(0, Number(i?.quantity) || 0), 0),
+    [parsedItems]
+  );
+
   // Filter Purchase Bills
   const purchaseBills = useMemo(() => {
     return (entries || []).filter(e => e.type === "in");
@@ -505,6 +627,7 @@ function CostingPage({
         quantity: qty,
         unitPriceUsd: roundedRate,
         totalUsd: total,
+        godown: receivingGodown || availableGodownOptions[0]?.code || "",
       },
     ]);
     toast.success(`Added "${selectedProd.name}" to Costing table!`);
@@ -551,7 +674,15 @@ function CostingPage({
     const newId = `item-manual-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
     setParsedItems((prev) => [
       ...prev,
-      { id: newId, productId: undefined, name: "", quantity: 1, unitPriceUsd: 0, totalUsd: 0 },
+      {
+        id: newId,
+        productId: undefined,
+        name: "",
+        quantity: 1,
+        unitPriceUsd: 0,
+        totalUsd: 0,
+        godown: receivingGodown || availableGodownOptions[0]?.code || "",
+      },
     ]);
     toast.success("Added new product item row to Costing table!");
   };
@@ -942,22 +1073,57 @@ function CostingPage({
     }
   };
 
-  const syncInwardCostingToMasterCatalog = () => {
+  const refreshSavedCostingRecords = async (compId: string) => {
+    if (typeof fetch !== "function" || !compId || compId === "all") return;
+    try {
+      const res = await fetch("/api/features/costing", {
+        headers: { "X-Company-Id": compId },
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const rows = await res.json().catch(() => []);
+        if (Array.isArray(rows)) setSavedCostingRecords(rows);
+      }
+    } catch {
+      // Ignore refresh error
+    }
+  };
+
+  const syncInwardCostingToMasterCatalog = async (options?: {
+    costingRef?: string;
+    includeInventoryStock?: boolean;
+  }): Promise<{ synced: boolean; costingRef: string; addedUnits: number; godowns: string[] }> => {
     const unmappedRows = parsedItems.filter((i) => !i.name || !i.name.trim());
     if (unmappedRows.length > 0) {
       toast.error(
         `Please select a created product for all ${unmappedRows.length} unmapped row(s) before saving.`
       );
-      return;
+      return { synced: false, costingRef: "", addedUnits: 0, godowns: [] };
     }
-    const validItems = parsedItems.filter(i => i && i.name && i.name.trim().length > 0);
+    const validItems = parsedItems.filter((i) => i && i.name && i.name.trim().length > 0);
     if (validItems.length === 0) {
       toast.error("No product items available in Costing Bill.");
-      return;
+      return { synced: false, costingRef: "", addedUnits: 0, godowns: [] };
     }
 
-    let updatedCount = 0;
-    let createdCount = 0;
+    const activeCompanyForDb =
+      activeCompanyId ||
+      (typeof localStorage !== "undefined" ? localStorage.getItem("active_company_id") : null) ||
+      "city_sales";
+    if (activeCompanyForDb === "all") {
+      toast.error("Read-Only Mode: Switch to a specific company branch before syncing costing items to Inventory.");
+      return { synced: false, costingRef: "", addedUnits: 0, godowns: [] };
+    }
+
+    const shouldAddStock = options?.includeInventoryStock ?? syncItemsToInventory;
+    const defaultGodown = String(receivingGodown || availableGodownOptions[0]?.code || "").trim();
+    if (shouldAddStock && !defaultGodown && validItems.some((i) => !String(i.godown || "").trim())) {
+      toast.error("Please select a Receiving Godown so costing items can be added to Inventory stock.");
+      return { synced: false, costingRef: "", addedUnits: 0, godowns: [] };
+    }
+
+    const costingRef = (options?.costingRef || `COST-${Date.now().toString().slice(-6)}`).trim();
+    const todayIso = new Date().toISOString().split("T")[0];
 
     const isItemMatch = (prodName: string, prodId: string, item: CostingLineItem) => {
       if (item.productId && prodId && prodId === item.productId) return true;
@@ -979,228 +1145,325 @@ function CostingPage({
       roundedUnitCost: parseFloat(unitLandedCostMvr.toFixed(2)),
     }));
 
-    // 1. Master Catalog (custom_products_v2)
-    let masterCatalog: any[] = [];
+    const apiHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyForDb };
+    let updatedCount = 0;
+    let createdCount = 0;
+    let addedUnits = 0;
+    let syncedGodowns: string[] = [];
+
+    setIsSyncingInventory(true);
     try {
-      masterCatalog = JSON.parse(localStorage.getItem("custom_products_v2") || "[]");
-    } catch {
-      masterCatalog = [];
-    }
+      const resolvedProductsSnapshot: Product[] = [...(products || [])];
+      const resolvedItemsForStock: Array<{
+        productId: string;
+        name: string;
+        quantity: number;
+        landedUnitCostMvr: number;
+        godown: string;
+        expiryDate?: string;
+        unit?: string;
+      }> = [];
 
-    itemCosts.forEach(({ item, roundedUnitCost }) => {
-      const existingIdx = masterCatalog.findIndex((p: any) => p && p.name && isItemMatch(p.name, p.id, item));
-      if (existingIdx !== -1) {
-        masterCatalog[existingIdx] = {
-          ...masterCatalog[existingIdx],
-          buyPrice: roundedUnitCost,
-          standardPurchaseCost: roundedUnitCost
-        };
-        updatedCount++;
-      } else {
-        const newId = `prod-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-        const newProd: Product = {
-          id: newId,
-          name: item.name.trim(),
-          category: "General",
-          unit: "KG",
-          buyPrice: roundedUnitCost,
-          sellPrice: parseFloat((roundedUnitCost * 1.25).toFixed(2)),
-          stock: item.quantity || 0,
-          isPerishable: false,
-          expiryDays: 365,
-          godownStocks: {}
-        };
-        (newProd as any).standardPurchaseCost = roundedUnitCost;
-        masterCatalog.push(newProd);
-        createdCount++;
-      }
-    });
+      // 1. Persist updated buyPrice / newly created master products to PostgreSQL FIRST
+      for (const { item, roundedUnitCost } of itemCosts) {
+        const existing = resolvedProductsSnapshot.find(
+          (p) => p && p.name && isItemMatch(p.name, p.id, item)
+        );
+        const itemGodown = String(item.godown || defaultGodown || "").trim();
 
-    localStorage.setItem("custom_products_v2", JSON.stringify(masterCatalog));
-
-    // 2. Company Branch Datasets
-    const companyIds = ["fb_evening", "fb_fihara", "annlee", "city_sales", "all"];
-    companyIds.forEach(cId => {
-      try {
-        const key = `company_${cId}_products`;
-        let companyProds: Product[] = [];
-        try {
-          const raw = localStorage.getItem(key);
-          if (raw) companyProds = JSON.parse(raw);
-        } catch {}
-
-        itemCosts.forEach(({ item, roundedUnitCost }) => {
-          const existingIdx = companyProds.findIndex(p => p && p.name && isItemMatch(p.name, p.id, item));
-          if (existingIdx !== -1) {
-            companyProds[existingIdx] = {
-              ...companyProds[existingIdx],
-              buyPrice: roundedUnitCost,
-              standardPurchaseCost: roundedUnitCost
-            };
-          } else {
-            const newId = `prod-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-            const newProd: Product = {
-              id: newId,
-              name: item.name.trim(),
-              category: "General",
-              unit: "KG",
-              buyPrice: roundedUnitCost,
-              sellPrice: parseFloat((roundedUnitCost * 1.25).toFixed(2)),
-              stock: item.quantity || 0,
-              isPerishable: false,
-              expiryDays: 365,
-              godownStocks: {}
-            };
-            (newProd as any).standardPurchaseCost = roundedUnitCost;
-            companyProds.push(newProd);
-          }
-        });
-
-        localStorage.setItem(key, JSON.stringify(companyProds));
-      } catch (e) {}
-    });
-
-    // 3. Global Fallback Products
-    const globalKeys = ["trading_app_products", "master_catalog_products"];
-    globalKeys.forEach(gKey => {
-      try {
-        let globalProds: Product[] = [];
-        try {
-          const raw = localStorage.getItem(gKey);
-          if (raw) globalProds = JSON.parse(raw);
-        } catch {}
-
-        itemCosts.forEach(({ item, roundedUnitCost }) => {
-          const existingIdx = globalProds.findIndex(p => p && p.name && isItemMatch(p.name, p.id, item));
-          if (existingIdx !== -1) {
-            globalProds[existingIdx] = {
-              ...globalProds[existingIdx],
-              buyPrice: roundedUnitCost,
-              standardPurchaseCost: roundedUnitCost
-            };
-          } else {
-            const newId = `prod-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-            const newProd: Product = {
-              id: newId,
-              name: item.name.trim(),
-              category: "General",
-              unit: "KG",
-              buyPrice: roundedUnitCost,
-              sellPrice: parseFloat((roundedUnitCost * 1.25).toFixed(2)),
-              stock: item.quantity || 0,
-              isPerishable: false,
-              expiryDays: 365,
-              godownStocks: {}
-            };
-            (newProd as any).standardPurchaseCost = roundedUnitCost;
-            globalProds.push(newProd);
-          }
-        });
-
-        localStorage.setItem(gKey, JSON.stringify(globalProds));
-      } catch (e) {}
-    });
-
-    // 4. In-memory products state update if passed as prop
-    if (products && Array.isArray(products)) {
-      itemCosts.forEach(({ item, roundedUnitCost }) => {
-        const existing = products.find(p => p && p.name && isItemMatch(p.name, p.id, item));
         if (existing) {
-          existing.buyPrice = roundedUnitCost;
-          (existing as any).standardPurchaseCost = roundedUnitCost;
-        } else {
-          const newId = `prod-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-          const newProd: Product = {
-            id: newId,
-            name: item.name.trim(),
-            category: "General",
-            unit: "KG",
-            buyPrice: roundedUnitCost,
-            sellPrice: parseFloat((roundedUnitCost * 1.25).toFixed(2)),
-            stock: item.quantity || 0,
-            isPerishable: false,
-            expiryDays: 365,
-            godownStocks: {}
-          };
-          (newProd as any).standardPurchaseCost = roundedUnitCost;
-          products.push(newProd);
-        }
-      });
-    }
-
-    // 5. Persist updated/created products & costing record permanently to PostgreSQL
-    const activeCompanyForDb = localStorage.getItem("active_company_id") || "city_sales";
-    if (activeCompanyForDb !== "all") {
-      const apiHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyForDb };
-      void (async () => {
-        try {
-          for (const { item, roundedUnitCost } of itemCosts) {
-            const existing = (products || []).find(p => p && p.name && isItemMatch(p.name, p.id, item));
-            if (existing) {
-              await fetch(`/api/products/${encodeURIComponent(existing.id)}`, {
-                method: "PUT",
-                headers: apiHeaders,
-                body: JSON.stringify({ ...existing, buyPrice: roundedUnitCost, standardPurchaseCost: roundedUnitCost }),
-              }).catch(() => {});
-            } else {
-              await fetch("/api/products", {
-                method: "POST",
-                headers: apiHeaders,
-                body: JSON.stringify({
-                  name: item.name.trim(),
-                  category: "General",
-                  unit: "KG",
-                  buyPrice: roundedUnitCost,
-                  sellPrice: parseFloat((roundedUnitCost * 1.25).toFixed(2)),
-                  stock: item.quantity || 0,
-                  isPerishable: false,
-                  expiryDays: 365,
-                  standardPurchaseCost: roundedUnitCost,
-                }),
-              }).catch(() => {});
-            }
+          const putRes = await fetch(`/api/products/${encodeURIComponent(existing.id)}`, {
+            method: "PUT",
+            headers: apiHeaders,
+            body: JSON.stringify({
+              ...existing,
+              buyPrice: roundedUnitCost,
+              standardPurchaseCost: roundedUnitCost,
+            }),
+          });
+          if (!putRes.ok) {
+            const err = await putRes.json().catch(() => ({}));
+            throw new Error(err?.error || `Failed to update buy cost for ${existing.name}`);
           }
-          const costingRef = `COST-${Date.now().toString().slice(-6)}`;
-          await fetch("/api/features/costing", {
+          updatedCount++;
+          resolvedItemsForStock.push({
+            productId: existing.id,
+            name: existing.name,
+            quantity: Number(item.quantity) || 0,
+            landedUnitCostMvr: roundedUnitCost,
+            godown: itemGodown,
+            expiryDate: item.expiryDate,
+            unit: existing.unit,
+          });
+        } else {
+          const postRes = await fetch("/api/products", {
             method: "POST",
             headers: apiHeaders,
             body: JSON.stringify({
-              referenceNo: costingRef,
-              supplierName,
-              currency: selectedCurrency,
-              exchangeRate: activeRate,
-              usdExchangeRate: usdToMvrRate,
-              invoiceValueUsd: invoiceUsdTransferPreview.totalSupplierUsd,
-              payableAccount: selectedPayableAccount,
-              totalFreight: freightChargesMvr,
-              freightChargesUsd: freightChargesUsdNum,
-              totalOtherCosts: totalFeesMvr,
-              feeRows,
-              notes: billNotes,
-              items: itemCosts.map(({ item, roundedUnitCost }) => ({
-                name: item.name,
-                quantity: item.quantity || 0,
-                landedUnitCost: roundedUnitCost,
-              })),
+              name: item.name.trim(),
+              category: "General",
+              unit: "kg",
+              buyPrice: roundedUnitCost,
+              sellPrice: parseFloat((roundedUnitCost * 1.25).toFixed(2)),
+              stock: 0,
+              isPerishable: false,
+              expiryDays: 365,
+              godownStocks: {},
+              standardPurchaseCost: roundedUnitCost,
             }),
-          }).catch(() => {});
-          if (onRefresh) onRefresh();
-        } catch (err) {
-          console.warn("Costing PostgreSQL sync warning:", err);
+          });
+          if (!postRes.ok) {
+            const err = await postRes.json().catch(() => ({}));
+            throw new Error(err?.error || `Failed to create product ${item.name.trim()}`);
+          }
+          const createdProd: Product = await postRes.json();
+          resolvedProductsSnapshot.push(createdProd);
+          createdCount++;
+          resolvedItemsForStock.push({
+            productId: createdProd.id,
+            name: createdProd.name,
+            quantity: Number(item.quantity) || 0,
+            landedUnitCostMvr: roundedUnitCost,
+            godown: itemGodown,
+            expiryDate: item.expiryDate,
+            unit: createdProd.unit,
+          });
         }
-      })();
+      }
+
+      // 2. Add costing item quantities directly into Inventory / Godown Stock via atomic `costing_inward` entry
+      let didAddToInventory = false;
+      if (shouldAddStock && !isCurrentInventorySynced) {
+        const invPlan = buildCostingInventoryEntryPayload({
+          date: todayIso,
+          costingRef,
+          billNotes,
+          supplierAccount: supplierName,
+          defaultGodown,
+          items: resolvedItemsForStock,
+          products: resolvedProductsSnapshot,
+        });
+
+        if (invPlan.missingGodown) {
+          throw new Error("Please select a Receiving Godown for all items before adding to Inventory.");
+        }
+        if (invPlan.entryPayload) {
+          const entryRes = await fetch("/api/entries", {
+            method: "POST",
+            headers: apiHeaders,
+            body: JSON.stringify(invPlan.entryPayload),
+          });
+          if (!entryRes.ok) {
+            const err = await entryRes.json().catch(() => ({}));
+            throw new Error(err?.error || "Failed to add costing items to Inventory stock");
+          }
+          didAddToInventory = true;
+          addedUnits = invPlan.totalUnits;
+          syncedGodowns = Array.from(
+            new Set(invPlan.entryPayload.items.map((it) => it.godown).filter(Boolean))
+          );
+          setLastInventorySyncRecord({
+            signature: currentInventorySyncSignature,
+            costingRef,
+            godowns: syncedGodowns,
+            totalUnits: invPlan.totalUnits,
+            itemCount: invPlan.entryPayload.items.length,
+          });
+        }
+      }
+
+      // 3. Save costing record to PostgreSQL
+      await fetch("/api/features/costing", {
+        method: "POST",
+        headers: apiHeaders,
+        body: JSON.stringify({
+          referenceNo: costingRef,
+          supplierName,
+          currency: selectedCurrency,
+          exchangeRate: activeRate,
+          usdExchangeRate: usdToMvrRate,
+          invoiceValueUsd: invoiceUsdTransferPreview.totalSupplierUsd,
+          payableAccount: selectedPayableAccount,
+          receivingGodown: defaultGodown,
+          inventorySynced: didAddToInventory || isCurrentInventorySynced,
+          totalFreight: freightChargesMvr,
+          freightChargesUsd: freightChargesUsdNum,
+          totalOtherCosts: totalFeesMvr,
+          feeRows,
+          notes: billNotes,
+          items: resolvedItemsForStock.map((it) => ({
+            productId: it.productId,
+            name: it.name,
+            quantity: it.quantity,
+            godown: it.godown,
+            landedUnitCost: it.landedUnitCostMvr,
+          })),
+        }),
+      }).catch(() => {});
+
+      await refreshSavedCostingRecords(activeCompanyForDb);
+      if (onRefresh) onRefresh();
+
+      const summaryParts: string[] = [];
+      if (didAddToInventory && addedUnits > 0) {
+        summaryParts.push(
+          `Added ${resolvedItemsForStock.length} item(s) (${addedUnits.toLocaleString("en-US")} units) to Inventory (${syncedGodowns.map((g) => `Godown ${g}`).join(", ")})`
+        );
+      }
+      if (createdCount > 0) {
+        summaryParts.push(`Created ${createdCount} new catalog product(s)`);
+      }
+      if (updatedCount > 0) {
+        summaryParts.push(`Updated landed buy cost on ${updatedCount} product(s)`);
+      }
+      toast.success(
+        summaryParts.length > 0
+          ? `Costing Synced (${costingRef}): ${summaryParts.join(" • ")}`
+          : "Inward Costing Saved & Synced to Inventory!",
+        { duration: 6500 }
+      );
+      return { synced: true, costingRef, addedUnits, godowns: syncedGodowns };
+    } catch (err: any) {
+      toast.error(`Costing Inventory sync failed: ${err?.message || "Unknown error"}`);
+      return { synced: false, costingRef: "", addedUnits: 0, godowns: [] };
+    } finally {
+      setIsSyncingInventory(false);
+    }
+  };
+
+  /**
+   * Adds items from an already-saved Costing History record (e.g., COST-285166) into Inventory stock
+   * for the user's chosen Godown.
+   */
+  const handleSyncSavedCostingToInventory = async (rec: any) => {
+    const compId =
+      activeCompanyId ||
+      (typeof localStorage !== "undefined" ? localStorage.getItem("active_company_id") : null) ||
+      "city_sales";
+    if (compId === "all") {
+      toast.error("Read-Only Mode: Switch to a specific company branch first.");
+      return;
+    }
+    const recItems: any[] = Array.isArray(rec?.items) ? rec.items : [];
+    if (recItems.length === 0) {
+      toast.error("This costing record has no product items to add to Inventory.");
+      return;
+    }
+    const targetGodown = String(
+      historyGodownByRecId[rec.id] || rec.receivingGodown || receivingGodown || availableGodownOptions[0]?.code || ""
+    ).trim();
+    if (!targetGodown) {
+      toast.error("Please choose a Godown before adding costing items to Inventory.");
+      return;
     }
 
-    if (onRefresh) onRefresh();
+    const refNo = String(rec.referenceNo || rec.id || `COST-${Date.now().toString().slice(-6)}`).trim();
+    const existingSync = findSyncedCostingInventoryEntry(refNo, entries);
+    if (existingSync) {
+      toast.info(`${refNo} is already added to Inventory (Godown ${existingSync.godown || targetGodown}).`);
+      return;
+    }
 
-    if (createdCount > 0 && updatedCount > 0) {
-      toast.success(`Costing synced! Created ${createdCount} new master product(s) and updated ${updatedCount} existing product buy price(s)!`);
-    } else if (createdCount > 0) {
-      toast.success(`Costing synced! Created ${createdCount} new master product(s) with Standard Buy Rate set to Landed Cost in Master Inventory!`);
-    } else if (updatedCount > 0) {
-      toast.success(`Standard Purchase Cost rate (buyPrice) updated for ${updatedCount} existing product(s) in Master Catalog according to Costing!`);
-    } else {
-      toast.success("Inward Costing Saved & Synced to Master Catalog!");
+    const apiHeaders = { "Content-Type": "application/json", "X-Company-Id": compId };
+    setSyncingHistoryRecId(rec.id);
+    try {
+      const prodSnapshot: Product[] = [...(products || [])];
+      const normalizedItems: Array<{
+        productId: string;
+        name: string;
+        quantity: number;
+        landedUnitCostMvr: number;
+        godown: string;
+        unit?: string;
+      }> = [];
+
+      for (const rawIt of recItems) {
+        const qty = Number(rawIt?.quantity) || 0;
+        const name = String(rawIt?.name || "").trim();
+        if (!name || qty <= 0) continue;
+        const landedRate = Number(rawIt?.landedUnitCost ?? rawIt?.pricePerUnit ?? 0) || 0;
+
+        let matched = prodSnapshot.find(
+          (p) =>
+            (rawIt?.productId && p.id === rawIt.productId) ||
+            p.name.trim().toLowerCase() === name.toLowerCase()
+        );
+        if (!matched) {
+          const createRes = await fetch("/api/products", {
+            method: "POST",
+            headers: apiHeaders,
+            body: JSON.stringify({
+              name,
+              category: "General",
+              unit: "kg",
+              buyPrice: landedRate,
+              sellPrice: parseFloat((landedRate * 1.25).toFixed(2)),
+              stock: 0,
+              isPerishable: false,
+              expiryDays: 365,
+              godownStocks: {},
+              standardPurchaseCost: landedRate,
+            }),
+          });
+          if (!createRes.ok) {
+            const err = await createRes.json().catch(() => ({}));
+            throw new Error(err?.error || `Failed to create missing product "${name}"`);
+          }
+          matched = await createRes.json();
+          if (matched) prodSnapshot.push(matched);
+        }
+
+        if (matched) {
+          normalizedItems.push({
+            productId: matched.id,
+            name: matched.name,
+            quantity: qty,
+            landedUnitCostMvr: landedRate,
+            godown: String(rawIt?.godown || targetGodown).trim(),
+            unit: matched.unit,
+          });
+        }
+      }
+
+      const dateIso =
+        rec?.createdAt && /^\d{4}-\d{2}-\d{2}/.test(String(rec.createdAt))
+          ? String(rec.createdAt).slice(0, 10)
+          : new Date().toISOString().split("T")[0];
+
+      const plan = buildCostingInventoryEntryPayload({
+        date: dateIso,
+        costingRef: refNo,
+        billNotes: rec?.notes || "",
+        supplierAccount: rec?.supplierName || "Inward Costing",
+        defaultGodown: targetGodown,
+        items: normalizedItems,
+        products: prodSnapshot,
+      });
+
+      if (!plan.entryPayload) {
+        throw new Error("Could not build inventory stock entry for this costing record.");
+      }
+
+      const res = await fetch("/api/entries", {
+        method: "POST",
+        headers: apiHeaders,
+        body: JSON.stringify(plan.entryPayload),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error || "Failed to sync costing items into Inventory");
+      }
+
+      if (onRefresh) onRefresh();
+      await refreshSavedCostingRecords(compId);
+      toast.success(
+        `Added ${plan.entryPayload.items.length} item(s) (${plan.totalUnits.toLocaleString("en-US")} units) from ${refNo} into Inventory (Godown ${targetGodown})!`,
+        { duration: 6000 }
+      );
+    } catch (err: any) {
+      toast.error(`Failed to add ${refNo} to Inventory: ${err?.message || "Unknown error"}`);
+    } finally {
+      setSyncingHistoryRecId(null);
     }
   };
 
@@ -1209,7 +1472,11 @@ function CostingPage({
    * 1) Invoice Value -> Selected Supplier Account in USD (currency: "USD", usdAmount, exchangeRate)
    * 2) Shipment Expenses -> Selected Created Payable Account(s) in MVR (currency: "MVR")
    */
-  const postCostingAccountTransfers = async (options?: { silentIfAlreadyPosted?: boolean; saveCostingRecordIfNoItems?: boolean }) => {
+  const postCostingAccountTransfers = async (options?: {
+    silentIfAlreadyPosted?: boolean;
+    saveCostingRecordIfNoItems?: boolean;
+    costingRef?: string;
+  }) => {
     const activeComp = activeCompanyId || (typeof localStorage !== "undefined" ? localStorage.getItem("active_company_id") : null) || "city_sales";
     if (activeComp === "all") {
       toast.error("Read-Only Mode: Switch to a specific company branch before transferring costing entries to accounts.");
@@ -1225,7 +1492,7 @@ function CostingPage({
       return { posted: true, voucherNos: lastTransferredRecord?.voucherNos || [] };
     }
 
-    const costingRef = `COST-${Date.now().toString().slice(-6)}`;
+    const costingRef = (options?.costingRef || `COST-${Date.now().toString().slice(-6)}`).trim();
     const todayIso = new Date().toISOString().split("T")[0];
     const plan = buildCostingAccountTransferVouchers({
       date: todayIso,
@@ -1340,8 +1607,8 @@ function CostingPage({
     await postCostingAccountTransfers({ saveCostingRecordIfNoItems: true });
   };
 
-  const handlePushToMasterCatalog = () => {
-    syncInwardCostingToMasterCatalog();
+  const handlePushToMasterCatalog = async () => {
+    await syncInwardCostingToMasterCatalog();
   };
 
   const handleSaveCostingLedger = async () => {
@@ -1359,18 +1626,29 @@ function CostingPage({
         );
         return;
       }
+      if (
+        syncItemsToInventory &&
+        !String(receivingGodown || availableGodownOptions[0]?.code || "").trim() &&
+        parsedItems.some((i) => !String(i.godown || "").trim())
+      ) {
+        toast.error("Please select a Receiving Godown so costing items can be added to Inventory.");
+        return;
+      }
     }
+
+    const sharedCostingRef = `COST-${Date.now().toString().slice(-6)}`;
 
     if (hasTransferToPost) {
       const result = await postCostingAccountTransfers({
         silentIfAlreadyPosted: true,
         saveCostingRecordIfNoItems: !hasItems,
+        costingRef: sharedCostingRef,
       });
       if (!result.posted) return;
     }
 
     if (hasItems) {
-      syncInwardCostingToMasterCatalog();
+      await syncInwardCostingToMasterCatalog({ costingRef: sharedCostingRef });
     } else if (!hasTransferToPost) {
       toast.error("Add product items or enter Invoice Value / Shipment Expenses to save and transfer.");
     }
@@ -1735,11 +2013,12 @@ function CostingPage({
 
                   <button
                     type="button"
+                    disabled={isSyncingInventory}
                     onClick={handlePushToMasterCatalog}
-                    className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white text-xs tabular-nums font-bold rounded-lg shadow-sm flex items-center gap-1 transition-all"
-                    title="Push calculated Landed Unit Costs into Master Inventory Catalog"
+                    className="px-3 py-1 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs tabular-nums font-bold rounded-lg shadow-sm flex items-center gap-1 transition-all cursor-pointer"
+                    title="Update Landed Unit Costs and add Costing Items to Inventory stock"
                   >
-                    <SlidersHorizontal size={13} /> SYNC CATALOG
+                    <SlidersHorizontal size={13} /> {isSyncingInventory ? "SYNCING..." : "SYNC INVENTORY"}
                   </button>
 
                   {parsedItems.length > 0 && (
@@ -1751,6 +2030,50 @@ function CostingPage({
                       Clear
                     </button>
                   )}
+                </div>
+              </div>
+
+              {/* Receiving Godown & Inventory Stock Sync Bar */}
+              <div className="p-3 bg-emerald-500/5 border border-emerald-500/25 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <Warehouse size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-foreground">
+                      Receiving Godown (Inventory Stock Sync)
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      Saving Costing updates each product&apos;s landed buy cost <strong>and adds the item quantities to Inventory stock</strong> in this godown.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+                  <div className="min-w-[180px]">
+                    <Select
+                      value={receivingGodown}
+                      onChange={(e) => setReceivingGodown(e.target.value)}
+                      className="w-full px-3 py-1.5 border border-emerald-500/35 rounded-lg bg-card text-foreground text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                      aria-label="Default Receiving Godown for Inventory Stock"
+                    >
+                      {availableGodownOptions.length === 0 ? (
+                        <option value="">-- No Godowns Configured --</option>
+                      ) : (
+                        availableGodownOptions.map((g) => (
+                          <option key={g.code} value={g.code}>
+                            {g.label}
+                          </option>
+                        ))
+                      )}
+                    </Select>
+                  </div>
+                  <label className="flex items-center gap-1.5 text-[11px] font-bold text-foreground cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={syncItemsToInventory}
+                      onChange={(e) => setSyncItemsToInventory(e.target.checked)}
+                      className="rounded border-border text-primary focus:ring-primary"
+                    />
+                    <span>Add to Inventory</span>
+                  </label>
                 </div>
               </div>
 
@@ -1846,6 +2169,7 @@ function CostingPage({
                       <tr className="bg-secondary/40 border-b border-border text-[10px] uppercase text-muted-foreground font-bold">
                         <th className="p-3 w-10 text-center">#</th>
                         <th className="p-3 min-w-[220px]">Product Description</th>
+                        <th className="p-3 min-w-[110px]">Godown</th>
                         <th className="p-3 text-right w-20">Qty</th>
                         <th className="p-3 text-right min-w-[100px]">Rate ({selectedCurrency})</th>
                         <th className="p-3 text-right min-w-[110px]">Total ({selectedCurrency})</th>
@@ -1903,6 +2227,20 @@ function CostingPage({
                                   )}
                               </div>
                             </td>
+                            <td className="p-2.5 min-w-[110px]">
+                              <Select
+                                value={item.godown || receivingGodown || ""}
+                                onChange={(e) => handleUpdateParsedItem(item.id, "godown", e.target.value)}
+                                className="w-full bg-input-background border border-border focus:border-primary focus:bg-card px-2 py-1 rounded-lg font-bold text-xs text-foreground focus:outline-none"
+                                aria-label={`Godown for row ${idx + 1}`}
+                              >
+                                {availableGodownOptions.map((g) => (
+                                  <option key={g.code} value={g.code}>
+                                    {g.code}
+                                  </option>
+                                ))}
+                              </Select>
+                            </td>
                             <td className="p-2.5 text-right">
                               <input
                                 type="number"
@@ -1955,7 +2293,7 @@ function CostingPage({
                         );
                       })}
                       <tr className="bg-secondary/40 font-bold border-border text-xs">
-                        <td colSpan={2} className="p-3 uppercase font-mono text-muted-foreground">
+                        <td colSpan={3} className="p-3 uppercase font-mono text-muted-foreground">
                           Totals ({parsedItems.length} Products)
                         </td>
                         <td className="p-3 text-right font-black text-foreground">
@@ -2361,21 +2699,28 @@ function CostingPage({
                 )}
               </div>
 
-              {/* Account Transfers Preview Panel (Supplier Account in USD + Created Payable Account in MVR) */}
+              {/* Account Transfers & Inventory Stock Sync Preview Panel */}
               <div className="p-4 rounded-lg border border-emerald-500/30 bg-emerald-500/5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 pb-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-foreground">
                     <ArrowRightLeft size={15} className="text-emerald-600 dark:text-emerald-400" />
-                    <span>Account Transfers on Save (Supplier USD &amp; Payable MVR)</span>
+                    <span>Account Transfers &amp; Inventory Sync on Save</span>
                   </div>
-                  {isCurrentTransferPosted && lastTransferredRecord && (
-                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-600 text-white">
-                      ✓ Transferred ({lastTransferredRecord.voucherNos.join(", ")})
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {isCurrentInventorySynced && lastInventorySyncRecord && (
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-primary text-white">
+                        ✓ In Inventory ({lastInventorySyncRecord.godowns.join(", ")})
+                      </span>
+                    )}
+                    {isCurrentTransferPosted && lastTransferredRecord && (
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-600 text-white">
+                        ✓ Transferred ({lastTransferredRecord.voucherNos.join(", ")})
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs tabular-nums">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs tabular-nums">
                   {/* Transfer 1: Invoice Value -> Supplier Account in USD */}
                   <div className="p-3 rounded-lg bg-card border border-border space-y-2">
                     <label className="flex items-center justify-between gap-2 cursor-pointer">
@@ -2477,14 +2822,77 @@ function CostingPage({
                       </div>
                     </div>
                   </div>
+
+                  {/* Transfer 3: Costing Line Items -> Inventory & Godown Stock */}
+                  <div className="p-3 rounded-lg bg-card border border-border space-y-2">
+                    <label className="flex items-center justify-between gap-2 cursor-pointer">
+                      <span className="flex items-center gap-2 font-bold text-foreground">
+                        <input
+                          type="checkbox"
+                          checked={syncItemsToInventory}
+                          onChange={(e) => setSyncItemsToInventory(e.target.checked)}
+                          className="rounded border-border text-primary focus:ring-primary"
+                        />
+                        <Warehouse size={14} className="text-primary" />
+                        <span>Items → Inventory Stock</span>
+                      </span>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary/15 text-primary border border-primary/30">
+                        STOCK IN
+                      </span>
+                    </label>
+                    <div className="pl-6 space-y-1">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-muted-foreground">Godown:</span>
+                        <span className={`font-bold truncate ${receivingGodown ? "text-foreground" : "text-amber-600"}`}>
+                          {(() => {
+                            const gSet = Array.from(
+                              new Set(
+                                parsedItems
+                                  .map((it) => String(it.godown || receivingGodown || "").trim().toUpperCase())
+                                  .filter(Boolean)
+                              )
+                            );
+                            return gSet.length > 0 ? gSet.join(", ") : receivingGodown || "Select Godown";
+                          })()}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2 font-mono">
+                        <span className="text-muted-foreground">Items / Qty:</span>
+                        <span className="font-extrabold text-primary">
+                          {parsedItems.length} items · {totalCostingItemUnits.toLocaleString("en-US")} units
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2 text-[11px] font-mono text-muted-foreground">
+                        <span>Landed Value:</span>
+                        <span>MVR {fmtAmount(grandLandedCostMvr)}</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                {isCurrentTransferPosted && lastTransferredRecord && (
+                {((isCurrentTransferPosted && lastTransferredRecord) || (isCurrentInventorySynced && lastInventorySyncRecord)) && (
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-emerald-700 dark:text-emerald-300">
                     <span>
-                      Posted vouchers: <strong>{lastTransferredRecord.voucherNos.join(", ")}</strong>
+                      {lastInventorySyncRecord && isCurrentInventorySynced && (
+                        <>
+                          Inventory synced: <strong>{lastInventorySyncRecord.itemCount} item(s) ({lastInventorySyncRecord.totalUnits.toLocaleString("en-US")} units) → Godown {lastInventorySyncRecord.godowns.join(", ")}</strong>
+                          {isCurrentTransferPosted && lastTransferredRecord ? " · " : ""}
+                        </>
+                      )}
+                      {isCurrentTransferPosted && lastTransferredRecord && (
+                        <>
+                          Posted vouchers: <strong>{lastTransferredRecord.voucherNos.join(", ")}</strong>
+                        </>
+                      )}
                     </span>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setPage("inventory-items")}
+                        className="font-bold underline hover:opacity-80 cursor-pointer"
+                      >
+                        Open Inventory
+                      </button>
                       <button
                         type="button"
                         onClick={() => setPage("vouchers-journal")}
@@ -2529,11 +2937,16 @@ function CostingPage({
 
                 <button
                   type="button"
-                  disabled={isTransferringAccounts}
+                  disabled={isTransferringAccounts || isSyncingInventory}
                   onClick={handleSaveCostingLedger}
                   className="w-full sm:w-auto px-5 py-2.5 bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 tabular-nums text-xs font-bold rounded-lg flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
                 >
-                  <CircleCheck size={16} /> Save Costing &amp; Transfer Accounts
+                  <CircleCheck size={16} />{" "}
+                  {isSyncingInventory
+                    ? "Syncing Inventory..."
+                    : syncItemsToInventory
+                    ? "Save Costing, Sync Inventory & Transfer"
+                    : "Save Costing & Transfer Accounts"}
                 </button>
 
                 <button
@@ -2545,6 +2958,136 @@ function CostingPage({
                 </button>
               </div>
             </div>
+
+            {/* SAVED COSTING HISTORY & INVENTORY SYNC CARD */}
+            {(loadingCostingHistory || savedCostingRecords.length > 0) && (
+              <div className="bg-card border border-border p-5 rounded-lg shadow-sm space-y-3">
+                <div className="flex items-center justify-between border-b border-border pb-2.5 flex-wrap gap-2">
+                  <div>
+                    <h3 className="font-bold text-foreground text-xs tabular-nums flex items-center gap-2">
+                      <Package className="text-primary" size={16} />
+                      <span>SAVED INWARD COSTING HISTORY &amp; INVENTORY SYNC ({savedCostingRecords.length})</span>
+                    </h3>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      Verify whether saved costing items have been added to Inventory stock, or add pending costing sheets into a Godown in 1 click.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPage("inventory-items")}
+                    className="px-3 py-1.5 bg-secondary hover:bg-secondary/80 border border-border rounded-lg text-xs font-bold text-foreground cursor-pointer"
+                  >
+                    Open Inventory Ledger
+                  </button>
+                </div>
+
+                {loadingCostingHistory && savedCostingRecords.length === 0 ? (
+                  <div className="text-xs text-muted-foreground py-3">Loading saved costing records...</div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {savedCostingRecords.map((rec: any) => {
+                      const recItems: any[] = Array.isArray(rec?.items) ? rec.items : [];
+                      const totalUnits = recItems.reduce((s, it) => s + (Number(it?.quantity) || 0), 0);
+                      const totalLanded = recItems.reduce(
+                        (s, it) => s + (Number(it?.quantity) || 0) * (Number(it?.landedUnitCost) || 0),
+                        0
+                      );
+                      const syncedEntry = findSyncedCostingInventoryEntry(rec?.referenceNo, entries);
+                      const syncedGodowns = syncedEntry
+                        ? Array.from(
+                            new Set(
+                              (syncedEntry.items || [])
+                                .map((it) => String(it?.godown || syncedEntry.godown || "").trim().toUpperCase())
+                                .filter(Boolean)
+                            )
+                          )
+                        : [];
+                      const chosenGodown =
+                        historyGodownByRecId[rec.id] ||
+                        rec?.receivingGodown ||
+                        receivingGodown ||
+                        availableGodownOptions[0]?.code ||
+                        "";
+                      const isSyncingThis = syncingHistoryRecId === rec.id;
+
+                      return (
+                        <div
+                          key={rec.id}
+                          className="p-3.5 rounded-lg border border-border bg-secondary/20 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono font-extrabold text-xs text-foreground">
+                                {rec.referenceNo || rec.id}
+                              </span>
+                              <span className="text-xs font-bold text-primary truncate">
+                                {rec.supplierName || "Inward Costing"}
+                              </span>
+                              {rec.createdAt && (
+                                <span className="text-[11px] text-muted-foreground">
+                                  · {formatDDMMYYYY(String(rec.createdAt).slice(0, 10))}
+                                </span>
+                              )}
+                              {syncedEntry ? (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold">
+                                  ✓ In Inventory ({syncedGodowns.length > 0 ? `Godown ${syncedGodowns.join(", ")}` : "Synced"})
+                                </span>
+                              ) : recItems.length > 0 ? (
+                                <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 text-[10px] font-bold">
+                                  Not in Inventory yet
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground tabular-nums">
+                              {recItems.length} item(s) · {totalUnits.toLocaleString("en-US")} total units
+                              {totalLanded > 0 ? ` · Landed MVR ${fmtAmount(totalLanded)}` : ""}
+                            </div>
+                            {recItems.length > 0 && (
+                              <div className="text-[10.5px] text-muted-foreground truncate">
+                                {recItems.map((it: any) => `${it.name} (${it.quantity})`).join(", ")}
+                              </div>
+                            )}
+                          </div>
+
+                          {!syncedEntry && recItems.length > 0 && (
+                            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                              <div className="w-36">
+                                <Select
+                                  value={chosenGodown}
+                                  onChange={(e) =>
+                                    setHistoryGodownByRecId((prev) => ({
+                                      ...prev,
+                                      [rec.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-card text-foreground text-xs font-bold"
+                                  aria-label={`Select godown for ${rec.referenceNo || rec.id}`}
+                                >
+                                  {availableGodownOptions.map((g) => (
+                                    <option key={g.code} value={g.code}>
+                                      {g.label}
+                                    </option>
+                                  ))}
+                                </Select>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={isSyncingThis}
+                                onClick={() => handleSyncSavedCostingToInventory(rec)}
+                                className="px-3.5 py-1.5 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
+                              >
+                                <Warehouse size={14} />
+                                {isSyncingThis ? "Adding..." : "+ Add to Inventory"}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       ) : (

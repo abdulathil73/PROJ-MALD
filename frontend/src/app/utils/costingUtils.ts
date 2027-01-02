@@ -1,4 +1,4 @@
-import type { Product, Supplier, Voucher } from "../types";
+import type { Product, StockEntry, Supplier, Voucher } from "../types";
 import {
   isBankOrCashLedgerRecord,
   resolveConnectedLedgerRole,
@@ -14,6 +14,39 @@ export interface CostingLineItem {
   quantity: number;
   unitPriceUsd: number;
   totalUsd: number;
+  godown?: string;
+  expiryDate?: string;
+}
+
+export interface CostingInventoryEntryItem {
+  productId: string;
+  productName: string;
+  godown: string;
+  quantity: number;
+  unit: string;
+  pricePerUnit: number;
+  gstPercent: number;
+  subTotal: number;
+  grandTotal: number;
+  buyPrice: number;
+  deliveryStatus: "delivered";
+  expiryDate?: string;
+}
+
+export interface CostingInventoryEntryPayload {
+  type: "in";
+  subType: "costing_inward";
+  invoiceNo: string;
+  date: string;
+  partner: string;
+  godown: string;
+  paymentType: "credit";
+  deliveryStatus: "delivered";
+  note: string;
+  costingRef: string;
+  subTotal: number;
+  grandTotal: number;
+  items: CostingInventoryEntryItem[];
 }
 
 export interface CostingFeeRow {
@@ -869,5 +902,152 @@ export function buildCostingAccountTransferVouchers(params: {
     expensesMvrTotal,
     missingSupplier,
     missingPayableExpenses,
+  };
+}
+
+/**
+ * Checks whether a costing sheet reference (e.g. "COST-285166") has already been synced
+ * into Inventory as a `costing_inward` stock entry.
+ */
+export function findSyncedCostingInventoryEntry(
+  costingRef: string | undefined | null,
+  entries: StockEntry[] = []
+): StockEntry | null {
+  const refNorm = String(costingRef || "").trim().toLowerCase();
+  if (!refNorm) return null;
+  for (const e of entries || []) {
+    if (!e || e.type !== "in") continue;
+    const sub = String(e.subType || "").trim().toLowerCase();
+    if (sub !== "costing_inward") continue;
+    const invNorm = String(e.invoiceNo || "").trim().toLowerCase();
+    const recRefNorm = String((e as any).costingRef || "").trim().toLowerCase();
+    if (invNorm === refNorm || recRefNorm === refNorm) {
+      return e;
+    }
+  }
+  return null;
+}
+
+/**
+ * Builds the `costing_inward` stock entry payload that adds Inward Costing product quantities
+ * into Inventory / Godown Stock at their calculated landed unit cost (MVR) without double-counting
+ * financial Purchase Bills or Supplier Payable vouchers.
+ */
+export function buildCostingInventoryEntryPayload(params: {
+  date: string;
+  costingRef: string;
+  billNotes?: string;
+  supplierAccount?: string;
+  defaultGodown: string;
+  items: Array<{
+    productId?: string;
+    name: string;
+    quantity: number;
+    landedUnitCostMvr: number;
+    godown?: string;
+    expiryDate?: string;
+    unit?: string;
+  }>;
+  products?: Product[];
+}): {
+  entryPayload: CostingInventoryEntryPayload | null;
+  totalUnits: number;
+  totalLandedMvr: number;
+  missingGodown: boolean;
+  unmappedItems: string[];
+} {
+  const date = (params.date || new Date().toISOString().split("T")[0]).trim();
+  const costingRef = (params.costingRef || `COST-${Date.now().toString().slice(-6)}`).trim();
+  const defaultGodown = String(params.defaultGodown || "").trim();
+  const supplier = String(params.supplierAccount || "").trim() || "Inward Costing";
+  const billNoteClean = String(params.billNotes || "").trim();
+
+  const prodById = new Map<string, Product>();
+  const prodByName = new Map<string, Product>();
+  for (const p of params.products || []) {
+    if (!p || !p.id) continue;
+    prodById.set(p.id, p);
+    if (p.name) prodByName.set(p.name.trim().toLowerCase(), p);
+  }
+
+  const entryItems: CostingInventoryEntryItem[] = [];
+  const unmappedItems: string[] = [];
+  let missingGodown = false;
+  let totalUnits = 0;
+  let totalLandedMvr = 0;
+
+  for (const raw of params.items || []) {
+    const qty = Math.round((Number(raw?.quantity) || 0) * 10000) / 10000;
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+
+    const cleanName = String(raw?.name || "").trim();
+    const matchedProd =
+      (raw?.productId ? prodById.get(raw.productId) : undefined) ||
+      (cleanName ? prodByName.get(cleanName.toLowerCase()) : undefined);
+
+    const resolvedProductId = String(raw?.productId || matchedProd?.id || "").trim();
+    if (!resolvedProductId) {
+      unmappedItems.push(cleanName || "Unnamed item");
+      continue;
+    }
+
+    const godown = String(raw?.godown || defaultGodown || "").trim();
+    if (!godown) {
+      missingGodown = true;
+      continue;
+    }
+
+    const landedRate = roundCost2(Math.max(0, Number(raw?.landedUnitCostMvr) || 0));
+    const lineTotal = roundCost2(qty * landedRate);
+    totalUnits = Math.round((totalUnits + qty) * 10000) / 10000;
+    totalLandedMvr = roundCost2(totalLandedMvr + lineTotal);
+
+    entryItems.push({
+      productId: resolvedProductId,
+      productName: matchedProd?.name || cleanName,
+      godown,
+      quantity: qty,
+      unit: String(raw?.unit || matchedProd?.unit || "kg").trim() || "kg",
+      pricePerUnit: landedRate,
+      gstPercent: 0,
+      subTotal: lineTotal,
+      grandTotal: lineTotal,
+      buyPrice: landedRate,
+      deliveryStatus: "delivered",
+      ...(raw?.expiryDate ? { expiryDate: String(raw.expiryDate).trim() } : {}),
+    });
+  }
+
+  if (entryItems.length === 0 || missingGodown) {
+    return {
+      entryPayload: null,
+      totalUnits,
+      totalLandedMvr,
+      missingGodown,
+      unmappedItems,
+    };
+  }
+
+  const refSuffix = billNoteClean ? ` | Ref: ${billNoteClean}` : "";
+  return {
+    entryPayload: {
+      type: "in",
+      subType: "costing_inward",
+      invoiceNo: costingRef,
+      date,
+      partner: supplier,
+      godown: entryItems[0].godown,
+      paymentType: "credit",
+      deliveryStatus: "delivered",
+      note: `Inward Costing Inventory Stock Sync [${costingRef}${refSuffix}]`,
+      costingRef,
+      subTotal: totalLandedMvr,
+      grandTotal: totalLandedMvr,
+      items: entryItems,
+    },
+    totalUnits,
+    totalLandedMvr,
+    missingGodown: false,
+    unmappedItems,
   };
 }

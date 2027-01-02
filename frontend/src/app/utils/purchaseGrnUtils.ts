@@ -66,11 +66,12 @@ export function isPurchaseBillEntry(entry: StockEntry | null | undefined): boole
     sub === "logistics" ||
     sub === "stock_transfer" ||
     sub === "physical_stock" ||
-    sub === "physical_adjustment"
+    sub === "physical_adjustment" ||
+    sub === "costing_inward"
   ) {
     return false;
   }
-  if (inv.startsWith("GRN") || inv.startsWith("PO") || inv.startsWith("LOG") || inv.startsWith("DBN") || inv.startsWith("DRN")) {
+  if (inv.startsWith("GRN") || inv.startsWith("PO") || inv.startsWith("LOG") || inv.startsWith("DBN") || inv.startsWith("DRN") || inv.startsWith("COST")) {
     return false;
   }
   if (note.includes("auto-generated goods receipt note")) return false;

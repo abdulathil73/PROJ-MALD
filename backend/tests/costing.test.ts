@@ -5,8 +5,10 @@ import path from "node:path";
 import {
   allocateInwardCostToItems,
   buildCostingAccountTransferVouchers,
+  buildCostingInventoryEntryPayload,
   computeInwardCostingSummary,
   computeInvoiceValueInUsd,
+  findSyncedCostingInventoryEntry,
   getCostingPayableAccountOptions,
   getPayableGroupCandidates,
   getPayableLedgers,
@@ -20,8 +22,16 @@ import {
   type MasterGroupRecord,
   type MasterLedgerRecord,
 } from "../../frontend/src/app/utils/masterLedgers.ts";
-import { pickExtra, rowToVoucher, VOUCHER_KNOWN_KEYS } from "../db/mappers.ts";
+import {
+  buildStockIndexFromEntries,
+  pickExtra,
+  rowToVoucher,
+  VOUCHER_KNOWN_KEYS,
+} from "../db/mappers.ts";
 import { isUsdCurrencyVoucher } from "../../frontend/src/app/utils/voucherUtils.ts";
+import { isFinancialEntry } from "../../frontend/src/app/utils/appUtils.ts";
+import { isPurchaseBillEntry } from "../../frontend/src/app/utils/purchaseGrnUtils.ts";
+import { computeStockValuationAsOfDate } from "../../frontend/src/app/utils/financialStatementsUtils.ts";
 
 const sampleItems: CostingLineItem[] = [
   { id: "i1", name: "Cardamom 10kg", quantity: 10, unitPriceUsd: 60, totalUsd: 600 },
@@ -495,4 +505,254 @@ test("getCostingPayableAccountOptions surfaces SHIPMENT PAYABLE, PAYABLE, MVR & 
   assert.equal(customsStmt.balanceType, "Cr");
   assert.equal(customsStmt.hasUsdTransactions, false);
   assert.equal(customsStmt.closingBalance, 4200);
+});
+
+test("buildCostingInventoryEntryPayload adds Costing items into Inventory & Godown stock cleanly with zero double-counting in Financials or Supplier Payables", () => {
+  const products: any[] = [
+    {
+      id: "p_onion",
+      name: "ONION-25X1-BAG",
+      category: "PERISHABLE",
+      unit: "kg",
+      buyPrice: 5.23,
+      sellPrice: 20,
+      stock: 1539,
+      godownStocks: { CGP: 1475, CSD: 64 },
+    },
+    {
+      id: "p_pine",
+      name: "PINEAPPLE-6X1-IND",
+      category: "PERISHABLE",
+      unit: "NOS",
+      buyPrice: 26.93,
+      sellPrice: 60,
+      stock: 0,
+      godownStocks: { CGP: 0, CSD: 0 },
+    },
+    {
+      id: "p_banana",
+      name: "BANANA-18X1-BUNCH",
+      category: "PERISHABLE",
+      unit: "kg",
+      buyPrice: 8.14,
+      sellPrice: 35,
+      stock: 0,
+      godownStocks: { CGP: 0, CSD: 0 },
+    },
+  ];
+
+  // Existing physical stock entries before Costing
+  const existingEntries: any[] = [
+    {
+      id: "phys_onion_cgp",
+      invoiceNo: "PHY-261231-CGP",
+      type: "in",
+      subType: "physical_adjustment",
+      date: "2026-12-31",
+      partner: "Physical Stock",
+      godown: "CGP",
+      deliveryStatus: "delivered",
+      items: [{ productId: "p_onion", godown: "CGP", quantity: 1475, pricePerUnit: 5.23, subTotal: 7714.25, grandTotal: 7714.25 }],
+    },
+    {
+      id: "phys_onion_csd",
+      invoiceNo: "PHY-261231-CSD",
+      type: "in",
+      subType: "physical_adjustment",
+      date: "2026-12-31",
+      partner: "Physical Stock",
+      godown: "CSD",
+      deliveryStatus: "delivered",
+      items: [{ productId: "p_onion", godown: "CSD", quantity: 64, pricePerUnit: 5.23, subTotal: 334.72, grandTotal: 334.72 }],
+    },
+  ];
+
+  // Not yet synced
+  assert.equal(findSyncedCostingInventoryEntry("COST-285166", existingEntries), null);
+
+  // Build costing_inward inventory sync payload (default CGP, override Banana to CSD)
+  const plan = buildCostingInventoryEntryPayload({
+    date: "2027-01-02",
+    costingRef: "COST-285166",
+    billNotes: "INV-FINESSE-01",
+    supplierAccount: "FINESSE MARKET LINK PVT LTD",
+    defaultGodown: "CGP",
+    items: [
+      { productId: "p_onion", name: "ONION-25X1-BAG", quantity: 2000, landedUnitCostMvr: 5.23 },
+      { productId: "p_pine", name: "PINEAPPLE-6X1-IND", quantity: 180, landedUnitCostMvr: 26.93 },
+      { productId: "p_banana", name: "BANANA-18X1-BUNCH", quantity: 144, landedUnitCostMvr: 8.14, godown: "CSD" },
+    ],
+    products,
+  });
+
+  assert.equal(plan.missingGodown, false);
+  assert.deepEqual(plan.unmappedItems, []);
+  assert.ok(plan.entryPayload);
+  assert.equal(plan.entryPayload.subType, "costing_inward");
+  assert.equal(plan.entryPayload.invoiceNo, "COST-285166");
+  assert.equal(plan.totalUnits, 2324);
+  assert.equal(plan.entryPayload.items[2].godown, "CSD");
+
+  const costingEntry: any = { id: "e_cost_1", ...plan.entryPayload };
+  const allEntries = [...existingEntries, costingEntry];
+
+  // 1. Live Inventory & Godown Stock index immediately shows all Costing items (including previously 0-stock items!)
+  const stockIndex = buildStockIndexFromEntries(allEntries, products);
+  assert.equal(stockIndex.totalByProduct.get("p_onion"), 3539);
+  assert.equal(stockIndex.byProductGodown.get("p_onion")?.get("CGP"), 3475);
+  assert.equal(stockIndex.byProductGodown.get("p_onion")?.get("CSD"), 64);
+  assert.equal(stockIndex.totalByProduct.get("p_pine"), 180);
+  assert.equal(stockIndex.byProductGodown.get("p_pine")?.get("CGP"), 180);
+  assert.equal(stockIndex.totalByProduct.get("p_banana"), 144);
+  assert.equal(stockIndex.byProductGodown.get("p_banana")?.get("CSD"), 144);
+
+  // 2. Sync detection now finds COST-285166 cleanly (case-insensitive)
+  assert.equal(findSyncedCostingInventoryEntry("cost-285166", allEntries)?.id, "e_cost_1");
+
+  // 3. Excluded from financial purchase bills & supplier double-counting (USD journal voucher handles accounting!)
+  assert.equal(isFinancialEntry(costingEntry), false);
+  assert.equal(isPurchaseBillEntry(costingEntry), false);
+
+  const supplierLedger: MasterLedgerRecord = {
+    id: "l_supp_fin",
+    name: "FINESSE MARKET LINK PVT LTD",
+    group: "SUNDRY CREDITORS",
+    partyType: "supplier",
+    partyName: "FINESSE MARKET LINK PVT LTD",
+  };
+  const usdVoucher: any = {
+    id: "v_1",
+    voucherNo: "JRN-270102-0001",
+    type: "journal",
+    date: "2027-01-02",
+    debitAccount: "Import Purchase (Costing)",
+    creditAccount: "FINESSE MARKET LINK PVT LTD",
+    amount: 37919.78,
+    currency: "USD",
+    usdAmount: 2459.13,
+    exchangeRate: 15.42,
+    source: "costing_invoice_usd",
+  };
+  const suppStmt = computeMasterLedgerStatement({
+    ledger: supplierLedger,
+    groups: SAMPLE_GROUPS,
+    entries: allEntries,
+    vouchers: [usdVoucher],
+  });
+  // Exactly 37,919.78 Cr from the USD journal voucher — NOT double-counted by costing_inward entry!
+  assert.equal(suppStmt.closingBalance, 37919.78);
+  assert.equal(suppStmt.closingUsdBalance, 2459.13);
+
+  // 4. Closing Stock Valuation includes the added costing items at their exact landed MVR cost
+  const updatedProducts = products.map((p) => ({
+    ...p,
+    stock: stockIndex.totalByProduct.get(p.id) || 0,
+  }));
+  const snap = computeStockValuationAsOfDate({
+    products: updatedProducts,
+    entries: allEntries,
+    asOfDate: "2027-01-02",
+  });
+  assert.equal(snap.totalUnits, 3863);
+  const pineVal = snap.itemsList.find((i) => i.productId === "p_pine");
+  assert.equal(pineVal?.qty, 180);
+  assert.ok(Math.abs((pineVal?.totalVal || 0) - 180 * 26.93) < 0.05);
+});
+
+test("Database.addEntryWithClient atomically syncs costing_inward stock to products table and blocks duplicate COST ref", async () => {
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { Database } = await import("../db/database.ts");
+  const db = new PGlite();
+  try {
+    const schemaSql = fs.readFileSync(path.join(process.cwd(), "backend/db/schema.sql"), "utf8");
+    await db.exec(schemaSql);
+
+    await db.query(
+      `INSERT INTO products (id, name, category, unit, buy_price, sell_price, is_perishable, expiry_days, godown_stocks, stock, extra)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        "p_pine",
+        "PINEAPPLE-6X1-IND",
+        "PERISHABLE",
+        "NOS",
+        26.93,
+        60,
+        true,
+        14,
+        JSON.stringify({ CGP: 0, CSD: 0 }),
+        0,
+        JSON.stringify({}),
+      ]
+    );
+
+    const clientLike: any = {
+      query: (sql: string, params?: any[]) => db.query(sql, params),
+    };
+
+    const costRef = "COST-285166";
+    await db.exec("BEGIN");
+    const entry = await Database.addEntryWithClient(clientLike, {
+      type: "in",
+      subType: "costing_inward",
+      invoiceNo: costRef,
+      date: "2027-01-02",
+      partner: "FINESSE MARKET LINK PVT LTD",
+      godown: "CGP",
+      paymentType: "credit",
+      deliveryStatus: "delivered",
+      note: `Inward Costing Inventory Stock Sync [${costRef}]`,
+      costingRef: costRef,
+      subTotal: 4847.4,
+      grandTotal: 4847.4,
+      items: [
+        {
+          productId: "p_pine",
+          godown: "CGP",
+          quantity: 180,
+          pricePerUnit: 26.93,
+          gstPercent: 0,
+          subTotal: 4847.4,
+          grandTotal: 4847.4,
+          buyPrice: 26.93,
+          deliveryStatus: "delivered",
+        },
+      ],
+    } as any);
+    await db.exec("COMMIT");
+
+    assert.equal(entry.invoiceNo, costRef);
+
+    const prodRow = (await db.query(`SELECT stock, godown_stocks FROM products WHERE id = 'p_pine'`)).rows[0] as any;
+    assert.equal(Number(prodRow.stock), 180);
+    assert.equal(Number(prodRow.godown_stocks?.CGP), 180);
+
+    // Duplicate sync for the exact same COST ref MUST be blocked cleanly
+    await assert.rejects(
+      () =>
+        Database.addEntryWithClient(clientLike, {
+          type: "in",
+          subType: "costing_inward",
+          invoiceNo: costRef,
+          date: "2027-01-02",
+          partner: "FINESSE MARKET LINK PVT LTD",
+          godown: "CGP",
+          paymentType: "credit",
+          deliveryStatus: "delivered",
+          items: [
+            {
+              productId: "p_pine",
+              godown: "CGP",
+              quantity: 180,
+              pricePerUnit: 26.93,
+              gstPercent: 0,
+              subTotal: 4847.4,
+              grandTotal: 4847.4,
+            },
+          ],
+        } as any),
+      /already been added to Inventory stock/i
+    );
+  } finally {
+    await db.close();
+  }
 });

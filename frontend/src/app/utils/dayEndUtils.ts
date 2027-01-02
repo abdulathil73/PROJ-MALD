@@ -158,6 +158,7 @@ function isActualSalesInvoice(e: StockEntry | null | undefined): boolean {
     sub === "logistics" ||
     sub === "physical_stock" ||
     sub === "physical_adjustment" ||
+    sub === "costing_inward" ||
     sub === "debit_note"
   ) {
     return false;

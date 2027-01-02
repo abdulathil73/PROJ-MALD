@@ -254,14 +254,15 @@ export const isFinancialEntry = (e: Partial<StockEntry> | null | undefined): boo
   // Exclude non-financial documents: POs, Quotations, GRNs, Delivery Notes, Logistics, Transfers & Audit Adjustments
   if (sub === "quotation" || sub === "sales-quotation" || sub === "purchase_order" || sub === "po" || sub === "logistics") return false;
   if (sub === "grn" || sub === "purchase-grn" || sub === "purchase_grn" || sub === "delivery_note" || sub === "sales-delivery" || sub === "dn") return false;
-  if (sub === "stock_transfer" || sub === "transfer" || sub === "physical_stock" || sub === "physical_adjustment") return false;
+  if (sub === "stock_transfer" || sub === "transfer" || sub === "physical_stock" || sub === "physical_adjustment" || sub === "costing_inward") return false;
   if (e.invoiceNo && (
     e.invoiceNo.toUpperCase().startsWith("QTN") || 
     e.invoiceNo.toUpperCase().startsWith("PO") || 
     e.invoiceNo.toUpperCase().startsWith("GRN") || 
     e.invoiceNo.toUpperCase().startsWith("DN") || 
     e.invoiceNo.toUpperCase().startsWith("DLN") ||
-    e.invoiceNo.toUpperCase().startsWith("LOG")
+    e.invoiceNo.toUpperCase().startsWith("LOG") ||
+    e.invoiceNo.toUpperCase().startsWith("COST")
   )) return false;
   const note = (e.note || "").toLowerCase();
   if (note.includes("auto-generated delivery note") || note.includes("auto-generated goods receipt note")) return false;

@@ -503,6 +503,54 @@ export function computeStockValuationAsOfDate(params: {
       continue;
     }
 
+    if (String(e.subType || "").toLowerCase().trim() === "costing_inward" && e.type === "in") {
+      if (Array.isArray(e.items) && e.items.length > 0) {
+        for (const item of e.items) {
+          if (!item?.productId) continue;
+          const p = prodMap.get(item.productId);
+          const effQty = getEffectiveItemQty(
+            item.quantity,
+            (item as any).packingType,
+            p?.unit,
+            (item as any).unit
+          );
+          const lineCost =
+            Number(item.subTotal) > 0
+              ? Number(item.subTotal)
+              : effQty * Number(item.pricePerUnit || item.buyPrice || p?.buyPrice || 0);
+          pushEvent(item.productId, {
+            dateIso: entryIso,
+            priority: 1,
+            seq: seq++,
+            kind: "purchase",
+            qty: effQty,
+            cost: lineCost,
+          });
+        }
+      } else if (e.productId) {
+        const p = prodMap.get(e.productId);
+        const effQty = getEffectiveItemQty(
+          e.quantity,
+          (e as any).packingType,
+          p?.unit,
+          (e as any).unit
+        );
+        const lineCost =
+          Number(e.subTotal) > 0
+            ? Number(e.subTotal)
+            : effQty * Number(e.pricePerUnit || p?.buyPrice || 0);
+        pushEvent(e.productId, {
+          dateIso: entryIso,
+          priority: 1,
+          seq: seq++,
+          kind: "purchase",
+          qty: effQty,
+          cost: lineCost,
+        });
+      }
+      continue;
+    }
+
     if (isFinancialPurchaseEntry(e)) {
       if (Array.isArray(e.items) && e.items.length > 0) {
         const lineCosts = allocateEntryLineCosts(e);

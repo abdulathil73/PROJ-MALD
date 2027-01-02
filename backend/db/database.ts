@@ -1807,6 +1807,27 @@ export class Database {
 
       const subTypeLower = String(entryData.subType || "").toLowerCase();
 
+      // Idempotency guard: prevent the same Inward Costing reference from adding stock twice
+      if (subTypeLower === "costing_inward") {
+        const costingRefNorm = String((entryData as any).invoiceNo || (entryData as any).costingRef || "")
+          .trim()
+          .toLowerCase();
+        if (costingRefNorm) {
+          const alreadySynced = entries.find((e) => {
+            if (!e || e.type !== "in") return false;
+            if (String(e.subType || "").trim().toLowerCase() !== "costing_inward") return false;
+            const eInv = String(e.invoiceNo || "").trim().toLowerCase();
+            const eRef = String((e as any).costingRef || "").trim().toLowerCase();
+            return eInv === costingRefNorm || eRef === costingRefNorm;
+          });
+          if (alreadySynced) {
+            throw new Error(
+              `Costing "${(entryData as any).invoiceNo || (entryData as any).costingRef}" has already been added to Inventory stock.`
+            );
+          }
+        }
+      }
+
       // Check if this Sales Bill is converting an already-delivered Delivery Note (whose stock was already deducted)
       const refDnNo = String((entryData as any).deliveryNoteNo || "").replace(/^#/, "").trim().toLowerCase();
       const matchedPriorDeliveredDn =
@@ -2028,6 +2049,40 @@ export class Database {
       } as any;
 
       await insertEntryRow(client, newEntry);
+
+      // Atomically sync cached product godown_stocks & total stock for Inward Costing stock additions
+      if (subTypeLower === "costing_inward" && items.length > 0) {
+        const allEntriesAfter = [...entries, newEntry];
+        const affectedIds = Array.from(
+          new Set(items.map((it) => String(it?.productId || "").trim()).filter(Boolean))
+        );
+        const affectedProducts = products.filter((p) => affectedIds.includes(p.id));
+        if (affectedProducts.length > 0) {
+          const beforeIdx = buildStockIndexFromEntries(entries, affectedProducts);
+          const afterIdx = buildStockIndexFromEntries(allEntriesAfter, affectedProducts);
+          const round4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
+          const stockUpdates: Array<{ id: string; godownStocks: Record<string, number>; stock: number }> = [];
+          for (const prod of affectedProducts) {
+            const nextG: Record<string, number> =
+              prod.godownStocks && typeof prod.godownStocks === "object" ? { ...prod.godownStocks } : {};
+            const bMap = beforeIdx.byProductGodown.get(prod.id);
+            const aMap = afterIdx.byProductGodown.get(prod.id);
+            const touchedGodowns = new Set<string>([
+              ...(bMap ? Array.from(bMap.keys()) : []),
+              ...(aMap ? Array.from(aMap.keys()) : []),
+            ]);
+            for (const g of touchedGodowns) {
+              const diff = round4((aMap?.get(g) || 0) - (bMap?.get(g) || 0));
+              if (Math.abs(diff) > 1e-6) {
+                nextG[g] = Math.max(0, round4(Number(nextG[g] || 0) + diff));
+              }
+            }
+            const totalStock = round4(Object.values(nextG).reduce((s, v) => s + Number(v || 0), 0));
+            stockUpdates.push({ id: prod.id, godownStocks: nextG, stock: totalStock });
+          }
+          await batchUpdateProductStocks(client, stockUpdates);
+        }
+      }
 
       // If this outbound bill converted a pulled quotation, mark that quotation as billed so its held stock is finalized
       const refQtnId = String((entryData as any).pulledQuotationId || "").trim().toLowerCase();

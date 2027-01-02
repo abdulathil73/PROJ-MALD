@@ -388,12 +388,13 @@ function isFinancialEntryLocal(e: StockEntry): boolean {
       "logistics",
       "physical_stock",
       "physical_adjustment",
+      "costing_inward",
     ].includes(sub)
   ) {
     return false;
   }
   const invUpper = String(e.invoiceNo || "").trim().toUpperCase();
-  if (!sub && /^(QTN|PO-|GRN-|DLN-|LOG-|ST-|PHY-)/.test(invUpper)) {
+  if (!sub && /^(QTN|PO-|GRN-|DLN-|LOG-|ST-|PHY-|COST-)/.test(invUpper)) {
     return false;
   }
   return true;

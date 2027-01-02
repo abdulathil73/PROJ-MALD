@@ -467,8 +467,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
             return false;
           }
 
-          // Reject Physical Audit Stock Adjustments
-          if (e.subType === "physical_stock" || e.subType === "physical_adjustment") {
+          // Reject Physical Audit Stock Adjustments & Costing Inward Stock Syncs
+          if (e.subType === "physical_stock" || e.subType === "physical_adjustment" || e.subType === "costing_inward") {
             return false;
           }
 
