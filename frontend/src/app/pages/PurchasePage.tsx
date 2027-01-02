@@ -16,7 +16,13 @@ import {
 import AddPartnerModal from "../components/AddPartnerModal";
 import AIPdfInvoiceModal from "../components/AIPdfInvoiceModal";
 import FloatingVoiceBillingWidget from "../components/FloatingVoiceBillingWidget";
-import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
+import { clearDraft, useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
+import {
+  formatTopLineTotalDisplay,
+  getDefaultCreditDueDateIso,
+  getLocalTodayIso,
+  hasUnpostedPurchaseDraft,
+} from "../utils/billingFormStateUtils";
 import { getFirstCreatedLedgerName, getPreferredConnectedLedgerName } from "../utils/masterLedgers";
 import {
   collectUsedGrnRefsFromBills,
@@ -89,7 +95,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   // View Mode: controlled from App or fallback to internal state
   // State preserver: unsaved form fields survive page switches and refreshes (see utils/useDraftState).
   const __draftScope = `purchase.${activeCompanyId}.${transactionType}`;
-  useDraftRestoredNotice(__draftScope, "bill");
+  useDraftRestoredNotice(__draftScope, "bill", undefined, Boolean(activeEditRecord));
   const [internalViewMode, setInternalViewMode] = useState<"history" | "new">("new");
   useEffect(() => {
     if (controlledViewMode !== undefined) {
@@ -137,7 +143,6 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     if (activeCompanyId === "all") {
       setViewMode("history");
     }
-    setPaymentType("cash");
   }, [transactionType, activeCompanyId]);
 
 
@@ -338,12 +343,8 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const [showPurchasePersonSuggestions, setShowPurchasePersonSuggestions] = useState(false);
   const [purchasePersonSuggestionIdx, setPurchasePersonSuggestionIdx] = useState(0);
 
-  const [date, setDate] = useDraftState(`${__draftScope}.date`, new Date().toISOString().split("T")[0]);
-  const [dueDate, setDueDate] = useDraftState(`${__draftScope}.dueDate`, () => {
-    const d = new Date();
-    d.setDate(d.getDate() + 30);
-    return d.toISOString().split("T")[0];
-  });
+  const [date, setDate] = useDraftState(`${__draftScope}.date`, () => getLocalTodayIso());
+  const [dueDate, setDueDate] = useDraftState(`${__draftScope}.dueDate`, () => getDefaultCreditDueDateIso(30));
   const [note, setNote] = useDraftState(`${__draftScope}.note`, "");
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useDraftState(`${__draftScope}.supplierInvoiceNo`, "");
   const [deliveryStatus, setDeliveryStatus] = useDraftState<"delivered" | "not_delivered">(`${__draftScope}.deliveryStatus`, "not_delivered");
@@ -563,18 +564,18 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     toast.success(`Pulled GRN #${grnRef}! Loaded ${grn.items?.length || 1} item(s), supplier & Purchase Person (${grnPersonName || "N/A"}).`);
   };
 
-  // Product Fields state
-  const [productId, setProductId] = useState("");
-  const [godown, setGodown] = useState<Godown>("");
-  const [selectedUnit, setSelectedUnit] = useState("kg");
-  const [packingType, setPackingType] = useState("");
-  const [quantity, setQuantity] = useState("");
-  const [rate, setRate] = useState("");
-  const [gstPercent, setGstPercent] = useState<number>(12);
-  const [itemExpiryDate, setItemExpiryDate] = useState("");
+  // Product Fields state (persisted in draft so unposted inputs survive page switches; cleared ONLY when posted)
+  const [productId, setProductId] = useDraftState(`${__draftScope}.item.productId`, "");
+  const [godown, setGodown] = useDraftState<Godown>(`${__draftScope}.item.godown`, "");
+  const [selectedUnit, setSelectedUnit] = useDraftState(`${__draftScope}.item.selectedUnit`, "kg");
+  const [packingType, setPackingType] = useDraftState(`${__draftScope}.item.packingType`, "");
+  const [quantity, setQuantity] = useDraftState(`${__draftScope}.item.quantity`, "");
+  const [rate, setRate] = useDraftState(`${__draftScope}.item.rate`, "");
+  const [gstPercent, setGstPercent] = useDraftState<number>(`${__draftScope}.item.gstPercent`, 12);
+  const [itemExpiryDate, setItemExpiryDate] = useDraftState(`${__draftScope}.item.itemExpiryDate`, "");
 
   // Autocomplete Product Search
-  const [productSearch, setProductSearch] = useState("");
+  const [productSearch, setProductSearch] = useDraftState(`${__draftScope}.item.productSearch`, "");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestionIdx, setSuggestionIdx] = useState(0);
 
@@ -638,32 +639,92 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
   const [showPackingSuggestions, setShowPackingSuggestions] = useState(false);
   const [packingSuggestionIdx, setPackingSuggestionIdx] = useState(0);
 
-  // Clear all Purchase form fields to ensure a completely clean form for new entries
+  // Clear ALL Purchase form input boxes cleanly — called when a bill is posted (or when explicitly exiting edit mode)
   const clearPurchaseForm = () => {
+    clearDraft(__draftScope);
     if (setActiveEditRecord) setActiveEditRecord(null);
     setEditingEntryId("");
     setEditingInvoiceNo("");
     setEditingCartIdx(null);
+    setEditingTopTotalRaw(null);
+    setEditingLineTotal(null);
+    setEditingGrandTotalRaw(null);
     setCartItems([]);
     setProductId("");
     setProductSearch("");
+    setGodown("");
+    setItemExpiryDate("");
+    setPackingType("");
+    setSelectedUnit("kg");
+    setGstPercent(12);
+    setSelectedCategory("ALL");
     setQuantity("");
     setRate("");
     setNote("");
+    setDate(getLocalTodayIso());
+    setDueDate(getDefaultCreditDueDateIso(30));
     setSupplierInvoiceNo("");
     setPurchasePerson("");
     setSelectedSupplierId("");
     setSupplierSearch("");
+    setPurchaseCurrency("MVR");
+    setUsdToMvrRate(15.42);
     setSelectedPullPoId("");
     setSelectedPullGrnId("");
     setSelectedPullGrnNo("");
     setDeliveryStatus("not_delivered");
     setSplitPayments({ cash: 0, card: 0, transfer: 0, credit: 0 });
     setIsSplitPayment(false);
+    setShowSupplierSuggestions(false);
+    setShowPurchasePersonSuggestions(false);
+    setShowSuggestions(false);
+    setShowGodownSuggestions(false);
+    setShowCategorySuggestions(false);
+    setShowUnitSuggestions(false);
+    setShowGstSuggestions(false);
+    setShowPackingSuggestions(false);
   };
 
+  const hasUnpostedDraft = useMemo(
+    () =>
+      hasUnpostedPurchaseDraft({
+        editingEntryId,
+        cartLength: cartItems.length,
+        supplierSearch,
+        supplierInvoiceNo,
+        purchasePerson,
+        note,
+        selectedPullPoId,
+        selectedPullGrnId,
+        productSearch,
+        godown,
+        quantity,
+        rate,
+        itemExpiryDate,
+      }),
+    [
+      editingEntryId,
+      cartItems.length,
+      supplierSearch,
+      supplierInvoiceNo,
+      purchasePerson,
+      note,
+      selectedPullPoId,
+      selectedPullGrnId,
+      productSearch,
+      godown,
+      quantity,
+      rate,
+      itemExpiryDate,
+    ]
+  );
+
+  // Return to the Purchase entry console without wiping an unposted draft bill.
+  // Inputs are cleared ONLY when a bill is posted (or when explicitly exiting edit mode of a posted bill).
   const handleStartNew = () => {
-    clearPurchaseForm();
+    if (editingEntryId) {
+      clearPurchaseForm();
+    }
     setViewMode("new");
   };
 
@@ -1260,9 +1321,18 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     return [...startsWith, ...includes];
   }, [productSearch, expandedCatalogSuggestions, activeProduct]);
 
-  // Autofill rate, GST % and godown on product change
+  // Autofill rate, GST % and godown ONLY when a product is newly selected (never auto-fill Godown when empty/posted)
+  const prevPurchaseProductIdRef = useRef<string>(productId);
   useEffect(() => {
+    const productChanged = prevPurchaseProductIdRef.current !== productId;
+    prevPurchaseProductIdRef.current = productId;
     if (activeProduct) {
+      if (!productChanged && (godown || rate)) {
+        return;
+      }
+      if (editingCartIdx !== null && cartItems[editingCartIdx]?.productId === productId) {
+        return;
+      }
       const currentPacking = packingType || getProductAllPackingTypes(activeProduct)[0] || "";
       const calcBuy = getProductRecordedBuyPrice(activeProduct, currentPacking);
       setRate(String(calcBuy > 0 ? calcBuy : (activeProduct.buyPrice || 0)));
@@ -1272,8 +1342,6 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
       setGstPercent(activeProduct.gstPercent !== undefined && activeProduct.gstPercent !== null ? Number(activeProduct.gstPercent) : 0);
       const best = getBestGodownForProduct(activeProduct);
       setGodown(availableGodowns.includes(best) ? best : (availableGodowns[0] || best));
-    } else if (availableGodowns.length > 0 && (!godown || !availableGodowns.includes(godown))) {
-      setGodown(availableGodowns[0]);
     }
   }, [productId, availableGodowns]);
 
@@ -1530,7 +1598,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     // Clear inputs and loop back to product search
     setProductId("");
     setProductSearch("");
-    setGodown(companyGodownsList[0] || "");
+    setGodown("");
     setQuantity("");
     setRate("");
     setEditingTopTotalRaw(null);
@@ -1583,7 +1651,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
     setEditingTopTotalRaw(null);
     setProductId("");
     setProductSearch("");
-    setGodown(companyGodownsList[0] || "");
+    setGodown("");
     setQuantity("");
     setRate("");
     setEditingTopTotalRaw(null);
@@ -1872,7 +1940,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               onClick={handleStartNew}
               className="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg tabular-nums text-xs font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all shrink-0 cursor-pointer"
             >
-              <Plus size={16} /> + New {transactionType === "grn" ? "GRN" : transactionType === "purchase_order" ? "Purchase Order" : transactionType === "debit_note" ? "Debit Note" : "Purchase Bill"} <span className="text-[10px] opacity-90 tabular-nums bg-rose-800/80 px-1.5 py-0.5 rounded border border-rose-400/40">[Alt + K]</span>
+              <Plus size={16} />{" "}
+              {hasUnpostedDraft
+                ? `Resume Draft ${transactionType === "grn" ? "GRN" : transactionType === "purchase_order" ? "PO" : transactionType === "debit_note" ? "Debit Note" : "Purchase Bill"}${cartItems.length > 0 ? ` (${cartItems.length})` : ""}`
+                : `+ New ${transactionType === "grn" ? "GRN" : transactionType === "purchase_order" ? "Purchase Order" : transactionType === "debit_note" ? "Debit Note" : "Purchase Bill"}`}{" "}
+              <span className="text-[10px] opacity-90 tabular-nums bg-rose-800/80 px-1.5 py-0.5 rounded border border-rose-400/40">[Alt + K]</span>
             </button>
           )}
         </div>
@@ -2553,7 +2625,11 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
               onClick={handleStartNew}
               className="px-6 py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-mono text-sm font-bold flex items-center gap-2 shadow-lg hover:shadow-xl transition-all cursor-pointer"
             >
-              <Plus size={18} /> + Create New {transactionType === "grn" ? "GRN" : transactionType === "purchase_order" ? "Purchase Order" : transactionType === "debit_note" ? "Debit Note" : "Purchase Bill"} <span className="text-[11px] opacity-90 tabular-nums bg-rose-800/80 px-2 py-0.5 rounded border border-rose-400/40">[Alt + K]</span>
+              <Plus size={18} />{" "}
+              {hasUnpostedDraft
+                ? `Resume Draft ${transactionType === "grn" ? "GRN" : transactionType === "purchase_order" ? "PO" : transactionType === "debit_note" ? "Debit Note" : "Purchase Bill"}${cartItems.length > 0 ? ` (${cartItems.length})` : ""}`
+                : `+ Create New ${transactionType === "grn" ? "GRN" : transactionType === "purchase_order" ? "Purchase Order" : transactionType === "debit_note" ? "Debit Note" : "Purchase Bill"}`}{" "}
+              <span className="text-[11px] opacity-90 tabular-nums bg-rose-800/80 px-2 py-0.5 rounded border border-rose-400/40">[Alt + K]</span>
             </button>
           </div>
         )}
@@ -3343,11 +3419,7 @@ function PurchasePage({ products = [], suppliers = [], customers = [], entries =
                         type="text"
                         inputMode="decimal"
                         aria-label={`Line Total Amount (${purchaseCurrency})`}
-                        value={
-                          editingTopTotalRaw !== null
-                            ? editingTopTotalRaw
-                            : topLineTotal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-                        }
+                        value={formatTopLineTotalDisplay(editingTopTotalRaw, topLineTotal)}
                         onFocus={(e) => {
                           setEditingTopTotalRaw(topLineTotal > 0 ? String(Number(topLineTotal.toFixed(2))) : "");
                           setTimeout(() => e.target.select(), 0);

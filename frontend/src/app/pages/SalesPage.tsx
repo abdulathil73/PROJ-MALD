@@ -73,8 +73,14 @@ import {
   type StockTransferDestinationStatus,
   type StockTransferSourceStatus,
 } from "../utils/stockTransferStatus";
-import { useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
+import { clearDraft, useDraftRestoredNotice, useDraftState } from "../utils/useDraftState";
 import { Select } from "../components/SearchableSelect";
+import {
+  formatTopLineTotalDisplay,
+  getDefaultCreditDueDateIso,
+  getLocalTodayIso,
+  hasUnpostedSalesDraft,
+} from "../utils/billingFormStateUtils";
 import {
   HISTORY_RANGE_OPTIONS,
   filterHistoryByRange,
@@ -394,12 +400,8 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   const [showSalesPersonSuggestions, setShowSalesPersonSuggestions] = useState(false);
   const [salesPersonSuggestionIdx, setSalesPersonSuggestionIdx] = useState(0);
 
-  const [date, setDate] = useDraftState(`${__draftScope}.date`, new Date().toISOString().split("T")[0]);
-  const [dueDate, setDueDate] = useDraftState(`${__draftScope}.dueDate`, () => {
-    const d = new Date();
-    d.setDate(d.getDate() + 30);
-    return d.toISOString().split("T")[0];
-  });
+  const [date, setDate] = useDraftState(`${__draftScope}.date`, () => getLocalTodayIso());
+  const [dueDate, setDueDate] = useDraftState(`${__draftScope}.dueDate`, () => getDefaultCreditDueDateIso(30));
   const [note, setNote] = useDraftState(`${__draftScope}.note`, "");
   // Sales-only invoice-level pricing tier (adds unique % onto Standard Buy Cost across all items in the invoice)
   const supportsSalesPriceTier = transactionType === "billing" || transactionType === "quotation";
@@ -1030,24 +1032,24 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     toast.success(`Pulled Delivery Note #${dRef}! Loaded ${dNote.items?.length || 1} item(s), customer & Sales Person (${dPersonName || "N/A"}).`);
   };
 
-  // Product Fields state
-  const [productId, setProductId] = useState("");
-  const [godown, setGodown] = useState<Godown>("");
-  const [selectedUnit, setSelectedUnit] = useState("kg");
-  const [quantity, setQuantity] = useState("");
-  const [rate, setRate] = useState("");
-  const [customPrice, setCustomPrice] = useState("");
+  // Product Fields state (persisted in draft so unposted inputs survive page switches; cleared ONLY when posted)
+  const [productId, setProductId] = useDraftState(`${__draftScope}.item.productId`, "");
+  const [godown, setGodown] = useDraftState<Godown>(`${__draftScope}.item.godown`, "");
+  const [selectedUnit, setSelectedUnit] = useDraftState(`${__draftScope}.item.selectedUnit`, "kg");
+  const [quantity, setQuantity] = useDraftState(`${__draftScope}.item.quantity`, "");
+  const [rate, setRate] = useDraftState(`${__draftScope}.item.rate`, "");
+  const [customPrice, setCustomPrice] = useDraftState(`${__draftScope}.item.customPrice`, "");
   const [isCustomPriceConverted, setIsCustomPriceConverted] = useState(false);
   const isCustomPriceConvertedRef = useRef(false);
-  const latestCustomPriceRef = useRef<{ value: string; converted: boolean }>({ value: "", converted: false });
-  const [gstPercent, setGstPercent] = useState<number>(12);
-  const [itemExpiryDate, setItemExpiryDate] = useState("");
-  const [packingType, setPackingType] = useState("");
+  const latestCustomPriceRef = useRef<{ value: string; converted: boolean }>({ value: customPrice, converted: false });
+  const [gstPercent, setGstPercent] = useDraftState<number>(`${__draftScope}.item.gstPercent`, 12);
+  const [itemExpiryDate, setItemExpiryDate] = useDraftState(`${__draftScope}.item.itemExpiryDate`, "");
+  const [packingType, setPackingType] = useDraftState(`${__draftScope}.item.packingType`, "");
   const [discountVal, setDiscountVal] = useDraftState(`${__draftScope}.discountVal`, "");
   const [discountType, setDiscountType] = useDraftState<"flat" | "percent">(`${__draftScope}.discountType`, "flat");
 
   // Search autocomplete state
-  const [productSearch, setProductSearch] = useState("");
+  const [productSearch, setProductSearch] = useDraftState(`${__draftScope}.item.productSearch`, "");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestionIdx, setSuggestionIdx] = useState(0);
 
@@ -1210,8 +1212,9 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     }
   }, [transactionType, companyGodownsList, godown, transferToGodown]);
 
-  // Clear all Sales form fields to ensure a completely clean form for new entries
+  // Clear ALL Sales form input boxes cleanly — called when a bill is posted (or when explicitly exiting edit mode)
   const clearSalesForm = () => {
+    clearDraft(__draftScope);
     if (setActiveEditRecord) setActiveEditRecord(null);
     setEditingEntryId("");
     setEditingInvoiceNo("");
@@ -1222,14 +1225,24 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setCartItems([]);
     setProductId("");
     setProductSearch("");
+    if (transactionType !== "stock_transfer") {
+      setGodown("");
+    }
+    setGodownSearch("");
+    setItemExpiryDate("");
+    setPackingType("");
+    setSelectedUnit("kg");
+    setGstPercent(12);
+    setSelectedCategory("ALL");
     setQuantity("");
     setRate("");
-    setEditingTopTotalRaw(null);
     setCustomPrice("");
     setIsCustomPriceConverted(false);
     isCustomPriceConvertedRef.current = false;
     latestCustomPriceRef.current = { value: "", converted: false };
     setNote("");
+    setDate(getLocalTodayIso());
+    setDueDate(getDefaultCreditDueDateIso(30));
     setDiscountVal("");
     setDiscountType("flat");
     setSalesPriceTier("none");
@@ -1246,10 +1259,69 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
     setSelectedPullDeliveryNoteNo("");
     setSplitPaymentInputs({ ...EMPTY_SPLIT_PAYMENT_INPUTS });
     setCashManuallyEdited(false);
+    setCashTendered("");
+    setShowCustomerSuggestions(false);
+    setShowSalesPersonSuggestions(false);
+    setShowSuggestions(false);
+    setShowGodownSuggestions(false);
+    setShowCategorySuggestions(false);
+    setShowUnitSuggestions(false);
+    setShowGstSuggestions(false);
+    setShowPackingSuggestions(false);
   };
 
+  const hasUnpostedDraft = useMemo(
+    () =>
+      hasUnpostedSalesDraft({
+        editingEntryId,
+        transactionType,
+        paymentType,
+        cartLength: cartItems.length,
+        customerSearch,
+        isAutoDefaultCashCustomer,
+        customerViberNumber,
+        salesPerson,
+        note,
+        discountVal,
+        salesPriceTier,
+        selectedPullQuotationId,
+        selectedPullDeliveryNoteId,
+        productSearch,
+        godown,
+        quantity,
+        rate,
+        customPrice,
+        itemExpiryDate,
+      }),
+    [
+      editingEntryId,
+      transactionType,
+      paymentType,
+      cartItems.length,
+      customerSearch,
+      isAutoDefaultCashCustomer,
+      customerViberNumber,
+      salesPerson,
+      note,
+      discountVal,
+      salesPriceTier,
+      selectedPullQuotationId,
+      selectedPullDeliveryNoteId,
+      productSearch,
+      godown,
+      quantity,
+      rate,
+      customPrice,
+      itemExpiryDate,
+    ]
+  );
+
+  // Return to the Sales entry console without wiping an unposted draft bill.
+  // Inputs are cleared ONLY when a bill is posted (or when explicitly exiting edit mode of a posted bill).
   const handleStartNew = () => {
-    clearSalesForm();
+    if (editingEntryId) {
+      clearSalesForm();
+    }
     setViewMode("new");
   };
 
@@ -1914,10 +1986,17 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
   };
 
   // Autofill rate, GST and earliest expiring batch on product change
+  // Track previously seen productId so restoring an unposted draft on mount does not overwrite user-edited fields
+  const prevSalesProductIdRef = useRef<string>(productId);
   useEffect(() => {
+    const productChanged = prevSalesProductIdRef.current !== productId;
+    prevSalesProductIdRef.current = productId;
     if (activeProduct) {
       if (skipAutoBatchResetRef.current) {
         skipAutoBatchResetRef.current = false;
+        return;
+      }
+      if (!productChanged && (godown || rate || itemExpiryDate)) {
         return;
       }
       if (editingCartIdx !== null && cartItems[editingCartIdx]?.productId === productId) {
@@ -3261,7 +3340,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               onClick={handleStartNew}
               className="px-4 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-lg tabular-nums text-xs font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all shrink-0"
             >
-              <Plus size={16} /> + New {transactionType === "billing" ? "Sales Bill" : transactionType === "quotation" ? "Quotation" : transactionType === "delivery_note" ? "Delivery Note" : transactionType === "stock_transfer" ? "Transfer Entry" : "Credit Note"} <span className="text-[10px] opacity-90 tabular-nums bg-primary/80 px-1.5 py-0.5 rounded border border-primary/25">[Alt + K]</span>
+              <Plus size={16} />{" "}
+              {hasUnpostedDraft
+                ? `Resume Draft ${transactionType === "billing" ? "Sales Bill" : transactionType === "quotation" ? "Quotation" : transactionType === "delivery_note" ? "Delivery Note" : transactionType === "stock_transfer" ? "Transfer" : "Credit Note"}${cartItems.length > 0 ? ` (${cartItems.length})` : ""}`
+                : `+ New ${transactionType === "billing" ? "Sales Bill" : transactionType === "quotation" ? "Quotation" : transactionType === "delivery_note" ? "Delivery Note" : transactionType === "stock_transfer" ? "Transfer Entry" : "Credit Note"}`}{" "}
+              <span className="text-[10px] opacity-90 tabular-nums bg-primary/80 px-1.5 py-0.5 rounded border border-primary/25">[Alt + K]</span>
             </button>
           )}
         </div>
@@ -4205,7 +4288,11 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
               onClick={handleStartNew}
               className="px-6 py-3 bg-primary hover:bg-primary/90 text-white rounded-lg font-mono text-sm font-bold flex items-center gap-2 shadow-lg hover:shadow-xl transition-all cursor-pointer"
             >
-              <Plus size={18} /> + Create New {transactionType === "billing" ? "Sales Bill" : transactionType === "quotation" ? "Quotation" : transactionType === "delivery_note" ? "Delivery Note" : transactionType === "stock_transfer" ? "Transfer Entry" : "Credit Note"} <span className="text-[11px] opacity-90 tabular-nums bg-primary/80 px-2 py-0.5 rounded border border-primary/25">[Alt + K]</span>
+              <Plus size={18} />{" "}
+              {hasUnpostedDraft
+                ? `Resume Draft ${transactionType === "billing" ? "Sales Bill" : transactionType === "quotation" ? "Quotation" : transactionType === "delivery_note" ? "Delivery Note" : transactionType === "stock_transfer" ? "Transfer" : "Credit Note"}${cartItems.length > 0 ? ` (${cartItems.length})` : ""}`
+                : `+ Create New ${transactionType === "billing" ? "Sales Bill" : transactionType === "quotation" ? "Quotation" : transactionType === "delivery_note" ? "Delivery Note" : transactionType === "stock_transfer" ? "Transfer Entry" : "Credit Note"}`}{" "}
+              <span className="text-[11px] opacity-90 tabular-nums bg-primary/80 px-2 py-0.5 rounded border border-primary/25">[Alt + K]</span>
             </button>
           </div>
         )}
@@ -5427,11 +5514,7 @@ function SalesPage({ products = [], customers = [], suppliers = [], entries = []
                         type="text"
                         inputMode="decimal"
                         aria-label="Line Total Amount"
-                        value={
-                          editingTopTotalRaw !== null
-                            ? editingTopTotalRaw
-                            : linePreview.subTotal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-                        }
+                        value={formatTopLineTotalDisplay(editingTopTotalRaw, linePreview.subTotal)}
                         onFocus={(e) => {
                           setEditingTopTotalRaw(linePreview.subTotal > 0 ? String(Number(linePreview.subTotal.toFixed(2))) : "");
                           setTimeout(() => e.target.select(), 0);

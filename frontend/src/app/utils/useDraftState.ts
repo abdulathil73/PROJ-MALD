@@ -12,6 +12,11 @@ import { toast } from "sonner";
 
 const PREFIX = "rjgoc_draft:";
 
+// Active scope-clear listeners so clearDraft(scope) synchronously cancels pending debounced writes
+// and resets each hook's baseline after a form is posted/cleared (preventing stale re-writes).
+type ScopeClearListener = (clearedScopePrefix: string) => void;
+const scopeClearListeners = new Set<ScopeClearListener>();
+
 // Module-level cache for draftOwner so rendering 18+ useDraftState hooks doesn't JSON.parse on every keystroke
 let cachedOwnerCompany = "";
 let cachedOwnerSessionRaw: string | null = null;
@@ -110,6 +115,8 @@ export function useDraftState<T>(
 
   const dirtyRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingClearRef = useRef(false);
+  const clearResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     // Company or user changed while the form is open: show that owner's draft instead.
@@ -120,7 +127,27 @@ export function useDraftState<T>(
       }
       loadedKey.current = fullKey;
       dirtyRef.current = false;
+      pendingClearRef.current = false;
       setValue(load(fullKey));
+      return;
+    }
+    if (pendingClearRef.current) {
+      // This render is the direct result of clearDraft(scope) after posting/clearing a form:
+      // adopt the cleared value as the fresh baseline and never re-write stale draft keys.
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      dirtyRef.current = false;
+      let nextInitJson = "";
+      try {
+        nextInitJson = JSON.stringify(strip(value, omit));
+      } catch {}
+      initialRef.current = { v: value, json: nextInitJson };
+      latestWriteRef.current = { key: fullKey, value, paused, omit, initialJson: nextInitJson };
+      try {
+        localStorage.removeItem(fullKey);
+      } catch {}
       return;
     }
     if (paused) return;
@@ -134,14 +161,44 @@ export function useDraftState<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, fullKey, paused]);
 
-  // Flush any pending debounced draft on unmount or page unload so unsaved form data is never lost
+  // After the commit triggered by clearDraft(scope), re-arm normal draft persistence for the next bill.
   useEffect(() => {
+    if (pendingClearRef.current) {
+      pendingClearRef.current = false;
+      if (clearResetTimerRef.current) {
+        clearTimeout(clearResetTimerRef.current);
+        clearResetTimerRef.current = null;
+      }
+    }
+  });
+
+  // Subscribe to clearDraft(scope) notifications & flush pending debounced drafts on unmount/unload
+  useEffect(() => {
+    const onScopeClear: ScopeClearListener = (clearedScopePrefix) => {
+      if (!latestWriteRef.current.key.startsWith(clearedScopePrefix)) return;
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      dirtyRef.current = false;
+      pendingClearRef.current = true;
+      if (clearResetTimerRef.current) clearTimeout(clearResetTimerRef.current);
+      clearResetTimerRef.current = setTimeout(() => {
+        clearResetTimerRef.current = null;
+        pendingClearRef.current = false;
+      }, 60);
+      try {
+        localStorage.removeItem(latestWriteRef.current.key);
+      } catch {}
+    };
+    scopeClearListeners.add(onScopeClear);
+
     const flush = () => {
       if (timerRef.current) {
         clearTimeout(timerRef.current);
         timerRef.current = null;
       }
-      if (dirtyRef.current) {
+      if (dirtyRef.current && !pendingClearRef.current) {
         dirtyRef.current = false;
         persistNow(latestWriteRef.current);
       }
@@ -149,6 +206,11 @@ export function useDraftState<T>(
     window.addEventListener("pagehide", flush);
     window.addEventListener("beforeunload", flush);
     return () => {
+      scopeClearListeners.delete(onScopeClear);
+      if (clearResetTimerRef.current) {
+        clearTimeout(clearResetTimerRef.current);
+        clearResetTimerRef.current = null;
+      }
       window.removeEventListener("pagehide", flush);
       window.removeEventListener("beforeunload", flush);
       flush();
@@ -170,7 +232,7 @@ export function hasDraft(scope: string, exactField = false): boolean {
   return false;
 }
 
-/** Remove every draft field under `scope` for the current company/user. */
+/** Remove every draft field under `scope` for the current company/user and cancel pending writes. */
 export function clearDraft(scope: string) {
   const start = fullKeyFor(`${scope}.`);
   try {
@@ -181,6 +243,11 @@ export function clearDraft(scope: string) {
     }
     keys.forEach((k) => localStorage.removeItem(k));
   } catch {}
+  scopeClearListeners.forEach((fn) => {
+    try {
+      fn(start);
+    } catch {}
+  });
 }
 
 /**

@@ -3052,8 +3052,42 @@ export default function App() {
       }
     }
 
-    // Update stock levels:
-    // User requirement:
+    // Persist primary entry to PostgreSQL FIRST so:
+    // 1) Concurrent saves receive race-free sequential document numbers (SL01, PUR01, QTN01, DN01, GRN01, PO01, CN01, DBN01, TRF01, LOG01).
+    // 2) If posting fails on the server or network, we return null WITHOUT mutating local stock/entries
+    //    and WITHOUT clearing the user's billing form inputs (inputs are cleared ONLY when the bill is actually posted).
+    const apiHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
+    try {
+      const primaryPayload: any = hasExplicitInvoiceNo
+        ? newEntry
+        : { ...newEntry, invoiceNo: undefined };
+      const primaryRes = await fetch("/api/entries", {
+        method: "POST",
+        headers: apiHeaders,
+        body: JSON.stringify(primaryPayload),
+      });
+      if (!primaryRes.ok) {
+        const errBody = await primaryRes.json().catch(() => ({}));
+        const errMsg = errBody?.error || primaryRes.statusText || `HTTP ${primaryRes.status}`;
+        console.warn("Entry server save failed:", errMsg);
+        toast.error(`Bill was NOT posted: ${errMsg}. Your inputs have been kept so you can fix & retry.`);
+        return null;
+      }
+      const savedPrimary = await primaryRes.json().catch(() => null);
+      if (savedPrimary?.invoiceNo) {
+        invNo = String(savedPrimary.invoiceNo).trim();
+        newEntry.invoiceNo = invNo;
+      }
+      if (savedPrimary?.createdAt) {
+        newEntry.createdAt = savedPrimary.createdAt;
+      }
+    } catch (e: any) {
+      console.warn("Entry server sync failed:", e);
+      toast.error(`Bill was NOT posted (${e?.message || "Network error"}). Your inputs have been kept so you can retry.`);
+      return null;
+    }
+
+    // Update stock levels only AFTER PostgreSQL confirms the bill is posted:
     // Sales: ONLY when the Delivery Note is marked as DELIVERED, then only the stock must minus from the mentioned godown.
     // Purchase: ONLY when the GRN is marked as DELIVERED, then only the stock must add to the mentioned godown.
     // Stock transfers, credit notes, and debit notes update stock directly.
@@ -3141,36 +3175,6 @@ export default function App() {
           }).catch(() => {});
         }
       }
-    }
-
-    // Persist primary entry to PostgreSQL first so concurrent saves receive race-free sequential
-    // document numbers (SL01, PUR01, QTN01, DN01, GRN01, PO01, CN01, DBN01, TRF01, LOG01).
-    const apiHeaders = { "Content-Type": "application/json", "X-Company-Id": activeCompanyId };
-    try {
-      const primaryPayload: any = hasExplicitInvoiceNo
-        ? newEntry
-        : { ...newEntry, invoiceNo: undefined };
-      const primaryRes = await fetch("/api/entries", {
-        method: "POST",
-        headers: apiHeaders,
-        body: JSON.stringify(primaryPayload),
-      });
-      if (primaryRes.ok) {
-        const savedPrimary = await primaryRes.json().catch(() => null);
-        if (savedPrimary?.invoiceNo) {
-          invNo = String(savedPrimary.invoiceNo).trim();
-          newEntry.invoiceNo = invNo;
-        }
-        if (savedPrimary?.createdAt) {
-          newEntry.createdAt = savedPrimary.createdAt;
-        }
-      } else {
-        const errBody = await primaryRes.json().catch(() => ({}));
-        console.warn("Entry server save warning:", errBody?.error || primaryRes.status);
-        toast.error(`Database save warning for #${newEntry.invoiceNo}: ${errBody?.error || primaryRes.statusText}`);
-      }
-    } catch (e: any) {
-      console.warn("Entry server sync failed:", e);
     }
 
     const newEntriesList = [newEntry];
